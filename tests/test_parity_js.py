@@ -16,11 +16,13 @@ import pytest
 
 from saude_br.ans import (
     CarenciasPortabilidadeAnsInput,
+    ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
     avaliar_prazos_e_cobertura_ans,
+    consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
 from saude_br.mcp_server import TOOL_NAMES
@@ -190,6 +192,7 @@ import {
   auditarReajustePlanoSaude,
   avaliarPrazosECoberturaAns,
   avaliarCarenciasEPortabilidadeAns,
+  consultarRolAnsTuss,
 } from "./web/js/ans.js";
 import { consultarCalendarioVacinalPni } from "./web/js/vacinas.js";
 import { avaliarDireitosPaciente } from "./web/js/paciente.js";
@@ -495,6 +498,45 @@ const susPcdt = avaliarAcessoRenameEFaltaSus(
   params,
 );
 
+const sampleRolData = {
+  versao_rol: "RN 465/2021 (teste)",
+  grupos: ["SADT", "Cirurgia"],
+  subgrupos: ["Imagem", "Geral"],
+  rows: [
+    [
+      "41101014", "Ressonância Magnética de Crânio", "AMB,HCO,HSO,REF",
+      "65", 0, 0, "01/04/2021", "465",
+    ],
+    [
+      "31309054", "Cirurgia Videolaparoscópica", "HCO,HSO,REF",
+      "", 1, 1, "01/01/2022", "500",
+    ],
+  ],
+};
+const rolRes = consultarRolAnsTuss(
+  { consulta: "ressonancia", apenas_com_dut: true },
+  sampleRolData,
+  params,
+);
+const rolVerifIn = avaliarPrazosECoberturaAns(
+  {
+    tipo_demanda: "negativa_cobertura_rol",
+    codigo_tuss_ou_procedimento: "41101014",
+    segmentacao_plano: "OD",
+  },
+  params,
+  null,
+  null,
+  sampleRolData,
+);
+const rolVerifOut = avaliarPrazosECoberturaAns(
+  { tipo_demanda: "negativa_fora_do_rol", codigo_tuss_ou_procedimento: "terapia inexistente" },
+  params,
+  null,
+  null,
+  sampleRolData,
+);
+
 process.stdout.write(JSON.stringify({
   med,
   cmedAbove,
@@ -515,6 +557,9 @@ process.stdout.write(JSON.stringify({
   pcdtBusca,
   pcdtEdgeOk,
   susPcdt,
+  rolRes,
+  rolVerifIn,
+  rolVerifOut,
   ansOk,
   ansAbusive,
   ansRoundEdge,
@@ -872,9 +917,82 @@ process.stdout.write(JSON.stringify({
     assert js["susPcdt"]["checklist_pcdt"]["slug"] == py_sus_pcdt.checklist_pcdt.slug
     assert js["susPcdt"]["documentos_exigidos"] == py_sus_pcdt.documentos_exigidos
 
-    # 13. WebMCP registra exatamente as 12 tools canônicas e rejeita PII variada
+    # 13. Rol ANS / TUSS / DUT (busca e integração com prazos/cobertura)
+    sample_rol = {
+        "versao_rol": "RN 465/2021 (teste)",
+        "grupos": ["SADT", "Cirurgia"],
+        "subgrupos": ["Imagem", "Geral"],
+        "rows": [
+            [
+                "41101014",
+                "Ressonância Magnética de Crânio",
+                "AMB,HCO,HSO,REF",
+                "65",
+                0,
+                0,
+                "01/04/2021",
+                "465",
+            ],
+            [
+                "31309054",
+                "Cirurgia Videolaparoscópica",
+                "HCO,HSO,REF",
+                "",
+                1,
+                1,
+                "01/01/2022",
+                "500",
+            ],
+        ],
+    }
+    py_rol = consultar_rol_ans_tuss(
+        ConsultarRolAnsInput(consulta="ressonancia", apenas_com_dut=True),
+        rol_data=sample_rol,
+    )
+    assert js["rolRes"]["total_encontrados"] == py_rol.total_encontrados
+    assert js["rolRes"]["resumo"] == py_rol.resumo
+    assert js["rolRes"]["procedimentos"][0]["codigo_tuss"] == py_rol.procedimentos[0].codigo_tuss
+
+    py_verif_in = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(
+            tipo_demanda="negativa_cobertura_rol",
+            codigo_tuss_ou_procedimento="41101014",
+            segmentacao_plano="OD",
+        ),
+        rol_data=sample_rol,
+    )
+    assert py_verif_in.rol_ans_verificacao is not None
+    assert (
+        js["rolVerifIn"]["rol_ans_verificacao"]["possui_dut"]
+        == py_verif_in.rol_ans_verificacao.possui_dut
+    )
+    assert (
+        js["rolVerifIn"]["rol_ans_verificacao"]["compativel_com_segmentacao"]
+        == py_verif_in.rol_ans_verificacao.compativel_com_segmentacao
+    )
+    assert js["rolVerifIn"]["direitos"]
+    assert all(d in py_verif_in.direitos for d in js["rolVerifIn"]["direitos"])
+    assert js["rolVerifIn"]["ressalvas"]
+    assert all(r in py_verif_in.ressalvas for r in js["rolVerifIn"]["ressalvas"])
+
+    py_verif_out = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(
+            tipo_demanda="negativa_fora_do_rol",
+            codigo_tuss_ou_procedimento="terapia inexistente",
+        ),
+        rol_data=sample_rol,
+    )
+    assert py_verif_out.rol_ans_verificacao is not None
+    assert (
+        js["rolVerifOut"]["rol_ans_verificacao"]["encaminhamento_extra_rol"]
+        == py_verif_out.rol_ans_verificacao.encaminhamento_extra_rol
+    )
+    assert js["rolVerifOut"]["ressalvas"]
+    assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
+
+    # 14. WebMCP registra exatamente as 13 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 12
+    assert js["registeredCount"] == 13
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])

@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (12 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (13 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -13,11 +13,13 @@ from pydantic import ValidationError
 from saude_br import __version__
 from saude_br.ans import (
     CarenciasPortabilidadeAnsInput,
+    ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
     avaliar_prazos_e_cobertura_ans,
+    consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
 from saude_br.core.catalog_store import (
@@ -63,6 +65,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "consultar_checklist_lme_pcdt",
     "auditar_reajuste_plano_saude",
     "avaliar_prazos_e_cobertura_ans",
+    "consultar_rol_ans_tuss",
     "avaliar_carencias_e_portabilidade_ans",
     "consultar_calendario_vacinal_pni",
     "avaliar_direitos_paciente",
@@ -90,7 +93,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 12 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 13 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -219,7 +222,23 @@ def create_mcp_server() -> MCPServer:
     def avaliar_prazos_e_cobertura_ans_tool(entrada: PrazosCoberturaAnsInput) -> dict[str, Any]:
         """Audita espera máxima, resposta conclusiva, negativa e 5 critérios extra-rol STF."""
         try:
-            return avaliar_prazos_e_cobertura_ans(entrada).model_dump(mode="json")
+            return avaliar_prazos_e_cobertura_ans(
+                entrada, sqlite_path=_active_sqlite_path()
+            ).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_rol_ans_tuss",
+        title="Pesquisar no Rol de Procedimentos ANS (TUSS / Segmentações / DUT)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_rol_ans_tuss_tool(entrada: ConsultarRolAnsInput) -> dict[str, Any]:
+        """Busca offline por nome ou código TUSS no Rol ANS com filtros de segmentação e DUT."""
+        try:
+            return consultar_rol_ans_tuss(entrada, sqlite_path=_active_sqlite_path()).model_dump(
+                mode="json"
+            )
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

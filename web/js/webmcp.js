@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 12 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 13 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -13,6 +13,8 @@ import {
   auditarReajustePlanoSaude,
   avaliarCarenciasEPortabilidadeAns,
   avaliarPrazosECoberturaAns,
+  consultarRolAnsTuss,
+  loadRolAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
@@ -284,9 +286,53 @@ export function buildWebMcpTools(runtime) {
           sem_alternativa_adequada_no_rol: { type: "boolean" },
           evidencia_cientifica_alto_nivel: { type: "boolean" },
           registro_anvisa: { type: "boolean" },
+          codigo_tuss_ou_procedimento: { type: "string" },
+          segmentacao_plano: {
+            type: "string",
+            enum: ["nao_informada", "AMB", "HCO", "HSO", "OD", "REF", "PAC"],
+          },
         },
       },
-      execute: wrapToolExecute((input) => avaliarPrazosECoberturaAns(input, getParams())),
+      execute: wrapToolExecute(async (input) => {
+        if (input.codigo_tuss_ou_procedimento && !runtime?.rolAnsData && runtime?.rolAnsManifest) {
+          runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
+            baseUrl: runtime.rolAnsBaseUrl,
+          });
+        }
+        return avaliarPrazosECoberturaAns(
+          input,
+          getParams(),
+          null,
+          null,
+          runtime?.rolAnsData || null,
+        );
+      }),
+    },
+    {
+      name: "consultar_rol_ans_tuss",
+      description:
+        "Pesquisa offline por nome ou código TUSS no Rol de Procedimentos ANS (segmentações e DUT).",
+      inputSchema: {
+        type: "object",
+        required: ["consulta"],
+        properties: {
+          consulta: { type: "string" },
+          segmentacao: {
+            type: "string",
+            enum: ["todas", "AMB", "HCO", "HSO", "OD", "REF", "PAC"],
+          },
+          apenas_com_dut: { type: "boolean" },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        if (!runtime?.rolAnsData && runtime?.rolAnsManifest) {
+          runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
+            baseUrl: runtime.rolAnsBaseUrl,
+          });
+        }
+        return consultarRolAnsTuss(input, runtime?.rolAnsData || null, getParams());
+      }),
     },
     {
       name: "avaliar_carencias_e_portabilidade_ans",

@@ -16,6 +16,7 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlparse
 
+from etl.ans.pack import build_rol_ans_artifacts
 from etl.cnes.build import build_cnes_artifacts
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
 from etl.common import SCHEMA_VERSION, download_file, init_saude_sqlite_schema, sha256_file
@@ -34,6 +35,9 @@ def build_all_snapshots(
     cnes_input: Path | None = None,
     rename_file: Path | None = None,
     pfpb_file: Path | None = None,
+    rol_ans_file: Path | None = None,
+    rol_ans_tuss_file: Path | None = None,
+    versao_rol: str = "RN 465/2021 (atualizado)",
     anvisa_url: str = ANVISA_DEFAULT_URL,
     cmed_url: str = CMED_DEFAULT_URL,
     cnes_url: str = CNES_DEFAULT_URL,
@@ -44,7 +48,7 @@ def build_all_snapshots(
     min_cmed_rows: int = 0,
     min_cnes_rows: int = 0,
 ) -> dict[str, Any]:
-    """Compila SQLite (`saude.sqlite.gz`), shards `meds/`, `cnes/` e opcionalmente `pfpb/`."""
+    """Compila SQLite (`saude.sqlite.gz`), shards `meds/`, `cnes/` e opcionais `pfpb/`/`ans/`."""
     output_dir.mkdir(parents=True, exist_ok=True)
     built_at_utc = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -137,6 +141,21 @@ def build_all_snapshots(
                 )
                 pfpb_count = int(pfpb_manifest["total_farmacias"])
 
+            rol_ans_manifest: dict[str, Any] | None = None
+            rol_ans_count = 0
+            rol_ans_sha256: str | None = None
+            if rol_ans_file is not None:
+                rol_ans_sha256 = sha256_file(rol_ans_file)
+                rol_ans_manifest = build_rol_ans_artifacts(
+                    rol_input=rol_ans_file,
+                    tuss_input=rol_ans_tuss_file,
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    versao_rol=versao_rol,
+                    sqlite_conn=conn,
+                )
+                rol_ans_count = int(rol_ans_manifest["total_procedimentos"])
+
             anvisa_count = int(meds_manifest["counts"]["anvisa_medicamentos"])
             cmed_count = int(meds_manifest["counts"]["cmed_precos"])
             cnes_count = int(cnes_manifest["total_unidades"])
@@ -169,6 +188,7 @@ def build_all_snapshots(
                 ("total_precos_cmed", str(cmed_count)),
                 ("total_unidades_cnes", str(cnes_count)),
                 ("total_farmacias_pfpb", str(pfpb_count)),
+                ("total_procedimentos_rol_ans", str(rol_ans_count)),
             ]
             if pfpb_origin is not None and pfpb_sha256 is not None:
                 meta_rows.extend(
@@ -177,8 +197,19 @@ def build_all_snapshots(
                         ("pfpb_source_sha256", pfpb_sha256),
                     ]
                 )
+            if rol_ans_file is not None and rol_ans_sha256 is not None:
+                meta_rows.extend(
+                    [
+                        ("rol_ans_source", str(rol_ans_file)),
+                        ("rol_ans_source_sha256", rol_ans_sha256),
+                        ("versao_rol", versao_rol),
+                    ]
+                )
             with conn:
-                conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", meta_rows)
+                conn.executemany(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                    meta_rows,
+                )
 
             conn.execute("ANALYZE")
             conn.execute("VACUUM")
@@ -234,6 +265,12 @@ def build_all_snapshots(
             if pfpb_origin is not None and pfpb_sha256 is not None:
                 sources_map["pfpb"] = pfpb_origin
                 sources_map["pfpb_sha256"] = pfpb_sha256
+        if rol_ans_manifest is not None:
+            manifests_map["rol_ans"] = "ans/rol-ans-manifest.json"
+            counts_map["rol_ans_procedimentos"] = rol_ans_count
+            if rol_ans_file is not None and rol_ans_sha256 is not None:
+                sources_map["rol_ans"] = str(rol_ans_file)
+                sources_map["rol_ans_sha256"] = rol_ans_sha256
 
         manifest: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -252,6 +289,8 @@ def build_all_snapshots(
         }
         if pfpb_manifest is not None:
             manifest["pfpb"] = pfpb_manifest
+        if rol_ans_manifest is not None:
+            manifest["rol_ans"] = rol_ans_manifest
         manifest_path = output_dir / "manifest.json"
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -264,7 +303,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI `python -m etl.build_all`."""
     parser = argparse.ArgumentParser(
         prog="python -m etl.build_all",
-        description="Compila snapshots oficiais ANVISA + CMED + RENAME + CNES (+ PFPB opcional).",
+        description=(
+            "Compila snapshots oficiais ANVISA + CMED + RENAME + CNES (+ PFPB/Rol ANS opcionais)."
+        ),
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
@@ -276,6 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cnes-input", type=Path, default=None)
     parser.add_argument("--rename-file", type=Path, default=None)
     parser.add_argument("--pfpb-file", type=Path, default=None)
+    parser.add_argument("--rol-ans", type=Path, default=None)
+    parser.add_argument("--rol-ans-tuss", type=Path, default=None)
+    parser.add_argument("--versao-rol", default="RN 465/2021 (atualizado)")
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
@@ -296,6 +340,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         cnes_input=args.cnes_input,
         rename_file=args.rename_file,
         pfpb_file=args.pfpb_file,
+        rol_ans_file=args.rol_ans,
+        rol_ans_tuss_file=args.rol_ans_tuss,
+        versao_rol=args.versao_rol,
         anvisa_url=args.anvisa_url,
         cmed_url=effective_cmed_url,
         cnes_url=args.cnes_url,

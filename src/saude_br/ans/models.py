@@ -83,6 +83,54 @@ AnsCategoriaAtendimento = Literal[
 ]
 
 
+AnsSegmentacao = Literal["AMB", "HCO", "HSO", "OD", "REF", "PAC"]
+
+
+class ConsultarRolAnsInput(StrictZeroPIIModel):
+    consulta: str = Field(..., min_length=2, max_length=120)
+    segmentacao: Literal["todas", "AMB", "HCO", "HSO", "OD", "REF", "PAC"] = "todas"
+    apenas_com_dut: bool = False
+    limite: int = Field(default=20, ge=1, le=50)
+
+
+class RolAnsProcedimentoItem(_OutModel):
+    codigo_tuss: str
+    procedimento: str
+    segmentacoes: list[str]
+    dut: str
+    grupo: str
+    subgrupo: str
+    vigencia: str
+    rn_alteracao: str
+
+
+class RolAnsVerificacaoResult(_OutModel):
+    termo_consultado: str
+    encontrado_no_rol: bool
+    fonte_dados: str
+    versao_rol: str | None = None
+    procedimento_principal: RolAnsProcedimentoItem | None = None
+    possui_dut: bool = False
+    compativel_com_segmentacao: bool | None = None
+    encaminhamento_extra_rol: str | None = None
+
+
+class ConsultarRolAnsResult(_OutModel):
+    consulta: str
+    segmentacao_filtrada: str
+    apenas_com_dut: bool
+    versao_rol: str | None = None
+    fonte_dados: str
+    total_encontrados: int
+    procedimentos: list[RolAnsProcedimentoItem] = Field(default_factory=list)
+    resumo: str
+    citacoes: list[LegalCitation] = Field(default_factory=list)
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 class PrazosCoberturaAnsInput(StrictZeroPIIModel):
     tipo_demanda: Literal["prazo_atendimento", "negativa_cobertura_rol", "negativa_fora_do_rol"] = (
         "prazo_atendimento"
@@ -97,6 +145,10 @@ class PrazosCoberturaAnsInput(StrictZeroPIIModel):
     sem_alternativa_adequada_no_rol: bool = False
     evidencia_cientifica_alto_nivel: bool = False
     registro_anvisa: bool = False
+    codigo_tuss_ou_procedimento: str | None = Field(default=None, max_length=120)
+    segmentacao_plano: Literal["nao_informada", "AMB", "HCO", "HSO", "OD", "REF", "PAC"] = (
+        "nao_informada"
+    )
 
 
 class PrazosCoberturaAnsResult(_OutModel):
@@ -107,6 +159,7 @@ class PrazosCoberturaAnsResult(_OutModel):
     prazo_rn623_excedido: bool
     criterios_adi7265_atendidos: int
     criterios_adi7265_pendentes: list[str]
+    rol_ans_verificacao: RolAnsVerificacaoResult | None = None
     direitos: list[str]
     ressalvas: list[str]
     resumo: str
@@ -164,11 +217,16 @@ class CarenciasPortabilidadeAnsResult(_OutModel):
 
 __all__ = [
     "AnsCategoriaAtendimento",
+    "AnsSegmentacao",
     "AnsStatus",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
+    "ConsultarRolAnsInput",
+    "ConsultarRolAnsResult",
     "PrazosCoberturaAnsInput",
     "PrazosCoberturaAnsResult",
     "ReajustePlanoSaudeInput",
     "ReajustePlanoSaudeResult",
+    "RolAnsProcedimentoItem",
+    "RolAnsVerificacaoResult",
 ]

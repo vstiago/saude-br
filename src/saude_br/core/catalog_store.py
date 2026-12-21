@@ -180,12 +180,14 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
         ):
             row = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()
             counts[tbl] = int(row[0]) if row else 0
-        pfpb_tbl = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pfpb_farmacias'"
-        ).fetchone()
-        if pfpb_tbl:
-            row = conn.execute("SELECT COUNT(*) FROM pfpb_farmacias").fetchone()
-            counts["pfpb_farmacias"] = int(row[0]) if row else 0
+        for opt_tbl in ("pfpb_farmacias", "rol_ans"):
+            opt_exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (opt_tbl,),
+            ).fetchone()
+            if opt_exists:
+                row = conn.execute(f"SELECT COUNT(*) FROM {opt_tbl}").fetchone()
+                counts[opt_tbl] = int(row[0]) if row else 0
     finally:
         conn.close()
 

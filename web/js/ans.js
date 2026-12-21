@@ -3,7 +3,15 @@
  * Paridade com src/saude_br/ans/engine.py.
  */
 
-import { assertZeroPii, divHalfUpBigInt, fromCents, resolveParams, toCents } from "./core.js";
+import {
+  assertZeroPii,
+  computeSha256Hex,
+  decompressGzipJson,
+  divHalfUpBigInt,
+  fromCents,
+  resolveParams,
+  toCents,
+} from "./core.js";
 
 function divRatioToScale2(num, den) {
   return divHalfUpBigInt(BigInt(num) * 100n, BigInt(den));
@@ -136,6 +144,7 @@ export function avaliarPrazosECoberturaAns(
   paramsBundle,
   competencia = null,
   refDateIso = null,
+  rolData = null,
 ) {
   assertZeroPii(rawInput);
   const { params } = resolveParams(paramsBundle, competencia, refDateIso);
@@ -217,6 +226,36 @@ export function avaliarPrazosECoberturaAns(
         : `Extra-rol: ${atendidos}/5 requisitos da ADI 7.265/STF atendidos.`;
   }
 
+  const termoRol = String(rawInput.codigo_tuss_ou_procedimento ?? "").trim();
+  const segPlano = rawInput.segmentacao_plano ?? "nao_informada";
+  const direitos = [];
+  const ressalvas = [];
+  let rolVerif = null;
+  if (termoRol.length >= 2) {
+    rolVerif = verifyRolAns(termoRol, segPlano, rolData, paramsBundle);
+    if (rolVerif.encontrado_no_rol && rolVerif.procedimento_principal) {
+      const p = rolVerif.procedimento_principal;
+      direitos.push(
+        `Procedimento localizado no Rol ANS (${p.codigo_tuss || "sem TUSS"}): ${p.procedimento}.`,
+      );
+      if (rolVerif.possui_dut) {
+        ressalvas.push(
+          `Sujeito à Diretriz de Utilização (DUT ${p.dut}) — a operadora deve seguir os critérios da RN vigente.`,
+        );
+      }
+      if (rolVerif.compativel_com_segmentacao === false) {
+        ressalvas.push(
+          `Segmentação '${segPlano}' não consta nas segmentações cobertas do item (${p.segmentacoes.join(", ")}).`,
+        );
+      }
+    } else if (
+      rolVerif.fonte_dados !== "catalogo_nao_baixado" &&
+      rolVerif.encaminhamento_extra_rol
+    ) {
+      ressalvas.push(rolVerif.encaminhamento_extra_rol);
+    }
+  }
+
   return {
     status,
     prazo_maximo_rn566_dias_uteis: maxWait,
@@ -225,6 +264,9 @@ export function avaliarPrazosECoberturaAns(
     prazo_rn623_excedido: respExceeded,
     criterios_adi7265_atendidos: atendidos,
     criterios_adi7265_pendentes: pendentes,
+    rol_ans_verificacao: rolVerif,
+    direitos,
+    ressalvas,
     resumo,
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
@@ -346,5 +388,242 @@ export function avaliarCarenciasEPortabilidadeAns(
     provisional: Boolean(params.meta.provisional),
     canais_emergencia: paramsBundle.canais_emergencia || [],
     aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+const ROL_ANS_CACHE_DEFAULT = "saude-br-ans-rol-v1";
+const _rolAnsMemCache = new Map();
+const ROL_ANS_SEGS = new Set(["todas", "AMB", "HCO", "HSO", "OD", "REF", "PAC"]);
+const ROL_ANS_CITATIONS = [
+  {
+    norma: "RN ANS nº 465/2021 (Rol de Procedimentos e Eventos em Saúde)",
+    dispositivo: "Anexo I (cobertura obrigatória) e Anexo II (DUT)",
+    url_oficial: "https://www.gov.br/ans/pt-br/acesso-a-informacao/perfil-do-setor/dados-abertos-1",
+    resumo:
+      "Define cobertura mínima obrigatória por segmentação assistencial e diretrizes de utilização (DUT).",
+  },
+  {
+    norma: "Lei nº 14.454/2022 e STF ADI 7.265",
+    dispositivo: "Critérios para cobertura excepcional fora do Rol",
+    url_oficial:
+      "https://noticias.stf.jus.br/postsnoticias/stf-fixa-criterios-para-que-planos-de-saude-cubram-tratamentos-fora-da-lista-da-ans/",
+    resumo: "5 critérios cumulativos quando o procedimento não consta no Rol ANS.",
+  },
+];
+
+const SAFE_ROL_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function foldAnsText(value) {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7F]/g, "")
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+export async function loadRolAns(manifest, opts = {}) {
+  const fname = manifest?.filename;
+  const expectedSha = String(manifest?.sha256 || "").toLowerCase();
+  if (!fname || typeof fname !== "string" || !SAFE_ROL_FILENAME_RE.test(fname) || fname.includes("..")) {
+    throw new Error("Manifesto do Rol ANS inválido ou nome de arquivo inseguro.");
+  }
+  if (!/^[a-f0-9]{64}$/.test(expectedSha)) {
+    throw new Error("Hash SHA-256 inválido no manifesto do Rol ANS.");
+  }
+  const baseUrl = String(opts.baseUrl || "./data/ans/").replace(/\/?$/, "/");
+  const memKey = `${baseUrl}${fname}#${expectedSha}`;
+  if (_rolAnsMemCache.has(memKey)) return _rolAnsMemCache.get(memKey);
+
+  const cacheName = opts.cacheName || ROL_ANS_CACHE_DEFAULT;
+  const cacheKeyUrl = `${baseUrl}${fname}?sha256=${expectedSha}`;
+  let cacheHandle = null;
+  if (typeof caches !== "undefined") {
+    try {
+      cacheHandle = await caches.open(cacheName);
+      const cached = await cacheHandle.match(cacheKeyUrl);
+      if (cached) {
+        const bytes = new Uint8Array(await cached.arrayBuffer());
+        if ((await computeSha256Hex(bytes)) === expectedSha) {
+          const parsed = await decompressGzipJson(bytes);
+          _rolAnsMemCache.set(memKey, parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      cacheHandle = null;
+    }
+  }
+
+  const resp = await fetch(`${baseUrl}${fname}`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao baixar índice do Rol ANS (${resp.status}).`);
+  }
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const actualSha = await computeSha256Hex(bytes);
+  if (actualSha !== expectedSha) {
+    throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
+  }
+  if (cacheHandle) {
+    try {
+      await cacheHandle.put(cacheKeyUrl, new Response(bytes));
+    } catch {
+      // ignora quota
+    }
+  }
+  const parsed = await decompressGzipJson(bytes);
+  _rolAnsMemCache.set(memKey, parsed);
+  return parsed;
+}
+
+export function consultarRolAnsTuss(rawInput = {}, rolData = null, paramsBundle = {}) {
+  assertZeroPii(rawInput);
+  const consulta = String(rawInput.consulta ?? "").trim();
+  if (consulta.length < 2 || consulta.length > 120) {
+    throw new Error("consulta deve ter entre 2 e 120 caracteres.");
+  }
+  const seg = String(rawInput.segmentacao ?? "todas").trim();
+  if (!ROL_ANS_SEGS.has(seg)) {
+    throw new Error(`segmentacao inválida: '${seg}'.`);
+  }
+  const apenasComDut = Boolean(rawInput.apenas_com_dut);
+  const limiteRaw = rawInput.limite === undefined ? 20 : rawInput.limite;
+  const limite =
+    typeof limiteRaw === "boolean" ||
+    limiteRaw === null ||
+    (typeof limiteRaw === "string" && limiteRaw.trim() === "")
+      ? NaN
+      : Number(limiteRaw);
+  if (!Number.isInteger(limite) || limite < 1 || limite > 50) {
+    throw new Error(`limite inválido: '${rawInput.limite}'.`);
+  }
+
+  if (!rolData || !Array.isArray(rolData.rows)) {
+    return {
+      consulta,
+      segmentacao_filtrada: seg,
+      apenas_com_dut: apenasComDut,
+      versao_rol: null,
+      fonte_dados: "catalogo_nao_baixado",
+      total_encontrados: 0,
+      procedimentos: [],
+      resumo:
+        "Índice offline do Rol ANS/TUSS ainda não baixado neste ambiente. Use `saude-br sync` ou carregue o arquivo local.",
+      citacoes: ROL_ANS_CITATIONS,
+      canais_emergencia: paramsBundle.canais_emergencia || [],
+      aviso_legal: paramsBundle.aviso_legal || "",
+    };
+  }
+
+  const grupos = rolData.grupos || [];
+  const subgrupos = rolData.subgrupos || [];
+  const versaoRol = rolData.versao_rol ? String(rolData.versao_rol) : null;
+  const needle = foldAnsText(consulta);
+  const digits = consulta.replace(/\D+/g, "");
+  const isTussQuery =
+    digits.length >= 4 && digits.length === needle.replace(/\s+/g, "").length;
+  const tussPadded = isTussQuery && digits.length <= 8 ? digits.padStart(8, "0") : digits;
+
+  const matches = [];
+  for (const r of rolData.rows) {
+    const codigoTuss = String(r[0] || "");
+    const procedimento = String(r[1] || "");
+    const segList = String(r[2] || "")
+      .split(",")
+      .filter(Boolean);
+    const dut = String(r[3] || "");
+    if (seg !== "todas" && !segList.includes(seg)) continue;
+    if (apenasComDut && !dut) continue;
+    const procNorm = foldAnsText(procedimento);
+    const tussExact = Boolean(tussPadded) && codigoTuss === tussPadded;
+    const tussSub = digits.length >= 4 && codigoTuss.includes(digits);
+    const procHit = procNorm.includes(needle);
+    if (!tussExact && !tussSub && !procHit) continue;
+    const gIdx = Number(r[4] ?? -1);
+    const sgIdx = Number(r[5] ?? -1);
+    matches.push({
+      rank: tussExact ? 0 : 1,
+      procNorm,
+      item: {
+        codigo_tuss: codigoTuss,
+        procedimento,
+        segmentacoes: segList,
+        dut,
+        grupo: gIdx >= 0 && gIdx < grupos.length ? String(grupos[gIdx]) : "",
+        subgrupo: sgIdx >= 0 && sgIdx < subgrupos.length ? String(subgrupos[sgIdx]) : "",
+        vigencia: String(r[6] || ""),
+        rn_alteracao: String(r[7] || ""),
+      },
+    });
+  }
+  const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  matches.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.procNorm !== b.procNorm) return cmpStr(a.procNorm, b.procNorm);
+    return cmpStr(a.item.codigo_tuss, b.item.codigo_tuss);
+  });
+
+  const total = matches.length;
+  const items = matches.slice(0, limite).map((m) => m.item);
+  const resumo =
+    total > 0
+      ? `${total} procedimento(s) encontrado(s) no Rol ANS (exibindo ${items.length}, versão: ${versaoRol || "não informada"}).`
+      : "Nenhum procedimento localizado no Rol ANS para a busca informada. Se não constar no Rol, avalie os 5 critérios da ADI 7.265 / Lei 14.454/2022.";
+
+  return {
+    consulta,
+    segmentacao_filtrada: seg,
+    apenas_com_dut: apenasComDut,
+    versao_rol: versaoRol,
+    fonte_dados: "catalogo_local",
+    total_encontrados: total,
+    procedimentos: items,
+    resumo,
+    citacoes: ROL_ANS_CITATIONS,
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+function verifyRolAns(termo, segmentacaoPlano, rolData, paramsBundle) {
+  const res = consultarRolAnsTuss({ consulta: termo, limite: 5 }, rolData, paramsBundle);
+  if (res.fonte_dados === "catalogo_nao_baixado") {
+    return {
+      termo_consultado: termo,
+      encontrado_no_rol: false,
+      fonte_dados: res.fonte_dados,
+      versao_rol: res.versao_rol,
+      procedimento_principal: null,
+      possui_dut: false,
+      compativel_com_segmentacao: null,
+      encaminhamento_extra_rol: null,
+    };
+  }
+  if (!res.procedimentos.length) {
+    return {
+      termo_consultado: termo,
+      encontrado_no_rol: false,
+      fonte_dados: res.fonte_dados,
+      versao_rol: res.versao_rol,
+      procedimento_principal: null,
+      possui_dut: false,
+      compativel_com_segmentacao: null,
+      encaminhamento_extra_rol:
+        "Procedimento não localizado no Rol ANS consultado: avalie os 5 critérios cumulativos da ADI 7.265/STF e Lei nº 14.454/2022 para cobertura extra-rol.",
+    };
+  }
+  const principal = res.procedimentos[0];
+  return {
+    termo_consultado: termo,
+    encontrado_no_rol: true,
+    fonte_dados: res.fonte_dados,
+    versao_rol: res.versao_rol,
+    procedimento_principal: principal,
+    possui_dut: Boolean(principal.dut),
+    compativel_com_segmentacao:
+      segmentacaoPlano !== "nao_informada"
+        ? principal.segmentacoes.includes(segmentacaoPlano)
+        : null,
+    encaminhamento_extra_rol: null,
   };
 }
