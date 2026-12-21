@@ -121,6 +121,17 @@ def test_download_file_scheme_and_legacy_xls_and_utf8_tail(tmp_path: Path) -> No
     assert enc in {"utf-8", "utf-8-sig"}
     assert delim == ";"
 
+    # Redirects de HTTPS para esquemas não-HTTPS devem ser bloqueados.
+    import urllib.request
+
+    from etl.common import _HttpsOnlyRedirectHandler
+
+    handler = _HttpsOnlyRedirectHandler()
+    req = urllib.request.Request("https://example.com/start")
+    for bad_target in ("http://169.254.169.254/latest", "file:///etc/passwd"):
+        with pytest.raises(ValueError, match="não permitido"):
+            handler.redirect_request(req, None, 302, "Found", {}, bad_target)
+
 
 def _write_tmp(path: Path, text: str) -> Path:
     path.write_text(text, encoding="utf-8")

@@ -142,6 +142,27 @@ def resolve_column(fieldmap: dict[str, str], *candidates: str) -> str | None:
     return None
 
 
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Bloqueia redirecionamentos HTTP(S) para esquemas diferentes de HTTPS."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        scheme = urllib.parse.urlparse(newurl).scheme.lower()
+        if scheme != "https":
+            raise ValueError(
+                f"Redirecionamento para esquema não permitido: {scheme!r} ({newurl}). "
+                "Use exclusivamente HTTPS."
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def download_file(
     url: str,
     dest: Path,
@@ -152,8 +173,9 @@ def download_file(
 ) -> str:
     """Baixa arquivo via streaming (stdlib urllib) com allowlist HTTPS, teto e SHA-256."""
     parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme.lower()
     allowed_schemes = {"https", "file"} if allow_file else {"https"}
-    if parsed.scheme.lower() not in allowed_schemes:
+    if scheme not in allowed_schemes:
         raise ValueError(
             f"Esquema de URL não permitido em download_file: {parsed.scheme!r}. "
             "Use exclusivamente HTTPS."
@@ -164,7 +186,12 @@ def download_file(
     digest = hashlib.sha256()
     total = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out_fh:
+        resp_cm = (
+            urllib.request.build_opener(_HttpsOnlyRedirectHandler).open(req, timeout=timeout)
+            if scheme == "https"
+            else urllib.request.urlopen(req, timeout=timeout)
+        )
+        with resp_cm as resp, tmp_path.open("wb") as out_fh:
             while True:
                 chunk = resp.read(1_048_576)
                 if not chunk:

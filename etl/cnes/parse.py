@@ -104,6 +104,30 @@ def _pick_zip_member(zf: zipfile.ZipFile) -> str:
     return csv_names[0]
 
 
+class _BoundedBinaryStream(io.RawIOBase):
+    """Wrapper de leitura binária que impõe teto real de bytes descomprimidos."""
+
+    def __init__(self, inner: IO[bytes], max_bytes: int, label: str) -> None:
+        self._inner = inner
+        self._max_bytes = max_bytes
+        self._label = label
+        self._total = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._inner.read(size)
+        if chunk:
+            self._total += len(chunk)
+            if self._total > self._max_bytes:
+                raise ValueError(
+                    f"Entrada ZIP '{self._label}' excedeu o limite real de "
+                    f"{self._max_bytes} bytes descomprimidos."
+                )
+        return chunk
+
+
 @contextmanager
 def _open_binary_stream(path: Path) -> Iterator[IO[bytes]]:
     if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
@@ -115,7 +139,8 @@ def _open_binary_stream(path: Path) -> Iterator[IO[bytes]]:
                     f"Entrada ZIP '{member}' excede o limite de {MAX_ZIP_UNCOMPRESSED_BYTES} bytes."
                 )
             with zf.open(member, "r") as member_stream:
-                yield member_stream
+                bounded = _BoundedBinaryStream(member_stream, MAX_ZIP_UNCOMPRESSED_BYTES, member)
+                yield bounded  # type: ignore[misc]
     else:
         with path.open("rb") as raw_fh:
             yield raw_fh
