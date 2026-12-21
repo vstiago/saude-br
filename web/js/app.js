@@ -12,6 +12,7 @@ import {
   loadRolAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
+import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
 import {
   auditarPrecoCmed,
   consultarMedicamentoUnificado,
@@ -908,13 +909,17 @@ function wirePaciente() {
         dias_corridos_espera: Number(document.getElementById("pac-dias")?.value || 0),
         rede_atendimento: document.getElementById("pac-rede")?.value || "sus",
       };
-      if (dataVal) payload.data_solicitacao_ou_laudo = dataVal;
+      if (dataVal) payload.data_solicitacao_ou_laudo = parseBrDateToIso(dataVal);
       const res = avaliarDireitosPaciente(payload, runtime.paramsBundle || {});
       clearAndShow(outOnco, res.status === "prazo_excedido" ? "alert" : "ok");
       outOnco.appendChild(el("p", { class: "result-title" }, res.resumo));
       if (res.data_limite_iso) {
         outOnco.appendChild(
-          el("p", { class: "status-note" }, `Data-limite legal estimada: ${res.data_limite_iso}`),
+          el(
+            "p",
+            { class: "status-note" },
+            `Data-limite legal estimada: ${formatIsoToBrDate(res.data_limite_iso)}`,
+          ),
         );
       }
       appendList(outOnco, "Exceções / observações legais", res.excecoes_legais);

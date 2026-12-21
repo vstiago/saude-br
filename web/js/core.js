@@ -174,6 +174,43 @@ export function addDaysIso(isoDate, deltaDays) {
   return `${yy}-${mm}-${dd}`;
 }
 
+export function parseBrDateToIso(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  let y;
+  let m;
+  let d;
+  const brMatch = /^(\d{2})([/-])(\d{2})\2(\d{4})$/.exec(s);
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (brMatch) {
+    d = Number(brMatch[1]);
+    m = Number(brMatch[3]);
+    y = Number(brMatch[4]);
+  } else if (isoMatch) {
+    y = Number(isoMatch[1]);
+    m = Number(isoMatch[2]);
+    d = Number(isoMatch[3]);
+  } else {
+    throw new Error("Data inválida. Use dd/mm/aaaa (ex.: 15/10/2026).");
+  }
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    throw new Error("Data inválida. Use dd/mm/aaaa (ex.: 15/10/2026).");
+  }
+  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+export function formatIsoToBrDate(isoDate) {
+  const s = String(isoDate ?? "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) return s;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 export function resolveParams(paramsBundle, competencia = null, referenceDateIso = null) {
   const map = paramsBundle?.parametros;
   if (!map || typeof map !== "object") {
