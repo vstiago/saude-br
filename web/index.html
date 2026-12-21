@@ -148,7 +148,7 @@
               <option value="upa">UPA 24h / Pronto Atendimento</option>
               <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
               <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
-              <option value="farmacia">Farmácia Pública SUS</option>
+              <option value="farmacia_sus">Farmácia Pública SUS</option>
               <option value="hospital">Hospital</option>
             </select>
           </div>
@@ -180,7 +180,7 @@
             <select id="pfpb-indicacao" name="indicacao_clinica">
               <option value="hipertensao">Hipertensão arterial (10 itens)</option>
               <option value="diabetes">Diabetes mellitus (6 itens)</option>
-              <option value="diabetes_doenca_cardiovascular">Diabetes + doença cardiovascular (1 item)</option>
+              <option value="diabetes_dcv">Diabetes + doença cardiovascular (1 item)</option>
               <option value="asma">Asma (7 itens)</option>
               <option value="rinite">Rinite (1 item)</option>
               <option value="osteoporose">Osteoporose (3 itens)</option>
@@ -188,7 +188,7 @@
               <option value="parkinson">Doença de Parkinson (2 itens)</option>
               <option value="glaucoma">Glaucoma (2 itens)</option>
               <option value="dislipidemia">Dislipidemia (4 itens)</option>
-              <option value="fralda_geriatrica">Fralda geriátrica (1 item)</option>
+              <option value="incontinencia_fraldas">Fralda geriátrica (1 item)</option>
               <option value="dignidade_menstrual">Dignidade Menstrual (absorventes)</option>
             </select>
           </div>
@@ -200,7 +200,7 @@
             <label for="pfpb-origem">Origem da receita</label>
             <select id="pfpb-origem" name="origem_receita">
               <option value="sus">Rede pública (SUS)</option>
-              <option value="privada">Rede privada</option>
+              <option value="particular">Rede privada</option>
             </select>
           </div>
           <div class="field">
@@ -243,19 +243,19 @@
             <label for="sus-componente">Componente provável</label>
             <select id="sus-componente" name="componente_suspeito">
               <option value="nao_sei">Não sei / verificar</option>
-              <option value="cbaf">CBAF (Atenção Básica — UBS)</option>
-              <option value="cesaf">CESAF (Estratégico / Vigilância)</option>
-              <option value="ceaf">CEAF (Especializado / Alto Custo / LME)</option>
+              <option value="cbaf_basico">CBAF (Atenção Básica — UBS)</option>
+              <option value="cesaf_estrategico">CESAF (Estratégico / Vigilância)</option>
+              <option value="ceaf_especializado">CEAF (Especializado / Alto Custo / LME)</option>
             </select>
           </div>
           <div class="field">
             <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
             <select id="sus-grupo-ceaf" name="grupo_ceaf">
               <option value="nao_informado">Não informado</option>
-              <option value="1A">Grupo 1A (União financia/adquire)</option>
-              <option value="1B">Grupo 1B (União financia, Estado adquire)</option>
-              <option value="2">Grupo 2 (Estado financia/adquire)</option>
-              <option value="3">Grupo 3 (Município / CBAF)</option>
+              <option value="grupo_1a">Grupo 1A (União financia/adquire)</option>
+              <option value="grupo_1b">Grupo 1B (União financia, Estado adquire)</option>
+              <option value="grupo_2">Grupo 2 (Estado financia/adquire)</option>
+              <option value="grupo_3">Grupo 3 (Município / CBAF)</option>
             </select>
           </div>
           <div class="field">
@@ -302,7 +302,7 @@
                 <select id="ans-tipo" name="tipo_plano">
                   <option value="individual_familiar">Individual / familiar</option>
                   <option value="coletivo_empresarial">Coletivo empresarial</option>
-                  <option value="coletivo_por_adesao">Coletivo por adesão</option>
+                  <option value="coletivo_adesao">Coletivo por adesão</option>
                 </select>
               </div>
               <div class="field">
@@ -349,9 +349,9 @@
                 <select id="ans-cat" name="categoria_atendimento">
                   <option value="consulta_basica">Consulta básica (7 dias úteis)</option>
                   <option value="consulta_especialidade">Consulta especialidade (14 dias úteis)</option>
-                  <option value="exame_diagnostico">Exame diagnóstico / lab (3–10 dias úteis)</option>
-                  <option value="terapia_simples">Terapia / fisioterapia (10 dias úteis)</option>
-                  <option value="cirurgia_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
+                  <option value="exames_diagnostico_terapia_ambulatorial">Exame diagnóstico / lab (3–10 dias úteis)</option>
+                  <option value="terapias_multidisciplinares">Terapia / fisioterapia (10 dias úteis)</option>
+                  <option value="internacao_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
                   <option value="urgencia_emergencia">Urgência e emergência (imediato)</option>
                 </select>
               </div>
@@ -359,7 +359,7 @@
                 <label for="ans-demanda">Tipo de análise</label>
                 <select id="ans-demanda" name="tipo_demanda">
                   <option value="prazo_atendimento">Prazo de atendimento (RN 566)</option>
-                  <option value="negativa_cobertura">Negativa / procedimento fora do rol (ADI 7.265)</option>
+                  <option value="negativa_fora_do_rol">Negativa / procedimento fora do rol (ADI 7.265)</option>
                 </select>
               </div>
               <div class="field">
@@ -399,7 +399,7 @@
               <select id="ans-proc-car" name="tipo_procedimento_carencia">
                 <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
                 <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
-                <option value="parto_termo">Parto a termo (300 dias)</option>
+                <option value="parto_a_termo">Parto a termo (300 dias)</option>
                 <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
               </select>
             </div>

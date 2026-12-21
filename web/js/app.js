@@ -9,11 +9,18 @@ import {
   avaliarPrazosECoberturaAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
-import { formatBrlFromCents } from "./core.js";
-import { auditarPrecoCmed, consultarMedicamentoUnificado, loadMedsShard } from "./medicamentos.js";
+import {
+  auditarPrecoCmed,
+  consultarMedicamentoUnificado,
+  loadMedsShard,
+  searchMedsIndex,
+} from "./medicamentos.js";
 import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 import { registerSaudeBrWebMcp } from "./webmcp.js";
+
+const ROOT_URL = new URL("../", import.meta.url);
+const rootAssetUrl = (relPath) => new URL(relPath, ROOT_URL).toString();
 
 const UFS = [
   "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
@@ -36,8 +43,8 @@ const runtime = {
   medsShards: {},
   cnesManifest: null,
   cnesShards: {},
-  cnesBaseUrl: "./data/cnes",
-  medsBaseUrl: "./data/meds",
+  cnesBaseUrl: rootAssetUrl("data/cnes"),
+  medsBaseUrl: rootAssetUrl("data/meds"),
   lastVacinasResult: null,
 };
 
@@ -146,16 +153,16 @@ async function fetchJsonOptional(url) {
 }
 
 async function loadInitialData() {
-  const params = await fetchJsonOptional("./data/params.json");
+  const params = await fetchJsonOptional(rootAssetUrl("data/params.json"));
   if (params) {
     runtime.paramsBundle = params;
   }
 
-  const medsManifest = await fetchJsonOptional("./data/meds/meds-manifest.json");
+  const medsManifest = await fetchJsonOptional(rootAssetUrl("data/meds/meds-manifest.json"));
   const medsStatus = document.getElementById("meds-catalog-status");
   if (medsManifest) {
     runtime.medsManifest = medsManifest;
-    const idx = await fetchJsonOptional("./data/meds/meds-index.json");
+    const idx = await fetchJsonOptional(rootAssetUrl("data/meds/meds-index.json"));
     if (Array.isArray(idx)) runtime.medsIndex = idx;
     if (medsStatus) {
       medsStatus.textContent = `Catálogo local pronto (snapshot ${medsManifest.snapshot_tag || "atual"}).`;
@@ -165,7 +172,7 @@ async function loadInitialData() {
       "Base completa ANVISA/CMED ainda não baixada neste ambiente — consulta usando regras oficiais locais (Farmácia Popular 41 itens e RENAME).";
   }
 
-  const cnesManifest = await fetchJsonOptional("./data/cnes/cnes-manifest.json");
+  const cnesManifest = await fetchJsonOptional(rootAssetUrl("data/cnes/cnes-manifest.json"));
   const cnesStatus = document.getElementById("cnes-catalog-status");
   if (cnesManifest) {
     runtime.cnesManifest = cnesManifest;
@@ -178,6 +185,23 @@ async function loadInitialData() {
   }
 
   await registerSaudeBrWebMcp(runtime);
+}
+
+async function ensureMedsShardsForQuery(consulta, limite = 10) {
+  if (!runtime.medsManifest || runtime.medsIndex.length === 0) return;
+  const hits = searchMedsIndex(consulta, runtime.medsIndex, limite);
+  const neededKeys = new Set(hits.map((entry) => entry[1]?.[3]).filter(Boolean));
+  for (const key of neededKeys) {
+    if (!runtime.medsShards[key]) {
+      try {
+        runtime.medsShards[key] = await loadMedsShard(key, runtime.medsManifest, {
+          baseUrl: runtime.medsBaseUrl,
+        });
+      } catch {
+        // segue sem detalhe caso shard esteja indisponível offline
+      }
+    }
+  }
 }
 
 function wireMedicamentos() {
@@ -195,6 +219,7 @@ function wireMedicamentos() {
         });
         if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
       }
+      await ensureMedsShardsForQuery(consulta, 10);
       const res = consultarMedicamentoUnificado(
         { consulta, uf, limite: 10 },
         runtime.paramsBundle,
@@ -223,8 +248,8 @@ function wireMedicamentos() {
             li.appendChild(document.createTextNode(" "));
             li.appendChild(el("span", { class: "badge badge-accent" }, `RENAME: ${item.rename_componentes.join("/")}`));
           }
-          if (item.pmc_cents != null) {
-            li.appendChild(document.createTextNode(` — PMC: ${formatBrlFromCents(item.pmc_cents)}`));
+          if (item.pmc_uf_brl) {
+            li.appendChild(document.createTextNode(` — PMC: ${item.pmc_uf_brl}`));
           }
           ul.appendChild(li);
         }
@@ -245,12 +270,14 @@ function wireMedicamentos() {
 
   const formAudit = document.getElementById("form-cmed-audit");
   const outAudit = document.getElementById("result-cmed-audit");
-  formAudit?.addEventListener("submit", (e) => {
+  formAudit?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!outAudit) return;
     try {
+      const consulta = document.getElementById("cmed-consulta")?.value || "";
+      await ensureMedsShardsForQuery(consulta, 1);
       const payload = {
-        consulta: document.getElementById("cmed-consulta")?.value || "",
+        consulta,
         uf: document.getElementById("cmed-uf")?.value || "SP",
         preco_cobrado: parseBrDecimal(document.getElementById("cmed-preco")?.value || ""),
         compra_publica_pmvg: Boolean(document.getElementById("cmed-pmvg")?.checked),
@@ -261,16 +288,21 @@ function wireMedicamentos() {
       const tone = res.status === "acima_do_teto" ? "alert" : res.status === "dentro_do_teto" ? "ok" : "warn";
       clearAndShow(outAudit, tone);
       outAudit.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
+      const icmsLabel = res.aliquota_icms_usada
+        ? String(res.aliquota_icms_usada).endsWith("%")
+          ? res.aliquota_icms_usada
+          : `${res.aliquota_icms_usada}%`
+        : "-";
       outAudit.appendChild(
         el(
           "p",
           {},
-          `Cobrado: R$ ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl ? `R$ ${res.teto_cmed_brl}` : "não informado"} · ICMS usado: ${res.aliquota_icms_usada ?? "-"}%`,
+          `Cobrado: ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl || "não informado"} · ICMS usado: ${icmsLabel}`,
         ),
       );
       if (res.diferenca_brl) {
         outAudit.appendChild(
-          el("p", {}, `Diferença: R$ ${res.diferenca_brl} (${res.percentual_acima ?? "0"}% sobre o teto)`),
+          el("p", {}, `Diferença: ${res.diferenca_brl} (${res.percentual_acima ?? "0"}% sobre o teto)`),
         );
       }
     } catch (err) {
@@ -320,7 +352,7 @@ function wireCnes() {
           tr.appendChild(el("td", {}, u.nome || u.nome_fantasia || "-"));
           tr.appendChild(el("td", {}, u.categoria || "-"));
           tr.appendChild(el("td", {}, u.municipio || "-"));
-          tr.appendChild(el("td", {}, u.cnes || "-"));
+          tr.appendChild(el("td", {}, u.co_cnes || "-"));
           tbody.appendChild(tr);
         }
         table.appendChild(tbody);
@@ -341,8 +373,17 @@ function wireSus() {
     if (!outPfpb) return;
     try {
       const indicacao = document.getElementById("pfpb-indicacao")?.value || "hipertensao";
+      const tipoSolicitacao =
+        indicacao === "dignidade_menstrual"
+          ? "dignidade_menstrual"
+          : indicacao === "incontinencia_fraldas"
+            ? "fralda_geriatrica"
+            : indicacao === "anticoncepcao"
+              ? "anticoncepcional"
+              : "medicamento";
       const res = avaliarFarmaciaPopular(
         {
+          tipo_solicitacao: tipoSolicitacao,
           indicacao_clinica: indicacao,
           idade: Number(document.getElementById("pfpb-idade")?.value || 45),
           origem_receita: document.getElementById("pfpb-origem")?.value || "sus",
@@ -476,7 +517,11 @@ function wireAns() {
           `Prazo RN 566: ${res.prazo_maximo_rn566_dias_uteis ?? "-"} dias úteis · Resposta RN 623: ${res.prazo_resposta_rn623_dias_uteis ?? "-"} dias úteis`,
         ),
       );
-      appendList(outPrazos, "Critérios ADI 7.265 atendidos", res.criterios_adi7265_atendidos || []);
+      if (typeof res.criterios_adi7265_atendidos === "number") {
+        outPrazos.appendChild(
+          el("p", { class: "status-note" }, `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`),
+        );
+      }
       appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
     } catch (err) {
       renderError(outPrazos, err);
@@ -583,7 +628,7 @@ function wireVacinas() {
 function registerSw() {
   if (!("serviceWorker" in navigator)) return;
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
+    navigator.serviceWorker.register(rootAssetUrl("sw.js")).catch(() => {
       // ignora em contextos sem suporte
     });
   });
@@ -592,7 +637,11 @@ function registerSw() {
 document.addEventListener("DOMContentLoaded", () => {
   populateUfSelects();
   initThemeToggle();
-  activateModule(document.body.dataset.activeModule || "medicamentos");
+  const hashMod = window.location.hash.replace(/^#/, "");
+  const initialMod = MODULE_IDS.includes(hashMod)
+    ? hashMod
+    : document.body.dataset.activeModule || "medicamentos";
+  activateModule(initialMod);
 
   for (const tab of document.querySelectorAll(".tab-btn")) {
     tab.addEventListener("click", () => {
