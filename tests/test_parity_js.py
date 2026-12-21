@@ -313,10 +313,14 @@ const tools = buildWebMcpTools({
   cnesShards: {},
 });
 const piiTool = tools.find((t) => t.name === "avaliar_farmacia_popular");
+const medTool = tools.find((t) => t.name === "consultar_medicamento_unificado");
 const piiResps = await Promise.all([
   piiTool.execute({ cpf: "123.456.789-01" }),
   piiTool.execute({ cid_10: "E11.9" }),
   piiTool.execute({ "e-mail": "paciente@example.com" }),
+  medTool.execute({ consulta: "700 1234 5678 9012", uf: "SP" }),
+  medTool.execute({ consulta: "(11) 98765 4321", uf: "SP" }),
+  medTool.execute({ consulta: "CID_10: E11.9", uf: "SP" }),
 ]);
 
 process.stdout.write(JSON.stringify({
@@ -375,6 +379,7 @@ process.stdout.write(JSON.stringify({
         assert js[key]["status"] == py_c.status
         assert js[key]["teto_cmed_brl"] == py_c.teto_cmed_brl
         assert js[key]["diferenca_brl"] == py_c.diferenca_brl
+        assert js[key]["percentual_acima"] == py_c.percentual_acima
 
     # 3. CNES (CEO tipo 40, CAPS CVV alert, 0.01° quantization)
     py_ceo = buscar_unidades_sus_cnes(
