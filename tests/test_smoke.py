@@ -7,8 +7,8 @@ from saude_br.cli import main
 
 
 def test_version_and_cli_smoke() -> None:
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
     runner = CliRunner()
     result = runner.invoke(main, ["--version"])
     assert result.exit_code == 0
-    assert "0.2.0" in result.output
+    assert "0.3.0" in result.output

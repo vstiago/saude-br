@@ -3,6 +3,17 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] — 2026-12-21
+
+### Adicionado
+- **Checklists documentais de LME e exames por PCDT (`#21`, PR #33):** catálogo TOML versionado com 12 protocolos de maior demanda no CEAF e portarias oficiais verificadas até 2026 (estritamente administrativo/burocrático), busca sem acento, abertura e renovação, texto imprimível determinístico, tool `consultar_checklist_lme_pcdt` (MCP/WebMCP), comando CLI `saude-br pcdt`, vínculo opcional `pcdt_slug` em `avaliar_acesso_rename_e_falta_sus` e seção offline no PWA (`/falta-sus/`).
+- **Índice offline do Rol de Procedimentos ANS — TUSS/DUT (`#20`, PR #34):** pipeline ETL CSV/XLSX (`etl/ans/`, integração opcional em `etl/build_all.py`), suporte a TUSS Tabela 22, empacotamento compacto `ans/rol-ans.json.gz` + manifesto SHA-256 + tabela SQLite `rol_ans` (com `versao_rol` em `meta`), loader `loadRolAns` com regex estrita de filename e `CacheStorage`, tool `consultar_rol_ans_tuss` (MCP/WebMCP), comando CLI `saude-br rol-ans`, integração com `avaliar_prazos_e_cobertura_ans` (DUT e encaminhamento extra-rol ADI 7.265 / Lei nº 14.454/2022) e seção offline no PWA (`/plano-saude/`).
+
+### Corrigido / Melhorado
+- **Total de 13 ferramentas `readOnlyHint=True`** unificadas em MCP, WebMCP, CLI, `llms.txt` e `llms-full.txt`.
+- **Impressão limpa (`@media print`):** painéis ocultos permanecem ocultos ao usar o botão **Imprimir checklist**.
+- **Paridade Python ↔ JS reforçada:** ASCII-fold consistente com o ETL (`_fold_ans` / `foldAnsText`), `direitos` e `ressalvas` espelhados na verificação do Rol ANS e validações de borda ampliadas.
+
 ## [0.2.0] — 2026-12-21
 
 ### Adicionado

@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão alvo: `0.2.0`
+- Versão alvo: `0.3.0`
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
 - NÃO substitui atendimento médico, farmacêutico ou jurídico.
