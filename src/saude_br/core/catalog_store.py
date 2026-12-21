@@ -20,7 +20,7 @@ MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_SUBMANIFEST_NAMES = ("meds-manifest.json", "cnes-manifest.json")
+_SUBMANIFEST_NAMES = ("meds-manifest.json", "cnes-manifest.json", "pfpb-manifest.json")
 
 
 def get_data_dir() -> Path:
@@ -172,9 +172,20 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
     try:
         for key, val in conn.execute("SELECT key, value FROM meta").fetchall():
             meta[str(key)] = str(val)
-        for tbl in ("anvisa_medicamentos", "cmed_precos", "rename_itens", "cnes_estabelecimentos"):
+        for tbl in (
+            "anvisa_medicamentos",
+            "cmed_precos",
+            "rename_itens",
+            "cnes_estabelecimentos",
+        ):
             row = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()
             counts[tbl] = int(row[0]) if row else 0
+        pfpb_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pfpb_farmacias'"
+        ).fetchone()
+        if pfpb_tbl:
+            row = conn.execute("SELECT COUNT(*) FROM pfpb_farmacias").fetchone()
+            counts["pfpb_farmacias"] = int(row[0]) if row else 0
     finally:
         conn.close()
 
@@ -190,7 +201,7 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
 
 
 def read_local_submanifest(filename: str) -> dict[str, Any] | None:
-    """Lê manifesto auxiliar (`meds-manifest.json` ou `cnes-manifest.json`) com confinamento."""
+    """Lê manifesto auxiliar (`meds-`, `cnes-` ou `pfpb-manifest.json`) com confinamento."""
     candidate = _safe_child_path(get_data_dir(), filename)
     if candidate.exists():
         return dict(json.loads(candidate.read_text(encoding="utf-8")))

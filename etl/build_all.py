@@ -22,6 +22,7 @@ from etl.common import SCHEMA_VERSION, download_file, init_saude_sqlite_schema, 
 from etl.meds.anvisa import ANVISA_DEFAULT_URL
 from etl.meds.build import build_meds_artifacts
 from etl.meds.cmed import CMED_DEFAULT_URL
+from etl.pfpb.build import build_pfpb_artifacts
 
 
 def build_all_snapshots(
@@ -32,16 +33,18 @@ def build_all_snapshots(
     cmed_file: Path | None = None,
     cnes_input: Path | None = None,
     rename_file: Path | None = None,
+    pfpb_file: Path | None = None,
     anvisa_url: str = ANVISA_DEFAULT_URL,
     cmed_url: str = CMED_DEFAULT_URL,
     cnes_url: str = CNES_DEFAULT_URL,
     cnes_fallback_url: str = CNES_UBS_FALLBACK_URL,
+    pfpb_url: str | None = None,
     include_inactive: bool = False,
     min_anvisa_rows: int = 0,
     min_cmed_rows: int = 0,
     min_cnes_rows: int = 0,
 ) -> dict[str, Any]:
-    """Compila SQLite (`saude.sqlite.gz`), shards `meds/` e `cnes/` e `manifest.json`."""
+    """Compila SQLite (`saude.sqlite.gz`), shards `meds/`, `cnes/` e opcionalmente `pfpb/`."""
     output_dir.mkdir(parents=True, exist_ok=True)
     built_at_utc = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -87,6 +90,22 @@ def build_all_snapshots(
                 cnes_sha256 = download_file(cnes_fallback_url, resolved_cnes)
                 cnes_origin = cnes_fallback_url
 
+        resolved_pfpb: Path | None = None
+        pfpb_sha256: str | None = None
+        pfpb_origin: str | None = None
+        clean_pfpb_url = (pfpb_url or "").strip()
+        if pfpb_file is not None:
+            resolved_pfpb = pfpb_file
+            pfpb_sha256 = sha256_file(resolved_pfpb)
+            pfpb_origin = str(pfpb_file)
+        elif clean_pfpb_url:
+            pfpb_ext = (
+                ".xlsx" if urlparse(clean_pfpb_url).path.lower().endswith(".xlsx") else ".csv"
+            )
+            resolved_pfpb = tmp_dir / f"pfpb_credenciadas{pfpb_ext}"
+            pfpb_sha256 = download_file(clean_pfpb_url, resolved_pfpb)
+            pfpb_origin = clean_pfpb_url
+
         tmp_db = tmp_dir / "saude.sqlite.tmp"
         conn = sqlite3.connect(str(tmp_db))
         try:
@@ -107,6 +126,16 @@ def build_all_snapshots(
                 snapshot_tag=snapshot_tag,
                 sqlite_conn=conn,
             )
+            pfpb_manifest: dict[str, Any] | None = None
+            pfpb_count = 0
+            if resolved_pfpb is not None:
+                pfpb_manifest = build_pfpb_artifacts(
+                    pfpb_input=resolved_pfpb,
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    sqlite_conn=conn,
+                )
+                pfpb_count = int(pfpb_manifest["total_farmacias"])
 
             anvisa_count = int(meds_manifest["counts"]["anvisa_medicamentos"])
             cmed_count = int(meds_manifest["counts"]["cmed_precos"])
@@ -139,7 +168,15 @@ def build_all_snapshots(
                 ("total_medicamentos_anvisa", str(anvisa_count)),
                 ("total_precos_cmed", str(cmed_count)),
                 ("total_unidades_cnes", str(cnes_count)),
+                ("total_farmacias_pfpb", str(pfpb_count)),
             ]
+            if pfpb_origin is not None and pfpb_sha256 is not None:
+                meta_rows.extend(
+                    [
+                        ("pfpb_url", pfpb_origin),
+                        ("pfpb_source_sha256", pfpb_sha256),
+                    ]
+                )
             with conn:
                 conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", meta_rows)
 
@@ -172,6 +209,32 @@ def build_all_snapshots(
         archive_sha256 = sha256_file(archive_path)
         archive_bytes = archive_path.stat().st_size
 
+        manifests_map: dict[str, str] = {
+            "meds": "meds/meds-manifest.json",
+            "cnes": "cnes/cnes-manifest.json",
+        }
+        sources_map: dict[str, str] = {
+            "anvisa": anvisa_origin,
+            "cmed": cmed_origin,
+            "cnes": cnes_origin,
+            "anvisa_sha256": anvisa_sha256,
+            "cmed_sha256": cmed_sha256,
+            "cnes_sha256": cnes_sha256,
+        }
+        counts_map: dict[str, int] = {
+            "anvisa_medicamentos": anvisa_count,
+            "cmed_precos": cmed_count,
+            "rename_itens": int(meds_manifest["counts"]["rename_itens"]),
+            "principios_ativos": int(meds_manifest["counts"]["principios_ativos"]),
+            "cnes_estabelecimentos": cnes_count,
+        }
+        if pfpb_manifest is not None:
+            manifests_map["pfpb"] = "pfpb/pfpb-manifest.json"
+            counts_map["pfpb_farmacias"] = pfpb_count
+            if pfpb_origin is not None and pfpb_sha256 is not None:
+                sources_map["pfpb"] = pfpb_origin
+                sources_map["pfpb_sha256"] = pfpb_sha256
+
         manifest: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "dataset": "saude",
@@ -183,26 +246,12 @@ def build_all_snapshots(
             "archive_bytes": archive_bytes,
             "sqlite_sha256": sqlite_sha256,
             "archive_sha256": archive_sha256,
-            "counts": {
-                "anvisa_medicamentos": anvisa_count,
-                "cmed_precos": cmed_count,
-                "rename_itens": int(meds_manifest["counts"]["rename_itens"]),
-                "principios_ativos": int(meds_manifest["counts"]["principios_ativos"]),
-                "cnes_estabelecimentos": cnes_count,
-            },
-            "sources": {
-                "anvisa": anvisa_origin,
-                "cmed": cmed_origin,
-                "cnes": cnes_origin,
-                "anvisa_sha256": anvisa_sha256,
-                "cmed_sha256": cmed_sha256,
-                "cnes_sha256": cnes_sha256,
-            },
-            "manifests": {
-                "meds": "meds/meds-manifest.json",
-                "cnes": "cnes/cnes-manifest.json",
-            },
+            "counts": counts_map,
+            "sources": sources_map,
+            "manifests": manifests_map,
         }
+        if pfpb_manifest is not None:
+            manifest["pfpb"] = pfpb_manifest
         manifest_path = output_dir / "manifest.json"
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -215,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI `python -m etl.build_all`."""
     parser = argparse.ArgumentParser(
         prog="python -m etl.build_all",
-        description="Compila snapshots oficiais ANVISA + CMED + RENAME + CNES (SQLite + shards).",
+        description="Compila snapshots oficiais ANVISA + CMED + RENAME + CNES (+ PFPB opcional).",
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
@@ -226,10 +275,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cmed-file", type=Path, default=None)
     parser.add_argument("--cnes-input", type=Path, default=None)
     parser.add_argument("--rename-file", type=Path, default=None)
+    parser.add_argument("--pfpb-file", type=Path, default=None)
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
     parser.add_argument("--cnes-url", default=CNES_DEFAULT_URL)
+    parser.add_argument("--pfpb-url", default="")
     parser.add_argument("--include-inactive", action="store_true")
     parser.add_argument("--min-anvisa-rows", type=int, default=0)
     parser.add_argument("--min-cmed-rows", type=int, default=0)
@@ -244,9 +295,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         cmed_file=args.cmed_file,
         cnes_input=args.cnes_input,
         rename_file=args.rename_file,
+        pfpb_file=args.pfpb_file,
         anvisa_url=args.anvisa_url,
         cmed_url=effective_cmed_url,
         cnes_url=args.cnes_url,
+        pfpb_url=args.pfpb_url.strip() or None,
         include_inactive=args.include_inactive,
         min_anvisa_rows=args.min_anvisa_rows,
         min_cmed_rows=args.min_cmed_rows,

@@ -6,6 +6,9 @@
 import {
   addDaysIso,
   assertZeroPii,
+  computeSha256Hex,
+  decompressGzipJson,
+  foldText,
   formatBrlFromCents,
   mulCentsByDecimalToCents,
   resolveParams,
@@ -391,6 +394,170 @@ export function avaliarAcessoRenameEFaltaSus(
     pendencias,
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+const PFPB_SHARD_CACHE_DEFAULT = "saude-br-pfpb-shards-v1";
+const _pfpbMemCache = new Map();
+
+export const AVISO_ESTOQUE_RECEITA_PFPB =
+  "Confirme disponibilidade de estoque diretamente na farmácia antes de ir. " +
+  "Leve documento oficial com foto e CPF, além de receita médica válida " +
+  "(ou autorização do Meu SUS Digital para Dignidade Menstrual).";
+
+const PFPB_CITATIONS = [
+  {
+    norma: "Programa Farmácia Popular do Brasil (PFPB) — Ministério da Saúde",
+    dispositivo: "Publicações oficiais de farmácias credenciadas",
+    url_oficial: "https://www.gov.br/saude/pt-br/composicao/sectics/farmacia-popular/publicacoes",
+    resumo:
+      "Relação mensal de farmácias e drogarias privadas credenciadas no Aqui Tem Farmácia Popular (excluindo descredenciadas).",
+  },
+];
+
+const PFPB_VALID_UFS = new Set([
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
+  "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+  "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+]);
+const PFPB_SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const PFPB_SHA256_RE = /^[0-9a-f]{64}$/;
+
+export async function loadPfpbShard(uf, manifest, options = {}) {
+  const ufCode = String(uf || "").trim().toUpperCase();
+  const entry = manifest?.ufs?.[ufCode];
+  if (!entry) {
+    throw new Error(`UF '${ufCode}' não encontrada no manifesto PFPB.`);
+  }
+  const fname = String(entry.filename || "");
+  if (!fname || fname.includes("..") || !PFPB_SAFE_FILENAME_RE.test(fname)) {
+    throw new Error(`Nome de shard PFPB inválido no manifesto: '${entry.filename}'.`);
+  }
+  const expectedSha = String(entry.sha256 || "").trim().toLowerCase();
+  if (!PFPB_SHA256_RE.test(expectedSha)) {
+    throw new Error(`Hash SHA-256 inválido para shard PFPB '${fname}'.`);
+  }
+  const memKey = `${ufCode}:${expectedSha}`;
+  if (_pfpbMemCache.has(memKey)) return _pfpbMemCache.get(memKey);
+
+  const cacheName = options.cacheName || PFPB_SHARD_CACHE_DEFAULT;
+  const cacheKeyUrl = `./data/pfpb/${fname}?sha=${expectedSha}`;
+  let cacheHandle = null;
+  if (typeof caches !== "undefined") {
+    try {
+      cacheHandle = await caches.open(cacheName);
+      const hit = await cacheHandle.match(cacheKeyUrl);
+      if (hit) {
+        const bytes = new Uint8Array(await hit.arrayBuffer());
+        if ((await computeSha256Hex(bytes)) === expectedSha) {
+          const parsed = await decompressGzipJson(bytes);
+          _pfpbMemCache.set(memKey, parsed);
+          return parsed;
+        }
+        await cacheHandle.delete(cacheKeyUrl);
+      }
+    } catch {
+      cacheHandle = null;
+    }
+  }
+
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/pfpb";
+  const resp = await fetch(`${base}/${fname}`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao baixar shard PFPB ${fname}: HTTP ${resp.status}`);
+  }
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const actualSha = await computeSha256Hex(bytes);
+  if (actualSha !== expectedSha) {
+    throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
+  }
+  if (cacheHandle) {
+    try {
+      await cacheHandle.put(cacheKeyUrl, new Response(bytes));
+    } catch {
+      // ignora quota
+    }
+  }
+  const parsed = await decompressGzipJson(bytes);
+  _pfpbMemCache.set(memKey, parsed);
+  return parsed;
+}
+
+export function buscarFarmaciasCredenciadasPfpb(rawInput = {}, shardData = null, paramsBundle = {}) {
+  assertZeroPii(rawInput);
+  const uf = String(rawInput.uf ?? "").trim().toUpperCase();
+  if (!PFPB_VALID_UFS.has(uf)) {
+    throw new Error(`UF inválida: '${rawInput.uf ?? ""}'.`);
+  }
+  if (rawInput.municipio !== undefined && rawInput.municipio !== null) {
+    if (String(rawInput.municipio).length > 120) {
+      throw new Error("municipio excede o limite de 120 caracteres.");
+    }
+  }
+  if (rawInput.busca_nome !== undefined && rawInput.busca_nome !== null) {
+    if (String(rawInput.busca_nome).length > 120) {
+      throw new Error("busca_nome excede o limite de 120 caracteres.");
+    }
+  }
+  const limiteRaw = rawInput.limite ?? 20;
+  const limite = typeof limiteRaw === "string" && limiteRaw.trim() === "" ? NaN : Number(limiteRaw);
+  if (!Number.isInteger(limite) || limite < 1 || limite > 50) {
+    throw new Error(`limite inválido: '${rawInput.limite}'.`);
+  }
+
+  const munFilter = rawInput.municipio ? foldText(rawInput.municipio) : "";
+  const nomeFilter = rawInput.busca_nome ? foldText(rawInput.busca_nome) : "";
+
+  if (!shardData) {
+    return {
+      uf,
+      total_encontradas: 0,
+      farmacias: [],
+      fonte_dados: "catalogo_nao_baixado",
+      aviso_estoque_e_receita: AVISO_ESTOQUE_RECEITA_PFPB,
+      citacoes: PFPB_CITATIONS,
+      canais_emergencia: paramsBundle.canais_emergencia || [],
+      aviso_legal: paramsBundle.aviso_legal || "",
+    };
+  }
+
+  const shardUf = String(shardData.uf || uf).trim().toUpperCase();
+  const municipios = shardData.municipios || [];
+  const bairros = shardData.bairros || [];
+  const matches = [];
+  for (const r of shardData.rows || []) {
+    const munName = municipios[Number(r[2])] || "";
+    if (munFilter && !foldText(munName).includes(munFilter)) continue;
+    const nomeFantasia = String(r[1]);
+    if (nomeFilter && !foldText(nomeFantasia).includes(nomeFilter)) continue;
+    matches.push({
+      cnpj: String(r[0]),
+      nome_fantasia: nomeFantasia,
+      uf: shardUf,
+      municipio: munName,
+      bairro: bairros[Number(r[3])] || "",
+      endereco: String(r[4]),
+      cep: String(r[5]),
+      telefone: String(r[6]),
+    });
+  }
+  const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  matches.sort((a, b) => {
+    const ma = foldText(a.municipio);
+    const mb = foldText(b.municipio);
+    if (ma !== mb) return cmpStr(ma, mb);
+    return cmpStr(foldText(a.nome_fantasia), foldText(b.nome_fantasia));
+  });
+
+  return {
+    uf,
+    total_encontradas: matches.length,
+    farmacias: matches.slice(0, limite),
+    fonte_dados: "shard_local",
+    aviso_estoque_e_receita: AVISO_ESTOQUE_RECEITA_PFPB,
+    citacoes: PFPB_CITATIONS,
     canais_emergencia: paramsBundle.canais_emergencia || [],
     aviso_legal: paramsBundle.aviso_legal || "",
   };

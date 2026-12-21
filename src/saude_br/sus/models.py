@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -151,9 +151,88 @@ class AcessoRenameFaltaSusResult(BaseModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+_VALID_UFS: frozenset[str] = frozenset(
+    {
+        "AC",
+        "AL",
+        "AM",
+        "AP",
+        "BA",
+        "CE",
+        "DF",
+        "ES",
+        "GO",
+        "MA",
+        "MG",
+        "MS",
+        "MT",
+        "PA",
+        "PB",
+        "PE",
+        "PI",
+        "PR",
+        "RJ",
+        "RN",
+        "RO",
+        "RR",
+        "RS",
+        "SC",
+        "SE",
+        "SP",
+        "TO",
+    }
+)
+
+
+class BuscarFarmaciasPfpbInput(StrictZeroPIIModel):
+    uf: str = Field(..., min_length=2, max_length=2)
+    municipio: str | None = Field(default=None, max_length=120)
+    busca_nome: str | None = Field(default=None, max_length=120)
+    limite: int = Field(default=20, ge=1, le=50)
+
+    @field_validator("uf")
+    @classmethod
+    def _normalize_uf(cls, value: str) -> str:
+        uf_norm = value.strip().upper()
+        if uf_norm not in _VALID_UFS:
+            raise ValueError(f"UF inválida: {value!r}.")
+        return uf_norm
+
+
+class FarmaciaCredenciadaItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cnpj: str
+    nome_fantasia: str
+    uf: str
+    municipio: str
+    bairro: str
+    endereco: str
+    cep: str
+    telefone: str
+
+
+class BuscarFarmaciasPfpbResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uf: str
+    total_encontradas: int
+    farmacias: list[FarmaciaCredenciadaItem] = Field(default_factory=list)
+    fonte_dados: str
+    aviso_estoque_e_receita: str
+    citacoes: list[LegalCitation] = Field(default_factory=list)
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
+    "BuscarFarmaciasPfpbInput",
+    "BuscarFarmaciasPfpbResult",
+    "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
     "PfpbIndicacao",

@@ -1,6 +1,6 @@
 importScripts("./vendor/ecobr/sw-runtime.js");
 
-const CACHE_NAME = "saude-br-v0.2.0-eco1";
+const CACHE_NAME = "saude-br-v0.2.0-eco2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -39,7 +39,7 @@ self.EcoBrSw.registerServiceWorker(self, {
   cachePrefix: "saude-br-",
   cacheName: CACHE_NAME,
   precacheUrls: PRECACHE_URLS,
-  bypassPathPrefixes: ["/data/cnes/", "/data/meds/"],
+  bypassPathPrefixes: ["/data/cnes/", "/data/meds/", "/data/pfpb/"],
   offlineRedirectSingleSlug: true,
   networkFirstMatcher: (url) => {
     const p = url.pathname;

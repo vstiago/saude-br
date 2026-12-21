@@ -39,9 +39,11 @@ from saude_br.medicamentos.engine import (
 from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    BuscarFarmaciasPfpbInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    buscar_farmacias_credenciadas_pfpb,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -139,6 +141,24 @@ _CNES_SHARD_PI: dict[str, Any] = {
 }
 
 
+_PFPB_SHARD_PI: dict[str, Any] = {
+    "uf": "PI",
+    "municipios": ["TERESINA"],
+    "bairros": ["CENTRO"],
+    "rows": [
+        [
+            "11222333000144",
+            "DROGARIA POPULAR CENTRO",
+            0,
+            0,
+            "RUA A, 100",
+            "64000000",
+            "8632221111",
+        ]
+    ],
+}
+
+
 def _run_node(script: str, payload: dict[str, Any]) -> Any:
     if shutil.which("node") is None:
         pytest.skip("Node.js não disponível no ambiente.")
@@ -158,7 +178,11 @@ def test_python_js_parity_all_engines() -> None:
 import fs from "node:fs";
 import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./web/js/medicamentos.js";
 import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
-import { avaliarFarmaciaPopular, avaliarAcessoRenameEFaltaSus } from "./web/js/sus.js";
+import {
+  avaliarFarmaciaPopular,
+  avaliarAcessoRenameEFaltaSus,
+  buscarFarmaciasCredenciadasPfpb,
+} from "./web/js/sus.js";
 import {
   auditarReajustePlanoSaude,
   avaliarPrazosECoberturaAns,
@@ -309,6 +333,11 @@ const grupos = ["crianca", "adolescente", "adulto", "idoso", "gestante", "povos_
 const vacs = Object.fromEntries(
   grupos.map((g) => [g, consultarCalendarioVacinalPni({ grupo: g, gerar_ics: true }, params)]),
 );
+const pfpbFarm = buscarFarmaciasCredenciadasPfpb(
+  { uf: "PI", municipio: "teresina" },
+  input.pfpbShard,
+  params,
+);
 
 const pacOnc30 = avaliarDireitosPaciente(
   {
@@ -399,6 +428,7 @@ const tools = buildWebMcpTools({
   medsIndex: [],
   medsShards: {},
   cnesShards: {},
+  pfpbShards: {},
 });
 const piiTool = tools.find((t) => t.name === "avaliar_farmacia_popular");
 const medTool = tools.find((t) => t.name === "consultar_medicamento_unificado");
@@ -420,7 +450,7 @@ const pfpbWebMcpOk = await piiTool.execute({
 const registeredNames = [];
 const mockMc = { registerTool(desc) { registeredNames.push(desc.name); } };
 const registeredCount = await registerSaudeBrWebMcp(
-  { paramsBundle: params, medsIndex: [], medsShards: {}, cnesShards: {} },
+  { paramsBundle: params, medsIndex: [], medsShards: {}, cnesShards: {}, pfpbShards: {} },
   mockMc,
 );
 
@@ -444,6 +474,7 @@ process.stdout.write(JSON.stringify({
   pfpbExp,
   pfpbDm,
   pfpbFralda,
+  pfpbFarm,
   pfpbWebMcpOk,
   susCeaf,
   susCeaf2,
@@ -472,7 +503,12 @@ process.stdout.write(JSON.stringify({
 """
     js = _run_node(
         script,
-        {"medIndex": _MED_INDEX, "medShards": _MED_SHARDS, "cnesShard": _CNES_SHARD_PI},
+        {
+            "medIndex": _MED_INDEX,
+            "medShards": _MED_SHARDS,
+            "cnesShard": _CNES_SHARD_PI,
+            "pfpbShard": _PFPB_SHARD_PI,
+        },
     )
 
     # 1. Medicamentos unificado
@@ -753,9 +789,19 @@ process.stdout.write(JSON.stringify({
     assert js["pacIdosoRestrito"]["excecoes_legais"] == py_pac_idoso.excecoes_legais
     assert js["pacBadAllThrew"] is True
 
-    # 11. WebMCP registra exatamente as 10 tools canônicas e rejeita PII variada
+    # 11. Farmácias credenciadas PFPB (shard por UF)
+    py_pfpb_farm = buscar_farmacias_credenciadas_pfpb(
+        BuscarFarmaciasPfpbInput(uf="PI", municipio="teresina"),
+        shard_data=_PFPB_SHARD_PI,
+    )
+    assert js["pfpbFarm"]["total_encontradas"] == py_pfpb_farm.total_encontradas
+    assert js["pfpbFarm"]["fonte_dados"] == py_pfpb_farm.fonte_dados
+    assert js["pfpbFarm"]["aviso_estoque_e_receita"] == py_pfpb_farm.aviso_estoque_e_receita
+    assert js["pfpbFarm"]["farmacias"][0]["cnpj"] == py_pfpb_farm.farmacias[0].cnpj
+
+    # 12. WebMCP registra exatamente as 11 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 10
+    assert js["registeredCount"] == 11
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])

@@ -17,7 +17,12 @@ import {
   searchMedsIndex,
 } from "./medicamentos.js";
 import { avaliarDireitosPaciente } from "./paciente.js";
-import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
+import {
+  avaliarAcessoRenameEFaltaSus,
+  avaliarFarmaciaPopular,
+  buscarFarmaciasCredenciadasPfpb,
+  loadPfpbShard,
+} from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 import { registerSaudeBrWebMcp } from "./webmcp.js";
 
@@ -46,8 +51,11 @@ const runtime = {
   medsShards: {},
   cnesManifest: null,
   cnesShards: {},
+  pfpbManifest: null,
+  pfpbShards: {},
   cnesBaseUrl: rootAssetUrl("data/cnes"),
   medsBaseUrl: rootAssetUrl("data/meds"),
+  pfpbBaseUrl: rootAssetUrl("data/pfpb"),
   lastVacinasResult: null,
 };
 
@@ -101,7 +109,7 @@ function parseBrDecimal(raw) {
 }
 
 function populateUfSelects() {
-  for (const id of ["med-uf", "cmed-uf", "cnes-uf"]) {
+  for (const id of ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     sel.innerHTML = "";
@@ -173,6 +181,18 @@ async function loadInitialData() {
   } else if (cnesStatus) {
     cnesStatus.textContent =
       "Partições CNES por UF serão baixadas automaticamente quando o snapshot mensal estiver publicado.";
+  }
+
+  const pfpbManifest = await fetchJsonOptional(rootAssetUrl("data/pfpb/pfpb-manifest.json"));
+  const pfpbStatus = document.getElementById("pfpb-catalog-status");
+  if (pfpbManifest) {
+    runtime.pfpbManifest = pfpbManifest;
+    if (pfpbStatus) {
+      pfpbStatus.textContent = `Base PFPB local pronta (snapshot ${pfpbManifest.snapshot_tag || "atual"} — ${pfpbManifest.total_farmacias ?? 0} farmácias).`;
+    }
+  } else if (pfpbStatus) {
+    pfpbStatus.textContent =
+      "Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.";
   }
 
   await registerSaudeBrWebMcp(runtime);
@@ -409,6 +429,75 @@ function wireSus() {
       appendList(outPfpb, "Itens gratuitos desta indicação", res.itens_relacionados || []);
     } catch (err) {
       renderError(outPfpb, err);
+    }
+  });
+
+  const formPfpbFarm = document.getElementById("form-pfpb-farmacias");
+  const outPfpbFarm = document.getElementById("result-pfpb-farmacias");
+  formPfpbFarm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!outPfpbFarm) return;
+    try {
+      const uf = document.getElementById("pfpb-uf")?.value || "SP";
+      const municipio = document.getElementById("pfpb-municipio")?.value || "";
+      const buscaNome = document.getElementById("pfpb-busca")?.value || "";
+      if (runtime.pfpbManifest?.ufs?.[uf] && !runtime.pfpbShards[uf]) {
+        runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
+          baseUrl: runtime.pfpbBaseUrl,
+        });
+      }
+      const res = buscarFarmaciasCredenciadasPfpb(
+        {
+          uf,
+          municipio: municipio || undefined,
+          busca_nome: buscaNome || undefined,
+          limite: 25,
+        },
+        runtime.pfpbShards[uf] || null,
+        runtime.paramsBundle,
+      );
+      clearAndShow(outPfpbFarm, res.total_encontradas > 0 ? "ok" : "warn");
+      outPfpbFarm.appendChild(
+        el(
+          "p",
+          { class: "result-title" },
+          res.total_encontradas > 0
+            ? `${res.total_encontradas} farmácia(s) credenciada(s) encontrada(s) em ${res.uf}`
+            : res.fonte_dados === "catalogo_nao_baixado"
+              ? `Partição PFPB de ${res.uf} ainda não disponível neste ambiente.`
+              : `Nenhuma farmácia credenciada encontrada para os filtros em ${res.uf}.`,
+        ),
+      );
+      if (res.aviso_estoque_e_receita) {
+        outPfpbFarm.appendChild(el("p", { class: "status-note" }, res.aviso_estoque_e_receita));
+      }
+      if (res.farmacias?.length) {
+        const wrap = el("div", { class: "table-wrap" });
+        const table = el("table", { class: "data-table" });
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["Farmácia", "Município", "Bairro", "Endereço", "Telefone"]) {
+          hr.appendChild(el("th", { scope: "col" }, h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const f of res.farmacias) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, f.nome_fantasia || "-"));
+          tr.appendChild(el("td", {}, f.municipio || "-"));
+          tr.appendChild(el("td", {}, f.bairro || "-"));
+          tr.appendChild(el("td", {}, f.endereco || "-"));
+          tr.appendChild(el("td", {}, f.telefone || "-"));
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        outPfpbFarm.appendChild(wrap);
+      }
+      appendCitations(outPfpbFarm, res.citacoes);
+    } catch (err) {
+      renderError(outPfpbFarm, err);
     }
   });
 
