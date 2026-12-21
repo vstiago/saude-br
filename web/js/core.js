@@ -58,13 +58,13 @@ export const FORBIDDEN_PII_KEYS = new Set([
 
 const PII_PATTERNS = [
   ["CPF formatado", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/],
-  ["CNS (15 dígitos)", /\b\d{15}\b/],
+  ["CNS (15 dígitos)", /\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b/],
   ["CPF numérico (11 dígitos)", /\b\d{11}\b/],
   ["NIS/PIS formatado", /\b\d{3}\.\d{5}\.\d{2}-\d\b/],
   ["RG formatado", /\b\d{1,2}\.\d{3}\.\d{3}-[\dxX]\b/],
   ["e-mail", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/],
-  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}-\d{4}\b/],
-  ["código CID", /\bCID[-\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b/i],
+  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/],
+  ["código CID", /\bCID[-_\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b/i],
 ];
 
 export function foldText(value) {
@@ -93,6 +93,21 @@ export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   if (Array.isArray(payload)) {
     for (let i = 0; i < payload.length; i += 1) {
       assertZeroPii(payload[i], `${path}[${i}]`, seen);
+    }
+    return;
+  }
+  if (payload instanceof Set) {
+    let idx = 0;
+    for (const item of payload) {
+      assertZeroPii(item, `${path}[${idx}]`, seen);
+      idx += 1;
+    }
+    return;
+  }
+  if (payload instanceof Map) {
+    for (const [k, v] of payload.entries()) {
+      assertZeroPii(k, `${path}.<key>`, seen);
+      assertZeroPii(v, `${path}.${String(k)}`, seen);
     }
     return;
   }

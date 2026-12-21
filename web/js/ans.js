@@ -44,7 +44,7 @@ export function auditarReajustePlanoSaude(
 
   if (tipoPlano === "individual_familiar") {
     const tetos = ans.historico_tetos || {};
-    if (!(periodo in tetos)) {
+    if (!Object.hasOwn(tetos, periodo)) {
       const validos = Object.keys(tetos).sort().join(", ");
       throw new Error(
         `Período de referência ANS desconhecido: '${periodo}'. Períodos disponíveis: ${validos}.`,

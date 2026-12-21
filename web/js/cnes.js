@@ -38,7 +38,8 @@ export async function loadCnesUf(uf, manifest, options = {}) {
   if (!entry) {
     throw new Error(`UF '${ufCode}' não encontrada no manifesto CNES.`);
   }
-  if (!/^[a-zA-Z0-9._-]+$/.test(String(entry.filename || ""))) {
+  const fname = String(entry.filename || "");
+  if (!fname || fname.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(fname)) {
     throw new Error(`Nome de shard CNES inválido no manifesto: '${entry.filename}'.`);
   }
   const memKey = `${ufCode}:${entry.sha256}`;
