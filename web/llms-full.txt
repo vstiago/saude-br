@@ -1,0 +1,46 @@
+# saude-br — Referência Completa para Agentes e Assistentes
+
+## Identidade e Princípios
+- Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
+- Versão alvo: `0.1.0`
+- Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
+- Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
+- NÃO substitui atendimento médico, farmacêutico ou jurídico.
+
+## Canais Oficiais de Emergência e Ouvidoria
+- **SAMU:** 192 (emergência médica 24h)
+- **Corpo de Bombeiros:** 193
+- **CVV (apoio emocional e prevenção ao suicídio):** 188 (24h, gratuito e sigiloso)
+- **Disque Saúde / OuvSUS:** 136
+- **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
+
+## Ferramentas MCP / WebMCP (9 tools `readOnlyHint=True`)
+1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
+2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
+3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
+4. `avaliar_farmacia_popular`: verifica elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita e procuração.
+5. `avaliar_acesso_rename_e_falta_sus`: roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF Súmulas Vinculantes 60/61 (Temas 1.234, 6 e 500).
+6. `auditar_reajuste_plano_saude`: compara reajuste anual individual/familiar com teto ANS (5,11% 2026/2027), RN 563 e vedação após 60 anos.
+7. `avaliar_prazos_e_cobertura_ans`: verifica prazos máximos RN 566, prazos de resposta RN 623 e 5 critérios extra-rol da ADI 7.265.
+8. `avaliar_carencias_e_portabilidade_ans`: valida tetos de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 e RN 585).
+9. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
+
+## Resources MCP (5)
+- `saude-br://parametros/{competencia}`
+- `saude-br://icms-medicamentos/ufs`
+- `saude-br://catalogo-medicamentos/manifesto`
+- `saude-br://catalogo-cnes/manifesto`
+- `saude-br://canais-emergencia`
+
+## Prompts MCP (4)
+- `checar_medicamento_e_acesso_sus`
+- `encontrar_atendimento_sus_local`
+- `auditar_plano_de_saude_ans`
+- `conferir_vacinas_pni_familia`
+
+## Fontes Públicas Oficiais
+- ANVISA Dados Abertos (`DADOS_ABERTOS_MEDICAMENTOS.csv`)
+- CMED/ANVISA (`TA_PRECO_MEDICAMENTO.csv`)
+- DataSUS/CNES (`cnes_estabelecimentos_csv.zip`)
+- Ministério da Saúde — RENAME, Farmácia Popular (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026) e PNI 2026
+- ANS — Teto anual individual/familiar, RN 438, RN 563, RN 566, RN 585, RN 623

@@ -1,0 +1,81 @@
+name: Deploy PWA to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/**"
+      - "src/saude_br/data/**"
+      - "scripts/export_web_params.py"
+      - "scripts/build_web_pages.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Verify web/data/params.json parity
+        run: uv run python scripts/export_web_params.py --check
+
+      - name: Download latest data-saude-* shards if available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/meds_shards /tmp/cnes_shards
+          TAG=$(gh release list --limit 20 --json tagName --jq '[.[].tagName | select(startswith("data-saude-"))] | sort | last // empty')
+          if [ -n "$TAG" ]; then
+            echo "Baixando snapshot $TAG..."
+            gh release download "$TAG" -p 'meds-*.json.gz' -p 'meds-manifest.json' -D /tmp/meds_shards || true
+            gh release download "$TAG" -p 'cnes-*.json.gz' -p 'cnes-manifest.json' -D /tmp/cnes_shards || true
+          else
+            echo "Nenhuma release data-saude-* publicada ainda; publicando PWA com parâmetros normativos locais."
+          fi
+
+      - name: Build static site and run ecobr-kit audit
+        run: |
+          uv run ecobr-kit sync-web --dest web/vendor/ecobr --profile core --check
+          uv run python scripts/build_web_pages.py --check-sitemap
+          uv run python scripts/build_web_pages.py --output-dir _site --meds-dir /tmp/meds_shards --cnes-dir /tmp/cnes_shards --check-audit
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static web bundle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

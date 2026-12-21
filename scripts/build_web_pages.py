@@ -1,0 +1,353 @@
+"""Constrói páginas estáticas SEO por módulo, cards OG carmim, sitemap e auditoria Zero-CDN."""
+
+from __future__ import annotations
+
+import argparse
+import html as html_lib
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from ecobr_kit.audit import WebAuditConfig, audit_web_dir
+from ecobr_kit.og_cards import (
+    OG_HEIGHT,
+    OG_WIDTH,
+    OgCardSpec,
+    generate_og_cards,
+    inspect_png_dimensions,
+)
+from ecobr_kit.web_builder import (
+    NotFoundLink,
+    NotFoundPageConfig,
+    SitemapEntry,
+    check_balanced_tags,
+    render_404_html,
+    rewrite_relative_asset_urls,
+    set_element_hidden,
+)
+from ecobr_kit.web_builder import (
+    render_sitemap_xml as kit_render_sitemap_xml,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB_DIR = ROOT / "web"
+BASE_URL: Final[str] = "https://vstiago.github.io/saude-br"
+SITEMAP_LASTMOD: Final[str] = "2026-12-20"
+ACCENT_HEX: Final[str] = "#b4233d"
+ACCENT_SOFT_HEX: Final[str] = "#fdecef"
+ACCENT_INK_HEX: Final[str] = "#6e1022"
+
+
+@dataclass(frozen=True, slots=True)
+class ModulePageSpec:
+    slug: str
+    title: str
+    short_title: str
+    category: str
+    description: str
+    pills: tuple[str, ...]
+
+
+MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
+    ModulePageSpec(
+        slug="medicamentos",
+        title="Medicamentos em 1 busca e Teto CMED — saude-br",
+        short_title="Medicamentos & CMED",
+        category="ANVISA · CMED · RENAME · Farmácia Popular",
+        description=(
+            "Consulte princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, "
+            "componente RENAME e gratuidade na Farmácia Popular — 100% offline."
+        ),
+        pills=("ANVISA", "Teto PMC/PMVG", "RENAME"),
+    ),
+    ModulePageSpec(
+        slug="unidades-sus",
+        title="Unidades SUS (CNES offline: UBS, UPA, CAPS, CEO) — saude-br",
+        short_title="Unidades SUS (CNES)",
+        category="Rede Pública · DataSUS / CNES",
+        description=(
+            "Localize UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40) e Farmácia SUS por UF, "
+            "município ou aproximação 0,01° preservando sua privacidade."
+        ),
+        pills=("UBS & UPA 24h", "CAPS & CEO", "100% local"),
+    ),
+    ModulePageSpec(
+        slug="farmacia-popular",
+        title="Farmácia Popular (41 itens gratuitos) — saude-br",
+        short_title="Farmácia Popular",
+        category="Acesso Gratuito · Portarias MS 2025/2026",
+        description=(
+            "Verifique elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de "
+            "receita (180/365 dias) e retirada por procuração."
+        ),
+        pills=("41 itens gratuitos", "Receita 180/365d", "Dignidade Menstrual"),
+    ),
+    ModulePageSpec(
+        slug="falta-sus",
+        title="RENAME e Falta de Medicamento no SUS — saude-br",
+        short_title="RENAME & Falta SUS",
+        category="CBAF · CESAF · CEAF/LME · STF",
+        description=(
+            "Roteamento entre Atenção Básica, Estratégico e Alto Custo (LME), Lei da Oncologia "
+            "(30/60 dias), OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF."
+        ),
+        pills=("CBAF / CEAF", "Oncologia 30/60d", "OuvSUS 136"),
+    ),
+    ModulePageSpec(
+        slug="plano-saude",
+        title="Auditoria de Planos de Saúde (ANS) — saude-br",
+        short_title="Planos de Saúde ANS",
+        category="Reajuste · RN 563 · RN 566/623 · Portabilidade",
+        description=(
+            "Confira teto anual individual/familiar ANS (5,11% 2026-2027), faixas etárias (RN 563 "
+            "e vedação 60+), prazos máximos (RN 566/623), ADI 7.265 e portabilidade (RN 438/585)."
+        ),
+        pills=("Teto 5,11%", "RN 563 / 566", "RN 438 / 585"),
+    ),
+    ModulePageSpec(
+        slug="vacinas",
+        title="Calendário Nacional de Vacinação PNI/MS 2026 — saude-br",
+        short_title="Vacinas PNI 2026",
+        category="Prevenção · PNI / Ministério da Saúde",
+        description=(
+            "Consulte as vacinas oficiais do PNI 2026 por grupo (criança, adolescente, adulto, "
+            "idoso, gestante e povos indígenas) e exporte lembrete .ics anônimo."
+        ),
+        pills=("PNI 2026", "6 grupos", "Exporta .ics"),
+    ),
+)
+
+ALL_SLUGS: Final[tuple[str, ...]] = tuple(spec.slug for spec in MODULE_SPECS)
+
+
+def render_sitemap_xml() -> str:
+    entries = [
+        SitemapEntry(
+            loc=f"{BASE_URL}/", lastmod=SITEMAP_LASTMOD, changefreq="weekly", priority="1.0"
+        )
+    ]
+    for spec in MODULE_SPECS:
+        entries.append(
+            SitemapEntry(
+                loc=f"{BASE_URL}/{spec.slug}/",
+                lastmod=SITEMAP_LASTMOD,
+                changefreq="monthly",
+                priority="0.9",
+            )
+        )
+    return kit_render_sitemap_xml(entries)
+
+
+def render_robots_txt() -> str:
+    return f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}/sitemap.xml\n"
+
+
+def _build_og_cards(output_root: Path) -> None:
+    root_spec = OgCardSpec(
+        slug="og-image",
+        title="saude-br",
+        subtitle="SUS, medicamentos regulados (ANVISA/CMED), planos ANS e vacinas PNI 2026.",
+        category="Ecossistema Aberto BR · Saúde Pública",
+        pills=("100% offline", "Sem cadastro", "Gratuito (MIT)"),
+        brand_name="saude-br",
+        accent_hex=ACCENT_HEX,
+        accent_soft_hex=ACCENT_SOFT_HEX,
+        accent_ink_hex=ACCENT_INK_HEX,
+        emblem_letter="S",
+    )
+    generated = generate_og_cards(output_root, [root_spec])
+    for path in generated:
+        w, h = inspect_png_dimensions(path)
+        if (w, h) != (OG_WIDTH, OG_HEIGHT):
+            raise RuntimeError(f"Card OG inválido {path}: {w}x{h}")
+
+    for spec in MODULE_SPECS:
+        mod_dir = output_root / spec.slug
+        mod_dir.mkdir(parents=True, exist_ok=True)
+        card_spec = OgCardSpec(
+            slug="og-image",
+            title=spec.short_title,
+            subtitle=spec.description,
+            category=spec.category,
+            pills=spec.pills,
+            brand_name="saude-br",
+            accent_hex=ACCENT_HEX,
+            accent_soft_hex=ACCENT_SOFT_HEX,
+            accent_ink_hex=ACCENT_INK_HEX,
+            emblem_letter="S",
+        )
+        generate_og_cards(mod_dir, [card_spec])
+
+
+def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
+    html = base_html
+    html = re.sub(
+        r"<title>.*?</title>",
+        f"<title>{html_lib.escape(spec.title)}</title>",
+        html,
+        count=1,
+        flags=re.DOTALL,
+    )
+    html = re.sub(
+        r'<meta name="description" content="[^"]*">',
+        f'<meta name="description" content="{html_lib.escape(spec.description, quote=True)}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta property="og:title" content="[^"]*">',
+        f'<meta property="og:title" content="{html_lib.escape(spec.title, quote=True)}">',
+        html,
+        count=1,
+    )
+    esc_desc = html_lib.escape(spec.description, quote=True)
+    html = re.sub(
+        r'<meta property="og:description" content="[^"]*">',
+        f'<meta property="og:description" content="{esc_desc}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'data-active-module="[^"]*"',
+        f'data-active-module="{spec.slug}"',
+        html,
+        count=1,
+    )
+    for mod in ALL_SLUGS:
+        selected = "true" if mod == spec.slug else "false"
+        html = re.sub(
+            rf'(id="tab-{re.escape(mod)}"[^>]*aria-selected=")[^"]*(")',
+            rf"\g<1>{selected}\g<2>",
+            html,
+            count=1,
+        )
+        html = set_element_hidden(html, f"panel-{mod}", hidden=(mod != spec.slug))
+
+    html = rewrite_relative_asset_urls(html, prefix="../")
+    # Manter og-image local da rota da ferramenta
+    html = html.replace('content="../og-image.png"', 'content="./og-image.png"')
+    errors = check_balanced_tags(html)
+    if errors:
+        raise RuntimeError(f"HTML desbalanceado em {spec.slug}/index.html: {errors[:3]}")
+    return html
+
+
+def build_site(
+    output_dir: Path,
+    *,
+    meds_dir: Path | None = None,
+    cnes_dir: Path | None = None,
+) -> None:
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
+    shutil.copytree(WEB_DIR, output_dir)
+
+    _build_og_cards(output_dir)
+    (output_dir / "sitemap.xml").write_text(render_sitemap_xml(), encoding="utf-8")
+    (output_dir / "robots.txt").write_text(render_robots_txt(), encoding="utf-8")
+
+    # 404.html padronizado do ecossistema
+    not_found_cfg = NotFoundPageConfig(
+        app_name="saude-br",
+        home_url="./",
+        theme_init_src="./vendor/ecobr/theme-init.js",
+        tokens_css_href="./vendor/ecobr/tokens.css",
+        site_id="saude-br",
+        links=tuple(NotFoundLink(href=f"./{s.slug}/", label=s.short_title) for s in MODULE_SPECS),
+    )
+    (output_dir / "404.html").write_text(render_404_html(not_found_cfg), encoding="utf-8")
+
+    base_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    for spec in MODULE_SPECS:
+        mod_dir = output_dir / spec.slug
+        mod_dir.mkdir(parents=True, exist_ok=True)
+        (mod_dir / "index.html").write_text(_render_module_html(base_html, spec), encoding="utf-8")
+
+    if meds_dir and meds_dir.exists():
+        dst = output_dir / "data" / "meds"
+        dst.mkdir(parents=True, exist_ok=True)
+        for src in meds_dir.iterdir():
+            if src.is_file():
+                shutil.copy2(src, dst / src.name)
+
+    if cnes_dir and cnes_dir.exists():
+        dst = output_dir / "data" / "cnes"
+        dst.mkdir(parents=True, exist_ok=True)
+        for src in cnes_dir.iterdir():
+            if src.is_file():
+                shutil.copy2(src, dst / src.name)
+
+
+def run_audit(target_dir: Path) -> list[str]:
+    cfg = WebAuditConfig(
+        web_dir=target_dir,
+        cache_prefix="saude-br-",
+        require_csp=True,
+        allow_unsafe_inline_scripts=False,
+        check_manifest=True,
+        check_sw=True,
+        require_all_js_precached=False,
+        forbidden_ui_terms=("Zero-PII",),
+    )
+    issues = audit_web_dir(cfg)
+    return [f"[{i.level}] {i.code}: {i.message} ({i.path})" for i in issues]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build de páginas estáticas e auditoria saude-br")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "_site")
+    parser.add_argument("--meds-dir", type=Path, default=None)
+    parser.add_argument("--cnes-dir", type=Path, default=None)
+    parser.add_argument("--write-web-assets", action="store_true")
+    parser.add_argument("--check-sitemap", action="store_true")
+    parser.add_argument("--check-audit", action="store_true")
+    args = parser.parse_args(argv)
+
+    if args.write_web_assets:
+        (WEB_DIR / "sitemap.xml").write_text(render_sitemap_xml(), encoding="utf-8")
+        (WEB_DIR / "robots.txt").write_text(render_robots_txt(), encoding="utf-8")
+        root_og = OgCardSpec(
+            slug="og-image",
+            title="saude-br",
+            subtitle="SUS, medicamentos regulados (ANVISA/CMED), planos ANS e vacinas PNI 2026.",
+            category="Ecossistema Aberto BR · Saúde Pública",
+            pills=("100% offline", "Sem cadastro", "Gratuito (MIT)"),
+            brand_name="saude-br",
+            accent_hex=ACCENT_HEX,
+            accent_soft_hex=ACCENT_SOFT_HEX,
+            accent_ink_hex=ACCENT_INK_HEX,
+            emblem_letter="S",
+        )
+        generate_og_cards(WEB_DIR, [root_og])
+        print("Assets web gravados: sitemap.xml, robots.txt, og-image.png")
+        return 0
+
+    if args.check_sitemap:
+        expected = render_sitemap_xml()
+        sm_path = WEB_DIR / "sitemap.xml"
+        if not sm_path.exists() or sm_path.read_text(encoding="utf-8") != expected:
+            print("ERRO: web/sitemap.xml ausente ou desatualizado.", file=sys.stderr)
+            return 1
+        print("OK: web/sitemap.xml sincronizado.")
+        return 0
+
+    build_site(args.output_dir, meds_dir=args.meds_dir, cnes_dir=args.cnes_dir)
+    print(f"Site estático gerado em {args.output_dir} ({len(MODULE_SPECS)} rotas).")
+
+    if args.check_audit:
+        issues = run_audit(args.output_dir)
+        if issues:
+            print("FALHA na auditoria ecobr-kit:", file=sys.stderr)
+            for line in issues:
+                print(" ", line, file=sys.stderr)
+            return 1
+        print("OK: auditoria Zero-CDN/CSP/manifest/SW aprovada sem pendências.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,54 @@
+importScripts("./vendor/ecobr/sw-runtime.js");
+
+const CACHE_NAME = "saude-br-v0.1.0-eco1";
+const PRECACHE_URLS = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./vendor/ecobr/tokens.css",
+  "./vendor/ecobr/components.css",
+  "./vendor/ecobr/theme-init.js",
+  "./vendor/ecobr/prefs.js",
+  "./vendor/ecobr/eco-shell.js",
+  "./vendor/ecobr/pii-guard.js",
+  "./vendor/ecobr/decimal-math.js",
+  "./vendor/ecobr/webmcp-core.js",
+  "./vendor/ecobr/sw-runtime.js",
+  "./vendor/ecobr/ecosystem.json",
+  "./js/core.js",
+  "./js/medicamentos.js",
+  "./js/cnes.js",
+  "./js/sus.js",
+  "./js/ans.js",
+  "./js/vacinas.js",
+  "./js/webmcp.js",
+  "./js/app.js",
+  "./data/params.json",
+  "./manifest.webmanifest",
+  "./llms.txt",
+  "./llms-full.txt",
+  "./og-image.png",
+  "./icons/icon.svg",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
+];
+
+self.EcoBrSw.registerServiceWorker(self, {
+  cachePrefix: "saude-br-",
+  cacheName: CACHE_NAME,
+  precacheUrls: PRECACHE_URLS,
+  bypassPathPrefixes: ["/data/cnes/", "/data/meds/"],
+  offlineRedirectSingleSlug: true,
+  networkFirstMatcher: (url) => {
+    const p = url.pathname;
+    return (
+      p.endsWith("/") ||
+      p.endsWith("/index.html") ||
+      p.endsWith("/styles.css") ||
+      p.includes("/js/") ||
+      p.includes("/vendor/ecobr/") ||
+      p.endsWith("/data/params.json")
+    );
+  },
+});
