@@ -44,11 +44,11 @@ _CIT_LEI_14737 = LegalCitation(
 
 _CIT_LEI_11108 = LegalCitation(
     norma="Lei nº 11.108/2005",
-    dispositivo="Art. 19-J da Lei nº 8.080/1990",
+    dispositivo="Art. 19-J da Lei nº 8.080/1990 e Portaria MS nº 2.418/2005",
     url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2005/lei/l11108.htm",
     resumo=(
         "Garante à gestante um acompanhante de sua livre escolha durante todo o trabalho "
-        "de parto, parto e pós-parto imediato (10 dias)."
+        "de parto, parto e pós-parto imediato (10 dias, conforme Portaria MS nº 2.418/2005)."
     ),
 )
 
@@ -68,7 +68,7 @@ _CIT_IDOSO = LegalCitation(
     url_oficial="https://www.planalto.gov.br/ccivil_03/leis/2003/l10.741.htm",
     resumo=(
         "À pessoa idosa internada ou em observação é assegurado o direito a acompanhante, "
-        "salvo impossibilidade clínica devidamente justificada pelo profissional responsável."
+        "salvo impossibilidade clínica segundo o critério médico devidamente justificado."
     ),
 )
 
@@ -87,12 +87,14 @@ _COMPANION_SPECS: dict[PerfilAcompanhante, tuple[LegalCitation, str, list[str]]]
         _CIT_LEI_14737,
         (
             "Direito garantido à mulher a acompanhante maior de idade, de livre escolha, "
-            "em consultas, exames e procedimentos realizados em serviços públicos ou privados."
+            "em consultas, exames e procedimentos realizados em serviços públicos ou privados, "
+            "independentemente de notificação prévia."
         ),
         [
             "Em casos de sedação ou rebaixamento do nível de consciência, se a paciente não "
-            "indicar acompanhante, a unidade deve designar profissional de saúde do sexo "
-            "feminino (salvo recusa expressa por escrito).",
+            "indicar acompanhante, a unidade deve designar profissional de saúde, "
+            "preferencialmente do sexo feminino (renúncia apenas expressa por escrito com "
+            "antecedência mínima de 24h, nos termos do art. 19-J, § 2º-A).",
             "Em centro cirúrgico ou UTI com restrição sanitária/de segurança, apenas "
             "profissional de saúde pode acompanhar.",
             "Em urgência e emergência, a defesa da vida prevalece sobre a espera pelo "
@@ -103,7 +105,8 @@ _COMPANION_SPECS: dict[PerfilAcompanhante, tuple[LegalCitation, str, list[str]]]
         _CIT_LEI_11108,
         (
             "Direito garantido à gestante a um acompanhante de livre escolha durante todo o "
-            "trabalho de parto, parto e pós-parto imediato (10 dias)."
+            "trabalho de parto, parto e pós-parto imediato (10 dias conforme Portaria MS "
+            "nº 2.418/2005)."
         ),
         [
             "A escolha do acompanhante cabe exclusivamente à gestante (independentemente "
@@ -128,8 +131,8 @@ _COMPANION_SPECS: dict[PerfilAcompanhante, tuple[LegalCitation, str, list[str]]]
             "acompanhante em tempo integral."
         ),
         [
-            "Somente pode ser restringido por impossibilidade clínica justificada por "
-            "escrito pelo profissional de saúde responsável.",
+            "Somente pode ser restringido segundo o critério médico, por impossibilidade "
+            "clínica devidamente justificada por escrito pelo profissional responsável.",
         ],
     ),
     "pessoa_com_deficiencia_lbi": (
@@ -225,6 +228,14 @@ def _avaliar_acompanhante(inp: DireitosPacienteInput) -> DireitosPacienteResult:
         inp.perfil_acompanhante == "mulher_lei_14737" and inp.ambiente_restrito_centro_cirurgico_uti
     )
 
+    if inp.ambiente_restrito_centro_cirurgico_uti and not restricao_valida:
+        excecoes_out.insert(
+            0,
+            "Observação: a exceção sanitária expressa de centro cirúrgico/UTI do art. 19-J, "
+            "§ 2º, aplica-se diretamente à Lei nº 14.737/2023; para os demais perfis, eventual "
+            "restrição exige justificativa clínica formal por escrito.",
+        )
+
     if restricao_valida:
         status: StatusDireitosPaciente = "atencao_excecao_tecnica"
         garantido = False
@@ -248,13 +259,13 @@ def _avaliar_acompanhante(inp: DireitosPacienteInput) -> DireitosPacienteResult:
         excecoes_out.insert(
             0,
             "ATENÇÃO (sedação/rebaixamento de consciência): na falta de indicação pela "
-            "paciente, a unidade deve designar profissional de saúde do sexo feminino, "
-            "salvo recusa expressa.",
+            "paciente, a unidade deve designar profissional de saúde, preferencialmente do "
+            "sexo feminino (renúncia somente por escrito com 24h de antecedência, § 2º-A).",
         )
 
     passos = [
-        "Informe antecipadamente à recepção o exercício do direito legal ao acompanhante "
-        "(acompanhante maior de idade quando exigido pela norma).",
+        "Informe à recepção o exercício do direito legal ao acompanhante "
+        "(acompanhante maior de idade quando exigido; a Lei nº 14.737/2023 dispensa aviso prévio).",
     ]
     if inp.houve_recusa_unidade and not restricao_valida:
         passos.extend(

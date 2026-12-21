@@ -618,6 +618,28 @@ function wireVacinas() {
   });
 }
 
+function appendCitations(container, citacoes) {
+  if (!Array.isArray(citacoes) || citacoes.length === 0) return;
+  container.appendChild(el("p", { class: "status-note" }, "Fundamentação oficial:"));
+  const ul = el("ul", { class: "result-list" });
+  for (const c of citacoes) {
+    const li = el("li");
+    if (c.url_oficial && /^https:\/\//.test(c.url_oficial)) {
+      li.appendChild(
+        el(
+          "a",
+          { href: c.url_oficial, target: "_blank", rel: "noopener noreferrer" },
+          `${c.norma} — ${c.dispositivo}`,
+        ),
+      );
+    } else {
+      li.textContent = `${c.norma} — ${c.dispositivo}`;
+    }
+    ul.appendChild(li);
+  }
+  container.appendChild(ul);
+}
+
 function wirePaciente() {
   const formOnco = document.getElementById("form-paciente-onco");
   const outOnco = document.getElementById("result-paciente-onco");
@@ -643,6 +665,7 @@ function wirePaciente() {
       }
       appendList(outOnco, "Exceções / observações legais", res.excecoes_legais);
       appendList(outOnco, "Passos práticos", res.passos_praticos);
+      appendCitations(outOnco, res.citacoes);
     } catch (err) {
       renderError(outOnco, err);
     }
@@ -677,6 +700,7 @@ function wirePaciente() {
       outAcomp.appendChild(el("p", { class: "result-title" }, res.resumo));
       appendList(outAcomp, "Exceções e regras legais", res.excecoes_legais);
       appendList(outAcomp, "Passos práticos", res.passos_praticos);
+      appendCitations(outAcomp, res.citacoes);
     } catch (err) {
       renderError(outAcomp, err);
     }

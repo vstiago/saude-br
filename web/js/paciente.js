@@ -31,9 +31,9 @@ const COMPANION_SPECS = {
         "Garante à mulher acompanhante maior de idade em consultas, exames e procedimentos nos serviços públicos ou privados de saúde.",
     },
     resumo:
-      "Direito garantido à mulher a acompanhante maior de idade, de livre escolha, em consultas, exames e procedimentos realizados em serviços públicos ou privados.",
+      "Direito garantido à mulher a acompanhante maior de idade, de livre escolha, em consultas, exames e procedimentos realizados em serviços públicos ou privados, independentemente de notificação prévia.",
     excecoes: [
-      "Em casos de sedação ou rebaixamento do nível de consciência, se a paciente não indicar acompanhante, a unidade deve designar profissional de saúde do sexo feminino (salvo recusa expressa por escrito).",
+      "Em casos de sedação ou rebaixamento do nível de consciência, se a paciente não indicar acompanhante, a unidade deve designar profissional de saúde, preferencialmente do sexo feminino (renúncia apenas expressa por escrito com antecedência mínima de 24h, nos termos do art. 19-J, § 2º-A).",
       "Em centro cirúrgico ou UTI com restrição sanitária/de segurança, apenas profissional de saúde pode acompanhar.",
       "Em urgência e emergência, a defesa da vida prevalece sobre a espera pelo acompanhante.",
     ],
@@ -41,13 +41,13 @@ const COMPANION_SPECS = {
   gestante_parto_lei_11108: {
     cit: {
       norma: "Lei nº 11.108/2005",
-      dispositivo: "Art. 19-J da Lei nº 8.080/1990",
+      dispositivo: "Art. 19-J da Lei nº 8.080/1990 e Portaria MS nº 2.418/2005",
       url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2005/lei/l11108.htm",
       resumo:
-        "Garante à gestante um acompanhante de sua livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias).",
+        "Garante à gestante um acompanhante de sua livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias, conforme Portaria MS nº 2.418/2005).",
     },
     resumo:
-      "Direito garantido à gestante a um acompanhante de livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias).",
+      "Direito garantido à gestante a um acompanhante de livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias conforme Portaria MS nº 2.418/2005).",
     excecoes: [
       "A escolha do acompanhante cabe exclusivamente à gestante (independentemente de gênero ou grau de parentesco).",
     ],
@@ -72,12 +72,12 @@ const COMPANION_SPECS = {
       dispositivo: "Art. 16",
       url_oficial: "https://www.planalto.gov.br/ccivil_03/leis/2003/l10.741.htm",
       resumo:
-        "À pessoa idosa internada ou em observação é assegurado o direito a acompanhante, salvo impossibilidade clínica devidamente justificada pelo profissional responsável.",
+        "À pessoa idosa internada ou em observação é assegurado o direito a acompanhante, salvo impossibilidade clínica segundo o critério médico devidamente justificado.",
     },
     resumo:
       "Direito garantido à pessoa idosa (60+) internada ou em observação a acompanhante em tempo integral.",
     excecoes: [
-      "Somente pode ser restringido por impossibilidade clínica justificada por escrito pelo profissional de saúde responsável.",
+      "Somente pode ser restringido segundo o critério médico, por impossibilidade clínica devidamente justificada por escrito pelo profissional responsável.",
     ],
   },
   pessoa_com_deficiencia_lbi: {
@@ -96,9 +96,17 @@ const COMPANION_SPECS = {
   },
 };
 
+const VALID_MODOS = new Set(["oncologia_30_60", "direito_acompanhante"]);
+const VALID_ETAPAS = new Set(["suspeita_diagnostico_30d", "pos_laudo_tratamento_60d"]);
+const VALID_REDES = new Set(["sus", "plano_saude"]);
+const VALID_SERVICOS = new Set(["sus_publico", "privado_conveniado"]);
+
 export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
   assertZeroPii(rawInput);
   const modo = rawInput.modo ?? "oncologia_30_60";
+  if (!VALID_MODOS.has(modo)) {
+    throw new Error(`Modo inválido: '${modo}'.`);
+  }
   const canais = paramsBundle?.canais_emergencia || [];
   const aviso = paramsBundle?.aviso_legal || "";
 
@@ -109,11 +117,20 @@ export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
       throw new Error(`Perfil de acompanhante inválido: '${perfil}'.`);
     }
     const tipoServico = rawInput.tipo_servico ?? "sus_publico";
+    if (!VALID_SERVICOS.has(tipoServico)) {
+      throw new Error(`Tipo de serviço inválido: '${tipoServico}'.`);
+    }
     const sedacao = Boolean(rawInput.envolve_sedacao_ou_rebaixamento);
     const restrito = Boolean(rawInput.ambiente_restrito_centro_cirurgico_uti);
     const recusa = Boolean(rawInput.houve_recusa_unidade);
     const excecoesOut = [...spec.excecoes];
     const restricaoValida = perfil === "mulher_lei_14737" && restrito;
+
+    if (restrito && !restricaoValida) {
+      excecoesOut.unshift(
+        "Observação: a exceção sanitária expressa de centro cirúrgico/UTI do art. 19-J, § 2º, aplica-se diretamente à Lei nº 14.737/2023; para os demais perfis, eventual restrição exige justificativa clínica formal por escrito.",
+      );
+    }
 
     let status = "direito_assegurado";
     let garantido = true;
@@ -130,12 +147,12 @@ export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
 
     if (perfil === "mulher_lei_14737" && sedacao) {
       excecoesOut.unshift(
-        "ATENÇÃO (sedação/rebaixamento de consciência): na falta de indicação pela paciente, a unidade deve designar profissional de saúde do sexo feminino, salvo recusa expressa.",
+        "ATENÇÃO (sedação/rebaixamento de consciência): na falta de indicação pela paciente, a unidade deve designar profissional de saúde, preferencialmente do sexo feminino (renúncia somente por escrito com 24h de antecedência, § 2º-A).",
       );
     }
 
     const passos = [
-      "Informe antecipadamente à recepção o exercício do direito legal ao acompanhante (acompanhante maior de idade quando exigido pela norma).",
+      "Informe à recepção o exercício do direito legal ao acompanhante (acompanhante maior de idade quando exigido; a Lei nº 14.737/2023 dispensa aviso prévio).",
     ];
     if (recusa && !restricaoValida) {
       passos.push(
@@ -164,8 +181,18 @@ export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
   }
 
   const etapa = rawInput.etapa_oncologia ?? "pos_laudo_tratamento_60d";
-  const diasEspera = Math.max(0, Math.min(3650, Number(rawInput.dias_corridos_espera ?? 0)));
+  if (!VALID_ETAPAS.has(etapa)) {
+    throw new Error(`Etapa de oncologia inválida: '${etapa}'.`);
+  }
+  const diasRaw = rawInput.dias_corridos_espera ?? 0;
+  const diasEspera = typeof diasRaw === "string" && diasRaw.trim() === "" ? NaN : Number(diasRaw);
+  if (!Number.isInteger(diasEspera) || diasEspera < 0 || diasEspera > 3650) {
+    throw new Error(`dias_corridos_espera inválido: '${rawInput.dias_corridos_espera}'.`);
+  }
   const rede = rawInput.rede_atendimento ?? "sus";
+  if (!VALID_REDES.has(rede)) {
+    throw new Error(`Rede de atendimento inválida: '${rede}'.`);
+  }
   const is30 = etapa === "suspeita_diagnostico_30d";
   const prazo = is30 ? 30 : 60;
   const cit = is30 ? CIT_LEI_13896 : CIT_LEI_12732;
@@ -173,7 +200,10 @@ export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
     ? "realização dos exames diagnósticos (suspeita de câncer)"
     : "início do primeiro tratamento oncológico após laudo";
   const saldo = prazo - diasEspera;
-  const dataLimite = rawInput.data_solicitacao_ou_laudo
+  const hasData =
+    rawInput.data_solicitacao_ou_laudo !== undefined &&
+    rawInput.data_solicitacao_ou_laudo !== null;
+  const dataLimite = hasData
     ? addDaysIso(String(rawInput.data_solicitacao_ou_laudo), prazo)
     : null;
   const excedido = diasEspera > prazo;

@@ -338,6 +338,61 @@ const pacGestante = avaliarDireitosPaciente(
   },
   params,
 );
+const pacPlano60 = avaliarDireitosPaciente(
+  {
+    modo: "oncologia_30_60",
+    etapa_oncologia: "pos_laudo_tratamento_60d",
+    dias_corridos_espera: 60,
+    rede_atendimento: "plano_saude",
+  },
+  params,
+);
+const pacUti = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "mulher_lei_14737",
+    ambiente_restrito_centro_cirurgico_uti: true,
+    houve_recusa_unidade: true,
+  },
+  params,
+);
+const pacRecusaPriv = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "crianca_adolescente_eca",
+    tipo_servico: "privado_conveniado",
+    houve_recusa_unidade: true,
+  },
+  params,
+);
+const pacIdosoRestrito = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "pessoa_idosa_60_mais",
+    ambiente_restrito_centro_cirurgico_uti: true,
+  },
+  params,
+);
+const pacBadAllThrew = [
+  { modo: "invalido" },
+  { modo: "oncologia_30_60", etapa_oncologia: "invalido" },
+  { modo: "oncologia_30_60", rede_atendimento: "invalido" },
+  { modo: "oncologia_30_60", dias_corridos_espera: "abc" },
+  { modo: "oncologia_30_60", dias_corridos_espera: "" },
+  { modo: "oncologia_30_60", dias_corridos_espera: -1 },
+  { modo: "oncologia_30_60", dias_corridos_espera: 1.5 },
+  { modo: "oncologia_30_60", dias_corridos_espera: 3651 },
+  { modo: "oncologia_30_60", data_solicitacao_ou_laudo: "2026-02-31" },
+  { modo: "oncologia_30_60", data_solicitacao_ou_laudo: "" },
+  { modo: "direito_acompanhante", tipo_servico: "invalido" },
+].every((bad) => {
+  try {
+    avaliarDireitosPaciente(bad, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
 
 const tools = buildWebMcpTools({
   paramsBundle: params,
@@ -403,6 +458,11 @@ process.stdout.write(JSON.stringify({
   pacOnc30,
   pacMulher,
   pacGestante,
+  pacPlano60,
+  pacUti,
+  pacRecusaPriv,
+  pacIdosoRestrito,
+  pacBadAllThrew,
   webmcpToolNames: tools.map((t) => t.name),
   registeredCount,
   registeredNames,
@@ -648,6 +708,50 @@ process.stdout.write(JSON.stringify({
     )
     assert js["pacGestante"]["status"] == py_pac_gestante.status
     assert js["pacGestante"]["citacoes"][0]["norma"] == py_pac_gestante.citacoes[0].norma
+
+    py_pac_plano = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="oncologia_30_60",
+            etapa_oncologia="pos_laudo_tratamento_60d",
+            dias_corridos_espera=60,
+            rede_atendimento="plano_saude",
+        )
+    )
+    assert js["pacPlano60"]["status"] == py_pac_plano.status
+    assert js["pacPlano60"]["excecoes_legais"] == py_pac_plano.excecoes_legais
+    assert js["pacPlano60"]["passos_praticos"] == py_pac_plano.passos_praticos
+
+    py_pac_uti = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="mulher_lei_14737",
+            ambiente_restrito_centro_cirurgico_uti=True,
+            houve_recusa_unidade=True,
+        )
+    )
+    assert js["pacUti"]["status"] == py_pac_uti.status
+    assert js["pacUti"]["direito_acompanhante_garantido"] is False
+
+    py_pac_priv = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="crianca_adolescente_eca",
+            tipo_servico="privado_conveniado",
+            houve_recusa_unidade=True,
+        )
+    )
+    assert js["pacRecusaPriv"]["status"] == py_pac_priv.status
+    assert js["pacRecusaPriv"]["passos_praticos"] == py_pac_priv.passos_praticos
+
+    py_pac_idoso = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="pessoa_idosa_60_mais",
+            ambiente_restrito_centro_cirurgico_uti=True,
+        )
+    )
+    assert js["pacIdosoRestrito"]["excecoes_legais"] == py_pac_idoso.excecoes_legais
+    assert js["pacBadAllThrew"] is True
 
     # 11. WebMCP registra exatamente as 10 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)

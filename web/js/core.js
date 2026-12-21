@@ -151,7 +151,22 @@ export function mulCentsByDecimalToCents(baseCents, rawDecimal) {
 }
 
 export function addDaysIso(isoDate, deltaDays) {
-  const [y, m, d] = isoDate.split("-").map((part) => Number(part));
+  const s = String(isoDate ?? "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) {
+    throw new Error(`Data ISO inválida: '${isoDate}'. Use AAAA-MM-DD.`);
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    throw new Error(`Data inexistente no calendário: '${isoDate}'.`);
+  }
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
   const yy = String(dt.getUTCFullYear()).padStart(4, "0");
   const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");

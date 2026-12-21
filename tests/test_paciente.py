@@ -125,3 +125,48 @@ def test_acompanhante_sedacao_excecao_e_recusa() -> None:
 def test_paciente_rejeita_zero_pii(pii_key: str, pii_val: str) -> None:
     with pytest.raises(ValidationError, match="Zero-PII"):
         DireitosPacienteInput.model_validate({"modo": "oncologia_30_60", pii_key: pii_val})
+
+
+def test_oncologia_fronteiras_e_acompanhante_restrito_outros_perfis() -> None:
+    # Fronteiras exatas 30 e 60 dias ainda estão dentro do prazo legal.
+    res_30_eq = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="oncologia_30_60",
+            etapa_oncologia="suspeita_diagnostico_30d",
+            dias_corridos_espera=30,
+        )
+    )
+    assert res_30_eq.status == "direito_assegurado"
+    assert res_30_eq.dias_restantes_ou_excedidos == 0
+    assert res_30_eq.data_limite_iso is None
+
+    res_60_eq = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="oncologia_30_60",
+            etapa_oncologia="pos_laudo_tratamento_60d",
+            dias_corridos_espera=60,
+        )
+    )
+    assert res_60_eq.status == "direito_assegurado"
+    assert res_60_eq.dias_restantes_ou_excedidos == 0
+
+    # ambiente_restrito_centro_cirurgico_uti em perfil diferente de mulher_lei_14737 adiciona nota.
+    res_idoso_restrito = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="pessoa_idosa_60_mais",
+            ambiente_restrito_centro_cirurgico_uti=True,
+        )
+    )
+    assert res_idoso_restrito.status == "direito_assegurado"
+    assert "art. 19-J, § 2º" in res_idoso_restrito.excecoes_legais[0]
+
+    # Validação negativa de faixa/enum.
+    with pytest.raises(ValidationError):
+        DireitosPacienteInput(dias_corridos_espera=-1)
+    with pytest.raises(ValidationError):
+        DireitosPacienteInput(dias_corridos_espera=3651)
+    with pytest.raises(ValidationError):
+        DireitosPacienteInput.model_validate({"modo": "invalido"})
+    with pytest.raises(ValidationError):
+        DireitosPacienteInput.model_validate({"tipo_servico": "invalido"})
