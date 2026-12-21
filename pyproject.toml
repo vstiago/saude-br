@@ -1,0 +1,106 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "saude-br"
+version = "0.1.0"
+description = "Ferramentas determinísticas, 100% offline-first (PWA) e Zero-PII para acesso à saúde no Brasil: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS) e vacinação (PNI)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "vstiago" }]
+keywords = [
+  "saude",
+  "sus",
+  "anvisa",
+  "cmed",
+  "rename",
+  "farmacia-popular",
+  "cnes",
+  "datasus",
+  "ans",
+  "plano-de-saude",
+  "pni",
+  "vacinacao",
+  "civic-tech",
+  "mcp",
+  "webmcp",
+  "pwa",
+  "pydantic",
+  "zero-pii",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Healthcare Industry",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Typing :: Typed",
+]
+dependencies = [
+  "pydantic>=2.10,<3",
+  "mcp>=2.3.0,<3",
+  "click>=8.1",
+]
+
+[project.optional-dependencies]
+dados = [
+  "httpx>=0.27",
+  "rapidfuzz>=3.9",
+]
+etl = [
+  "httpx>=0.27",
+  "openpyxl>=3.1",
+]
+
+[dependency-groups]
+web = [
+  "ecobr-kit[graphics] @ git+https://github.com/vstiago/ecobr-kit.git@v0.2.0",
+]
+dev = [
+  { include-group = "web" },
+  "pytest>=8.3",
+  "ruff>=0.8",
+  "mypy>=1.13",
+]
+
+[project.scripts]
+saude-br = "saude_br.cli:main"
+saude-br-mcp = "saude_br.mcp_server:run_stdio_cli"
+
+[project.urls]
+Homepage = "https://github.com/vstiago/saude-br"
+Repository = "https://github.com/vstiago/saude-br"
+Documentation = "https://vstiago.github.io/saude-br/"
+Issues = "https://github.com/vstiago/saude-br/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/saude_br"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src/saude_br",
+  "pyproject.toml",
+  "README.md",
+  "LICENSE",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests", "scripts", "etl"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+disallow_any_generics = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

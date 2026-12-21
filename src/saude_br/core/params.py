@@ -1,0 +1,316 @@
+"""Loader tipado (Pydantic v2) das tabelas normativas TOML versionadas do saude-br."""
+
+from __future__ import annotations
+
+import tomllib
+from datetime import date
+from decimal import Decimal
+from functools import lru_cache
+from importlib import resources
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _FrozenStrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class MetaParams(_FrozenStrictModel):
+    version: str
+    effective_from: date
+    provisional: bool
+    description: str
+    legal_sources: list[str]
+
+
+class SalarioMinimoParams(_FrozenStrictModel):
+    valor: Decimal
+    fonte: str
+
+
+class FarmaciaPopularParams(_FrozenStrictModel):
+    versao_regulamento: str
+    total_itens_gratuitos: int
+    total_indicacoes: int
+    validade_receita_geral_dias: int
+    validade_receita_anticoncepcional_dias: int
+    validade_receita_fralda_dias: int
+    validade_autorizacao_dignidade_dias: int
+    intervalo_dispensacao_medicamento_dias: int
+    fralda_idade_minima: int
+    fralda_max_unidades_dia: int
+    fralda_intervalo_retirada_dias: int
+    fralda_max_unidades_por_retirada: int
+    dignidade_idade_min: int
+    dignidade_idade_max: int
+    dignidade_renda_per_capita_geral: Decimal
+    dignidade_renda_per_capita_estudante_fracao_sm: Decimal
+    dignidade_absorventes_por_ciclo_duplo: int
+    dignidade_intervalo_renovacao_dias: int
+    dignidade_dispensa_responsavel_menor_16: bool
+    legal_basis: str
+
+
+class RenameParams(_FrozenStrictModel):
+    edicao_rename: str
+    portaria_rename: str
+    lme_validade_protocolo_dias: int
+    lme_vigencia_autorizacao_meses: int
+    conitec_prazo_analise_dias: int
+    conitec_prorrogacao_dias: int
+    legal_basis: str
+
+
+class FaltaSusParams(_FrozenStrictModel):
+    ouvidoria_sus_telefone: str
+    ouvidoria_prazo_resposta_dias: int
+    ouvidoria_prorrogacao_dias: int
+    stf_t1234_competencia_federal_sm_anual: int
+    stf_t1234_ressarcimento_uniao_min_sm_anual: int
+    stf_t1234_ressarcimento_geral_pct: int
+    stf_t1234_ressarcimento_oncologico_pct: int
+    juizado_fazenda_limite_sm: int
+    juizado_federal_limite_sm: int
+    defensoria_renda_referencia_sm: int
+    oncologia_prazo_diagnostico_dias: int
+    oncologia_prazo_inicio_tratamento_dias: int
+    conitec_prazo_analise_dias: int
+    conitec_prorrogacao_dias: int
+    legal_basis: str
+
+
+class AnsPrazosRn566(_FrozenStrictModel):
+    urgencia_emergencia_dias_uteis: int
+    laboratorio_analises_clinicas_dias_uteis: int
+    consulta_basica_dias_uteis: int
+    consulta_odontologica_dias_uteis: int
+    terapias_multidisciplinares_dias_uteis: int
+    exames_diagnostico_terapia_ambulatorial_dias_uteis: int
+    hospital_dia_dias_uteis: int
+    consulta_especialidade_dias_uteis: int
+    procedimento_alta_complexidade_dias_uteis: int
+    internacao_eletiva_dias_uteis: int
+
+
+class AnsRn623(_FrozenStrictModel):
+    resposta_urgencia_dias_uteis: int
+    resposta_assistencial_geral_dias_uteis: int
+    resposta_alta_complexidade_internacao_dias_uteis: int
+    resposta_nao_assistencial_dias_uteis: int
+
+
+class AnsCarencias(_FrozenStrictModel):
+    urgencia_emergencia_horas: int
+    geral_dias: int
+    parto_a_termo_dias: int
+    cpt_meses: int
+
+
+class AnsPortabilidade(_FrozenStrictModel):
+    primeira_permanencia_anos: int
+    primeira_permanencia_com_cpt_anos: int
+    subsequente_permanencia_anos: int
+    subsequente_ampliacao_permanencia_anos: int
+    validade_relatorio_guia_ans_dias: int
+    resposta_operadora_destino_dias: int
+    cancelamento_plano_origem_dias: int
+    perda_vinculo_prazo_dias: int
+    descredenciamento_hospitalar_rn585_dias: int
+
+
+class AnsParams(_FrozenStrictModel):
+    teto_reajuste_individual_pct: Decimal
+    teto_reajuste_periodo: str
+    rn563_max_razao_10a_1a: Decimal
+    rn563_idade_ultima_faixa: int
+    estatuto_idoso_idade_vedacao: int
+    rn563_faixas: list[str]
+    reembolso_indisponibilidade_dias_corridos: int
+    legal_basis: str
+    historico_tetos: dict[str, Decimal]
+    prazos_rn566: AnsPrazosRn566
+    rn623: AnsRn623
+    carencias: AnsCarencias
+    portabilidade: AnsPortabilidade
+
+
+class SaudeParams(_FrozenStrictModel):
+    meta: MetaParams
+    salario_minimo: SalarioMinimoParams
+    farmacia_popular: FarmaciaPopularParams
+    rename: RenameParams
+    falta_sus: FaltaSusParams
+    ans: AnsParams
+
+
+class IcmsMeta(_FrozenStrictModel):
+    referencia: str
+    descricao: str
+    nota_confaz_87: str
+    fonte: str
+
+
+class IcmsUfEntry(_FrozenStrictModel):
+    nome: str
+    aliquota_pct: Decimal
+    cmed_aliquota_coluna: str
+    observacao: str
+
+
+class IcmsUfTable(_FrozenStrictModel):
+    meta: IcmsMeta
+    ufs: dict[str, IcmsUfEntry]
+
+
+class PfpbMeta(_FrozenStrictModel):
+    versao: str
+    total_itens: int
+    total_indicacoes: int
+    base_legal: str
+    url_oficial: str
+
+
+class PfpbItem(_FrozenStrictModel):
+    id: int = Field(ge=1)
+    indicacao: str
+    principio_ativo: str
+    principio_ativo_norm: str
+    apresentacao: str
+    tipo: Literal["medicamento", "insumo"]
+    gratuidade_pct: int = 100
+
+
+class FarmaciaPopularElenco(_FrozenStrictModel):
+    meta: PfpbMeta
+    itens: list[PfpbItem]
+
+
+class PniMeta(_FrozenStrictModel):
+    edicao: str
+    fonte: str
+    url_oficial: str
+    aviso: str
+
+
+class PniVacina(_FrozenStrictModel):
+    vacina: str
+    doencas_protegidas: str
+    momento_rotina: str
+    doses: str
+    mes_offset: int | None = None
+    observacao_oficial: str
+
+
+PniGrupo = Literal[
+    "crianca",
+    "adolescente",
+    "adulto",
+    "idoso",
+    "gestante",
+    "povos_indigenas",
+]
+
+
+class CalendarioPni(_FrozenStrictModel):
+    meta: PniMeta
+    grupos: dict[PniGrupo, list[PniVacina]]
+
+
+_DATA_PACKAGE = "saude_br.data"
+DEFAULT_COMPETENCIA = "2026-10"
+
+
+@lru_cache(maxsize=1)
+def list_competencias() -> tuple[str, ...]:
+    """Lista todas as versões normativas `YYYY-MM.toml` disponíveis em ordem crescente."""
+    pkg = resources.files(_DATA_PACKAGE)
+    versions: list[str] = []
+    for entry in pkg.iterdir():
+        name = entry.name
+        if name.endswith(".toml") and len(name) == 12 and name[4] == "-" and name[:4].isdigit():
+            versions.append(name[:-5])
+    return tuple(sorted(versions))
+
+
+def _read_toml(filename: str) -> dict[str, object]:
+    raw_bytes = resources.files(_DATA_PACKAGE).joinpath(filename).read_bytes()
+    return tomllib.loads(raw_bytes.decode("utf-8"))
+
+
+@lru_cache(maxsize=8)
+def _load_params_by_version(version: str) -> SaudeParams:
+    if version not in list_competencias():
+        available = ", ".join(list_competencias())
+        raise ValueError(f"Competência normativa inválida: '{version}'. Disponíveis: {available}.")
+    return SaudeParams.model_validate(_read_toml(f"{version}.toml"))
+
+
+def load_params(
+    competencia: str | None = None,
+    *,
+    reference_date: date | None = None,
+) -> SaudeParams:
+    """Carrega parâmetros normativos por competência explícita ou data de referência."""
+    if competencia is not None:
+        return _load_params_by_version(competencia)
+    if reference_date is None:
+        return _load_params_by_version(DEFAULT_COMPETENCIA)
+
+    selected: SaudeParams | None = None
+    for ver in list_competencias():
+        candidate = _load_params_by_version(ver)
+        if candidate.meta.effective_from <= reference_date:
+            selected = candidate
+    if selected is None:
+        return _load_params_by_version(list_competencias()[0])
+    return selected
+
+
+@lru_cache(maxsize=1)
+def load_icms_uf() -> IcmsUfTable:
+    """Carrega a tabela oficial de alíquotas modais de ICMS por UF."""
+    return IcmsUfTable.model_validate(_read_toml("icms_uf.toml"))
+
+
+@lru_cache(maxsize=1)
+def load_farmacia_popular_elenco() -> FarmaciaPopularElenco:
+    """Carrega os 41 itens gratuitos estruturados do Programa Farmácia Popular."""
+    return FarmaciaPopularElenco.model_validate(_read_toml("farmacia_popular_elenco.toml"))
+
+
+@lru_cache(maxsize=1)
+def load_calendario_pni() -> CalendarioPni:
+    """Carrega o Calendário Nacional de Vacinação (PNI/MS 2026)."""
+    return CalendarioPni.model_validate(_read_toml("calendario_pni_2026.toml"))
+
+
+__all__ = [
+    "DEFAULT_COMPETENCIA",
+    "AnsCarencias",
+    "AnsParams",
+    "AnsPortabilidade",
+    "AnsPrazosRn566",
+    "AnsRn623",
+    "CalendarioPni",
+    "FaltaSusParams",
+    "FarmaciaPopularElenco",
+    "FarmaciaPopularParams",
+    "IcmsMeta",
+    "IcmsUfEntry",
+    "IcmsUfTable",
+    "MetaParams",
+    "PfpbItem",
+    "PfpbMeta",
+    "PniGrupo",
+    "PniMeta",
+    "PniVacina",
+    "RenameParams",
+    "SalarioMinimoParams",
+    "SaudeParams",
+    "list_competencias",
+    "load_calendario_pni",
+    "load_farmacia_popular_elenco",
+    "load_icms_uf",
+    "load_params",
+]

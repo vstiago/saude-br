@@ -1,0 +1,285 @@
+[meta]
+edicao = "2026"
+fonte = "Instrução Normativa do Calendário Nacional de Vacinação 2026 — Ministério da Saúde / SVSA / PNI"
+url_oficial = "https://www.gov.br/saude/pt-br/vacinacao/calendario"
+aviso = "Calendário informativo oficial do PNI/MS 2026; confirme esquema individual, aprazamento e contraindicações na sala de vacinas da UBS com profissional de saúde."
+
+# --- Criança (0 a 9 anos, 11 meses e 29 dias) ---
+[[grupos.crianca]]
+vacina = "BCG"
+doencas_protegidas = "Formas graves de tuberculose (miliar e meníngea)"
+momento_rotina = "Ao nascer"
+doses = "Dose única"
+mes_offset = 0
+observacao_oficial = "Conferir na maternidade ou na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Hepatite B"
+doencas_protegidas = "Hepatite B"
+momento_rotina = "Ao nascer"
+doses = "Dose ao nascer"
+mes_offset = 0
+observacao_oficial = "Esquema prossegue na vacina Penta; conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Penta (DTP/Hib/HB)"
+doencas_protegidas = "Difteria, tétano, coqueluche, Haemophilus influenzae b e hepatite B"
+momento_rotina = "2, 4 e 6 meses"
+doses = "3 doses"
+mes_offset = 2
+observacao_oficial = "Conferir datas das 3 doses na caderneta junto à sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "VIP (Poliomielite inativada)"
+doencas_protegidas = "Poliomielite"
+momento_rotina = "2, 4, 6 e 15 meses"
+doses = "3 doses + reforço"
+mes_offset = 2
+observacao_oficial = "Esquema exclusivamente inativado (VIP) conforme PNI; conferir na UBS."
+
+[[grupos.crianca]]
+vacina = "Pneumocócica 10-valente"
+doencas_protegidas = "Doenças pneumocócicas invasivas"
+momento_rotina = "2, 4 e 12 meses"
+doses = "2 doses + reforço"
+mes_offset = 2
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Rotavírus humano"
+doencas_protegidas = "Gastroenterite grave por rotavírus"
+momento_rotina = "2 e 4 meses"
+doses = "2 doses"
+mes_offset = 2
+observacao_oficial = "Conferir faixas etárias limite diretamente na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Meningocócica C / ACWY"
+doencas_protegidas = "Doença meningocócica"
+momento_rotina = "3, 5 e 12 meses"
+doses = "2 doses + reforço"
+mes_offset = 3
+observacao_oficial = "Conferir imunizante disponível na sala de vacinas da UBS conforme PNI 2026."
+
+[[grupos.crianca]]
+vacina = "Influenza"
+doencas_protegidas = "Gripe (influenza)"
+momento_rotina = "6 meses a 5 anos (campanha anual)"
+doses = "Anual"
+mes_offset = 6
+observacao_oficial = "Conferir calendário da campanha anual no município/UBS."
+
+[[grupos.crianca]]
+vacina = "COVID-19"
+doencas_protegidas = "Formas graves de COVID-19"
+momento_rotina = "6, 7 e 9 meses (rotina infantil)"
+doses = "3 doses"
+mes_offset = 6
+observacao_oficial = "Conferir atualização do PNI e estoque na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Febre Amarela"
+doencas_protegidas = "Febre amarela"
+momento_rotina = "9 meses e 4 anos"
+doses = "1 dose + reforço"
+mes_offset = 9
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Tríplice Viral (SCR)"
+doencas_protegidas = "Sarampo, caxumba e rubéola"
+momento_rotina = "12 meses"
+doses = "1ª dose (2ª via Tetra Viral)"
+mes_offset = 12
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Hepatite A"
+doencas_protegidas = "Hepatite A"
+momento_rotina = "15 meses"
+doses = "Dose única"
+mes_offset = 15
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Tetra Viral (SCRV)"
+doencas_protegidas = "Sarampo, caxumba, rubéola e varicela"
+momento_rotina = "15 meses"
+doses = "Dose única"
+mes_offset = 15
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "DTP (Tríplice bacteriana)"
+doencas_protegidas = "Difteria, tétano e coqueluche"
+momento_rotina = "15 meses e 4 anos"
+doses = "2 reforços"
+mes_offset = 15
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.crianca]]
+vacina = "Varicela"
+doencas_protegidas = "Varicela (catapora)"
+momento_rotina = "4 anos"
+doses = "Reforço"
+mes_offset = 48
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+# --- Adolescente (10 a 19 anos, 11 meses e 29 dias) ---
+[[grupos.adolescente]]
+vacina = "HPV quadrivalente"
+doencas_protegidas = "Infecções pelo HPV (tipos 6, 11, 16 e 18)"
+momento_rotina = "9 a 14 anos"
+doses = "Dose única"
+observacao_oficial = "Conferir eventuais notas técnicas de resgate na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "Meningocócica ACWY"
+doencas_protegidas = "Doença meningocócica (sorogrupos A, C, W e Y)"
+momento_rotina = "11 a 14 anos"
+doses = "Dose única"
+observacao_oficial = "Conferir na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "Hepatite B"
+doencas_protegidas = "Hepatite B"
+momento_rotina = "10 a 19 anos (conforme situação vacinal)"
+doses = "Até 3 doses"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "dT (Dupla adulto)"
+doencas_protegidas = "Difteria e tétano"
+momento_rotina = "Reforço a cada 10 anos"
+doses = "Esquema ou reforço"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "Febre Amarela"
+doencas_protegidas = "Febre amarela"
+momento_rotina = "Conforme situação vacinal"
+doses = "1 dose ou reforço"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "Tríplice Viral (SCR)"
+doencas_protegidas = "Sarampo, caxumba e rubéola"
+momento_rotina = "Conforme situação vacinal"
+doses = "2 doses (se não comprovado)"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adolescente]]
+vacina = "Dengue (atenuada)"
+doencas_protegidas = "Dengue"
+momento_rotina = "10 a 14 anos (municípios prioritários)"
+doses = "2 doses"
+observacao_oficial = "Disponibilidade conforme critérios territoriais do MS; conferir na UBS."
+
+# --- Adulto (20 a 59 anos) ---
+[[grupos.adulto]]
+vacina = "Hepatite B"
+doencas_protegidas = "Hepatite B"
+momento_rotina = "Conforme situação vacinal"
+doses = "Até 3 doses"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adulto]]
+vacina = "dT (Dupla adulto)"
+doencas_protegidas = "Difteria e tétano"
+momento_rotina = "A cada 10 anos"
+doses = "Reforço periódico"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adulto]]
+vacina = "Febre Amarela"
+doencas_protegidas = "Febre amarela"
+momento_rotina = "Conforme situação vacinal"
+doses = "Dose única"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.adulto]]
+vacina = "Tríplice Viral (SCR)"
+doencas_protegidas = "Sarampo, caxumba e rubéola"
+momento_rotina = "20–29 anos (2 doses) / 30–59 anos (1 dose)"
+doses = "Conforme faixa etária e histórico"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+# --- Idoso (60 anos ou mais) ---
+[[grupos.idoso]]
+vacina = "Influenza"
+doencas_protegidas = "Gripe (influenza)"
+momento_rotina = "Anual (campanha nacional)"
+doses = "Dose anual"
+observacao_oficial = "Conferir período da campanha anual na UBS."
+
+[[grupos.idoso]]
+vacina = "COVID-19"
+doencas_protegidas = "Formas graves de COVID-19"
+momento_rotina = "Semestral (grupo prioritário 60+)"
+doses = "Dose semestral"
+observacao_oficial = "Conferir atualização do PNI na sala de vacinas da UBS."
+
+[[grupos.idoso]]
+vacina = "Hepatite B"
+doencas_protegidas = "Hepatite B"
+momento_rotina = "Conforme situação vacinal"
+doses = "Até 3 doses"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.idoso]]
+vacina = "dT (Dupla adulto)"
+doencas_protegidas = "Difteria e tétano"
+momento_rotina = "A cada 10 anos"
+doses = "Reforço periódico"
+observacao_oficial = "Conferir caderneta na sala de vacinas da UBS."
+
+[[grupos.idoso]]
+vacina = "Febre Amarela"
+doencas_protegidas = "Febre amarela"
+momento_rotina = "Avaliação na UBS conforme situação vacinal"
+doses = "Conforme avaliação do profissional de saúde"
+observacao_oficial = "Conferir sempre com profissional de saúde na sala de vacinas da UBS."
+
+# --- Gestante ---
+[[grupos.gestante]]
+vacina = "dTpa (Tríplice bacteriana acelular)"
+doencas_protegidas = "Difteria, tétano e coqueluche"
+momento_rotina = "A cada gestação (conforme pré-natal)"
+doses = "1 dose por gestação"
+observacao_oficial = "Conferir semana gestacional e registro no pré-natal junto à UBS."
+
+[[grupos.gestante]]
+vacina = "Hepatite B"
+doencas_protegidas = "Hepatite B"
+momento_rotina = "Conforme situação vacinal"
+doses = "Iniciar ou completar esquema"
+observacao_oficial = "Conferir no pré-natal junto à UBS."
+
+[[grupos.gestante]]
+vacina = "Influenza"
+doencas_protegidas = "Gripe (influenza)"
+momento_rotina = "Em qualquer trimestre (campanha anual)"
+doses = "Dose anual"
+observacao_oficial = "Conferir no pré-natal junto à UBS."
+
+[[grupos.gestante]]
+vacina = "COVID-19"
+doencas_protegidas = "Formas graves de COVID-19"
+momento_rotina = "A cada gestação"
+doses = "1 dose por gestação"
+observacao_oficial = "Conferir atualização do PNI no pré-natal junto à UBS."
+
+# --- Povos Indígenas ---
+[[grupos.povos_indigenas]]
+vacina = "Esquema básico + Pneumocócica 23-valente e reforços diferenciados"
+doencas_protegidas = "Doenças imunopreveníveis previstas para população indígena aldeada/atendida pelo DSEI"
+momento_rotina = "Conforme calendário diferenciado do PNI/SESAI"
+doses = "Conforme caderneta e protocolo DSEI"
+observacao_oficial = "Procurar a Equipe Multidisciplinar de Saúde Indígena (EMSI/DSEI) ou a UBS de referência."
+
+[[grupos.povos_indigenas]]
+vacina = "Influenza e COVID-19"
+doencas_protegidas = "Gripe e formas graves de COVID-19"
+momento_rotina = "Campanhas prioritárias"
+doses = "Periódico conforme PNI"
+observacao_oficial = "Conferir datas e esquemas junto ao DSEI/UBS de referência."

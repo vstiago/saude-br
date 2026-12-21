@@ -1,0 +1,1181 @@
+{
+  "aviso_legal": "Resultado informativo determinístico baseado em normas públicas brasileiras (SUS, ANVISA, CMED, RENAME, Farmácia Popular, PNI e ANS) e dados anônimos declarados. O saude-br NÃO é ferramenta médica: não realiza diagnóstico, triagem de sintomas, prescrição ou recomendação de posologia. Sempre confirme orientações clínicas com profissional de saúde habilitado ou na UBS mais próxima; este conteúdo também não substitui orientação jurídica ou da Defensoria.",
+  "calendario_pni": {
+    "grupos": {
+      "adolescente": [
+        {
+          "doencas_protegidas": "Infecções pelo HPV (tipos 6, 11, 16 e 18)",
+          "doses": "Dose única",
+          "mes_offset": null,
+          "momento_rotina": "9 a 14 anos",
+          "observacao_oficial": "Conferir eventuais notas técnicas de resgate na sala de vacinas da UBS.",
+          "vacina": "HPV quadrivalente"
+        },
+        {
+          "doencas_protegidas": "Doença meningocócica (sorogrupos A, C, W e Y)",
+          "doses": "Dose única",
+          "mes_offset": null,
+          "momento_rotina": "11 a 14 anos",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Meningocócica ACWY"
+        },
+        {
+          "doencas_protegidas": "Hepatite B",
+          "doses": "Até 3 doses",
+          "mes_offset": null,
+          "momento_rotina": "10 a 19 anos (conforme situação vacinal)",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Hepatite B"
+        },
+        {
+          "doencas_protegidas": "Difteria e tétano",
+          "doses": "Esquema ou reforço",
+          "mes_offset": null,
+          "momento_rotina": "Reforço a cada 10 anos",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "dT (Dupla adulto)"
+        },
+        {
+          "doencas_protegidas": "Febre amarela",
+          "doses": "1 dose ou reforço",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Febre Amarela"
+        },
+        {
+          "doencas_protegidas": "Sarampo, caxumba e rubéola",
+          "doses": "2 doses (se não comprovado)",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Tríplice Viral (SCR)"
+        },
+        {
+          "doencas_protegidas": "Dengue",
+          "doses": "2 doses",
+          "mes_offset": null,
+          "momento_rotina": "10 a 14 anos (municípios prioritários)",
+          "observacao_oficial": "Disponibilidade conforme critérios territoriais do MS; conferir na UBS.",
+          "vacina": "Dengue (atenuada)"
+        }
+      ],
+      "adulto": [
+        {
+          "doencas_protegidas": "Hepatite B",
+          "doses": "Até 3 doses",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Hepatite B"
+        },
+        {
+          "doencas_protegidas": "Difteria e tétano",
+          "doses": "Reforço periódico",
+          "mes_offset": null,
+          "momento_rotina": "A cada 10 anos",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "dT (Dupla adulto)"
+        },
+        {
+          "doencas_protegidas": "Febre amarela",
+          "doses": "Dose única",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Febre Amarela"
+        },
+        {
+          "doencas_protegidas": "Sarampo, caxumba e rubéola",
+          "doses": "Conforme faixa etária e histórico",
+          "mes_offset": null,
+          "momento_rotina": "20–29 anos (2 doses) / 30–59 anos (1 dose)",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Tríplice Viral (SCR)"
+        }
+      ],
+      "crianca": [
+        {
+          "doencas_protegidas": "Formas graves de tuberculose (miliar e meníngea)",
+          "doses": "Dose única",
+          "mes_offset": 0,
+          "momento_rotina": "Ao nascer",
+          "observacao_oficial": "Conferir na maternidade ou na sala de vacinas da UBS.",
+          "vacina": "BCG"
+        },
+        {
+          "doencas_protegidas": "Hepatite B",
+          "doses": "Dose ao nascer",
+          "mes_offset": 0,
+          "momento_rotina": "Ao nascer",
+          "observacao_oficial": "Esquema prossegue na vacina Penta; conferir na sala de vacinas da UBS.",
+          "vacina": "Hepatite B"
+        },
+        {
+          "doencas_protegidas": "Difteria, tétano, coqueluche, Haemophilus influenzae b e hepatite B",
+          "doses": "3 doses",
+          "mes_offset": 2,
+          "momento_rotina": "2, 4 e 6 meses",
+          "observacao_oficial": "Conferir datas das 3 doses na caderneta junto à sala de vacinas da UBS.",
+          "vacina": "Penta (DTP/Hib/HB)"
+        },
+        {
+          "doencas_protegidas": "Poliomielite",
+          "doses": "3 doses + reforço",
+          "mes_offset": 2,
+          "momento_rotina": "2, 4, 6 e 15 meses",
+          "observacao_oficial": "Esquema exclusivamente inativado (VIP) conforme PNI; conferir na UBS.",
+          "vacina": "VIP (Poliomielite inativada)"
+        },
+        {
+          "doencas_protegidas": "Doenças pneumocócicas invasivas",
+          "doses": "2 doses + reforço",
+          "mes_offset": 2,
+          "momento_rotina": "2, 4 e 12 meses",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Pneumocócica 10-valente"
+        },
+        {
+          "doencas_protegidas": "Gastroenterite grave por rotavírus",
+          "doses": "2 doses",
+          "mes_offset": 2,
+          "momento_rotina": "2 e 4 meses",
+          "observacao_oficial": "Conferir faixas etárias limite diretamente na sala de vacinas da UBS.",
+          "vacina": "Rotavírus humano"
+        },
+        {
+          "doencas_protegidas": "Doença meningocócica",
+          "doses": "2 doses + reforço",
+          "mes_offset": 3,
+          "momento_rotina": "3, 5 e 12 meses",
+          "observacao_oficial": "Conferir imunizante disponível na sala de vacinas da UBS conforme PNI 2026.",
+          "vacina": "Meningocócica C / ACWY"
+        },
+        {
+          "doencas_protegidas": "Gripe (influenza)",
+          "doses": "Anual",
+          "mes_offset": 6,
+          "momento_rotina": "6 meses a 5 anos (campanha anual)",
+          "observacao_oficial": "Conferir calendário da campanha anual no município/UBS.",
+          "vacina": "Influenza"
+        },
+        {
+          "doencas_protegidas": "Formas graves de COVID-19",
+          "doses": "3 doses",
+          "mes_offset": 6,
+          "momento_rotina": "6, 7 e 9 meses (rotina infantil)",
+          "observacao_oficial": "Conferir atualização do PNI e estoque na sala de vacinas da UBS.",
+          "vacina": "COVID-19"
+        },
+        {
+          "doencas_protegidas": "Febre amarela",
+          "doses": "1 dose + reforço",
+          "mes_offset": 9,
+          "momento_rotina": "9 meses e 4 anos",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Febre Amarela"
+        },
+        {
+          "doencas_protegidas": "Sarampo, caxumba e rubéola",
+          "doses": "1ª dose (2ª via Tetra Viral)",
+          "mes_offset": 12,
+          "momento_rotina": "12 meses",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Tríplice Viral (SCR)"
+        },
+        {
+          "doencas_protegidas": "Hepatite A",
+          "doses": "Dose única",
+          "mes_offset": 15,
+          "momento_rotina": "15 meses",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Hepatite A"
+        },
+        {
+          "doencas_protegidas": "Sarampo, caxumba, rubéola e varicela",
+          "doses": "Dose única",
+          "mes_offset": 15,
+          "momento_rotina": "15 meses",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Tetra Viral (SCRV)"
+        },
+        {
+          "doencas_protegidas": "Difteria, tétano e coqueluche",
+          "doses": "2 reforços",
+          "mes_offset": 15,
+          "momento_rotina": "15 meses e 4 anos",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "DTP (Tríplice bacteriana)"
+        },
+        {
+          "doencas_protegidas": "Varicela (catapora)",
+          "doses": "Reforço",
+          "mes_offset": 48,
+          "momento_rotina": "4 anos",
+          "observacao_oficial": "Conferir na sala de vacinas da UBS.",
+          "vacina": "Varicela"
+        }
+      ],
+      "gestante": [
+        {
+          "doencas_protegidas": "Difteria, tétano e coqueluche",
+          "doses": "1 dose por gestação",
+          "mes_offset": null,
+          "momento_rotina": "A cada gestação (conforme pré-natal)",
+          "observacao_oficial": "Conferir semana gestacional e registro no pré-natal junto à UBS.",
+          "vacina": "dTpa (Tríplice bacteriana acelular)"
+        },
+        {
+          "doencas_protegidas": "Hepatite B",
+          "doses": "Iniciar ou completar esquema",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir no pré-natal junto à UBS.",
+          "vacina": "Hepatite B"
+        },
+        {
+          "doencas_protegidas": "Gripe (influenza)",
+          "doses": "Dose anual",
+          "mes_offset": null,
+          "momento_rotina": "Em qualquer trimestre (campanha anual)",
+          "observacao_oficial": "Conferir no pré-natal junto à UBS.",
+          "vacina": "Influenza"
+        },
+        {
+          "doencas_protegidas": "Formas graves de COVID-19",
+          "doses": "1 dose por gestação",
+          "mes_offset": null,
+          "momento_rotina": "A cada gestação",
+          "observacao_oficial": "Conferir atualização do PNI no pré-natal junto à UBS.",
+          "vacina": "COVID-19"
+        }
+      ],
+      "idoso": [
+        {
+          "doencas_protegidas": "Gripe (influenza)",
+          "doses": "Dose anual",
+          "mes_offset": null,
+          "momento_rotina": "Anual (campanha nacional)",
+          "observacao_oficial": "Conferir período da campanha anual na UBS.",
+          "vacina": "Influenza"
+        },
+        {
+          "doencas_protegidas": "Formas graves de COVID-19",
+          "doses": "Dose semestral",
+          "mes_offset": null,
+          "momento_rotina": "Semestral (grupo prioritário 60+)",
+          "observacao_oficial": "Conferir atualização do PNI na sala de vacinas da UBS.",
+          "vacina": "COVID-19"
+        },
+        {
+          "doencas_protegidas": "Hepatite B",
+          "doses": "Até 3 doses",
+          "mes_offset": null,
+          "momento_rotina": "Conforme situação vacinal",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "Hepatite B"
+        },
+        {
+          "doencas_protegidas": "Difteria e tétano",
+          "doses": "Reforço periódico",
+          "mes_offset": null,
+          "momento_rotina": "A cada 10 anos",
+          "observacao_oficial": "Conferir caderneta na sala de vacinas da UBS.",
+          "vacina": "dT (Dupla adulto)"
+        },
+        {
+          "doencas_protegidas": "Febre amarela",
+          "doses": "Conforme avaliação do profissional de saúde",
+          "mes_offset": null,
+          "momento_rotina": "Avaliação na UBS conforme situação vacinal",
+          "observacao_oficial": "Conferir sempre com profissional de saúde na sala de vacinas da UBS.",
+          "vacina": "Febre Amarela"
+        }
+      ],
+      "povos_indigenas": [
+        {
+          "doencas_protegidas": "Doenças imunopreveníveis previstas para população indígena aldeada/atendida pelo DSEI",
+          "doses": "Conforme caderneta e protocolo DSEI",
+          "mes_offset": null,
+          "momento_rotina": "Conforme calendário diferenciado do PNI/SESAI",
+          "observacao_oficial": "Procurar a Equipe Multidisciplinar de Saúde Indígena (EMSI/DSEI) ou a UBS de referência.",
+          "vacina": "Esquema básico + Pneumocócica 23-valente e reforços diferenciados"
+        },
+        {
+          "doencas_protegidas": "Gripe e formas graves de COVID-19",
+          "doses": "Periódico conforme PNI",
+          "mes_offset": null,
+          "momento_rotina": "Campanhas prioritárias",
+          "observacao_oficial": "Conferir datas e esquemas junto ao DSEI/UBS de referência.",
+          "vacina": "Influenza e COVID-19"
+        }
+      ]
+    },
+    "meta": {
+      "aviso": "Calendário informativo oficial do PNI/MS 2026; confirme esquema individual, aprazamento e contraindicações na sala de vacinas da UBS com profissional de saúde.",
+      "edicao": "2026",
+      "fonte": "Instrução Normativa do Calendário Nacional de Vacinação 2026 — Ministério da Saúde / SVSA / PNI",
+      "url_oficial": "https://www.gov.br/saude/pt-br/vacinacao/calendario"
+    }
+  },
+  "canais_emergencia": [
+    {
+      "descricao": "Urgência e emergência médica 24h (ligação gratuita).",
+      "numero": "192",
+      "servico": "SAMU",
+      "url_oficial": "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/samu-192"
+    },
+    {
+      "descricao": "Resgate, acidentes graves e emergências 24h (ligação gratuita).",
+      "numero": "193",
+      "servico": "Corpo de Bombeiros",
+      "url_oficial": "https://www.gov.br/pt-br/servicos"
+    },
+    {
+      "descricao": "Apoio emocional e prevenção do suicídio 24h (gratuito e sigiloso).",
+      "numero": "188",
+      "servico": "CVV",
+      "url_oficial": "https://cvv.org.br/"
+    },
+    {
+      "descricao": "Informações, denúncias e reclamações sobre o SUS e Farmácia Popular.",
+      "numero": "136",
+      "servico": "Disque Saúde (OuvSUS)",
+      "url_oficial": "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus"
+    },
+    {
+      "descricao": "Atendimento, reclamações e NIP para planos de saúde privados.",
+      "numero": "0800 701 9656",
+      "servico": "Disque ANS",
+      "url_oficial": "https://www.gov.br/ans/pt-br/canais_atendimento/canais-de-atendimento-ao-consumidor-1"
+    }
+  ],
+  "competencias": [
+    "2026-10",
+    "2027-01"
+  ],
+  "default_competencia": "2026-10",
+  "farmacia_popular_elenco": {
+    "itens": [
+      {
+        "apresentacao": "25 mg",
+        "gratuidade_pct": 100,
+        "id": 1,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Atenolol",
+        "principio_ativo_norm": "ATENOLOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "5 mg",
+        "gratuidade_pct": 100,
+        "id": 2,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Besilato de anlodipino",
+        "principio_ativo_norm": "BESILATO DE ANLODIPINO",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg",
+        "gratuidade_pct": 100,
+        "id": 3,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Captopril",
+        "principio_ativo_norm": "CAPTOPRIL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "40 mg",
+        "gratuidade_pct": 100,
+        "id": 4,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Cloridrato de propranolol",
+        "principio_ativo_norm": "CLORIDRATO DE PROPRANOLOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg",
+        "gratuidade_pct": 100,
+        "id": 5,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Espironolactona",
+        "principio_ativo_norm": "ESPIRONOLACTONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "40 mg",
+        "gratuidade_pct": 100,
+        "id": 6,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Furosemida",
+        "principio_ativo_norm": "FUROSEMIDA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg",
+        "gratuidade_pct": 100,
+        "id": 7,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Hidroclorotiazida",
+        "principio_ativo_norm": "HIDROCLOROTIAZIDA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "50 mg",
+        "gratuidade_pct": 100,
+        "id": 8,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Losartana potássica",
+        "principio_ativo_norm": "LOSARTANA POTASSICA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "10 mg",
+        "gratuidade_pct": 100,
+        "id": 9,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Maleato de enalapril",
+        "principio_ativo_norm": "MALEATO DE ENALAPRIL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg",
+        "gratuidade_pct": 100,
+        "id": 10,
+        "indicacao": "hipertensao",
+        "principio_ativo": "Succinato de metoprolol",
+        "principio_ativo_norm": "SUCCINATO DE METOPROLOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "500 mg",
+        "gratuidade_pct": 100,
+        "id": 11,
+        "indicacao": "diabetes",
+        "principio_ativo": "Cloridrato de metformina",
+        "principio_ativo_norm": "CLORIDRATO DE METFORMINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "500 mg ação prolongada",
+        "gratuidade_pct": 100,
+        "id": 12,
+        "indicacao": "diabetes",
+        "principio_ativo": "Cloridrato de metformina",
+        "principio_ativo_norm": "CLORIDRATO DE METFORMINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "850 mg",
+        "gratuidade_pct": 100,
+        "id": 13,
+        "indicacao": "diabetes",
+        "principio_ativo": "Cloridrato de metformina",
+        "principio_ativo_norm": "CLORIDRATO DE METFORMINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "5 mg",
+        "gratuidade_pct": 100,
+        "id": 14,
+        "indicacao": "diabetes",
+        "principio_ativo": "Glibenclamida",
+        "principio_ativo_norm": "GLIBENCLAMIDA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "100 UI/mL",
+        "gratuidade_pct": 100,
+        "id": 15,
+        "indicacao": "diabetes",
+        "principio_ativo": "Insulina humana NPH",
+        "principio_ativo_norm": "INSULINA HUMANA NPH",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "100 UI/mL",
+        "gratuidade_pct": 100,
+        "id": 16,
+        "indicacao": "diabetes",
+        "principio_ativo": "Insulina humana regular",
+        "principio_ativo_norm": "INSULINA HUMANA REGULAR",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "10 mg",
+        "gratuidade_pct": 100,
+        "id": 17,
+        "indicacao": "diabetes_dcv",
+        "principio_ativo": "Dapagliflozina",
+        "principio_ativo_norm": "DAPAGLIFLOZINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "0,02 mg",
+        "gratuidade_pct": 100,
+        "id": 18,
+        "indicacao": "asma",
+        "principio_ativo": "Brometo de ipratrópio",
+        "principio_ativo_norm": "BROMETO DE IPRATROPIO",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "0,25 mg/mL",
+        "gratuidade_pct": 100,
+        "id": 19,
+        "indicacao": "asma",
+        "principio_ativo": "Brometo de ipratrópio",
+        "principio_ativo_norm": "BROMETO DE IPRATROPIO",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "50 mcg",
+        "gratuidade_pct": 100,
+        "id": 20,
+        "indicacao": "asma",
+        "principio_ativo": "Dipropionato de beclometasona",
+        "principio_ativo_norm": "DIPROPIONATO DE BECLOMETASONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "200 mcg",
+        "gratuidade_pct": 100,
+        "id": 21,
+        "indicacao": "asma",
+        "principio_ativo": "Dipropionato de beclometasona",
+        "principio_ativo_norm": "DIPROPIONATO DE BECLOMETASONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "250 mcg",
+        "gratuidade_pct": 100,
+        "id": 22,
+        "indicacao": "asma",
+        "principio_ativo": "Dipropionato de beclometasona",
+        "principio_ativo_norm": "DIPROPIONATO DE BECLOMETASONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "100 mcg",
+        "gratuidade_pct": 100,
+        "id": 23,
+        "indicacao": "asma",
+        "principio_ativo": "Sulfato de salbutamol",
+        "principio_ativo_norm": "SULFATO DE SALBUTAMOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "5 mg/mL",
+        "gratuidade_pct": 100,
+        "id": 24,
+        "indicacao": "asma",
+        "principio_ativo": "Sulfato de salbutamol",
+        "principio_ativo_norm": "SULFATO DE SALBUTAMOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "70 mg",
+        "gratuidade_pct": 100,
+        "id": 25,
+        "indicacao": "osteoporose",
+        "principio_ativo": "Alendronato de sódio",
+        "principio_ativo_norm": "ALENDRONATO DE SODIO",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "10 mg",
+        "gratuidade_pct": 100,
+        "id": 26,
+        "indicacao": "dislipidemia",
+        "principio_ativo": "Sinvastatina",
+        "principio_ativo_norm": "SINVASTATINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "20 mg",
+        "gratuidade_pct": 100,
+        "id": 27,
+        "indicacao": "dislipidemia",
+        "principio_ativo": "Sinvastatina",
+        "principio_ativo_norm": "SINVASTATINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "40 mg",
+        "gratuidade_pct": 100,
+        "id": 28,
+        "indicacao": "dislipidemia",
+        "principio_ativo": "Sinvastatina",
+        "principio_ativo_norm": "SINVASTATINA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "32 mcg",
+        "gratuidade_pct": 100,
+        "id": 29,
+        "indicacao": "rinite",
+        "principio_ativo": "Budesonida",
+        "principio_ativo_norm": "BUDESONIDA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "50 mcg",
+        "gratuidade_pct": 100,
+        "id": 30,
+        "indicacao": "rinite",
+        "principio_ativo": "Budesonida",
+        "principio_ativo_norm": "BUDESONIDA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "50 mcg spray nasal",
+        "gratuidade_pct": 100,
+        "id": 31,
+        "indicacao": "rinite",
+        "principio_ativo": "Dipropionato de beclometasona",
+        "principio_ativo_norm": "DIPROPIONATO DE BECLOMETASONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg + 250 mg",
+        "gratuidade_pct": 100,
+        "id": 32,
+        "indicacao": "parkinson",
+        "principio_ativo": "Carbidopa + levodopa",
+        "principio_ativo_norm": "CARBIDOPA + LEVODOPA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "25 mg + 100 mg",
+        "gratuidade_pct": 100,
+        "id": 33,
+        "indicacao": "parkinson",
+        "principio_ativo": "Cloridrato de benserazida + levodopa",
+        "principio_ativo_norm": "CLORIDRATO DE BENSERAZIDA + LEVODOPA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "2,5 mg/mL (0,25%)",
+        "gratuidade_pct": 100,
+        "id": 34,
+        "indicacao": "glaucoma",
+        "principio_ativo": "Maleato de timolol",
+        "principio_ativo_norm": "MALEATO DE TIMOLOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "5 mg/mL (0,5%)",
+        "gratuidade_pct": 100,
+        "id": 35,
+        "indicacao": "glaucoma",
+        "principio_ativo": "Maleato de timolol",
+        "principio_ativo_norm": "MALEATO DE TIMOLOL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "150 mg",
+        "gratuidade_pct": 100,
+        "id": 36,
+        "indicacao": "anticoncepcao",
+        "principio_ativo": "Acetato de medroxiprogesterona",
+        "principio_ativo_norm": "ACETATO DE MEDROXIPROGESTERONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "0,03 mg + 0,15 mg",
+        "gratuidade_pct": 100,
+        "id": 37,
+        "indicacao": "anticoncepcao",
+        "principio_ativo": "Etinilestradiol + levonorgestrel",
+        "principio_ativo_norm": "ETINILESTRADIOL + LEVONORGESTREL",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "0,35 mg",
+        "gratuidade_pct": 100,
+        "id": 38,
+        "indicacao": "anticoncepcao",
+        "principio_ativo": "Noretisterona",
+        "principio_ativo_norm": "NORETISTERONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "5 mg + 50 mg",
+        "gratuidade_pct": 100,
+        "id": 39,
+        "indicacao": "anticoncepcao",
+        "principio_ativo": "Valerato de estradiol + enantato de noretisterona",
+        "principio_ativo_norm": "VALERATO DE ESTRADIOL + ENANTATO DE NORETISTERONA",
+        "tipo": "medicamento"
+      },
+      {
+        "apresentacao": "Até 4 unidades/dia (retirada até 40 a cada 10 dias)",
+        "gratuidade_pct": 100,
+        "id": 40,
+        "indicacao": "incontinencia_fraldas",
+        "principio_ativo": "Fralda geriátrica",
+        "principio_ativo_norm": "FRALDA GERIATRICA",
+        "tipo": "insumo"
+      },
+      {
+        "apresentacao": "Até 40 unidades por ciclo duplo (56 dias)",
+        "gratuidade_pct": 100,
+        "id": 41,
+        "indicacao": "dignidade_menstrual",
+        "principio_ativo": "Absorvente higiênico",
+        "principio_ativo_norm": "ABSORVENTE HIGIENICO",
+        "tipo": "insumo"
+      }
+    ],
+    "meta": {
+      "base_legal": "Portaria GM/MS nº 6.613/2025 e Portaria GM/MS nº 12.091/2026 (Anexo LXXVII-A da PRC GM/MS nº 5/2017)",
+      "total_indicacoes": 12,
+      "total_itens": 41,
+      "url_oficial": "https://www.gov.br/saude/pt-br/composicao/sectics/farmacia-popular",
+      "versao": "2026-10"
+    }
+  },
+  "generated_from": "src/saude_br/data/*.toml",
+  "icms_uf": {
+    "meta": {
+      "descricao": "Alíquotas modais internas de ICMS por UF (2026) mapeadas para a coluna de PMC da tabela CMED/ANVISA.",
+      "fonte": "Leis estaduais de ICMS vigentes em 2026 (atualização de Alagoas em 01/04/2026 para 20,5%; FECP/RJ de 2% somado aos 20% modais = 22%).",
+      "nota_confaz_87": "Compras públicas de medicamentos listados no Convênio ICMS 87/2002 (e alterações) podem ser desoneradas de ICMS (coluna PMC/PMVG 0% na CMED). No varejo comum aplica-se a alíquota interna da UF, observando eventuais reduções estaduais ou isenções específicas por NCM.",
+      "referencia": "2026-12"
+    },
+    "ufs": {
+      "AC": {
+        "aliquota_pct": "19.0",
+        "cmed_aliquota_coluna": "19",
+        "nome": "Acre",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "AL": {
+        "aliquota_pct": "20.5",
+        "cmed_aliquota_coluna": "20.5",
+        "nome": "Alagoas",
+        "observacao": "Alíquota modal elevada de 19% para 20,5% em 01/04/2026."
+      },
+      "AM": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Amazonas",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "AP": {
+        "aliquota_pct": "18.0",
+        "cmed_aliquota_coluna": "18",
+        "nome": "Amapá",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "BA": {
+        "aliquota_pct": "20.5",
+        "cmed_aliquota_coluna": "20.5",
+        "nome": "Bahia",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "CE": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Ceará",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "DF": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Distrito Federal",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "ES": {
+        "aliquota_pct": "17.0",
+        "cmed_aliquota_coluna": "17",
+        "nome": "Espírito Santo",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "GO": {
+        "aliquota_pct": "19.0",
+        "cmed_aliquota_coluna": "19",
+        "nome": "Goiás",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "MA": {
+        "aliquota_pct": "23.0",
+        "cmed_aliquota_coluna": "23",
+        "nome": "Maranhão",
+        "observacao": "Alíquota modal de 23% vigente desde 23/02/2025."
+      },
+      "MG": {
+        "aliquota_pct": "18.0",
+        "cmed_aliquota_coluna": "18",
+        "nome": "Minas Gerais",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "MS": {
+        "aliquota_pct": "17.0",
+        "cmed_aliquota_coluna": "17",
+        "nome": "Mato Grosso do Sul",
+        "observacao": "Alíquota interna modal 2026 (monitorar eventual alteração legislativa em 2027)."
+      },
+      "MT": {
+        "aliquota_pct": "17.0",
+        "cmed_aliquota_coluna": "17",
+        "nome": "Mato Grosso",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "PA": {
+        "aliquota_pct": "19.0",
+        "cmed_aliquota_coluna": "19",
+        "nome": "Pará",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "PB": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Paraíba",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "PE": {
+        "aliquota_pct": "20.5",
+        "cmed_aliquota_coluna": "20.5",
+        "nome": "Pernambuco",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "PI": {
+        "aliquota_pct": "22.5",
+        "cmed_aliquota_coluna": "22.5",
+        "nome": "Piauí",
+        "observacao": "Alíquota modal de 22,5% vigente desde 01/04/2025."
+      },
+      "PR": {
+        "aliquota_pct": "19.5",
+        "cmed_aliquota_coluna": "19.5",
+        "nome": "Paraná",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "RJ": {
+        "aliquota_pct": "22.0",
+        "cmed_aliquota_coluna": "22",
+        "nome": "Rio de Janeiro",
+        "observacao": "20% modal + 2% FECP (LC estadual nº 210/2023)."
+      },
+      "RN": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Rio Grande do Norte",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "RO": {
+        "aliquota_pct": "19.5",
+        "cmed_aliquota_coluna": "19.5",
+        "nome": "Rondônia",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "RR": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Roraima",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "RS": {
+        "aliquota_pct": "17.0",
+        "cmed_aliquota_coluna": "17",
+        "nome": "Rio Grande do Sul",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "SC": {
+        "aliquota_pct": "17.0",
+        "cmed_aliquota_coluna": "17",
+        "nome": "Santa Catarina",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "SE": {
+        "aliquota_pct": "19.0",
+        "cmed_aliquota_coluna": "19",
+        "nome": "Sergipe",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "SP": {
+        "aliquota_pct": "18.0",
+        "cmed_aliquota_coluna": "18",
+        "nome": "São Paulo",
+        "observacao": "Alíquota interna modal 2026."
+      },
+      "TO": {
+        "aliquota_pct": "20.0",
+        "cmed_aliquota_coluna": "20",
+        "nome": "Tocantins",
+        "observacao": "Alíquota interna modal 2026."
+      }
+    }
+  },
+  "parametros": {
+    "2026-10": {
+      "ans": {
+        "carencias": {
+          "cpt_meses": 24,
+          "geral_dias": 180,
+          "parto_a_termo_dias": 300,
+          "urgencia_emergencia_horas": 24
+        },
+        "estatuto_idoso_idade_vedacao": 60,
+        "historico_tetos": {
+          "2022-2023": "15.50",
+          "2023-2024": "9.63",
+          "2024-2025": "6.91",
+          "2025-2026": "6.06",
+          "2026-2027": "5.11"
+        },
+        "legal_basis": "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016",
+        "portabilidade": {
+          "cancelamento_plano_origem_dias": 5,
+          "descredenciamento_hospitalar_rn585_dias": 180,
+          "perda_vinculo_prazo_dias": 60,
+          "primeira_permanencia_anos": 2,
+          "primeira_permanencia_com_cpt_anos": 3,
+          "resposta_operadora_destino_dias": 10,
+          "subsequente_ampliacao_permanencia_anos": 2,
+          "subsequente_permanencia_anos": 1,
+          "validade_relatorio_guia_ans_dias": 5
+        },
+        "prazos_rn566": {
+          "consulta_basica_dias_uteis": 7,
+          "consulta_especialidade_dias_uteis": 14,
+          "consulta_odontologica_dias_uteis": 7,
+          "exames_diagnostico_terapia_ambulatorial_dias_uteis": 10,
+          "hospital_dia_dias_uteis": 10,
+          "internacao_eletiva_dias_uteis": 21,
+          "laboratorio_analises_clinicas_dias_uteis": 3,
+          "procedimento_alta_complexidade_dias_uteis": 21,
+          "terapias_multidisciplinares_dias_uteis": 10,
+          "urgencia_emergencia_dias_uteis": 0
+        },
+        "reembolso_indisponibilidade_dias_corridos": 30,
+        "rn563_faixas": [
+          "0-18",
+          "19-23",
+          "24-28",
+          "29-33",
+          "34-38",
+          "39-43",
+          "44-48",
+          "49-53",
+          "54-58",
+          "59+"
+        ],
+        "rn563_idade_ultima_faixa": 59,
+        "rn563_max_razao_10a_1a": "6.0",
+        "rn623": {
+          "resposta_alta_complexidade_internacao_dias_uteis": 10,
+          "resposta_assistencial_geral_dias_uteis": 5,
+          "resposta_nao_assistencial_dias_uteis": 7,
+          "resposta_urgencia_dias_uteis": 0
+        },
+        "teto_reajuste_individual_pct": "5.11",
+        "teto_reajuste_periodo": "2026-05 a 2027-04"
+      },
+      "falta_sus": {
+        "conitec_prazo_analise_dias": 180,
+        "conitec_prorrogacao_dias": 90,
+        "defensoria_renda_referencia_sm": 3,
+        "juizado_fazenda_limite_sm": 60,
+        "juizado_federal_limite_sm": 60,
+        "legal_basis": "CF/1988 (art. 196); Lei nº 8.080/1990; Lei nº 13.460/2017 (OuvSUS 136); LC nº 80/1994 (DPE/DPU); Leis nº 10.259/2001 e nº 12.153/2009; STF SVs nº 60 e nº 61 e Tema 500",
+        "oncologia_prazo_diagnostico_dias": 30,
+        "oncologia_prazo_inicio_tratamento_dias": 60,
+        "ouvidoria_prazo_resposta_dias": 30,
+        "ouvidoria_prorrogacao_dias": 30,
+        "ouvidoria_sus_telefone": "136",
+        "stf_t1234_competencia_federal_sm_anual": 210,
+        "stf_t1234_ressarcimento_geral_pct": 65,
+        "stf_t1234_ressarcimento_oncologico_pct": 80,
+        "stf_t1234_ressarcimento_uniao_min_sm_anual": 7
+      },
+      "farmacia_popular": {
+        "dignidade_absorventes_por_ciclo_duplo": 40,
+        "dignidade_dispensa_responsavel_menor_16": true,
+        "dignidade_idade_max": 49,
+        "dignidade_idade_min": 10,
+        "dignidade_intervalo_renovacao_dias": 56,
+        "dignidade_renda_per_capita_estudante_fracao_sm": "0.5",
+        "dignidade_renda_per_capita_geral": "218.00",
+        "fralda_idade_minima": 60,
+        "fralda_intervalo_retirada_dias": 10,
+        "fralda_max_unidades_dia": 4,
+        "fralda_max_unidades_por_retirada": 40,
+        "intervalo_dispensacao_medicamento_dias": 30,
+        "legal_basis": "Lei nº 10.858/2004; Decreto nº 5.090/2004; PRC GM/MS nº 5/2017 (Anexo LXXVII-A); Portarias GM/MS nº 6.613/2025 e nº 12.091/2026; Lei nº 14.214/2021; Decreto nº 11.432/2023",
+        "total_indicacoes": 12,
+        "total_itens_gratuitos": 41,
+        "validade_autorizacao_dignidade_dias": 180,
+        "validade_receita_anticoncepcional_dias": 365,
+        "validade_receita_fralda_dias": 180,
+        "validade_receita_geral_dias": 180,
+        "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
+      },
+      "meta": {
+        "description": "Parâmetros normativos de saúde (SUS, Farmácia Popular, RENAME, PNI e ANS) vigentes em out/2026.",
+        "effective_from": "2026-10-01",
+        "legal_sources": [
+          "Constituição Federal de 1988, arts. 196 e 198 (Direito à Saúde e SUS)",
+          "Lei nº 8.080/1990 (Lei Orgânica da Saúde, arts. 19-M a 19-U — RENAME/PCDT/CONITEC)",
+          "Lei nº 10.858/2004, Decreto nº 5.090/2004, PRC GM/MS nº 5/2017 (Anexo LXXVII-A via Portaria GM/MS nº 12.091/2026 + Portaria nº 6.613/2025)",
+          "Lei nº 14.214/2021, Decreto nº 11.432/2023 e Portaria Interministerial nº 729/2023 (Programa Dignidade Menstrual)",
+          "Portarias de Consolidação GM/MS nº 2/2017 (Anexo XXVIII) e nº 6/2017, Portaria GM/MS nº 13/2020 e Portaria GM/MS nº 6.212/2024 (RENAME 2024)",
+          "Leis nº 12.732/2012 (60 dias tratamento oncológico) e nº 13.896/2019 (30 dias diagnóstico)",
+          "Lei nº 13.460/2017 (Ouvidoria-Geral do SUS — Disque 136), Leis nº 10.259/2001 e nº 12.153/2009 (Juizados 60 SM)",
+          "STF SVs nº 60 (Tema 1.234 — RE 1.366.243) e nº 61 (Tema 6 — RE 566.471) e Tema 500",
+          "Lei nº 9.656/1998, Lei nº 14.454/2022 e STF ADI 7.265 (planos de saúde privados)",
+          "ANS RN nº 563/2022 (faixas etárias), RN nº 566/2022 (prazos), RN nº 623/2024 (resposta), RN nº 438/2018 e RN nº 585/2023 (portabilidade)",
+          "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)"
+        ],
+        "provisional": false,
+        "version": "2026-10"
+      },
+      "rename": {
+        "conitec_prazo_analise_dias": 180,
+        "conitec_prorrogacao_dias": 90,
+        "edicao_rename": "RENAME 2024",
+        "legal_basis": "Lei nº 8.080/1990 (arts. 19-M a 19-U); PRC GM/MS nº 2/2017 (Anexo XXVIII) e nº 6/2017; Portaria GM/MS nº 13/2020; Portaria GM/MS nº 6.212/2024",
+        "lme_validade_protocolo_dias": 90,
+        "lme_vigencia_autorizacao_meses": 6,
+        "portaria_rename": "Portaria GM/MS nº 6.212/2024"
+      },
+      "salario_minimo": {
+        "fonte": "Decreto Presidencial vigente em 2026 (SM nacional de referência)",
+        "valor": "1621.00"
+      }
+    },
+    "2027-01": {
+      "ans": {
+        "carencias": {
+          "cpt_meses": 24,
+          "geral_dias": 180,
+          "parto_a_termo_dias": 300,
+          "urgencia_emergencia_horas": 24
+        },
+        "estatuto_idoso_idade_vedacao": 60,
+        "historico_tetos": {
+          "2022-2023": "15.50",
+          "2023-2024": "9.63",
+          "2024-2025": "6.91",
+          "2025-2026": "6.06",
+          "2026-2027": "5.11"
+        },
+        "legal_basis": "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016",
+        "portabilidade": {
+          "cancelamento_plano_origem_dias": 5,
+          "descredenciamento_hospitalar_rn585_dias": 180,
+          "perda_vinculo_prazo_dias": 60,
+          "primeira_permanencia_anos": 2,
+          "primeira_permanencia_com_cpt_anos": 3,
+          "resposta_operadora_destino_dias": 10,
+          "subsequente_ampliacao_permanencia_anos": 2,
+          "subsequente_permanencia_anos": 1,
+          "validade_relatorio_guia_ans_dias": 5
+        },
+        "prazos_rn566": {
+          "consulta_basica_dias_uteis": 7,
+          "consulta_especialidade_dias_uteis": 14,
+          "consulta_odontologica_dias_uteis": 7,
+          "exames_diagnostico_terapia_ambulatorial_dias_uteis": 10,
+          "hospital_dia_dias_uteis": 10,
+          "internacao_eletiva_dias_uteis": 21,
+          "laboratorio_analises_clinicas_dias_uteis": 3,
+          "procedimento_alta_complexidade_dias_uteis": 21,
+          "terapias_multidisciplinares_dias_uteis": 10,
+          "urgencia_emergencia_dias_uteis": 0
+        },
+        "reembolso_indisponibilidade_dias_corridos": 30,
+        "rn563_faixas": [
+          "0-18",
+          "19-23",
+          "24-28",
+          "29-33",
+          "34-38",
+          "39-43",
+          "44-48",
+          "49-53",
+          "54-58",
+          "59+"
+        ],
+        "rn563_idade_ultima_faixa": 59,
+        "rn563_max_razao_10a_1a": "6.0",
+        "rn623": {
+          "resposta_alta_complexidade_internacao_dias_uteis": 10,
+          "resposta_assistencial_geral_dias_uteis": 5,
+          "resposta_nao_assistencial_dias_uteis": 7,
+          "resposta_urgencia_dias_uteis": 0
+        },
+        "teto_reajuste_individual_pct": "5.11",
+        "teto_reajuste_periodo": "2026-05 a 2027-04"
+      },
+      "falta_sus": {
+        "conitec_prazo_analise_dias": 180,
+        "conitec_prorrogacao_dias": 90,
+        "defensoria_renda_referencia_sm": 3,
+        "juizado_fazenda_limite_sm": 60,
+        "juizado_federal_limite_sm": 60,
+        "legal_basis": "CF/1988 (art. 196); Lei nº 8.080/1990; Lei nº 13.460/2017 (OuvSUS 136); LC nº 80/1994 (DPE/DPU); Leis nº 10.259/2001 e nº 12.153/2009; STF SVs nº 60 e nº 61 e Tema 500",
+        "oncologia_prazo_diagnostico_dias": 30,
+        "oncologia_prazo_inicio_tratamento_dias": 60,
+        "ouvidoria_prazo_resposta_dias": 30,
+        "ouvidoria_prorrogacao_dias": 30,
+        "ouvidoria_sus_telefone": "136",
+        "stf_t1234_competencia_federal_sm_anual": 210,
+        "stf_t1234_ressarcimento_geral_pct": 65,
+        "stf_t1234_ressarcimento_oncologico_pct": 80,
+        "stf_t1234_ressarcimento_uniao_min_sm_anual": 7
+      },
+      "farmacia_popular": {
+        "dignidade_absorventes_por_ciclo_duplo": 40,
+        "dignidade_dispensa_responsavel_menor_16": true,
+        "dignidade_idade_max": 49,
+        "dignidade_idade_min": 10,
+        "dignidade_intervalo_renovacao_dias": 56,
+        "dignidade_renda_per_capita_estudante_fracao_sm": "0.5",
+        "dignidade_renda_per_capita_geral": "218.00",
+        "fralda_idade_minima": 60,
+        "fralda_intervalo_retirada_dias": 10,
+        "fralda_max_unidades_dia": 4,
+        "fralda_max_unidades_por_retirada": 40,
+        "intervalo_dispensacao_medicamento_dias": 30,
+        "legal_basis": "Lei nº 10.858/2004; Decreto nº 5.090/2004; PRC GM/MS nº 5/2017 (Anexo LXXVII-A); Portarias GM/MS nº 6.613/2025 e nº 12.091/2026; Lei nº 14.214/2021; Decreto nº 11.432/2023",
+        "total_indicacoes": 12,
+        "total_itens_gratuitos": 41,
+        "validade_autorizacao_dignidade_dias": 180,
+        "validade_receita_anticoncepcional_dias": 365,
+        "validade_receita_fralda_dias": 180,
+        "validade_receita_geral_dias": 180,
+        "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
+      },
+      "meta": {
+        "description": "Parâmetros provisórios de saúde para 2027 (aguardando decreto SM 2027, eventual RENAME 2026/2027 e teto ANS 2027/2028 a ser divulgado em mai/jun 2027).",
+        "effective_from": "2027-01-01",
+        "legal_sources": [
+          "Constituição Federal de 1988, arts. 196 e 198 (Direito à Saúde e SUS)",
+          "Lei nº 8.080/1990 (Lei Orgânica da Saúde, arts. 19-M a 19-U — RENAME/PCDT/CONITEC)",
+          "Lei nº 10.858/2004, Decreto nº 5.090/2004, PRC GM/MS nº 5/2017 (Anexo LXXVII-A via Portaria GM/MS nº 12.091/2026 + Portaria nº 6.613/2025)",
+          "Lei nº 14.214/2021, Decreto nº 11.432/2023 e Portaria Interministerial nº 729/2023 (Programa Dignidade Menstrual)",
+          "Portarias de Consolidação GM/MS nº 2/2017 e nº 6/2017, Portaria GM/MS nº 13/2020 e Portaria GM/MS nº 6.212/2024 (RENAME 2024 — provisório para 2027)",
+          "STF SVs nº 60 (Tema 1.234) e nº 61 (Tema 6) e Tema 500",
+          "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023"
+        ],
+        "provisional": true,
+        "version": "2027-01"
+      },
+      "rename": {
+        "conitec_prazo_analise_dias": 180,
+        "conitec_prorrogacao_dias": 90,
+        "edicao_rename": "RENAME 2024",
+        "legal_basis": "Lei nº 8.080/1990 (arts. 19-M a 19-U); PRC GM/MS nº 2/2017 (Anexo XXVIII) e nº 6/2017; Portaria GM/MS nº 13/2020; Portaria GM/MS nº 6.212/2024",
+        "lme_validade_protocolo_dias": 90,
+        "lme_vigencia_autorizacao_meses": 6,
+        "portaria_rename": "Portaria GM/MS nº 6.212/2024"
+      },
+      "salario_minimo": {
+        "fonte": "Projeção provisória alinhada ao ecossistema direitos-br (aguarda Decreto SM 2027)",
+        "valor": "1743.00"
+      }
+    }
+  }
+}

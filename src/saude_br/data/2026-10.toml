@@ -1,0 +1,133 @@
+[meta]
+version = "2026-10"
+effective_from = 2026-10-01
+provisional = false
+description = "Parâmetros normativos de saúde (SUS, Farmácia Popular, RENAME, PNI e ANS) vigentes em out/2026."
+legal_sources = [
+  "Constituição Federal de 1988, arts. 196 e 198 (Direito à Saúde e SUS)",
+  "Lei nº 8.080/1990 (Lei Orgânica da Saúde, arts. 19-M a 19-U — RENAME/PCDT/CONITEC)",
+  "Lei nº 10.858/2004, Decreto nº 5.090/2004, PRC GM/MS nº 5/2017 (Anexo LXXVII-A via Portaria GM/MS nº 12.091/2026 + Portaria nº 6.613/2025)",
+  "Lei nº 14.214/2021, Decreto nº 11.432/2023 e Portaria Interministerial nº 729/2023 (Programa Dignidade Menstrual)",
+  "Portarias de Consolidação GM/MS nº 2/2017 (Anexo XXVIII) e nº 6/2017, Portaria GM/MS nº 13/2020 e Portaria GM/MS nº 6.212/2024 (RENAME 2024)",
+  "Leis nº 12.732/2012 (60 dias tratamento oncológico) e nº 13.896/2019 (30 dias diagnóstico)",
+  "Lei nº 13.460/2017 (Ouvidoria-Geral do SUS — Disque 136), Leis nº 10.259/2001 e nº 12.153/2009 (Juizados 60 SM)",
+  "STF SVs nº 60 (Tema 1.234 — RE 1.366.243) e nº 61 (Tema 6 — RE 566.471) e Tema 500",
+  "Lei nº 9.656/1998, Lei nº 14.454/2022 e STF ADI 7.265 (planos de saúde privados)",
+  "ANS RN nº 563/2022 (faixas etárias), RN nº 566/2022 (prazos), RN nº 623/2024 (resposta), RN nº 438/2018 e RN nº 585/2023 (portabilidade)",
+  "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)",
+]
+
+[salario_minimo]
+valor = "1621.00"
+fonte = "Decreto Presidencial vigente em 2026 (SM nacional de referência)"
+
+[farmacia_popular]
+versao_regulamento = "anexo_lxxvii_a_portaria_12091_2026"
+total_itens_gratuitos = 41
+total_indicacoes = 12
+validade_receita_geral_dias = 180
+validade_receita_anticoncepcional_dias = 365
+validade_receita_fralda_dias = 180
+validade_autorizacao_dignidade_dias = 180
+intervalo_dispensacao_medicamento_dias = 30
+fralda_idade_minima = 60
+fralda_max_unidades_dia = 4
+fralda_intervalo_retirada_dias = 10
+fralda_max_unidades_por_retirada = 40
+dignidade_idade_min = 10
+dignidade_idade_max = 49
+dignidade_renda_per_capita_geral = "218.00"
+dignidade_renda_per_capita_estudante_fracao_sm = "0.5"
+dignidade_absorventes_por_ciclo_duplo = 40
+dignidade_intervalo_renovacao_dias = 56
+dignidade_dispensa_responsavel_menor_16 = true
+legal_basis = "Lei nº 10.858/2004; Decreto nº 5.090/2004; PRC GM/MS nº 5/2017 (Anexo LXXVII-A); Portarias GM/MS nº 6.613/2025 e nº 12.091/2026; Lei nº 14.214/2021; Decreto nº 11.432/2023"
+
+[rename]
+edicao_rename = "RENAME 2024"
+portaria_rename = "Portaria GM/MS nº 6.212/2024"
+lme_validade_protocolo_dias = 90
+lme_vigencia_autorizacao_meses = 6
+conitec_prazo_analise_dias = 180
+conitec_prorrogacao_dias = 90
+legal_basis = "Lei nº 8.080/1990 (arts. 19-M a 19-U); PRC GM/MS nº 2/2017 (Anexo XXVIII) e nº 6/2017; Portaria GM/MS nº 13/2020; Portaria GM/MS nº 6.212/2024"
+
+[falta_sus]
+ouvidoria_sus_telefone = "136"
+ouvidoria_prazo_resposta_dias = 30
+ouvidoria_prorrogacao_dias = 30
+stf_t1234_competencia_federal_sm_anual = 210
+stf_t1234_ressarcimento_uniao_min_sm_anual = 7
+stf_t1234_ressarcimento_geral_pct = 65
+stf_t1234_ressarcimento_oncologico_pct = 80
+juizado_fazenda_limite_sm = 60
+juizado_federal_limite_sm = 60
+defensoria_renda_referencia_sm = 3
+oncologia_prazo_diagnostico_dias = 30
+oncologia_prazo_inicio_tratamento_dias = 60
+conitec_prazo_analise_dias = 180
+conitec_prorrogacao_dias = 90
+legal_basis = "CF/1988 (art. 196); Lei nº 8.080/1990; Lei nº 13.460/2017 (OuvSUS 136); LC nº 80/1994 (DPE/DPU); Leis nº 10.259/2001 e nº 12.153/2009; STF SVs nº 60 e nº 61 e Tema 500"
+
+[ans]
+teto_reajuste_individual_pct = "5.11"
+teto_reajuste_periodo = "2026-05 a 2027-04"
+rn563_max_razao_10a_1a = "6.0"
+rn563_idade_ultima_faixa = 59
+estatuto_idoso_idade_vedacao = 60
+rn563_faixas = [
+  "0-18",
+  "19-23",
+  "24-28",
+  "29-33",
+  "34-38",
+  "39-43",
+  "44-48",
+  "49-53",
+  "54-58",
+  "59+",
+]
+reembolso_indisponibilidade_dias_corridos = 30
+legal_basis = "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016"
+
+[ans.historico_tetos]
+"2022-2023" = "15.50"
+"2023-2024" = "9.63"
+"2024-2025" = "6.91"
+"2025-2026" = "6.06"
+"2026-2027" = "5.11"
+
+[ans.prazos_rn566]
+urgencia_emergencia_dias_uteis = 0
+laboratorio_analises_clinicas_dias_uteis = 3
+consulta_basica_dias_uteis = 7
+consulta_odontologica_dias_uteis = 7
+terapias_multidisciplinares_dias_uteis = 10
+exames_diagnostico_terapia_ambulatorial_dias_uteis = 10
+hospital_dia_dias_uteis = 10
+consulta_especialidade_dias_uteis = 14
+procedimento_alta_complexidade_dias_uteis = 21
+internacao_eletiva_dias_uteis = 21
+
+[ans.rn623]
+resposta_urgencia_dias_uteis = 0
+resposta_assistencial_geral_dias_uteis = 5
+resposta_alta_complexidade_internacao_dias_uteis = 10
+resposta_nao_assistencial_dias_uteis = 7
+
+[ans.carencias]
+urgencia_emergencia_horas = 24
+geral_dias = 180
+parto_a_termo_dias = 300
+cpt_meses = 24
+
+[ans.portabilidade]
+primeira_permanencia_anos = 2
+primeira_permanencia_com_cpt_anos = 3
+subsequente_permanencia_anos = 1
+subsequente_ampliacao_permanencia_anos = 2
+validade_relatorio_guia_ans_dias = 5
+resposta_operadora_destino_dias = 10
+cancelamento_plano_origem_dias = 5
+perda_vinculo_prazo_dias = 60
+descredenciamento_hospitalar_rn585_dias = 180

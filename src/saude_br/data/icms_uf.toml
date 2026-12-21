@@ -1,0 +1,167 @@
+[meta]
+referencia = "2026-12"
+descricao = "Alíquotas modais internas de ICMS por UF (2026) mapeadas para a coluna de PMC da tabela CMED/ANVISA."
+nota_confaz_87 = "Compras públicas de medicamentos listados no Convênio ICMS 87/2002 (e alterações) podem ser desoneradas de ICMS (coluna PMC/PMVG 0% na CMED). No varejo comum aplica-se a alíquota interna da UF, observando eventuais reduções estaduais ou isenções específicas por NCM."
+fonte = "Leis estaduais de ICMS vigentes em 2026 (atualização de Alagoas em 01/04/2026 para 20,5%; FECP/RJ de 2% somado aos 20% modais = 22%)."
+
+[ufs.AC]
+nome = "Acre"
+aliquota_pct = "19.0"
+cmed_aliquota_coluna = "19"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.AL]
+nome = "Alagoas"
+aliquota_pct = "20.5"
+cmed_aliquota_coluna = "20.5"
+observacao = "Alíquota modal elevada de 19% para 20,5% em 01/04/2026."
+
+[ufs.AM]
+nome = "Amazonas"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.AP]
+nome = "Amapá"
+aliquota_pct = "18.0"
+cmed_aliquota_coluna = "18"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.BA]
+nome = "Bahia"
+aliquota_pct = "20.5"
+cmed_aliquota_coluna = "20.5"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.CE]
+nome = "Ceará"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.DF]
+nome = "Distrito Federal"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.ES]
+nome = "Espírito Santo"
+aliquota_pct = "17.0"
+cmed_aliquota_coluna = "17"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.GO]
+nome = "Goiás"
+aliquota_pct = "19.0"
+cmed_aliquota_coluna = "19"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.MA]
+nome = "Maranhão"
+aliquota_pct = "23.0"
+cmed_aliquota_coluna = "23"
+observacao = "Alíquota modal de 23% vigente desde 23/02/2025."
+
+[ufs.MG]
+nome = "Minas Gerais"
+aliquota_pct = "18.0"
+cmed_aliquota_coluna = "18"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.MS]
+nome = "Mato Grosso do Sul"
+aliquota_pct = "17.0"
+cmed_aliquota_coluna = "17"
+observacao = "Alíquota interna modal 2026 (monitorar eventual alteração legislativa em 2027)."
+
+[ufs.MT]
+nome = "Mato Grosso"
+aliquota_pct = "17.0"
+cmed_aliquota_coluna = "17"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PA]
+nome = "Pará"
+aliquota_pct = "19.0"
+cmed_aliquota_coluna = "19"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PB]
+nome = "Paraíba"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PE]
+nome = "Pernambuco"
+aliquota_pct = "20.5"
+cmed_aliquota_coluna = "20.5"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.PI]
+nome = "Piauí"
+aliquota_pct = "22.5"
+cmed_aliquota_coluna = "22.5"
+observacao = "Alíquota modal de 22,5% vigente desde 01/04/2025."
+
+[ufs.PR]
+nome = "Paraná"
+aliquota_pct = "19.5"
+cmed_aliquota_coluna = "19.5"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RJ]
+nome = "Rio de Janeiro"
+aliquota_pct = "22.0"
+cmed_aliquota_coluna = "22"
+observacao = "20% modal + 2% FECP (LC estadual nº 210/2023)."
+
+[ufs.RN]
+nome = "Rio Grande do Norte"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RO]
+nome = "Rondônia"
+aliquota_pct = "19.5"
+cmed_aliquota_coluna = "19.5"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RR]
+nome = "Roraima"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.RS]
+nome = "Rio Grande do Sul"
+aliquota_pct = "17.0"
+cmed_aliquota_coluna = "17"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SC]
+nome = "Santa Catarina"
+aliquota_pct = "17.0"
+cmed_aliquota_coluna = "17"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SE]
+nome = "Sergipe"
+aliquota_pct = "19.0"
+cmed_aliquota_coluna = "19"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.SP]
+nome = "São Paulo"
+aliquota_pct = "18.0"
+cmed_aliquota_coluna = "18"
+observacao = "Alíquota interna modal 2026."
+
+[ufs.TO]
+nome = "Tocantins"
+aliquota_pct = "20.0"
+cmed_aliquota_coluna = "20"
+observacao = "Alíquota interna modal 2026."
