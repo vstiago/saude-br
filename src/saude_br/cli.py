@@ -63,6 +63,14 @@ def serve_cmd() -> None:
     run_stdio_cli()
 
 
+@main.command("mcp")
+def mcp_alias_cmd() -> None:
+    """Alias para `serve` — inicia o servidor MCP v2 em modo stdio."""
+    from saude_br.mcp_server import run_stdio_cli
+
+    run_stdio_cli()
+
+
 @main.command("params")
 @click.option("--list", "show_list", is_flag=True, help="Lista competências TOML disponíveis.")
 @click.option("--competencia", default=None, help="Exibe parâmetros da competência informada.")

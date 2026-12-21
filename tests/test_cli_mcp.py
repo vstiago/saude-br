@@ -95,6 +95,20 @@ def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="SHA-256 divergente"):
         sync_catalog(base_url=release_dir.as_uri(), dest_dir=tmp_path / "cache_bad")
 
+    # Path traversal em archive_filename deve ser rejeitado
+    traversal = dict(tampered)
+    traversal["archive_filename"] = "../evil.gz"
+    manifest_path.write_text(json.dumps(traversal), encoding="utf-8")
+    with pytest.raises(ValueError, match="inseguro"):
+        sync_catalog(base_url=release_dir.as_uri(), dest_dir=tmp_path / "cache_trav")
+
+    from saude_br.core.catalog_store import read_local_submanifest
+
+    with pytest.raises(ValueError, match="inseguro"):
+        read_local_submanifest("../secret.json")
+
+    assert CliRunner().invoke(main, ["mcp", "--help"]).exit_code == 0
+
 
 def test_mcp_server_registers_9_tools_5_resources_4_prompts() -> None:
     server = create_mcp_server()
