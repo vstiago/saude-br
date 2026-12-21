@@ -94,6 +94,17 @@ def test_rejects_normalized_and_prefixed_pii_keys(variant_key: str) -> None:
         _SampleInput.model_validate({"consulta": "dipirona", variant_key: "valor"})
 
 
+def test_allows_cpf_regular_boolean_non_pii() -> None:
+    from saude_br.sus.models import FarmaciaPopularInput
+
+    obj = FarmaciaPopularInput.model_validate(
+        {"indicacao_clinica": "hipertensao", "cpf_regular": True}
+    )
+    assert obj.cpf_regular is True
+    with pytest.raises(ValidationError, match="Zero-PII"):
+        FarmaciaPopularInput.model_validate({"cpf_regular": "123.456.789-01"})
+
+
 def test_rejects_pii_in_nested_structures() -> None:
     with pytest.raises(ValueError, match="Zero-PII"):
         validate_no_pii_text("meu CNS é 700123456789012", field_name="texto")
