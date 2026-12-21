@@ -16,6 +16,8 @@ def to_cents(value: Decimal | str | int) -> int:
     """Converte Decimal/string/int (em reais) para centavos inteiros com ROUND_HALF_UP."""
     if isinstance(value, bool):
         raise ValueError("Valor booleano não é aceito como quantia monetária.")
+    if isinstance(value, float):
+        raise ValueError("Valor float não é aceito como quantia monetária; use Decimal ou str.")
     try:
         dec = value if isinstance(value, Decimal) else Decimal(str(value).strip())
     except InvalidOperation as exc:
@@ -29,15 +31,18 @@ def from_cents(cents: int) -> Decimal:
     """Converte centavos inteiros para Decimal exato com 2 casas decimais."""
     if isinstance(cents, bool):
         raise ValueError("Valor booleano não é aceito como centavos.")
+    if isinstance(cents, float):
+        raise ValueError("Valor float não é aceito como centavos; use int.")
     return (Decimal(cents) / Decimal("100")).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
 
 
 def format_brl(value: Decimal) -> str:
-    """Formata um Decimal no padrão monetário brasileiro (ex.: R$ 1.621,00)."""
+    """Formata um Decimal no padrão monetário brasileiro (ex.: R$ 1.621,00 / -R$ 1,86)."""
     quantized = quantize_brl(value)
-    en_formatted = f"{quantized:,.2f}"
+    sign = "-" if quantized < 0 else ""
+    en_formatted = f"{abs(quantized):,.2f}"
     pt_formatted = en_formatted.replace(",", "_").replace(".", ",").replace("_", ".")
-    return f"R$ {pt_formatted}"
+    return f"{sign}R$ {pt_formatted}"
 
 
 def format_brl_from_cents(cents: int) -> str:

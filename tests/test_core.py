@@ -73,9 +73,12 @@ def test_rejects_extra_unknown_key() -> None:
         "123.456.789-01",
         "12345678901",
         "700123456789012",  # CNS 15 dígitos
+        "700 1234 5678 9012",  # CNS com espaços
         "paciente@example.com",
         "(11) 98765-4321",
+        "(11) 98765 4321",
         "CID-10: E11.9",
+        "CID_10: E11.9",
         "cid11 A00",
         "12.345.678-X",
     ],
@@ -83,6 +86,12 @@ def test_rejects_extra_unknown_key() -> None:
 def test_rejects_pii_patterns_in_text(bad_text: str) -> None:
     with pytest.raises(ValidationError, match="Zero-PII"):
         _SampleInput.model_validate({"consulta": bad_text})
+
+
+@pytest.mark.parametrize("variant_key", ["e-mail", "cid_10", "cpf_paciente", "cns-titular"])
+def test_rejects_normalized_and_prefixed_pii_keys(variant_key: str) -> None:
+    with pytest.raises(ValidationError, match="Zero-PII"):
+        _SampleInput.model_validate({"consulta": "dipirona", variant_key: "valor"})
 
 
 def test_rejects_pii_in_nested_structures() -> None:
@@ -94,6 +103,12 @@ def test_rejects_pii_in_nested_structures() -> None:
 
     with pytest.raises(ValidationError, match="Zero-PII"):
         _Nested.model_validate({"itens": [{"cpf": "000.000.000-00"}]})
+
+    class _WithSet(StrictZeroPIIModel):
+        tags: set[str]
+
+    with pytest.raises(ValidationError, match="Zero-PII"):
+        _WithSet.model_validate({"tags": {"123.456.789-01"}})
 
 
 def test_allows_reference_date_and_drug_names() -> None:
@@ -109,11 +124,16 @@ def test_decimal_and_cents_helpers() -> None:
     assert to_cents(10) == 1000
     assert from_cents(162100) == Decimal("1621.00")
     assert format_brl(Decimal("1621.00")) == "R$ 1.621,00"
+    assert format_brl(Decimal("-1.86")) == "-R$ 1,86"
     assert format_brl_from_cents(123456) == "R$ 1.234,56"
     with pytest.raises(ValueError, match="booleano"):
         to_cents(True)
     with pytest.raises(ValueError, match="booleano"):
         from_cents(False)
+    with pytest.raises(ValueError, match="float"):
+        to_cents(12.34)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="float"):
+        from_cents(1234.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="inválido"):
         to_cents("abc")
     with pytest.raises(ValueError, match="não finito"):
