@@ -39,7 +39,7 @@ def build_zero_pii_ics(
     lines: list[str] = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//vstiago//saude-br PNI 2026 Zero-PII//PT-BR",
+        "PRODID:-//vstiago//saude-br PNI 2026//PT-BR",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
     ]
@@ -57,7 +57,7 @@ def build_zero_pii_ics(
         desc = _escape_ics(
             f"Lembrete informativo PNI/MS 2026 ({grupo}). "
             f"Momento de rotina: {vac.momento_rotina}. "
-            "Confirme esquema individual na sala de vacinas da UBS. Zero-PII."
+            "Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais."
         )
         lines.extend(
             [

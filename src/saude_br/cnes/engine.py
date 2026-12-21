@@ -237,7 +237,7 @@ def buscar_unidades_sus_cnes(
                 u.nome_fantasia,
             )
         )
-        precisao: str | None = "0.01 grau (~1,1 km) — quantização Zero-PII"
+        precisao: str | None = "0.01 grau (~1,1 km) — localização aproximada sem dados pessoais"
     else:
         items.sort(key=lambda u: (u.municipio, u.nome_fantasia))
         precisao = None

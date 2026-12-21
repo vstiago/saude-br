@@ -293,8 +293,8 @@ wheels = [
 
 [[package]]
 name = "ecobr-kit"
-version = "0.2.0"
-source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.0#3aa5122c4fafca68f3f14967d41b59579e9a60bf" }
+version = "0.2.2"
+source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.2#1f00b2824b10dddb4fdbeb1cc67a3dd6885f39e1" }
 
 [package.optional-dependencies]
 graphics = [
@@ -1215,7 +1215,7 @@ wheels = [
 
 [[package]]
 name = "saude-br"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -1258,12 +1258,12 @@ provides-extras = ["dados", "etl"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ecobr-kit", extras = ["graphics"], git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.0" },
+    { name = "ecobr-kit", extras = ["graphics"], git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.2" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.8" },
 ]
-web = [{ name = "ecobr-kit", extras = ["graphics"], git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.0" }]
+web = [{ name = "ecobr-kit", extras = ["graphics"], git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.2.2" }]
 
 [[package]]
 name = "sse-starlette"

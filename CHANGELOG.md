@@ -3,6 +3,18 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.2.0] — 2026-12-21
+
+### Adicionado
+- **Direitos do Paciente (`#16`, PR #29):** cálculo dos prazos legais da Oncologia (30 dias diagnóstico / 60 dias tratamento) e verificação do direito a acompanhante (Lei nº 14.737/2023, parto/Lei nº 11.108/2005, ECA, Estatuto da Pessoa Idosa e LBI).
+- **Farmácias Credenciadas PFPB (`#17`, PR #31):** pipeline ETL, shards por UF com verificação SHA-256, tool `buscar_farmacias_credenciadas_pfpb` (MCP/WebMCP/CLI) e seção offline no PWA.
+- **Integração ao Ecossistema Aberto BR (`#18`):** registro de `saude-br` no `ecobr-kit@v0.2.2` (`ecosystem.json`), entrada no hub `vstiago.github.io` (PR #12) e ressincronização de `web/vendor/ecobr`.
+- **Integração bidirecional com `direitos-br` (`#19`):** `sister-callout` no `direitos-br` (PR #68), bloco de links profundos contextuais no painel de Direitos do Paciente (`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`, `passe-livre-pcd`) e recomendações nos prompts MCP.
+
+### Corrigido / Melhorado
+- **Resiliência do ETL (PR #30):** retry com backoff exponencial e respeito a `Retry-After` em `etl/common.py`.
+- **Linguagem cidadã:** remoção do jargão `"Zero-PII"` das saídas `.ics` do PNI (`PRODID` e `DESCRIPTION`) e do campo `precisao_coordenadas` do CNES (mantendo paridade Python↔JS).
+
 ## [0.1.0] — 2026-12-20
 
 ### Adicionado

@@ -175,7 +175,7 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
     categoria_filtrada: categoria,
     uf_filtrada: uf || null,
     codigo_ibge_filtrado: ibgePrefix || null,
-    precisao_coordenadas: hasGeo ? "0.01 grau (~1,1 km) — quantização Zero-PII" : null,
+    precisao_coordenadas: hasGeo ? "0.01 grau (~1,1 km) — localização aproximada sem dados pessoais" : null,
     alerta_emergencia: alertaEmergencia,
     resumo:
       out.length > 0
