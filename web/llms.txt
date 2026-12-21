@@ -15,8 +15,9 @@
 - `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
 - `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027), RN 563 (6x / Tema 1.016 STJ / 60+), RN 566/623, ADI 7.265 e portabilidade RN 438/585.
 - `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
+- `/direitos-paciente/` — Prazos da Oncologia (30/60 dias) e Direito a Acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`
-- `uvx saude-br mcp` (9 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
+- `uvx saude-br mcp` (10 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
 - Documentação detalhada: `/llms-full.txt`

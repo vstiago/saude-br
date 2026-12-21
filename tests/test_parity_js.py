@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
@@ -35,6 +36,7 @@ from saude_br.medicamentos.engine import (
     FLAG_TEM_GENERICO,
     FLAG_TEM_PRECO_CMED,
 )
+from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     FarmaciaPopularInput,
@@ -163,6 +165,7 @@ import {
   avaliarCarenciasEPortabilidadeAns,
 } from "./web/js/ans.js";
 import { consultarCalendarioVacinalPni } from "./web/js/vacinas.js";
+import { avaliarDireitosPaciente } from "./web/js/paciente.js";
 import { toCents } from "./web/js/core.js";
 import { buildWebMcpTools, registerSaudeBrWebMcp } from "./web/js/webmcp.js";
 
@@ -307,6 +310,90 @@ const vacs = Object.fromEntries(
   grupos.map((g) => [g, consultarCalendarioVacinalPni({ grupo: g, gerar_ics: true }, params)]),
 );
 
+const pacOnc30 = avaliarDireitosPaciente(
+  {
+    modo: "oncologia_30_60",
+    etapa_oncologia: "suspeita_diagnostico_30d",
+    dias_corridos_espera: 45,
+    data_solicitacao_ou_laudo: "2026-10-01",
+    rede_atendimento: "sus",
+  },
+  params,
+);
+const pacMulher = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "mulher_lei_14737",
+    tipo_servico: "sus_publico",
+    houve_recusa_unidade: true,
+    envolve_sedacao_ou_rebaixamento: true,
+  },
+  params,
+);
+const pacGestante = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "gestante_parto_lei_11108",
+    tipo_servico: "privado_conveniado",
+  },
+  params,
+);
+const pacPlano60 = avaliarDireitosPaciente(
+  {
+    modo: "oncologia_30_60",
+    etapa_oncologia: "pos_laudo_tratamento_60d",
+    dias_corridos_espera: 60,
+    rede_atendimento: "plano_saude",
+  },
+  params,
+);
+const pacUti = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "mulher_lei_14737",
+    ambiente_restrito_centro_cirurgico_uti: true,
+    houve_recusa_unidade: true,
+  },
+  params,
+);
+const pacRecusaPriv = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "crianca_adolescente_eca",
+    tipo_servico: "privado_conveniado",
+    houve_recusa_unidade: true,
+  },
+  params,
+);
+const pacIdosoRestrito = avaliarDireitosPaciente(
+  {
+    modo: "direito_acompanhante",
+    perfil_acompanhante: "pessoa_idosa_60_mais",
+    ambiente_restrito_centro_cirurgico_uti: true,
+  },
+  params,
+);
+const pacBadAllThrew = [
+  { modo: "invalido" },
+  { modo: "oncologia_30_60", etapa_oncologia: "invalido" },
+  { modo: "oncologia_30_60", rede_atendimento: "invalido" },
+  { modo: "oncologia_30_60", dias_corridos_espera: "abc" },
+  { modo: "oncologia_30_60", dias_corridos_espera: "" },
+  { modo: "oncologia_30_60", dias_corridos_espera: -1 },
+  { modo: "oncologia_30_60", dias_corridos_espera: 1.5 },
+  { modo: "oncologia_30_60", dias_corridos_espera: 3651 },
+  { modo: "oncologia_30_60", data_solicitacao_ou_laudo: "2026-02-31" },
+  { modo: "oncologia_30_60", data_solicitacao_ou_laudo: "" },
+  { modo: "direito_acompanhante", tipo_servico: "invalido" },
+].every((bad) => {
+  try {
+    avaliarDireitosPaciente(bad, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+
 const tools = buildWebMcpTools({
   paramsBundle: params,
   medsIndex: [],
@@ -368,6 +455,14 @@ process.stdout.write(JSON.stringify({
   ansPort,
   ansCar,
   vacs,
+  pacOnc30,
+  pacMulher,
+  pacGestante,
+  pacPlano60,
+  pacUti,
+  pacRecusaPriv,
+  pacIdosoRestrito,
+  pacBadAllThrew,
   webmcpToolNames: tools.map((t) => t.name),
   registeredCount,
   registeredNames,
@@ -571,9 +666,96 @@ process.stdout.write(JSON.stringify({
         assert "BEGIN:VCALENDAR" in ics and "END:VCALENDAR" in ics
         assert "BEGIN:VEVENT" in ics
 
-    # 10. WebMCP registra exatamente as 9 tools canônicas e rejeita PII variada
+    # 10. Direitos do Paciente (Oncologia 30/60d e Acompanhante)
+    py_pac_onc = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="oncologia_30_60",
+            etapa_oncologia="suspeita_diagnostico_30d",
+            dias_corridos_espera=45,
+            data_solicitacao_ou_laudo=date(2026, 10, 1),
+            rede_atendimento="sus",
+        )
+    )
+    assert js["pacOnc30"]["status"] == py_pac_onc.status
+    assert js["pacOnc30"]["prazo_legal_dias"] == py_pac_onc.prazo_legal_dias
+    assert js["pacOnc30"]["dias_restantes_ou_excedidos"] == py_pac_onc.dias_restantes_ou_excedidos
+    assert js["pacOnc30"]["data_limite_iso"] == py_pac_onc.data_limite_iso
+    assert js["pacOnc30"]["resumo"] == py_pac_onc.resumo
+
+    py_pac_mulher = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="mulher_lei_14737",
+            tipo_servico="sus_publico",
+            houve_recusa_unidade=True,
+            envolve_sedacao_ou_rebaixamento=True,
+        )
+    )
+    assert js["pacMulher"]["status"] == py_pac_mulher.status
+    assert (
+        js["pacMulher"]["direito_acompanhante_garantido"]
+        == py_pac_mulher.direito_acompanhante_garantido
+    )
+    assert js["pacMulher"]["excecoes_legais"] == py_pac_mulher.excecoes_legais
+    assert js["pacMulher"]["passos_praticos"] == py_pac_mulher.passos_praticos
+
+    py_pac_gestante = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="gestante_parto_lei_11108",
+            tipo_servico="privado_conveniado",
+        )
+    )
+    assert js["pacGestante"]["status"] == py_pac_gestante.status
+    assert js["pacGestante"]["citacoes"][0]["norma"] == py_pac_gestante.citacoes[0].norma
+
+    py_pac_plano = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="oncologia_30_60",
+            etapa_oncologia="pos_laudo_tratamento_60d",
+            dias_corridos_espera=60,
+            rede_atendimento="plano_saude",
+        )
+    )
+    assert js["pacPlano60"]["status"] == py_pac_plano.status
+    assert js["pacPlano60"]["excecoes_legais"] == py_pac_plano.excecoes_legais
+    assert js["pacPlano60"]["passos_praticos"] == py_pac_plano.passos_praticos
+
+    py_pac_uti = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="mulher_lei_14737",
+            ambiente_restrito_centro_cirurgico_uti=True,
+            houve_recusa_unidade=True,
+        )
+    )
+    assert js["pacUti"]["status"] == py_pac_uti.status
+    assert js["pacUti"]["direito_acompanhante_garantido"] is False
+
+    py_pac_priv = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="crianca_adolescente_eca",
+            tipo_servico="privado_conveniado",
+            houve_recusa_unidade=True,
+        )
+    )
+    assert js["pacRecusaPriv"]["status"] == py_pac_priv.status
+    assert js["pacRecusaPriv"]["passos_praticos"] == py_pac_priv.passos_praticos
+
+    py_pac_idoso = avaliar_direitos_paciente(
+        DireitosPacienteInput(
+            modo="direito_acompanhante",
+            perfil_acompanhante="pessoa_idosa_60_mais",
+            ambiente_restrito_centro_cirurgico_uti=True,
+        )
+    )
+    assert js["pacIdosoRestrito"]["excecoes_legais"] == py_pac_idoso.excecoes_legais
+    assert js["pacBadAllThrew"] is True
+
+    # 11. WebMCP registra exatamente as 10 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 9
+    assert js["registeredCount"] == 10
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])
@@ -614,6 +796,10 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         ("ans-cat", PrazosCoberturaAnsInput, "categoria_atendimento", {}),
         ("ans-demanda", PrazosCoberturaAnsInput, "tipo_demanda", {}),
         ("ans-proc-car", CarenciasPortabilidadeAnsInput, "tipo_procedimento_carencia", {}),
+        ("pac-etapa", DireitosPacienteInput, "etapa_oncologia", {}),
+        ("pac-rede", DireitosPacienteInput, "rede_atendimento", {}),
+        ("pac-perfil", DireitosPacienteInput, "perfil_acompanhante", {}),
+        ("pac-servico", DireitosPacienteInput, "tipo_servico", {}),
     ]
     for select_id, model_cls, field_name, base in checks:
         vals = parser.options.get(select_id, [])

@@ -46,6 +46,12 @@ def test_cli_commands_smoke() -> None:
     assert vac.exit_code == 0
     assert "BEGIN:VCALENDAR" in vac.output
 
+    pac = runner.invoke(
+        main, ["direitos-paciente", "--modo", "oncologia_30_60", "--dias", "75", "--json"]
+    )
+    assert pac.exit_code == 0
+    assert json.loads(pac.output)["status"] == "prazo_excedido"
+
 
 def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> None:
     anvisa = tmp_path / "anvisa.csv"
@@ -110,14 +116,14 @@ def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> N
     assert CliRunner().invoke(main, ["mcp", "--help"]).exit_code == 0
 
 
-def test_mcp_server_registers_9_tools_5_resources_4_prompts() -> None:
+def test_mcp_server_registers_10_tools_5_resources_4_prompts() -> None:
     server = create_mcp_server()
 
     async def _run() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 9
+        assert len(tools) == 10
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True

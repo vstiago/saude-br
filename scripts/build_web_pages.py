@@ -118,6 +118,17 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         ),
         pills=("PNI 2026", "6 grupos", "Exporta .ics"),
     ),
+    ModulePageSpec(
+        slug="direitos-paciente",
+        title="Direitos do Paciente: Oncologia 30/60d e Acompanhante - saude-br",
+        short_title="Direitos do Paciente",
+        category="Oncologia 30/60 dias · Lei do Acompanhante",
+        description=(
+            "Prazos legais da Oncologia no SUS (Leis 13.896/2019 e 12.732/2012) e direito a "
+            "acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI)."
+        ),
+        pills=("30/60 dias", "Lei 14.737/2023", "Parto / ECA / LBI"),
+    ),
 )
 
 ALL_SLUGS: Final[tuple[str, ...]] = tuple(spec.slug for spec in MODULE_SPECS)

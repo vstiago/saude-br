@@ -14,7 +14,7 @@
 - **Disque Saúde / OuvSUS:** 136
 - **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
 
-## Ferramentas MCP / WebMCP (9 tools `readOnlyHint=True`)
+## Ferramentas MCP / WebMCP (10 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
 3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
@@ -24,6 +24,7 @@
 7. `avaliar_prazos_e_cobertura_ans`: verifica prazos máximos RN 566, prazos de resposta RN 623 e 5 critérios extra-rol da ADI 7.265.
 8. `avaliar_carencias_e_portabilidade_ans`: valida tetos de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 e RN 585).
 9. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
+10. `avaliar_direitos_paciente`: calcula prazos da Oncologia (30d diagnóstico / 60d tratamento) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
 
 ## Resources MCP (5)
 - `saude-br://parametros/{competencia}`

@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (9 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (10 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from saude_br.medicamentos import (
     auditar_preco_cmed,
     consultar_medicamento_unificado,
 )
+from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     FarmaciaPopularInput,
@@ -58,6 +59,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "avaliar_prazos_e_cobertura_ans",
     "avaliar_carencias_e_portabilidade_ans",
     "consultar_calendario_vacinal_pni",
+    "avaliar_direitos_paciente",
 )
 
 RESOURCE_URIS: tuple[str, ...] = (
@@ -210,6 +212,20 @@ def create_mcp_server() -> MCPServer:
         """Lista vacinas oficiais do PNI 2026 por grupo e gera .ics anônimo opcional."""
         try:
             return consultar_calendario_vacinal_pni(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_direitos_paciente",
+        title="Avaliar Direitos do Paciente (Oncologia 30/60d e Lei do Acompanhante)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_direitos_paciente_tool(
+        entrada: DireitosPacienteInput,
+    ) -> dict[str, Any]:
+        """Calcula prazos oncológicos (Leis 13.896/2019 e 12.732/2012) e acompanhante."""
+        try:
+            return avaliar_direitos_paciente(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

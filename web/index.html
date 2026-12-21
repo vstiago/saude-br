@@ -65,6 +65,7 @@
       <button type="button" class="tab-btn" role="tab" id="tab-falta-sus" data-module="falta-sus" aria-controls="panel-falta-sus" aria-selected="false">RENAME e Falta SUS</button>
       <button type="button" class="tab-btn" role="tab" id="tab-plano-saude" data-module="plano-saude" aria-controls="panel-plano-saude" aria-selected="false">Planos ANS</button>
       <button type="button" class="tab-btn" role="tab" id="tab-vacinas" data-module="vacinas" aria-controls="panel-vacinas" aria-selected="false">Vacinas PNI 2026</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-direitos-paciente" data-module="direitos-paciente" aria-controls="panel-direitos-paciente" aria-selected="false">Direitos do Paciente</button>
     </nav>
 
     <!-- 1. Medicamentos & CMED -->
@@ -454,6 +455,82 @@
         </div>
       </form>
       <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 7. Direitos do Paciente -->
+    <section id="panel-direitos-paciente" class="panel" role="tabpanel" aria-labelledby="tab-direitos-paciente" hidden>
+      <h2>Direitos do Paciente (Oncologia 30/60 dias e Acompanhante)</h2>
+      <p class="panel-lead">Calcula os prazos legais da Oncologia no SUS (Leis nº 13.896/2019 e nº 12.732/2012) e confere o direito a acompanhante (Lei nº 14.737/2023, parto, ECA, Pessoa Idosa e LBI) sem sair do seu aparelho.</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Prazos da Oncologia (30 e 60 dias)</h3>
+          <form id="form-paciente-onco">
+            <div class="form-grid">
+              <div class="field">
+                <label for="pac-etapa">Etapa</label>
+                <select id="pac-etapa" name="etapa_oncologia">
+                  <option value="suspeita_diagnostico_30d">Exames diagnósticos (30 dias)</option>
+                  <option value="pos_laudo_tratamento_60d" selected>Primeiro tratamento pós-laudo (60 dias)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pac-dias">Dias corridos de espera</label>
+                <input id="pac-dias" name="dias_corridos_espera" type="number" min="0" max="3650" value="15">
+              </div>
+              <div class="field">
+                <label for="pac-data">Data da solicitação ou laudo (opcional)</label>
+                <input id="pac-data" name="data_solicitacao_ou_laudo" type="date">
+              </div>
+              <div class="field">
+                <label for="pac-rede">Rede de atendimento</label>
+                <select id="pac-rede" name="rede_atendimento">
+                  <option value="sus">SUS (rede pública)</option>
+                  <option value="plano_saude">Plano de saúde privado</option>
+                </select>
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Calcular prazo legal</button>
+            </div>
+          </form>
+          <div id="result-paciente-onco" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Direito a Acompanhante</h3>
+          <form id="form-paciente-acomp">
+            <div class="form-grid">
+              <div class="field">
+                <label for="pac-perfil">Situação / proteção legal</label>
+                <select id="pac-perfil" name="perfil_acompanhante">
+                  <option value="mulher_lei_14737">Mulher (Lei nº 14.737/2023)</option>
+                  <option value="gestante_parto_lei_11108">Gestante / parto (Lei nº 11.108/2005)</option>
+                  <option value="crianca_adolescente_eca">Criança / adolescente (ECA)</option>
+                  <option value="pessoa_idosa_60_mais">Pessoa idosa 60+ (Estatuto)</option>
+                  <option value="pessoa_com_deficiencia_lbi">Pessoa com deficiência (LBI)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pac-servico">Tipo de serviço</label>
+                <select id="pac-servico" name="tipo_servico">
+                  <option value="sus_publico">Público (SUS)</option>
+                  <option value="privado_conveniado">Privado / conveniado</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label class="field-check"><input id="pac-sedacao" type="checkbox"> Envolve sedação / rebaixamento</label>
+              <label class="field-check"><input id="pac-restrito" type="checkbox"> Centro cirúrgico / UTI com restrição</label>
+              <label class="field-check"><input id="pac-recusa" type="checkbox"> Houve recusa da unidade</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Verificar direito</button>
+            </div>
+          </form>
+          <div id="result-paciente-acomp" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
     </section>
 
     <section class="faq-section" id="faq-section" aria-labelledby="faq-heading">
