@@ -16,6 +16,7 @@ import {
   loadMedsShard,
   searchMedsIndex,
 } from "./medicamentos.js";
+import { avaliarDireitosPaciente } from "./paciente.js";
 import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 import { registerSaudeBrWebMcp } from "./webmcp.js";
@@ -35,6 +36,7 @@ const MODULE_IDS = [
   "falta-sus",
   "plano-saude",
   "vacinas",
+  "direitos-paciente",
 ];
 
 const runtime = {
@@ -616,6 +618,71 @@ function wireVacinas() {
   });
 }
 
+function wirePaciente() {
+  const formOnco = document.getElementById("form-paciente-onco");
+  const outOnco = document.getElementById("result-paciente-onco");
+  formOnco?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outOnco) return;
+    try {
+      const dataVal = (document.getElementById("pac-data")?.value || "").trim();
+      const payload = {
+        modo: "oncologia_30_60",
+        etapa_oncologia: document.getElementById("pac-etapa")?.value || "pos_laudo_tratamento_60d",
+        dias_corridos_espera: Number(document.getElementById("pac-dias")?.value || 0),
+        rede_atendimento: document.getElementById("pac-rede")?.value || "sus",
+      };
+      if (dataVal) payload.data_solicitacao_ou_laudo = dataVal;
+      const res = avaliarDireitosPaciente(payload, runtime.paramsBundle || {});
+      clearAndShow(outOnco, res.status === "prazo_excedido" ? "alert" : "ok");
+      outOnco.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.data_limite_iso) {
+        outOnco.appendChild(
+          el("p", { class: "status-note" }, `Data-limite legal estimada: ${res.data_limite_iso}`),
+        );
+      }
+      appendList(outOnco, "Exceções / observações legais", res.excecoes_legais);
+      appendList(outOnco, "Passos práticos", res.passos_praticos);
+    } catch (err) {
+      renderError(outOnco, err);
+    }
+  });
+
+  const formAcomp = document.getElementById("form-paciente-acomp");
+  const outAcomp = document.getElementById("result-paciente-acomp");
+  formAcomp?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outAcomp) return;
+    try {
+      const res = avaliarDireitosPaciente(
+        {
+          modo: "direito_acompanhante",
+          perfil_acompanhante: document.getElementById("pac-perfil")?.value || "mulher_lei_14737",
+          tipo_servico: document.getElementById("pac-servico")?.value || "sus_publico",
+          envolve_sedacao_ou_rebaixamento: Boolean(document.getElementById("pac-sedacao")?.checked),
+          ambiente_restrito_centro_cirurgico_uti: Boolean(
+            document.getElementById("pac-restrito")?.checked,
+          ),
+          houve_recusa_unidade: Boolean(document.getElementById("pac-recusa")?.checked),
+        },
+        runtime.paramsBundle || {},
+      );
+      const tone =
+        res.status === "recusa_irregular"
+          ? "alert"
+          : res.status === "atencao_excecao_tecnica"
+            ? "warn"
+            : "ok";
+      clearAndShow(outAcomp, tone);
+      outAcomp.appendChild(el("p", { class: "result-title" }, res.resumo));
+      appendList(outAcomp, "Exceções e regras legais", res.excecoes_legais);
+      appendList(outAcomp, "Passos práticos", res.passos_praticos);
+    } catch (err) {
+      renderError(outAcomp, err);
+    }
+  });
+}
+
 function registerSw() {
   if (!("serviceWorker" in navigator)) return;
   window.addEventListener("load", () => {
@@ -651,6 +718,7 @@ document.addEventListener("DOMContentLoaded", () => {
   wireSus();
   wireAns();
   wireVacinas();
+  wirePaciente();
   loadInitialData();
   registerSw();
 });

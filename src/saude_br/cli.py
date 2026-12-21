@@ -27,6 +27,7 @@ from saude_br.medicamentos import (
     auditar_preco_cmed,
     consultar_medicamento_unificado,
 )
+from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     FarmaciaPopularInput,
@@ -278,6 +279,34 @@ def vacinas_cmd(
         click.echo(res.ics_conteudo, nl=False)
         return
     _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("direitos-paciente")
+@click.option("--modo", default="oncologia_30_60")
+@click.option("--etapa", default="pos_laudo_tratamento_60d")
+@click.option("--dias", default=0, type=int)
+@click.option("--perfil", default="mulher_lei_14737")
+@click.option("--recusa", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def direitos_paciente_cmd(
+    modo: str,
+    etapa: str,
+    dias: int,
+    perfil: str,
+    recusa: bool,
+    as_json: bool,
+) -> None:
+    """Avalia prazos oncológicos (30/60d) e direito legal a acompanhante."""
+    inp = DireitosPacienteInput.model_validate(
+        {
+            "modo": modo,
+            "etapa_oncologia": etapa,
+            "dias_corridos_espera": dias,
+            "perfil_acompanhante": perfil,
+            "houve_recusa_unidade": recusa,
+        }
+    )
+    _emit(avaliar_direitos_paciente(inp).model_dump(mode="json"), as_json)
 
 
 __all__ = ["main"]

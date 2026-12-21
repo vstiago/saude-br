@@ -17,6 +17,7 @@ import {
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
 import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./medicamentos.js";
+import { avaliarDireitosPaciente } from "./paciente.js";
 import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 
@@ -277,6 +278,27 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => consultarCalendarioVacinalPni(input, getParams())),
+    },
+    {
+      name: "avaliar_direitos_paciente",
+      description:
+        "Avalia prazos legais da oncologia (30 dias diagnóstico / 60 dias tratamento no SUS) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          modo: { type: "string" },
+          etapa_oncologia: { type: "string" },
+          dias_corridos_espera: { type: "integer", minimum: 0, maximum: 3650 },
+          data_solicitacao_ou_laudo: { type: "string" },
+          rede_atendimento: { type: "string" },
+          perfil_acompanhante: { type: "string" },
+          tipo_servico: { type: "string" },
+          envolve_sedacao_ou_rebaixamento: { type: "boolean" },
+          ambiente_restrito_centro_cirurgico_uti: { type: "boolean" },
+          houve_recusa_unidade: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarDireitosPaciente(input, getParams())),
     },
   ];
 

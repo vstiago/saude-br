@@ -1,6 +1,6 @@
 importScripts("./vendor/ecobr/sw-runtime.js");
 
-const CACHE_NAME = "saude-br-v0.1.0-eco2";
+const CACHE_NAME = "saude-br-v0.2.0-eco1";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -21,6 +21,7 @@ const PRECACHE_URLS = [
   "./js/sus.js",
   "./js/ans.js",
   "./js/vacinas.js",
+  "./js/paciente.js",
   "./js/webmcp.js",
   "./js/app.js",
   "./data/params.json",
