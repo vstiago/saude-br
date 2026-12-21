@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from decimal import Decimal
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from saude_br.ans import (
     avaliar_prazos_e_cobertura_ans,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
+from saude_br.mcp_server import TOOL_NAMES
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
     ConsultarMedicamentoInput,
@@ -276,6 +279,27 @@ const ansCar = avaliarCarenciasEPortabilidadeAns(
   { modo: "carencia", tipo_procedimento_carencia: "parto_a_termo", dias_desde_contratacao: 200 },
   params,
 );
+const pfpbFralda = avaliarFarmaciaPopular(
+  {
+    tipo_solicitacao: "fralda_geriatrica",
+    indicacao_clinica: "incontinencia_fraldas",
+    idade: 65,
+    dias_desde_emissao_receita: 300,
+  },
+  params,
+);
+const susCeaf2 = avaliarAcessoRenameEFaltaSus(
+  { componente_suspeito: "ceaf_especializado", grupo_ceaf: "grupo_2" },
+  params,
+);
+const ansRoundEdge = auditarReajustePlanoSaude(
+  {
+    tipo_plano: "individual_familiar",
+    periodo_referencia: "2026-2027",
+    percentual_aplicado: "35.855",
+  },
+  params,
+);
 
 const grupos = ["crianca", "adolescente", "adulto", "idoso", "gestante", "povos_indigenas"];
 const vacs = Object.fromEntries(
@@ -289,7 +313,11 @@ const tools = buildWebMcpTools({
   cnesShards: {},
 });
 const piiTool = tools.find((t) => t.name === "avaliar_farmacia_popular");
-const piiResp = await piiTool.execute({ cpf: "123.456.789-01" });
+const piiResps = await Promise.all([
+  piiTool.execute({ cpf: "123.456.789-01" }),
+  piiTool.execute({ cid_10: "E11.9" }),
+  piiTool.execute({ "e-mail": "paciente@example.com" }),
+]);
 
 process.stdout.write(JSON.stringify({
   med,
@@ -301,16 +329,19 @@ process.stdout.write(JSON.stringify({
   pfpbOk,
   pfpbExp,
   pfpbDm,
+  pfpbFralda,
   susCeaf,
+  susCeaf2,
   ansOk,
   ansAbusive,
+  ansRoundEdge,
   ansPrazos,
   ansAdi,
   ansPort,
   ansCar,
   vacs,
   webmcpToolNames: tools.map((t) => t.name),
-  piiResp,
+  piiResps,
 }));
 """
     js = _run_node(
@@ -429,7 +460,30 @@ process.stdout.write(JSON.stringify({
     assert js["ansAbusive"]["status"] == py_ans_ab.status
     assert js["ansAbusive"]["excesso_sobre_teto_pp"] == py_ans_ab.excesso_sobre_teto_pp
     assert js["ansAbusive"]["razao_10a_1a"] == py_ans_ab.razao_10a_1a
+    assert js["ansAbusive"]["variacao_1a_7a_pct"] == py_ans_ab.variacao_1a_7a_pct
+    assert js["ansAbusive"]["variacao_7a_10a_pct"] == py_ans_ab.variacao_7a_10a_pct
     assert len(js["ansAbusive"]["violacoes_detectadas"]) == len(py_ans_ab.violacoes_detectadas)
+
+    # BigInt ROUND_HALF_UP edge case (35.855 -> 35.86)
+    assert js["ansRoundEdge"]["percentual_aplicado"] == "35.86"
+
+    # ceaf_2 (sem underscore duplo) e fralda geriátrica 365 dias
+    assert js["susCeaf2"]["componente_rename"] == "ceaf_2"
+    py_sus2 = avaliar_acesso_rename_e_falta_sus(
+        AcessoRenameFaltaSusInput(componente_suspeito="ceaf_especializado", grupo_ceaf="grupo_2")
+    )
+    assert py_sus2.componente_rename == "ceaf_2"
+
+    py_fralda = avaliar_farmacia_popular(
+        FarmaciaPopularInput(
+            tipo_solicitacao="fralda_geriatrica",
+            indicacao_clinica="incontinencia_fraldas",
+            idade=65,
+            dias_desde_emissao_receita=300,
+        )
+    )
+    assert js["pfpbFralda"]["validade_documento_dias"] == py_fralda.validade_documento_dias
+    assert js["pfpbFralda"]["documento_dentro_validade"] == py_fralda.documento_dentro_validade
 
     # 7. ANS Prazos & ADI 7.265
     py_prazos = avaliar_prazos_e_cobertura_ans(
@@ -483,6 +537,50 @@ process.stdout.write(JSON.stringify({
         assert "BEGIN:VCALENDAR" in ics and "END:VCALENDAR" in ics
         assert "BEGIN:VEVENT" in ics
 
-    # 10. WebMCP registra exatamente 9 tools e rejeita PII
-    assert len(js["webmcpToolNames"]) == 9
-    assert js["piiResp"]["ok"] is False
+    # 10. WebMCP registra exatamente as 9 tools canônicas e rejeita PII variada
+    assert js["webmcpToolNames"] == list(TOOL_NAMES)
+    assert all(resp["ok"] is False for resp in js["piiResps"])
+
+
+class _SelectOptionCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._current_select: str | None = None
+        self.options: dict[str, list[str]] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        sel_id = attr_map.get("id")
+        if tag == "select" and sel_id is not None:
+            self._current_select = sel_id
+            self.options.setdefault(sel_id, [])
+        elif tag == "option" and self._current_select and attr_map.get("value") is not None:
+            self.options[self._current_select].append(str(attr_map["value"]))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "select":
+            self._current_select = None
+
+
+def test_index_html_select_options_match_pydantic_models() -> None:
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    parser = _SelectOptionCollector()
+    parser.feed(html)
+
+    checks: list[tuple[str, Any, str, dict[str, Any]]] = [
+        ("cnes-categoria", CnesUnidadesInput, "categoria", {"uf": "SP"}),
+        ("pfpb-indicacao", FarmaciaPopularInput, "indicacao_clinica", {}),
+        ("pfpb-origem", FarmaciaPopularInput, "origem_receita", {}),
+        ("sus-componente", AcessoRenameFaltaSusInput, "componente_suspeito", {}),
+        ("sus-grupo-ceaf", AcessoRenameFaltaSusInput, "grupo_ceaf", {}),
+        ("ans-tipo", ReajustePlanoSaudeInput, "tipo_plano", {"percentual_aplicado": "5.11"}),
+        ("ans-cat", PrazosCoberturaAnsInput, "categoria_atendimento", {}),
+        ("ans-demanda", PrazosCoberturaAnsInput, "tipo_demanda", {}),
+        ("ans-proc-car", CarenciasPortabilidadeAnsInput, "tipo_procedimento_carencia", {}),
+    ]
+    for select_id, model_cls, field_name, base in checks:
+        vals = parser.options.get(select_id, [])
+        assert vals, f"<select id='{select_id}'> sem opções."
+        for val in vals:
+            assert re.match(r"^[a-z0-9_]+$", val)
+            model_cls.model_validate({**base, field_name: val})

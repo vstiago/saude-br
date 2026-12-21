@@ -54,7 +54,10 @@ FORBIDDEN_PII_FIELDS: tuple[tuple[str, str], ...] = (
 INLINE_PII_STRINGS: tuple[str, ...] = (
     "123.456.789-01",
     "700123456789012",
+    "700 1234 5678 9012",
+    "(11) 98765 4321",
     "CID-10: E11.9",
+    "CID_10: E11.9",
 )
 
 EXPECTED_EMERGENCY_NUMBERS: set[str] = {"192", "193", "188", "136", "0800 701 9656"}
