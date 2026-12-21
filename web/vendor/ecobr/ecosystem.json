@@ -15,12 +15,12 @@
       "version": null,
       "mcpRegistryName": null,
       "mcpCommand": null,
-      "modulesCount": 103,
+      "modulesCount": 110,
       "modulesUnit": "assuntos indexados",
       "mcpToolsCount": 0,
       "accentLight": "#146341",
       "accentDark": "#56d6a0",
-      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes e risco climático no Brasil."
+      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes, saúde e risco climático no Brasil."
     },
     {
       "id": "direitos",
@@ -71,6 +71,22 @@
       "description": "27 ferramentas 100% offline e privadas para estudantes: SISU, Cotas, FIES, ProUni, Seriados, Olimpíadas, Graduação (CR/IRA, ACC, ABNT), Pós/Sucupira, IF/ETEC/CNCT, TRI/.ics, Redação, EJA, Básica (IDEB/Creche), Estágio e Meia-Entrada."
     },
     {
+      "id": "saude",
+      "name": "saude-br",
+      "navLabel": "Saúde",
+      "url": "https://vstiago.github.io/saude-br/",
+      "repoUrl": "https://github.com/vstiago/saude-br",
+      "version": "0.3.0",
+      "mcpRegistryName": "io.github.vstiago/saude-br",
+      "mcpCommand": "uvx saude-br mcp",
+      "modulesCount": 7,
+      "modulesUnit": "ferramentas",
+      "mcpToolsCount": 13,
+      "accentLight": "#b4233d",
+      "accentDark": "#ff7b8e",
+      "description": "7 ferramentas gratuitas, 100% offline e sem cadastro sobre SUS, ANVISA/CMED, Farmácia Popular (41 itens), RENAME/CEAF (LME/PCDT), Planos de Saúde (ANS/Rol TUSS), Vacinas PNI 2026 e Direitos do Paciente."
+    },
+    {
       "id": "atlas",
       "name": "atlas-risco-br",
       "navLabel": "Atlas Risco",
@@ -85,22 +101,6 @@
       "accentLight": "#156599",
       "accentDark": "#5fb3eb",
       "description": "Mapa gratuito e privado de riscos de alagamento, deslizamento, barragens e alertas de chuva nos 5.573 municípios do Brasil, com dados do CEMADEN, INMET, IBGE e Defesa Civil."
-    },
-    {
-      "id": "saude",
-      "name": "saude-br",
-      "navLabel": "Saúde",
-      "url": "https://vstiago.github.io/saude-br/",
-      "repoUrl": "https://github.com/vstiago/saude-br",
-      "version": "0.1.0",
-      "mcpRegistryName": "io.github.vstiago/saude-br",
-      "mcpCommand": "uvx saude-br mcp",
-      "modulesCount": 6,
-      "modulesUnit": "ferramentas",
-      "mcpToolsCount": 9,
-      "accentLight": "#b4233d",
-      "accentDark": "#ff7b8e",
-      "description": "6 ferramentas gratuitas, 100% offline e sem cadastro sobre SUS, ANVISA/CMED, Farmácia Popular (41 itens), RENAME/CEAF, Planos de Saúde (ANS) e Calendário PNI 2026."
     }
   ]
 }

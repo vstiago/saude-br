@@ -23,20 +23,32 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Escopo do MVP (`v0.1.0`)
+## Funcionalidades (`v0.3.0` — 7 áreas offline)
 
 1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos).
 2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas e Hospitais) com busca aproximada Zero-PII (`0,01°`).
-3. **Farmácia Popular, RENAME/CEAF & Falta no SUS** — elegibilidade dos 41 itens, fraldas, Dignidade Menstrual, roteamento LME/PCDT e STF SVs 60/61.
-4. **Auditoria de Planos de Saúde (ANS)** — teto anual individual (`5,11%` 2026/2027), faixas etárias (RN 563/2022 + Tema 1.016/STJ), prazos/negativas (RN 566/2022, RN 623/2024, ADI 7.265), carências e portabilidade (RN 438/2018 + RN 585/2023).
-5. **Calendário Nacional de Vacinação (PNI/MS 2026)** — consulta por faixa etária/grupo com exportação `.ics` Zero-PII.
+3. **Farmácia Popular & Farmácias Credenciadas (PFPB)** — elegibilidade dos 41 itens, fraldas, Dignidade Menstrual, regras de receita/procuração e camada de farmácias credenciadas por UF.
+4. **RENAME/CEAF, Falta no SUS & Checklists LME/PCDT** — roteamento CBAF/CESAF/CEAF, STF SVs 60/61 e 12 checklists documentais burocráticos de LME e exames por PCDT (portarias MS/CONITEC verificadas em 2026).
+5. **Auditoria de Planos de Saúde (ANS) & Rol TUSS/DUT** — teto anual individual (`5,11%` 2026/2027), faixas etárias (RN 563/2022 + Tema 1.016/STJ), prazos/negativas (RN 566/2022, RN 623/2024, ADI 7.265), índice offline do Rol ANS (TUSS/DUT), carências e portabilidade (RN 438/2018 + RN 585/2023).
+6. **Calendário Nacional de Vacinação (PNI/MS 2026)** — consulta por faixa etária/grupo com exportação `.ics` Zero-PII.
+7. **Direitos do Paciente** — prazos da Oncologia (30/60 dias — Leis 13.896/2019 e 12.732/2012, com entrada e exibição `dd/mm/aaaa`) e direito a acompanhante (Lei 14.737/2023, Parto, ECA, Estatuto da Pessoa Idosa e LBI).
 
 ## Arquitetura
 
-- **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados.
-- **ETL (`etl/`):** pipelines streaming que geram `saude.sqlite.gz` (CLI/MCP) + shards `.json.gz` com SHA-256 (PWA offline same-origin).
-- **CLI & MCP (`uvx saude-br`):** 9 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
-- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`).
+- **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
+- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial que geram `saude.sqlite.gz` (CLI/MCP) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo Rol ANS/TUSS/DUT.
+- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 13 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
+- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`) e ativos compartilhados `ecobr-kit`.
+
+## Ecossistema Aberto BR
+
+| Projeto | Foco | Acesso |
+|---|---|---|
+| [`vstiago/direitos-br`](https://github.com/vstiago/direitos-br) | Direitos sociais, CLT/doméstico, INSS, habitação, consumidor, IRPF e justiça | [Web App](https://vstiago.github.io/direitos-br/) |
+| [`vstiago/mei-br`](https://github.com/vstiago/mei-br) | MEI e transição para ME (CNAE, DASN, NFS-e, LC 238/2026, PNCP) | [Web App](https://vstiago.github.io/mei-br/) |
+| [`vstiago/estudante-br`](https://github.com/vstiago/estudante-br) | Educação básica, técnica, superior, SISU/ProUni/FIES, pós e estágio | [Web App](https://vstiago.github.io/estudante-br/) |
+| **`vstiago/saude-br`** | Saúde pública (SUS), medicamentos (ANVISA/CMED/PFPB), planos ANS e direitos do paciente | [Web App](https://vstiago.github.io/saude-br/) |
+| [`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br) | Risco climático e desastres nos 5.573 municípios (GeoParquet / DuckDB / CEMADEN/INMET) | [Web Map](https://vstiago.github.io/atlas-risco-br/) |
 
 ## Desenvolvimento local
 
