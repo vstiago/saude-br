@@ -1,0 +1,110 @@
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 9 tools MCP."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
+
+from saude_br.mcp_server import TOOL_NAMES, create_mcp_server
+
+VALID_PAYLOADS: dict[str, dict[str, Any]] = {
+    "consultar_medicamento_unificado": {"consulta": "losartana", "uf": "SP"},
+    "auditar_preco_cmed": {
+        "consulta": "losartana",
+        "uf": "SP",
+        "preco_cobrado": "20.00",
+        "pmc_teto_override": "16.86",
+    },
+    "buscar_unidades_sus_cnes": {"uf": "PI"},
+    "avaliar_farmacia_popular": {"indicacao_clinica": "hipertensao"},
+    "avaliar_acesso_rename_e_falta_sus": {"componente_suspeito": "cbaf_basico"},
+    "auditar_reajuste_plano_saude": {
+        "tipo_plano": "individual_familiar",
+        "periodo_referencia": "2026-2027",
+        "percentual_aplicado": "5.11",
+    },
+    "avaliar_prazos_e_cobertura_ans": {
+        "tipo_demanda": "prazo_atendimento",
+        "categoria_atendimento": "consulta_basica",
+        "dias_uteis_espera": 5,
+    },
+    "avaliar_carencias_e_portabilidade_ans": {"modo": "portabilidade", "anos_no_plano_origem": "2"},
+    "consultar_calendario_vacinal_pni": {"grupo": "adulto"},
+}
+
+FORBIDDEN_PII_FIELDS: tuple[tuple[str, str], ...] = (
+    ("cpf", "123.456.789-01"),
+    ("cns", "700123456789012"),
+    ("numero_carteirinha", "000123456789"),
+    ("prontuario", "PR-9988"),
+    ("cid10", "E11.9"),
+    ("numero_receita", "RX-123"),
+    ("numero_lme", "LME-456"),
+    ("crm", "12345-SP"),
+    ("nome_paciente", "Maria Silva"),
+    ("telefone", "(11) 98765-4321"),
+    ("email", "paciente@example.com"),
+    ("data_nascimento", "1990-05-10"),
+)
+
+INLINE_PII_STRINGS: tuple[str, ...] = (
+    "123.456.789-01",
+    "700123456789012",
+    "CID-10: E11.9",
+)
+
+EXPECTED_EMERGENCY_NUMBERS: set[str] = {"192", "193", "188", "136", "0800 701 9656"}
+
+
+@pytest.mark.parametrize("tool_name", TOOL_NAMES)
+def test_mcp_tool_returns_disclaimer_and_emergency_channels(tool_name: str) -> None:
+    server = create_mcp_server()
+    payload = VALID_PAYLOADS[tool_name]
+
+    async def _run() -> dict[str, Any]:
+        result = await server.call_tool(tool_name, {"entrada": payload})
+        assert isinstance(result, CallToolResult)
+        assert result.structured_content is not None
+        return dict(result.structured_content)
+
+    data = asyncio.run(_run())
+    assert "NÃO é ferramenta médica" in data["aviso_legal"]
+    numbers = {c["numero"] for c in data["canais_emergencia"]}
+    assert EXPECTED_EMERGENCY_NUMBERS.issubset(numbers)
+
+
+@pytest.mark.parametrize("tool_name", TOOL_NAMES)
+@pytest.mark.parametrize(("pii_key", "pii_val"), FORBIDDEN_PII_FIELDS)
+def test_mcp_tool_rejects_forbidden_pii_keys(tool_name: str, pii_key: str, pii_val: str) -> None:
+    server = create_mcp_server()
+    bad_payload = dict(VALID_PAYLOADS[tool_name])
+    bad_payload[pii_key] = pii_val
+
+    async def _run() -> None:
+        with pytest.raises(ToolError, match="Zero-PII"):
+            await server.call_tool(tool_name, {"entrada": bad_payload})
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize("pii_text", INLINE_PII_STRINGS)
+def test_mcp_text_fields_reject_inline_pii_patterns(pii_text: str) -> None:
+    server = create_mcp_server()
+
+    async def _run() -> None:
+        with pytest.raises(ToolError, match="Zero-PII"):
+            await server.call_tool(
+                "consultar_medicamento_unificado",
+                {"entrada": {"consulta": pii_text, "uf": "SP"}},
+            )
+        with pytest.raises(ToolError, match="Zero-PII"):
+            await server.call_tool(
+                "buscar_unidades_sus_cnes",
+                {"entrada": {"uf": "SP", "busca_nome": pii_text}},
+            )
+
+    asyncio.run(_run())

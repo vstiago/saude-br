@@ -1,0 +1,488 @@
+"""Testes de paridade exata entre os motores Python e os módulos JavaScript (Node.js)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from saude_br.ans import (
+    CarenciasPortabilidadeAnsInput,
+    PrazosCoberturaAnsInput,
+    ReajustePlanoSaudeInput,
+    auditar_reajuste_plano_saude,
+    avaliar_carencias_e_portabilidade_ans,
+    avaliar_prazos_e_cobertura_ans,
+)
+from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
+from saude_br.medicamentos import (
+    AuditarPrecoCmedInput,
+    ConsultarMedicamentoInput,
+    auditar_preco_cmed,
+    consultar_medicamento_unificado,
+)
+from saude_br.medicamentos.engine import (
+    FLAG_FARMACIA_POPULAR,
+    FLAG_RENAME_CBAF,
+    FLAG_TEM_GENERICO,
+    FLAG_TEM_PRECO_CMED,
+)
+from saude_br.sus import (
+    AcessoRenameFaltaSusInput,
+    FarmaciaPopularInput,
+    avaliar_acesso_rename_e_falta_sus,
+    avaliar_farmacia_popular,
+)
+from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
+
+ROOT = Path(__file__).resolve().parent.parent
+
+_MED_INDEX: list[Any] = [
+    [
+        "LOSARTANA POTASSICA",
+        "Losartana potássica",
+        ["COZAAR"],
+        "L",
+        FLAG_FARMACIA_POPULAR | FLAG_RENAME_CBAF | FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+    ]
+]
+_MED_SHARDS: dict[str, Any] = {
+    "L": {
+        "items": {
+            "LOSARTANA POTASSICA": {
+                "a": [["LOSARTANA POTASSICA", "Genérico", "123", "EMS", "C9A", "Válido"]],
+                "c": [
+                    [
+                        "LOSARTANA",
+                        "50 MG",
+                        "EMS",
+                        "123",
+                        1000,
+                        {"17": 1665, "18": 1686, "20": 1728, "22": 1772},
+                        785,
+                        0,
+                        0,
+                        "Tarja Vermelha",
+                    ]
+                ],
+                "r": [["CBAF", "50 mg", "Anexo I"]],
+            }
+        }
+    }
+}
+_CNES_SHARD_PI: dict[str, Any] = {
+    "uf": "PI",
+    "municipios": ["TERESINA"],
+    "bairros": ["CENTRO", "FATIMA"],
+    "tipos": [
+        "Centro de Saúde / Unidade Básica (UBS)",
+        "Centro de Especialidades Odontológicas (CEO)",
+        "Centro de Atenção Psicossocial (CAPS)",
+    ],
+    "rows": [
+        [
+            "1000001",
+            "UBS CENTRO",
+            1,
+            "02",
+            0,
+            "221100",
+            0,
+            0,
+            "RUA A",
+            "64000000",
+            "86",
+            -5.09,
+            -42.80,
+        ],
+        [
+            "1000002",
+            "CEO TERESINA",
+            4,
+            "40",
+            1,
+            "221100",
+            0,
+            0,
+            "AV B",
+            "64000000",
+            "86",
+            -5.08,
+            -42.81,
+        ],
+        [
+            "1000003",
+            "CAPS II",
+            3,
+            "70",
+            2,
+            "221100",
+            0,
+            1,
+            "RUA C",
+            "64001000",
+            "86",
+            -5.10,
+            -42.79,
+        ],
+    ],
+}
+
+
+def _run_node(script: str, payload: dict[str, Any]) -> Any:
+    if shutil.which("node") is None:
+        pytest.skip("Node.js não disponível no ambiente.")
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def test_python_js_parity_all_engines() -> None:
+    script = r"""
+import fs from "node:fs";
+import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./web/js/medicamentos.js";
+import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
+import { avaliarFarmaciaPopular, avaliarAcessoRenameEFaltaSus } from "./web/js/sus.js";
+import {
+  auditarReajustePlanoSaude,
+  avaliarPrazosECoberturaAns,
+  avaliarCarenciasEPortabilidadeAns,
+} from "./web/js/ans.js";
+import { consultarCalendarioVacinalPni } from "./web/js/vacinas.js";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const med = consultarMedicamentoUnificado(
+  { consulta: "losartana", uf: "RJ" },
+  params,
+  input.medIndex,
+  input.medShards,
+);
+const cmedAbove = auditarPrecoCmed(
+  { consulta: "losartana", preco_cobrado: "20.00", uf: "SP" },
+  params,
+  input.medIndex,
+  input.medShards,
+);
+const cmedWithin = auditarPrecoCmed(
+  { consulta: "losartana", preco_cobrado: "15.00", uf: "SP" },
+  params,
+  input.medIndex,
+  input.medShards,
+);
+const cmedPmvg = auditarPrecoCmed(
+  { consulta: "losartana", preco_cobrado: "10.00", uf: "SP", compra_publica_pmvg: true },
+  params,
+  input.medIndex,
+  input.medShards,
+);
+const cnesCeo = buscarUnidadesSusCnes(
+  { uf: "PI", categoria: "ceo", latitude: -5.089432, longitude: -42.804981, raio_km: 10 },
+  input.cnesShard,
+  params,
+);
+const cnesCaps = buscarUnidadesSusCnes({ uf: "PI", categoria: "caps" }, input.cnesShard, params);
+const pfpbOk = avaliarFarmaciaPopular(
+  { indicacao_clinica: "hipertensao", dias_desde_emissao_receita: 30 },
+  params,
+);
+const pfpbExp = avaliarFarmaciaPopular(
+  { indicacao_clinica: "hipertensao", dias_desde_emissao_receita: 200 },
+  params,
+);
+const pfpbDm = avaliarFarmaciaPopular(
+  {
+    indicacao_clinica: "dignidade_menstrual",
+    idade: 22,
+    pessoa_que_menstrua: true,
+    cadunico_ativo: true,
+    renda_familiar_total: "600.00",
+    numero_membros_familia: 2,
+    possui_autorizacao_meu_sus: true,
+    dias_desde_emissao_autorizacao: 10,
+  },
+  params,
+);
+const susCeaf = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "ceaf_especializado",
+    grupo_ceaf: "grupo_1a",
+    houve_falta_ou_negativa: true,
+    possui_negativa_escrita: false,
+    tratamento_oncologico: true,
+    custo_anual_estimado: "500000.00",
+  },
+  params,
+);
+const ansOk = auditarReajustePlanoSaude(
+  {
+    tipo_plano: "individual_familiar",
+    periodo_referencia: "2026-2027",
+    percentual_aplicado: "5.11",
+  },
+  params,
+);
+const ansAbusive = auditarReajustePlanoSaude(
+  {
+    tipo_plano: "individual_familiar",
+    periodo_referencia: "2026-2027",
+    percentual_aplicado: "9.50",
+    idade_beneficiario: 62,
+    reajuste_por_idade_aplicado: true,
+    valor_primeira_faixa: "200.00",
+    valor_setima_faixa: "400.00",
+    valor_decima_faixa: "1300.00",
+  },
+  params,
+);
+const ansPrazos = avaliarPrazosECoberturaAns(
+  {
+    tipo_demanda: "prazo_atendimento",
+    categoria_atendimento: "consulta_especialidade",
+    dias_uteis_espera: 20,
+    dias_uteis_sem_resposta_operadora: 8,
+  },
+  params,
+);
+const ansAdi = avaliarPrazosECoberturaAns(
+  {
+    tipo_demanda: "negativa_fora_do_rol",
+    prescricao_profissional_habilitado: true,
+    sem_negativa_expressa_ou_par_ans: true,
+    sem_alternativa_adequada_no_rol: true,
+    evidencia_cientifica_alto_nivel: true,
+    registro_anvisa: true,
+  },
+  params,
+);
+const ansPort = avaliarCarenciasEPortabilidadeAns(
+  { modo: "portabilidade", primeira_portabilidade: true, anos_no_plano_origem: 2.5 },
+  params,
+);
+const ansCar = avaliarCarenciasEPortabilidadeAns(
+  { modo: "carencia", tipo_procedimento_carencia: "parto_a_termo", dias_desde_contratacao: 200 },
+  params,
+);
+
+const grupos = ["crianca", "adolescente", "adulto", "idoso", "gestante", "povos_indigenas"];
+const vacs = Object.fromEntries(
+  grupos.map((g) => [g, consultarCalendarioVacinalPni({ grupo: g, gerar_ics: true }, params)]),
+);
+
+const tools = buildWebMcpTools({
+  paramsBundle: params,
+  medsIndex: [],
+  medsShards: {},
+  cnesShards: {},
+});
+const piiTool = tools.find((t) => t.name === "avaliar_farmacia_popular");
+const piiResp = await piiTool.execute({ cpf: "123.456.789-01" });
+
+process.stdout.write(JSON.stringify({
+  med,
+  cmedAbove,
+  cmedWithin,
+  cmedPmvg,
+  cnesCeo,
+  cnesCaps,
+  pfpbOk,
+  pfpbExp,
+  pfpbDm,
+  susCeaf,
+  ansOk,
+  ansAbusive,
+  ansPrazos,
+  ansAdi,
+  ansPort,
+  ansCar,
+  vacs,
+  webmcpToolNames: tools.map((t) => t.name),
+  piiResp,
+}));
+"""
+    js = _run_node(
+        script,
+        {"medIndex": _MED_INDEX, "medShards": _MED_SHARDS, "cnesShard": _CNES_SHARD_PI},
+    )
+
+    # 1. Medicamentos unificado
+    py_med = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="losartana", uf="RJ"),
+        index_items=_MED_INDEX,
+        shard_loader=lambda key: _MED_SHARDS.get(key),
+    )
+    assert js["med"]["total_encontrados"] == py_med.total_encontrados
+    assert js["med"]["resultados"][0]["pmc_uf_brl"] == py_med.resultados[0].pmc_uf_brl
+    assert js["med"]["resultados"][0]["pmvg_0_brl"] == py_med.resultados[0].pmvg_0_brl
+
+    # 2. Auditoria CMED (above, within, PMVG)
+    for key, preco, pmvg in [
+        ("cmedAbove", Decimal("20.00"), False),
+        ("cmedWithin", Decimal("15.00"), False),
+        ("cmedPmvg", Decimal("10.00"), True),
+    ]:
+        py_c = auditar_preco_cmed(
+            AuditarPrecoCmedInput(
+                consulta="losartana", preco_cobrado=preco, uf="SP", compra_publica_pmvg=pmvg
+            ),
+            index_items=_MED_INDEX,
+            shard_loader=lambda k: _MED_SHARDS.get(k),
+        )
+        assert js[key]["status"] == py_c.status
+        assert js[key]["teto_cmed_brl"] == py_c.teto_cmed_brl
+        assert js[key]["diferenca_brl"] == py_c.diferenca_brl
+
+    # 3. CNES (CEO tipo 40, CAPS CVV alert, 0.01° quantization)
+    py_ceo = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(
+            uf="PI", categoria="ceo", latitude=-5.089432, longitude=-42.804981, raio_km=10.0
+        ),
+        shard_data=_CNES_SHARD_PI,
+    )
+    assert js["cnesCeo"]["total_encontradas"] == py_ceo.total_encontradas
+    assert js["cnesCeo"]["unidades"][0]["tp_unidade"] == "40"
+
+    py_caps = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", categoria="caps"), shard_data=_CNES_SHARD_PI
+    )
+    assert js["cnesCaps"]["total_encontradas"] == py_caps.total_encontradas
+    assert "CVV 188" in js["cnesCaps"]["alerta_emergencia"]
+
+    # 4. Farmácia Popular
+    py_pfpb_ok = avaliar_farmacia_popular(
+        FarmaciaPopularInput(indicacao_clinica="hipertensao", dias_desde_emissao_receita=30)
+    )
+    assert js["pfpbOk"]["elegivel"] == py_pfpb_ok.elegivel
+    assert js["pfpbOk"]["total_itens_gratuitos_programa"] == 41
+
+    py_pfpb_exp = avaliar_farmacia_popular(
+        FarmaciaPopularInput(indicacao_clinica="hipertensao", dias_desde_emissao_receita=200)
+    )
+    assert js["pfpbExp"]["elegivel"] == py_pfpb_exp.elegivel
+    assert js["pfpbExp"]["documento_dentro_validade"] == py_pfpb_exp.documento_dentro_validade
+
+    py_pfpb_dm = avaliar_farmacia_popular(
+        FarmaciaPopularInput(
+            indicacao_clinica="dignidade_menstrual",
+            idade=22,
+            pessoa_que_menstrua=True,
+            cadunico_ativo=True,
+            renda_familiar_total=Decimal("600.00"),
+            numero_membros_familia=2,
+            possui_autorizacao_meu_sus=True,
+            dias_desde_emissao_autorizacao=10,
+        )
+    )
+    assert js["pfpbDm"]["elegivel"] == py_pfpb_dm.elegivel
+    assert js["pfpbDm"]["status"] == py_pfpb_dm.status
+
+    # 5. RENAME / Falta SUS
+    py_sus = avaliar_acesso_rename_e_falta_sus(
+        AcessoRenameFaltaSusInput(
+            componente_suspeito="ceaf_especializado",
+            grupo_ceaf="grupo_1a",
+            houve_falta_ou_negativa=True,
+            possui_negativa_escrita=False,
+            tratamento_oncologico=True,
+            custo_anual_estimado=Decimal("500000.00"),
+        )
+    )
+    assert js["susCeaf"]["componente_rename"] == py_sus.componente_rename
+    assert js["susCeaf"]["competencia_judicial_sugerida"] == py_sus.competencia_judicial_sugerida
+
+    # 6. ANS Reajuste / RN 563 / 60+
+    py_ans_ok = auditar_reajuste_plano_saude(
+        ReajustePlanoSaudeInput(
+            tipo_plano="individual_familiar",
+            periodo_referencia="2026-2027",
+            percentual_aplicado=Decimal("5.11"),
+        )
+    )
+    assert js["ansOk"]["status"] == py_ans_ok.status
+    assert js["ansOk"]["teto_ans_pct"] == py_ans_ok.teto_ans_pct
+
+    py_ans_ab = auditar_reajuste_plano_saude(
+        ReajustePlanoSaudeInput(
+            tipo_plano="individual_familiar",
+            periodo_referencia="2026-2027",
+            percentual_aplicado=Decimal("9.50"),
+            idade_beneficiario=62,
+            reajuste_por_idade_aplicado=True,
+            valor_primeira_faixa=Decimal("200.00"),
+            valor_setima_faixa=Decimal("400.00"),
+            valor_decima_faixa=Decimal("1300.00"),
+        )
+    )
+    assert js["ansAbusive"]["status"] == py_ans_ab.status
+    assert js["ansAbusive"]["excesso_sobre_teto_pp"] == py_ans_ab.excesso_sobre_teto_pp
+    assert js["ansAbusive"]["razao_10a_1a"] == py_ans_ab.razao_10a_1a
+    assert len(js["ansAbusive"]["violacoes_detectadas"]) == len(py_ans_ab.violacoes_detectadas)
+
+    # 7. ANS Prazos & ADI 7.265
+    py_prazos = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(
+            tipo_demanda="prazo_atendimento",
+            categoria_atendimento="consulta_especialidade",
+            dias_uteis_espera=20,
+            dias_uteis_sem_resposta_operadora=8,
+        )
+    )
+    assert js["ansPrazos"]["status"] == py_prazos.status
+    assert js["ansPrazos"]["prazo_rn566_excedido"] == py_prazos.prazo_rn566_excedido
+    assert js["ansPrazos"]["prazo_rn623_excedido"] == py_prazos.prazo_rn623_excedido
+
+    py_adi = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(
+            tipo_demanda="negativa_fora_do_rol",
+            prescricao_profissional_habilitado=True,
+            sem_negativa_expressa_ou_par_ans=True,
+            sem_alternativa_adequada_no_rol=True,
+            evidencia_cientifica_alto_nivel=True,
+            registro_anvisa=True,
+        )
+    )
+    assert js["ansAdi"]["criterios_adi7265_atendidos"] == py_adi.criterios_adi7265_atendidos
+
+    # 8. ANS Carências & Portabilidade
+    py_port = avaliar_carencias_e_portabilidade_ans(
+        CarenciasPortabilidadeAnsInput(
+            modo="portabilidade",
+            primeira_portabilidade=True,
+            anos_no_plano_origem=Decimal("2.5"),
+        )
+    )
+    assert js["ansPort"]["elegivel"] == py_port.elegivel
+
+    py_car = avaliar_carencias_e_portabilidade_ans(
+        CarenciasPortabilidadeAnsInput(
+            modo="carencia",
+            tipo_procedimento_carencia="parto_a_termo",
+            dias_desde_contratacao=200,
+        )
+    )
+    assert js["ansCar"]["elegivel"] == py_car.elegivel
+
+    # 9. Vacinas PNI 2026 + .ics Zero-PII
+    for grupo in ("crianca", "adolescente", "adulto", "idoso", "gestante", "povos_indigenas"):
+        py_v = consultar_calendario_vacinal_pni(CalendarioVacinalInput(grupo=grupo, gerar_ics=True))
+        assert js["vacs"][grupo]["total_vacinas"] == py_v.total_vacinas
+        ics = js["vacs"][grupo]["ics_conteudo"]
+        assert "BEGIN:VCALENDAR" in ics and "END:VCALENDAR" in ics
+        assert "BEGIN:VEVENT" in ics
+
+    # 10. WebMCP registra exatamente 9 tools e rejeita PII
+    assert len(js["webmcpToolNames"]) == 9
+    assert js["piiResp"]["ok"] is False
