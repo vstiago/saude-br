@@ -1,0 +1,169 @@
+"""Compilador CNES/DataSUS para 27 shards estaduais `.json.gz` + manifesto SHA-256 + SQLite."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from etl.cnes.parse import CnesRow, parse_cnes_input
+from etl.common import SCHEMA_VERSION, VALID_UFS, StrTable, write_gzip_json
+
+CATEGORY_CODES: dict[str, int] = {
+    "ubs": 1,
+    "upa": 2,
+    "caps": 3,
+    "ceo": 4,
+    "farmacia_sus": 5,
+    "policlinica": 6,
+    "hospital": 7,
+    "pronto_socorro": 8,
+    "unidade_mista": 9,
+}
+
+CODE_TO_CATEGORY: dict[int, str] = {v: k for k, v in CATEGORY_CODES.items()}
+
+SORTED_UFS: tuple[str, ...] = tuple(sorted(VALID_UFS))
+
+
+def _insert_cnes_sqlite(conn: sqlite3.Connection, rows: list[CnesRow]) -> None:
+    sql = (
+        "INSERT OR REPLACE INTO cnes_estabelecimentos ("
+        "co_cnes, nome_fantasia, nome_norm, tp_unidade, categoria, descricao_tipo, "
+        "uf, codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, "
+        "telefone_unidade, atende_sus, latitude, longitude"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    conn.executemany(
+        sql,
+        [
+            (
+                r.co_cnes,
+                r.nome_fantasia,
+                r.nome_norm,
+                r.tp_unidade,
+                r.categoria,
+                r.descricao_tipo,
+                r.uf,
+                r.codigo_ibge,
+                r.municipio,
+                r.bairro,
+                r.logradouro,
+                r.numero,
+                r.cep_unidade,
+                r.telefone_unidade,
+                r.atende_sus,
+                r.latitude,
+                r.longitude,
+            )
+            for r in rows
+        ],
+    )
+
+
+def build_cnes_artifacts(
+    *,
+    cnes_input: Path,
+    output_dir: Path,
+    snapshot_tag: str,
+    sus_only: bool = True,
+    sqlite_conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Compila 27 shards `cnes-{UF}.json.gz`, `cnes-manifest.json` e insere no SQLite."""
+    cnes_dir = output_dir / "cnes"
+    cnes_dir.mkdir(parents=True, exist_ok=True)
+    generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    per_uf_rows: dict[str, list[list[Any]]] = {uf: [] for uf in SORTED_UFS}
+    per_uf_tables: dict[str, dict[str, StrTable]] = {
+        uf: {"m": StrTable(), "b": StrTable(), "t": StrTable()} for uf in SORTED_UFS
+    }
+    sqlite_batch: list[CnesRow] = []
+    total_count = 0
+
+    for row in parse_cnes_input(cnes_input, sus_only=sus_only):
+        total_count += 1
+        tables = per_uf_tables[row.uf]
+        mun_idx = tables["m"].intern(row.municipio)
+        bairro_idx = tables["b"].intern(row.bairro)
+        tipo_idx = tables["t"].intern(row.descricao_tipo)
+        cat_code = CATEGORY_CODES.get(row.categoria, 1)
+        endereco = f"{row.logradouro}, {row.numero}".strip(", ") if row.numero else row.logradouro
+        per_uf_rows[row.uf].append(
+            [
+                row.co_cnes,
+                row.nome_fantasia,
+                cat_code,
+                row.tp_unidade,
+                tipo_idx,
+                row.codigo_ibge,
+                mun_idx,
+                bairro_idx,
+                endereco,
+                row.cep_unidade,
+                row.telefone_unidade,
+                row.latitude,
+                row.longitude,
+            ]
+        )
+        if sqlite_conn is not None:
+            sqlite_batch.append(row)
+            if len(sqlite_batch) >= 5000:
+                with sqlite_conn:
+                    _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
+                sqlite_batch.clear()
+
+    if sqlite_conn is not None and sqlite_batch:
+        with sqlite_conn:
+            _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
+        sqlite_batch.clear()
+
+    ufs_manifest: dict[str, dict[str, Any]] = {}
+    for uf in SORTED_UFS:
+        filename = f"cnes-{uf}.json.gz"
+        shard_path = cnes_dir / filename
+        tables = per_uf_tables[uf]
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "snapshot_tag": snapshot_tag,
+            "uf": uf,
+            "municipios": tables["m"].items,
+            "bairros": tables["b"].items,
+            "tipos": tables["t"].items,
+            "rows": per_uf_rows[uf],
+        }
+        sha, size = write_gzip_json(shard_path, payload)
+        ufs_manifest[uf] = {
+            "uf": uf,
+            "filename": filename,
+            "total_unidades": len(per_uf_rows[uf]),
+            "sha256": sha,
+            "size_bytes": size,
+        }
+
+    manifest: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "dataset": "cnes",
+        "snapshot_tag": snapshot_tag,
+        "generated_at": generated_at,
+        "total_unidades": total_count,
+        "total_ufs": len(SORTED_UFS),
+        "categories": CODE_TO_CATEGORY,
+        "ufs": ufs_manifest,
+    }
+    manifest_path = cnes_dir / "cnes-manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+__all__ = [
+    "CATEGORY_CODES",
+    "CODE_TO_CATEGORY",
+    "SORTED_UFS",
+    "build_cnes_artifacts",
+]
