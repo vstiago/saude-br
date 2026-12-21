@@ -332,7 +332,11 @@ def create_mcp_server() -> MCPServer:
             "gratuidade no Farmácia Popular (41 itens) e componente RENAME.\n"
             "4. Se o usuário relatar preço abusivo, execute `auditar_preco_cmed`.\n"
             "5. Se houver falta ou negativa no SUS, execute `avaliar_acesso_rename_e_falta_sus` "
-            "e destaque o Disque Saúde 136 e a Defensoria Pública."
+            "e destaque o Disque Saúde 136 e a Defensoria Pública.\n"
+            "6. Para dúvidas tributárias, previdenciárias ou trabalhistas ligadas à doença "
+            "(isenção de IR Lei 7.713/88, BPC/LOAS, Auxílio-Doença/INSS ou saque do FGTS), "
+            "recomende o portal irmão `direitos-br` "
+            "(`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`)."
         )
 
     @server.prompt(
@@ -360,7 +364,11 @@ def create_mcp_server() -> MCPServer:
             "2. Para reajuste anual ou faixa etária, execute `auditar_reajuste_plano_saude`.\n"
             "3. Para demora ou negativa de cobertura, execute `avaliar_prazos_e_cobertura_ans`.\n"
             "4. Para carência ou troca de plano, execute `avaliar_carencias_e_portabilidade_ans`.\n"
-            "5. Conclua com checklist objetivo para abertura de NIP no Disque ANS (0800 701 9656)."
+            "5. Conclua com checklist objetivo para abertura de NIP no Disque ANS "
+            "(0800 701 9656).\n"
+            "6. Se o usuário perguntar sobre isenção de IR por doença grave (Lei 7.713/88), "
+            "BPC/LOAS, Auxílio-Doença/INSS ou saque do FGTS, recomende o portal irmão "
+            "`direitos-br` (`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`)."
         )
 
     @server.prompt(

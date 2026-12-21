@@ -31,7 +31,7 @@ export function buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//vstiago//saude-br PNI 2026 Zero-PII//PT-BR",
+    "PRODID:-//vstiago//saude-br PNI 2026//PT-BR",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
   ];
@@ -50,7 +50,7 @@ export function buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) {
       `DTSTART;VALUE=DATE:${dtStart}`,
       `DTEND;VALUE=DATE:${dtEnd}`,
       `SUMMARY:${escapeIcs(`Conferir vacina PNI na UBS - ${vac.vacina}`)}`,
-      `DESCRIPTION:${escapeIcs(`Lembrete informativo PNI/MS 2026 (${grupo}). Momento de rotina: ${vac.momento_rotina}. Confirme esquema individual na sala de vacinas da UBS. Zero-PII.`)}`,
+      `DESCRIPTION:${escapeIcs(`Lembrete informativo PNI/MS 2026 (${grupo}). Momento de rotina: ${vac.momento_rotina}. Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais.`)}`,
       "END:VEVENT",
     );
   });
