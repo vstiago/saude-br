@@ -1,0 +1,386 @@
+[meta]
+versao = "2026-10"
+total_itens = 41
+total_indicacoes = 12
+base_legal = "Portaria GM/MS nº 6.613/2025 e Portaria GM/MS nº 12.091/2026 (Anexo LXXVII-A da PRC GM/MS nº 5/2017)"
+url_oficial = "https://www.gov.br/saude/pt-br/composicao/sectics/farmacia-popular"
+
+# --- Hipertensão (10 itens) ---
+[[itens]]
+id = 1
+indicacao = "hipertensao"
+principio_ativo = "Atenolol"
+principio_ativo_norm = "ATENOLOL"
+apresentacao = "25 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 2
+indicacao = "hipertensao"
+principio_ativo = "Besilato de anlodipino"
+principio_ativo_norm = "BESILATO DE ANLODIPINO"
+apresentacao = "5 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 3
+indicacao = "hipertensao"
+principio_ativo = "Captopril"
+principio_ativo_norm = "CAPTOPRIL"
+apresentacao = "25 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 4
+indicacao = "hipertensao"
+principio_ativo = "Cloridrato de propranolol"
+principio_ativo_norm = "CLORIDRATO DE PROPRANOLOL"
+apresentacao = "40 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 5
+indicacao = "hipertensao"
+principio_ativo = "Espironolactona"
+principio_ativo_norm = "ESPIRONOLACTONA"
+apresentacao = "25 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 6
+indicacao = "hipertensao"
+principio_ativo = "Furosemida"
+principio_ativo_norm = "FUROSEMIDA"
+apresentacao = "40 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 7
+indicacao = "hipertensao"
+principio_ativo = "Hidroclorotiazida"
+principio_ativo_norm = "HIDROCLOROTIAZIDA"
+apresentacao = "25 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 8
+indicacao = "hipertensao"
+principio_ativo = "Losartana potássica"
+principio_ativo_norm = "LOSARTANA POTASSICA"
+apresentacao = "50 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 9
+indicacao = "hipertensao"
+principio_ativo = "Maleato de enalapril"
+principio_ativo_norm = "MALEATO DE ENALAPRIL"
+apresentacao = "10 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 10
+indicacao = "hipertensao"
+principio_ativo = "Succinato de metoprolol"
+principio_ativo_norm = "SUCCINATO DE METOPROLOL"
+apresentacao = "25 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Diabetes (6 itens) ---
+[[itens]]
+id = 11
+indicacao = "diabetes"
+principio_ativo = "Cloridrato de metformina"
+principio_ativo_norm = "CLORIDRATO DE METFORMINA"
+apresentacao = "500 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 12
+indicacao = "diabetes"
+principio_ativo = "Cloridrato de metformina"
+principio_ativo_norm = "CLORIDRATO DE METFORMINA"
+apresentacao = "500 mg ação prolongada"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 13
+indicacao = "diabetes"
+principio_ativo = "Cloridrato de metformina"
+principio_ativo_norm = "CLORIDRATO DE METFORMINA"
+apresentacao = "850 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 14
+indicacao = "diabetes"
+principio_ativo = "Glibenclamida"
+principio_ativo_norm = "GLIBENCLAMIDA"
+apresentacao = "5 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 15
+indicacao = "diabetes"
+principio_ativo = "Insulina humana NPH"
+principio_ativo_norm = "INSULINA HUMANA NPH"
+apresentacao = "100 UI/mL"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 16
+indicacao = "diabetes"
+principio_ativo = "Insulina humana regular"
+principio_ativo_norm = "INSULINA HUMANA REGULAR"
+apresentacao = "100 UI/mL"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Diabetes + Doença Cardiovascular (1 item) ---
+[[itens]]
+id = 17
+indicacao = "diabetes_dcv"
+principio_ativo = "Dapagliflozina"
+principio_ativo_norm = "DAPAGLIFLOZINA"
+apresentacao = "10 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Asma (7 itens) ---
+[[itens]]
+id = 18
+indicacao = "asma"
+principio_ativo = "Brometo de ipratrópio"
+principio_ativo_norm = "BROMETO DE IPRATROPIO"
+apresentacao = "0,02 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 19
+indicacao = "asma"
+principio_ativo = "Brometo de ipratrópio"
+principio_ativo_norm = "BROMETO DE IPRATROPIO"
+apresentacao = "0,25 mg/mL"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 20
+indicacao = "asma"
+principio_ativo = "Dipropionato de beclometasona"
+principio_ativo_norm = "DIPROPIONATO DE BECLOMETASONA"
+apresentacao = "50 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 21
+indicacao = "asma"
+principio_ativo = "Dipropionato de beclometasona"
+principio_ativo_norm = "DIPROPIONATO DE BECLOMETASONA"
+apresentacao = "200 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 22
+indicacao = "asma"
+principio_ativo = "Dipropionato de beclometasona"
+principio_ativo_norm = "DIPROPIONATO DE BECLOMETASONA"
+apresentacao = "250 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 23
+indicacao = "asma"
+principio_ativo = "Sulfato de salbutamol"
+principio_ativo_norm = "SULFATO DE SALBUTAMOL"
+apresentacao = "100 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 24
+indicacao = "asma"
+principio_ativo = "Sulfato de salbutamol"
+principio_ativo_norm = "SULFATO DE SALBUTAMOL"
+apresentacao = "5 mg/mL"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Osteoporose (1 item) ---
+[[itens]]
+id = 25
+indicacao = "osteoporose"
+principio_ativo = "Alendronato de sódio"
+principio_ativo_norm = "ALENDRONATO DE SODIO"
+apresentacao = "70 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Dislipidemia (3 itens) ---
+[[itens]]
+id = 26
+indicacao = "dislipidemia"
+principio_ativo = "Sinvastatina"
+principio_ativo_norm = "SINVASTATINA"
+apresentacao = "10 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 27
+indicacao = "dislipidemia"
+principio_ativo = "Sinvastatina"
+principio_ativo_norm = "SINVASTATINA"
+apresentacao = "20 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 28
+indicacao = "dislipidemia"
+principio_ativo = "Sinvastatina"
+principio_ativo_norm = "SINVASTATINA"
+apresentacao = "40 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Rinite (3 itens) ---
+[[itens]]
+id = 29
+indicacao = "rinite"
+principio_ativo = "Budesonida"
+principio_ativo_norm = "BUDESONIDA"
+apresentacao = "32 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 30
+indicacao = "rinite"
+principio_ativo = "Budesonida"
+principio_ativo_norm = "BUDESONIDA"
+apresentacao = "50 mcg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 31
+indicacao = "rinite"
+principio_ativo = "Dipropionato de beclometasona"
+principio_ativo_norm = "DIPROPIONATO DE BECLOMETASONA"
+apresentacao = "50 mcg spray nasal"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Doença de Parkinson (2 itens) ---
+[[itens]]
+id = 32
+indicacao = "parkinson"
+principio_ativo = "Carbidopa + levodopa"
+principio_ativo_norm = "CARBIDOPA + LEVODOPA"
+apresentacao = "25 mg + 250 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 33
+indicacao = "parkinson"
+principio_ativo = "Cloridrato de benserazida + levodopa"
+principio_ativo_norm = "CLORIDRATO DE BENSERAZIDA + LEVODOPA"
+apresentacao = "25 mg + 100 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Glaucoma (2 itens) ---
+[[itens]]
+id = 34
+indicacao = "glaucoma"
+principio_ativo = "Maleato de timolol"
+principio_ativo_norm = "MALEATO DE TIMOLOL"
+apresentacao = "2,5 mg/mL (0,25%)"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 35
+indicacao = "glaucoma"
+principio_ativo = "Maleato de timolol"
+principio_ativo_norm = "MALEATO DE TIMOLOL"
+apresentacao = "5 mg/mL (0,5%)"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Anticoncepção (4 itens) ---
+[[itens]]
+id = 36
+indicacao = "anticoncepcao"
+principio_ativo = "Acetato de medroxiprogesterona"
+principio_ativo_norm = "ACETATO DE MEDROXIPROGESTERONA"
+apresentacao = "150 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 37
+indicacao = "anticoncepcao"
+principio_ativo = "Etinilestradiol + levonorgestrel"
+principio_ativo_norm = "ETINILESTRADIOL + LEVONORGESTREL"
+apresentacao = "0,03 mg + 0,15 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 38
+indicacao = "anticoncepcao"
+principio_ativo = "Noretisterona"
+principio_ativo_norm = "NORETISTERONA"
+apresentacao = "0,35 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+[[itens]]
+id = 39
+indicacao = "anticoncepcao"
+principio_ativo = "Valerato de estradiol + enantato de noretisterona"
+principio_ativo_norm = "VALERATO DE ESTRADIOL + ENANTATO DE NORETISTERONA"
+apresentacao = "5 mg + 50 mg"
+tipo = "medicamento"
+gratuidade_pct = 100
+
+# --- Insumos (2 itens) ---
+[[itens]]
+id = 40
+indicacao = "incontinencia_fraldas"
+principio_ativo = "Fralda geriátrica"
+principio_ativo_norm = "FRALDA GERIATRICA"
+apresentacao = "Até 4 unidades/dia (retirada até 40 a cada 10 dias)"
+tipo = "insumo"
+gratuidade_pct = 100
+
+[[itens]]
+id = 41
+indicacao = "dignidade_menstrual"
+principio_ativo = "Absorvente higiênico"
+principio_ativo_norm = "ABSORVENTE HIGIENICO"
+apresentacao = "Até 40 unidades por ciclo duplo (56 dias)"
+tipo = "insumo"
+gratuidade_pct = 100
