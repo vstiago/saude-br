@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
+import email.utils
 import gzip
 import hashlib
+import http.client
 import json
 import os
+import random
 import sqlite3
+import sys
+import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 2
+RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
+MAX_RETRY_AFTER_SECONDS: float = 300.0
 
 IBGE_UF_BY_PREFIX: dict[str, str] = {
     "11": "RO",
@@ -163,6 +173,30 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _parse_retry_after(
+    header_value: str | None,
+    *,
+    max_wait: float = MAX_RETRY_AFTER_SECONDS,
+) -> float | None:
+    """Interpreta cabeçalho HTTP Retry-After (segundos ou HTTP-date) com teto seguro."""
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    if not raw:
+        return None
+    try:
+        seconds = float(raw)
+    except ValueError:
+        try:
+            dt = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError):
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        seconds = (dt - datetime.now(tz=UTC)).total_seconds()
+    return max(0.0, min(max_wait, seconds))
+
+
 def download_file(
     url: str,
     dest: Path,
@@ -170,8 +204,15 @@ def download_file(
     timeout: float = 180.0,
     max_bytes: int = MAX_DOWNLOAD_BYTES,
     allow_file: bool = False,
+    max_attempts: int = 4,
+    initial_backoff: float = 5.0,
+    max_backoff: float = 60.0,
+    jitter: float = 0.2,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> str:
-    """Baixa arquivo via streaming (stdlib urllib) com allowlist HTTPS, teto e SHA-256."""
+    """Baixa arquivo via streaming (stdlib urllib) com allowlist HTTPS, retry/backoff e SHA-256."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts deve ser >= 1.")
     parsed = urllib.parse.urlparse(url)
     scheme = parsed.scheme.lower()
     allowed_schemes = {"https", "file"} if allow_file else {"https"}
@@ -182,32 +223,66 @@ def download_file(
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_name(f"{dest.name}.part")
-    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-etl/0.1.0"})
-    digest = hashlib.sha256()
-    total = 0
-    try:
-        resp_cm = (
-            urllib.request.build_opener(_HttpsOnlyRedirectHandler).open(req, timeout=timeout)
-            if scheme == "https"
-            else urllib.request.urlopen(req, timeout=timeout)
-        )
-        with resp_cm as resp, tmp_path.open("wb") as out_fh:
-            while True:
-                chunk = resp.read(1_048_576)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    raise ValueError(
-                        f"Download excedeu limite máximo de {max_bytes} bytes para {url}."
-                    )
-                out_fh.write(chunk)
-                digest.update(chunk)
-        os.replace(tmp_path, dest)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
-    return digest.hexdigest()
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "saude-br-etl/0.1.0 (+https://github.com/vstiago/saude-br)"},
+    )
+    attempts = 1 if scheme == "file" else max_attempts
+
+    for attempt in range(1, attempts + 1):
+        digest = hashlib.sha256()
+        total = 0
+        try:
+            resp_cm = (
+                urllib.request.build_opener(_HttpsOnlyRedirectHandler).open(req, timeout=timeout)
+                if scheme == "https"
+                else urllib.request.urlopen(req, timeout=timeout)
+            )
+            with resp_cm as resp, tmp_path.open("wb") as out_fh:
+                while True:
+                    chunk = resp.read(1_048_576)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(
+                            f"Download excedeu limite máximo de {max_bytes} bytes para {url}."
+                        )
+                    out_fh.write(chunk)
+                    digest.update(chunk)
+            os.replace(tmp_path, dest)
+            return digest.hexdigest()
+        except urllib.error.HTTPError as exc:
+            tmp_path.unlink(missing_ok=True)
+            if exc.code not in RETRYABLE_HTTP_STATUSES or attempt >= attempts:
+                raise
+            base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
+            wait = base_delay + (random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0)
+            retry_after_header = exc.headers.get("Retry-After") if exc.headers else None
+            retry_after = _parse_retry_after(retry_after_header)
+            if retry_after is not None:
+                wait = min(MAX_RETRY_AFTER_SECONDS, max(wait, retry_after))
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa {attempt}/{attempts} falhou (HTTP {exc.code}) "
+                f"para {url}; aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            tmp_path.unlink(missing_ok=True)
+            if attempt >= attempts:
+                raise
+            base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
+            wait = base_delay + (random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0)
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa {attempt}/{attempts} falhou "
+                f"({type(exc).__name__}: {exc}) para {url}; aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    raise RuntimeError(f"Falha inesperada ao baixar {url}.")
 
 
 def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
