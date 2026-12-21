@@ -1,0 +1,95 @@
+name: Build & Publish Monthly Saúde Snapshot (ANVISA + CMED + RENAME + CNES)
+
+on:
+  schedule:
+    - cron: "0 6 5 * *"
+  workflow_dispatch:
+    inputs:
+      snapshot_tag:
+        description: "Tag do snapshot de dados (padrão: data-saude-YYYY-MM)"
+        required: false
+        default: ""
+        type: string
+      keep_snapshots:
+        description: "Número de snapshots mensais data-saude-* mantidos"
+        required: false
+        default: 3
+        type: number
+      cmed_xls_url:
+        description: "URL opcional de planilha CMED XLSX/XLS (override para reajuste de abril)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  etl-saude:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (with ETL extra for XLSX override)
+        run: uv sync --frozen --extra etl
+
+      - name: Build unified ANVISA + CMED + RENAME + CNES snapshot
+        id: build
+        env:
+          INPUT_TAG: ${{ inputs.snapshot_tag }}
+          CMED_XLS_URL: ${{ inputs.cmed_xls_url }}
+        run: |
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="data-saude-$(date -u +%Y-%m)"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          uv run python -m etl.build_all \
+            --output-dir etl_out \
+            --snapshot-tag "${TAG}" \
+            --cmed-xls-url "${CMED_XLS_URL}" \
+            --min-anvisa-rows 50000 \
+            --min-cmed-rows 15000 \
+            --min-cnes-rows 80000
+
+      - name: Publish data release assets (without replacing latest code release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          ASSETS=(
+            etl_out/saude.sqlite.gz
+            etl_out/manifest.json
+            etl_out/meds/meds-manifest.json
+            etl_out/meds/meds-*.json.gz
+            etl_out/cnes/cnes-manifest.json
+            etl_out/cnes/cnes-*.json.gz
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${TAG}" "${ASSETS[@]}" \
+              --title "${TAG} (ANVISA + CMED + RENAME + CNES Offline Snapshot)" \
+              --notes "Snapshot mensal compilado de ANVISA, CMED, RENAME 2024 e CNES/SUS (incl. CEO tipo 40). Verifique \`manifest.json\`, \`meds-manifest.json\` e \`cnes-manifest.json\` para hashes SHA-256." \
+              --latest=false
+          fi
+
+      - name: Prune old data-saude-* releases and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+          INPUT_KEEP: ${{ inputs.keep_snapshots }}
+        run: |
+          KEEP="${INPUT_KEEP:-3}"
+          uv run python scripts/prune_data_releases.py \
+            --prefix data-saude- \
+            --keep "${KEEP}" \
+            --protect-tag "${TAG}"
