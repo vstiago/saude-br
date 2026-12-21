@@ -404,6 +404,23 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX idx_cnes_uf_cat ON cnes_estabelecimentos(uf, categoria);
         CREATE INDEX idx_cnes_ibge_cat ON cnes_estabelecimentos(codigo_ibge, categoria);
         CREATE INDEX idx_cnes_lat_lon ON cnes_estabelecimentos(latitude, longitude);
+
+        DROP TABLE IF EXISTS pfpb_farmacias;
+        CREATE TABLE pfpb_farmacias (
+            cnpj TEXT PRIMARY KEY,
+            nome_fantasia TEXT NOT NULL,
+            nome_norm TEXT NOT NULL,
+            uf TEXT NOT NULL,
+            municipio TEXT NOT NULL,
+            municipio_norm TEXT NOT NULL,
+            bairro TEXT NOT NULL,
+            endereco TEXT NOT NULL,
+            cep TEXT NOT NULL,
+            telefone TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_pfpb_uf_mun ON pfpb_farmacias(uf, municipio_norm);
+        CREATE INDEX idx_pfpb_nome ON pfpb_farmacias(nome_norm);
         """
     )
     conn.commit()

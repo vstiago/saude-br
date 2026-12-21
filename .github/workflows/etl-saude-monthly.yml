@@ -20,6 +20,11 @@ on:
         required: false
         default: ""
         type: string
+      pfpb_url:
+        description: "URL opcional da lista oficial de farmácias credenciadas no Farmácia Popular (CSV/XLSX)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -45,6 +50,7 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.snapshot_tag }}
           CMED_XLS_URL: ${{ inputs.cmed_xls_url }}
+          PFPB_URL: ${{ inputs.pfpb_url }}
         run: |
           if [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
@@ -56,6 +62,7 @@ jobs:
             --output-dir etl_out \
             --snapshot-tag "${TAG}" \
             --cmed-xls-url "${CMED_XLS_URL}" \
+            --pfpb-url "${PFPB_URL}" \
             --min-anvisa-rows 50000 \
             --min-cmed-rows 15000 \
             --min-cnes-rows 80000
@@ -73,12 +80,18 @@ jobs:
             etl_out/cnes/cnes-manifest.json
             etl_out/cnes/cnes-*.json.gz
           )
+          if [ -f etl_out/pfpb/pfpb-manifest.json ]; then
+            ASSETS+=(
+              etl_out/pfpb/pfpb-manifest.json
+              etl_out/pfpb/pfpb-*.json.gz
+            )
+          fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${ASSETS[@]}" --clobber
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
               --title "${TAG} (ANVISA + CMED + RENAME + CNES Offline Snapshot)" \
-              --notes "Snapshot mensal compilado de ANVISA, CMED, RENAME 2024 e CNES/SUS (incl. CEO tipo 40). Verifique \`manifest.json\`, \`meds-manifest.json\` e \`cnes-manifest.json\` para hashes SHA-256." \
+              --notes "Snapshot mensal compilado de ANVISA, CMED, RENAME 2024 e CNES/SUS (incl. CEO tipo 40) e camada opcional PFPB. Verifique os manifestos JSON para hashes SHA-256." \
               --latest=false
           fi
 

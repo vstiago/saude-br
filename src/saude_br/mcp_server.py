@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (10 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (11 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -36,9 +36,11 @@ from saude_br.medicamentos import (
 from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    BuscarFarmaciasPfpbInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    buscar_farmacias_credenciadas_pfpb,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -54,6 +56,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "auditar_preco_cmed",
     "buscar_unidades_sus_cnes",
     "avaliar_farmacia_popular",
+    "buscar_farmacias_credenciadas_pfpb",
     "avaliar_acesso_rename_e_falta_sus",
     "auditar_reajuste_plano_saude",
     "avaliar_prazos_e_cobertura_ans",
@@ -84,7 +87,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 9 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 11 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -146,6 +149,22 @@ def create_mcp_server() -> MCPServer:
         """Avalia elegibilidade, validade de receita (180/365d) e procuração no PFPB."""
         try:
             return avaliar_farmacia_popular(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="buscar_farmacias_credenciadas_pfpb",
+        title="Buscar Farmácias Credenciadas no Farmácia Popular (PFPB) por UF",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def buscar_farmacias_credenciadas_pfpb_tool(
+        entrada: BuscarFarmaciasPfpbInput,
+    ) -> dict[str, Any]:
+        """Localiza drogarias/farmácias credenciadas no Aqui Tem Farmácia Popular (Zero-PII)."""
+        try:
+            return buscar_farmacias_credenciadas_pfpb(
+                entrada, sqlite_path=_active_sqlite_path()
+            ).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

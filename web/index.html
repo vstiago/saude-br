@@ -231,6 +231,33 @@
         </div>
       </form>
       <div id="result-pfpb" class="result-box" hidden aria-live="polite"></div>
+
+      <div class="card-subtle">
+        <h3>Farmácias credenciadas (Aqui Tem Farmácia Popular)</h3>
+        <p id="pfpb-catalog-status" class="status-note">
+          Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.
+        </p>
+        <form id="form-pfpb-farmacias">
+          <div class="form-grid">
+            <div class="field">
+              <label for="pfpb-uf">UF</label>
+              <select id="pfpb-uf" name="uf"></select>
+            </div>
+            <div class="field">
+              <label for="pfpb-municipio">Município (opcional)</label>
+              <input id="pfpb-municipio" name="municipio" type="text" placeholder="Ex.: Teresina">
+            </div>
+            <div class="field">
+              <label for="pfpb-busca">Nome da farmácia (opcional)</label>
+              <input id="pfpb-busca" name="busca_nome" type="text" placeholder="Ex.: Drogaria Popular">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Buscar farmácias credenciadas</button>
+          </div>
+        </form>
+        <div id="result-pfpb-farmacias" class="result-box" hidden aria-live="polite"></div>
+      </div>
     </section>
 
     <!-- 4. RENAME & Falta SUS -->

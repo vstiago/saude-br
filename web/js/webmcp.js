@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 9 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 11 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -18,7 +18,12 @@ import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
 import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./medicamentos.js";
 import { avaliarDireitosPaciente } from "./paciente.js";
-import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
+import {
+  avaliarAcessoRenameEFaltaSus,
+  avaliarFarmaciaPopular,
+  buscarFarmaciasCredenciadasPfpb,
+  loadPfpbShard,
+} from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 
 export function containsPiiInInput(value, seen = new Set()) {
@@ -169,6 +174,34 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => avaliarFarmaciaPopular(input, getParams())),
+    },
+    {
+      name: "buscar_farmacias_credenciadas_pfpb",
+      description:
+        "Localiza drogarias e farmácias privadas credenciadas no Aqui Tem Farmácia Popular por UF e município (Zero-PII).",
+      inputSchema: {
+        type: "object",
+        required: ["uf"],
+        properties: {
+          uf: { type: "string" },
+          municipio: { type: "string" },
+          busca_nome: { type: "string" },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        const uf = String(input.uf || "").trim().toUpperCase();
+        if (uf && !runtime?.pfpbShards?.[uf] && runtime?.pfpbManifest?.ufs?.[uf]) {
+          runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
+            baseUrl: runtime.pfpbBaseUrl,
+          });
+        }
+        return buscarFarmaciasCredenciadasPfpb(
+          input,
+          uf ? runtime?.pfpbShards?.[uf] || null : null,
+          getParams(),
+        );
+      }),
     },
     {
       name: "avaliar_acesso_rename_e_falta_sus",

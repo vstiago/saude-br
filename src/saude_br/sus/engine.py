@@ -2,15 +2,29 @@
 
 from __future__ import annotations
 
+import sqlite3
+import unicodedata
+import urllib.parse
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
+from typing import Any
 
-from saude_br.core.citations import ActionStep, LegalCitation, StatutoryDeadline
+from saude_br.core.citations import (
+    AVISO_LEGAL_SAUDE,
+    CANAIS_EMERGENCIA,
+    ActionStep,
+    LegalCitation,
+    StatutoryDeadline,
+)
 from saude_br.core.money import format_brl, quantize_brl
 from saude_br.core.params import load_farmacia_popular_elenco, load_params
 from saude_br.sus.models import (
     AcessoRenameFaltaSusInput,
     AcessoRenameFaltaSusResult,
+    BuscarFarmaciasPfpbInput,
+    BuscarFarmaciasPfpbResult,
+    FarmaciaCredenciadaItem,
     FarmaciaPopularInput,
     FarmaciaPopularResult,
     SusStatus,
@@ -558,4 +572,159 @@ def avaliar_acesso_rename_e_falta_sus(
     )
 
 
-__all__ = ["avaliar_acesso_rename_e_falta_sus", "avaliar_farmacia_popular"]
+AVISO_ESTOQUE_RECEITA_PFPB = (
+    "Confirme disponibilidade de estoque diretamente na farmácia antes de ir. "
+    "Leve documento oficial com foto e CPF, além de receita médica válida "
+    "(ou autorização do Meu SUS Digital para Dignidade Menstrual)."
+)
+
+_PFPB_CITATIONS: list[LegalCitation] = [
+    LegalCitation(
+        norma="Programa Farmácia Popular do Brasil (PFPB) — Ministério da Saúde",
+        dispositivo="Publicações oficiais de farmácias credenciadas",
+        url_oficial=f"{_URL_PFPB}/publicacoes",
+        resumo=(
+            "Relação mensal de farmácias e drogarias privadas credenciadas no "
+            "Aqui Tem Farmácia Popular (excluindo descredenciadas)."
+        ),
+    ),
+]
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value)
+    ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
+    return " ".join(ascii_only.upper().split())
+
+
+def _query_pfpb_shard(
+    shard_data: dict[str, Any], inp: BuscarFarmaciasPfpbInput
+) -> tuple[int, list[FarmaciaCredenciadaItem]]:
+    uf = str(shard_data.get("uf", inp.uf)).upper()
+    municipios: list[str] = list(shard_data.get("municipios", []))
+    bairros: list[str] = list(shard_data.get("bairros", []))
+    rows: list[list[Any]] = list(shard_data.get("rows", []))
+
+    mun_filter = _fold(inp.municipio) if inp.municipio else ""
+    nome_filter = _fold(inp.busca_nome) if inp.busca_nome else ""
+
+    matches: list[FarmaciaCredenciadaItem] = []
+    for r in rows:
+        mun_idx = int(r[2])
+        mun_name = municipios[mun_idx] if mun_idx < len(municipios) else ""
+        if mun_filter and mun_filter not in _fold(mun_name):
+            continue
+        nome_fantasia = str(r[1])
+        if nome_filter and nome_filter not in _fold(nome_fantasia):
+            continue
+        bairro_idx = int(r[3])
+        bairro_name = bairros[bairro_idx] if bairro_idx < len(bairros) else ""
+        matches.append(
+            FarmaciaCredenciadaItem(
+                cnpj=str(r[0]),
+                nome_fantasia=nome_fantasia,
+                uf=uf,
+                municipio=mun_name,
+                bairro=bairro_name,
+                endereco=str(r[4]),
+                cep=str(r[5]),
+                telefone=str(r[6]),
+            )
+        )
+    matches.sort(key=lambda item: (_fold(item.municipio), _fold(item.nome_fantasia)))
+    return len(matches), matches[: inp.limite]
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _query_pfpb_sqlite(
+    sqlite_path: Path, inp: BuscarFarmaciasPfpbInput
+) -> tuple[int, list[FarmaciaCredenciadaItem]] | None:
+    if not sqlite_path.exists():
+        return None
+    ro_uri = f"file:{urllib.parse.quote(str(sqlite_path.resolve()))}?mode=ro"
+    conn = sqlite3.connect(ro_uri, uri=True)
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pfpb_farmacias'"
+        ).fetchone()
+        if not exists:
+            return None
+        where = ["uf = ?"]
+        params: list[Any] = [inp.uf]
+        if inp.municipio:
+            where.append("municipio_norm LIKE ? ESCAPE '\\'")
+            params.append(f"%{_escape_like(_fold(inp.municipio))}%")
+        if inp.busca_nome:
+            where.append("nome_norm LIKE ? ESCAPE '\\'")
+            params.append(f"%{_escape_like(_fold(inp.busca_nome))}%")
+        clause = " AND ".join(where)
+        total = int(
+            conn.execute(f"SELECT COUNT(*) FROM pfpb_farmacias WHERE {clause}", params).fetchone()[
+                0
+            ]
+        )
+        rows = conn.execute(
+            f"SELECT cnpj, nome_fantasia, uf, municipio, bairro, endereco, cep, telefone "
+            f"FROM pfpb_farmacias WHERE {clause} "
+            f"ORDER BY municipio_norm, nome_norm LIMIT ?",
+            [*params, inp.limite],
+        ).fetchall()
+    finally:
+        conn.close()
+    items = [
+        FarmaciaCredenciadaItem(
+            cnpj=str(r[0]),
+            nome_fantasia=str(r[1]),
+            uf=str(r[2]),
+            municipio=str(r[3]),
+            bairro=str(r[4]),
+            endereco=str(r[5]),
+            cep=str(r[6]),
+            telefone=str(r[7]),
+        )
+        for r in rows
+    ]
+    return total, items
+
+
+def buscar_farmacias_credenciadas_pfpb(
+    inp: BuscarFarmaciasPfpbInput,
+    *,
+    shard_data: dict[str, Any] | None = None,
+    sqlite_path: Path | None = None,
+) -> BuscarFarmaciasPfpbResult:
+    """Busca farmácias credenciadas no Aqui Tem Farmácia Popular por UF/município (Zero-PII)."""
+    if shard_data is not None:
+        total, items = _query_pfpb_shard(shard_data, inp)
+        fonte = "shard_local"
+    elif sqlite_path is not None:
+        sq_res = _query_pfpb_sqlite(sqlite_path, inp)
+        if sq_res is None:
+            total, items, fonte = 0, [], "catalogo_nao_baixado"
+        else:
+            total, items = sq_res
+            fonte = "sqlite_local"
+    else:
+        total, items, fonte = 0, [], "catalogo_nao_baixado"
+
+    return BuscarFarmaciasPfpbResult(
+        uf=inp.uf,
+        total_encontradas=total,
+        farmacias=items,
+        fonte_dados=fonte,
+        aviso_estoque_e_receita=AVISO_ESTOQUE_RECEITA_PFPB,
+        citacoes=list(_PFPB_CITATIONS),
+        canais_emergencia=list(CANAIS_EMERGENCIA),
+        aviso_legal=AVISO_LEGAL_SAUDE,
+    )
+
+
+__all__ = [
+    "AVISO_ESTOQUE_RECEITA_PFPB",
+    "avaliar_acesso_rename_e_falta_sus",
+    "avaliar_farmacia_popular",
+    "buscar_farmacias_credenciadas_pfpb",
+]

@@ -30,9 +30,11 @@ from saude_br.medicamentos import (
 from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    BuscarFarmaciasPfpbInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    buscar_farmacias_credenciadas_pfpb,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -203,6 +205,33 @@ def farmacia_popular_cmd(tipo: str, indicacao: str, dias_receita: int, as_json: 
         }
     )
     _emit(avaliar_farmacia_popular(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("farmacias-pfpb")
+@click.option("--uf", required=True)
+@click.option("--municipio", default=None)
+@click.option("--busca", default=None)
+@click.option("--limite", default=20, type=int)
+@click.option("--json", "as_json", is_flag=True)
+def farmacias_pfpb_cmd(
+    uf: str,
+    municipio: str | None,
+    busca: str | None,
+    limite: int,
+    as_json: bool,
+) -> None:
+    """Busca farmácias credenciadas no Aqui Tem Farmácia Popular por UF/município."""
+    db = get_sqlite_path()
+    inp = BuscarFarmaciasPfpbInput.model_validate(
+        {
+            "uf": uf,
+            "municipio": municipio,
+            "busca_nome": busca,
+            "limite": limite,
+        }
+    )
+    res = buscar_farmacias_credenciadas_pfpb(inp, sqlite_path=db if db.exists() else None)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("rename-sus")
