@@ -380,7 +380,9 @@ function wireSus() {
             ? "fralda_geriatrica"
             : indicacao === "anticoncepcao"
               ? "anticoncepcional"
-              : "medicamento";
+              : indicacao === "diabetes_dcv"
+                ? "diabetes_dcv_dapagliflozina"
+                : "medicamento_continuo";
       const res = avaliarFarmaciaPopular(
         {
           tipo_solicitacao: tipoSolicitacao,
@@ -642,6 +644,11 @@ document.addEventListener("DOMContentLoaded", () => {
     ? hashMod
     : document.body.dataset.activeModule || "medicamentos";
   activateModule(initialMod);
+
+  window.addEventListener("hashchange", () => {
+    const nextMod = window.location.hash.replace(/^#/, "");
+    if (MODULE_IDS.includes(nextMod)) activateModule(nextMod);
+  });
 
   for (const tab of document.querySelectorAll(".tab-btn")) {
     tab.addEventListener("click", () => {
