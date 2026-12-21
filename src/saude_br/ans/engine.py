@@ -2,19 +2,35 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
+import unicodedata
+import urllib.parse
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
 
 from saude_br.ans.models import (
     AnsStatus,
     CarenciasPortabilidadeAnsInput,
     CarenciasPortabilidadeAnsResult,
+    ConsultarRolAnsInput,
+    ConsultarRolAnsResult,
     PrazosCoberturaAnsInput,
     PrazosCoberturaAnsResult,
     ReajustePlanoSaudeInput,
     ReajustePlanoSaudeResult,
+    RolAnsProcedimentoItem,
+    RolAnsVerificacaoResult,
 )
-from saude_br.core.citations import ActionStep, LegalCitation, StatutoryDeadline
+from saude_br.core.citations import (
+    AVISO_LEGAL_SAUDE,
+    CANAIS_EMERGENCIA,
+    ActionStep,
+    LegalCitation,
+    StatutoryDeadline,
+)
 from saude_br.core.params import AnsPrazosRn566, AnsRn623, load_params
 
 _URL_ANS = "https://www.gov.br/ans/pt-br/canais_atendimento/canais-de-atendimento-ao-consumidor-1"
@@ -232,6 +248,8 @@ def avaliar_prazos_e_cobertura_ans(
     *,
     competencia: str | None = None,
     reference_date: date | None = None,
+    rol_data: dict[str, Any] | None = None,
+    sqlite_path: Path | None = None,
 ) -> PrazosCoberturaAnsResult:
     """Avalia RN 566/2022, RN 623/2024 e cobertura extra-rol (Lei 14.454/2022 + ADI 7.265)."""
     params = load_params(competencia, reference_date=reference_date)
@@ -361,6 +379,33 @@ def avaliar_prazos_e_cobertura_ans(
         ),
     ]
 
+    rol_verif: RolAnsVerificacaoResult | None = None
+    if inp.codigo_tuss_ou_procedimento and len(inp.codigo_tuss_ou_procedimento.strip()) >= 2:
+        rol_verif = _verify_rol_ans(
+            inp.codigo_tuss_ou_procedimento.strip(),
+            inp.segmentacao_plano,
+            rol_data=rol_data,
+            sqlite_path=sqlite_path,
+        )
+        if rol_verif.encontrado_no_rol and rol_verif.procedimento_principal is not None:
+            proc_item = rol_verif.procedimento_principal
+            direitos.append(
+                f"Procedimento localizado no Rol ANS ({proc_item.codigo_tuss or 'sem TUSS'}): "
+                f"{proc_item.procedimento}."
+            )
+            if rol_verif.possui_dut:
+                ressalvas.append(
+                    f"Sujeito à Diretriz de Utilização (DUT {proc_item.dut}) — "
+                    "a operadora deve seguir os critérios da RN vigente."
+                )
+            if rol_verif.compativel_com_segmentacao is False:
+                ressalvas.append(
+                    f"Segmentação '{inp.segmentacao_plano}' não consta nas segmentações "
+                    f"cobertas do item ({', '.join(proc_item.segmentacoes)})."
+                )
+        elif rol_verif.fonte_dados != "catalogo_nao_baixado" and rol_verif.encaminhamento_extra_rol:
+            ressalvas.append(rol_verif.encaminhamento_extra_rol)
+
     return PrazosCoberturaAnsResult(
         status=status,
         prazo_maximo_rn566_dias_uteis=max_wait,
@@ -369,6 +414,7 @@ def avaliar_prazos_e_cobertura_ans(
         prazo_rn623_excedido=resp_exceeded,
         criterios_adi7265_atendidos=atendidos,
         criterios_adi7265_pendentes=pendentes,
+        rol_ans_verificacao=rol_verif,
         direitos=direitos,
         ressalvas=ressalvas,
         resumo=resumo,
@@ -574,8 +620,261 @@ def avaliar_carencias_e_portabilidade_ans(
     )
 
 
+_DIGITS_ONLY_RE = re.compile(r"\D+")
+_ROL_ANS_URL = "https://www.gov.br/ans/pt-br/acesso-a-informacao/perfil-do-setor/dados-abertos-1"
+_ROL_ANS_CITATIONS: list[LegalCitation] = [
+    LegalCitation(
+        norma="RN ANS nº 465/2021 (Rol de Procedimentos e Eventos em Saúde)",
+        dispositivo="Anexo I (cobertura obrigatória) e Anexo II (DUT)",
+        url_oficial=_ROL_ANS_URL,
+        resumo=(
+            "Define cobertura mínima obrigatória por segmentação assistencial e diretrizes "
+            "de utilização (DUT)."
+        ),
+    ),
+    LegalCitation(
+        norma="Lei nº 14.454/2022 e STF ADI 7.265",
+        dispositivo="Critérios para cobertura excepcional fora do Rol",
+        url_oficial=_URL_STF_ADI7265,
+        resumo="5 critérios cumulativos quando o procedimento não consta no Rol ANS.",
+    ),
+]
+
+
+def _fold_ans(value: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", value)
+    ascii_only = nfkd.encode("ascii", "ignore").decode("ascii")
+    return " ".join(ascii_only.upper().split())
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _query_rol_ans_dict(
+    rol_data: dict[str, Any],
+    inp: ConsultarRolAnsInput,
+) -> tuple[int, list[RolAnsProcedimentoItem], str | None]:
+    grupos = list(rol_data.get("grupos") or [])
+    subgrupos = list(rol_data.get("subgrupos") or [])
+    versao_rol = str(rol_data.get("versao_rol")) if rol_data.get("versao_rol") else None
+    needle = _fold_ans(inp.consulta)
+    digits = _DIGITS_ONLY_RE.sub("", inp.consulta)
+    is_tuss_query = (
+        bool(digits) and len(digits) >= 4 and len(digits) == len(needle.replace(" ", ""))
+    )
+    tuss_padded = digits.zfill(8) if is_tuss_query and len(digits) <= 8 else digits
+
+    matches: list[tuple[int, str, RolAnsProcedimentoItem]] = []
+    for r in rol_data.get("rows") or []:
+        codigo_tuss = str(r[0] or "")
+        procedimento = str(r[1] or "")
+        seg_csv = str(r[2] or "")
+        seg_list = [s for s in seg_csv.split(",") if s]
+        dut = str(r[3] or "")
+        if inp.segmentacao != "todas" and inp.segmentacao not in seg_list:
+            continue
+        if inp.apenas_com_dut and not dut:
+            continue
+        proc_norm = _fold_ans(procedimento)
+        tuss_exact = bool(tuss_padded) and codigo_tuss == tuss_padded
+        tuss_sub = bool(digits) and len(digits) >= 4 and digits in codigo_tuss
+        proc_hit = needle in proc_norm
+        if not (tuss_exact or tuss_sub or proc_hit):
+            continue
+        g_idx = int(r[4]) if len(r) > 4 else -1
+        sg_idx = int(r[5]) if len(r) > 5 else -1
+        item = RolAnsProcedimentoItem(
+            codigo_tuss=codigo_tuss,
+            procedimento=procedimento,
+            segmentacoes=seg_list,
+            dut=dut,
+            grupo=str(grupos[g_idx]) if 0 <= g_idx < len(grupos) else "",
+            subgrupo=str(subgrupos[sg_idx]) if 0 <= sg_idx < len(subgrupos) else "",
+            vigencia=str(r[6] or "") if len(r) > 6 else "",
+            rn_alteracao=str(r[7] or "") if len(r) > 7 else "",
+        )
+        rank = 0 if tuss_exact else 1
+        matches.append((rank, proc_norm, item))
+
+    matches.sort(key=lambda t: (t[0], t[1], t[2].codigo_tuss))
+    total = len(matches)
+    return total, [t[2] for t in matches[: inp.limite]], versao_rol
+
+
+def _query_rol_ans_sqlite(
+    sqlite_path: Path,
+    inp: ConsultarRolAnsInput,
+) -> tuple[int, list[RolAnsProcedimentoItem], str | None] | None:
+    if not sqlite_path.exists():
+        return None
+    uri = f"file:{urllib.parse.quote(str(sqlite_path.resolve()), safe='/')}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rol_ans'"
+        ).fetchone()
+        if not tbl:
+            return None
+        meta_row = conn.execute("SELECT value FROM meta WHERE key='versao_rol'").fetchone()
+        versao_rol = str(meta_row[0]) if meta_row and meta_row[0] else None
+
+        needle = _fold_ans(inp.consulta)
+        digits = _DIGITS_ONLY_RE.sub("", inp.consulta)
+        is_tuss_query = (
+            bool(digits) and len(digits) >= 4 and len(digits) == len(needle.replace(" ", ""))
+        )
+        tuss_padded = digits.zfill(8) if is_tuss_query and len(digits) <= 8 else digits
+
+        where = ["(procedimento_norm LIKE ? ESCAPE '\\' OR codigo_tuss LIKE ? ESCAPE '\\')"]
+        params_sql: list[Any] = [
+            f"%{_escape_like(needle)}%",
+            f"%{_escape_like(digits)}%" if len(digits) >= 4 else "__NO_TUSS_MATCH__",
+        ]
+        if inp.segmentacao != "todas":
+            where.append("(',' || segmentacoes || ',') LIKE ?")
+            params_sql.append(f"%,{inp.segmentacao},%")
+        if inp.apenas_com_dut:
+            where.append("dut <> ''")
+
+        where_sql = " AND ".join(where)
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM rol_ans WHERE {where_sql}",
+            params_sql,
+        ).fetchone()
+        total = int(count_row[0]) if count_row else 0
+
+        rows = conn.execute(
+            f"""
+            SELECT codigo_tuss, procedimento, segmentacoes, dut, grupo, subgrupo,
+                   vigencia, rn_alteracao
+            FROM rol_ans
+            WHERE {where_sql}
+            ORDER BY CASE WHEN codigo_tuss = ? THEN 0 ELSE 1 END,
+                     procedimento_norm, codigo_tuss
+            LIMIT ?
+            """,
+            [*params_sql, tuss_padded or "__NO_TUSS__", inp.limite],
+        ).fetchall()
+        items = [
+            RolAnsProcedimentoItem(
+                codigo_tuss=str(r[0] or ""),
+                procedimento=str(r[1] or ""),
+                segmentacoes=[s for s in str(r[2] or "").split(",") if s],
+                dut=str(r[3] or ""),
+                grupo=str(r[4] or ""),
+                subgrupo=str(r[5] or ""),
+                vigencia=str(r[6] or ""),
+                rn_alteracao=str(r[7] or ""),
+            )
+            for r in rows
+        ]
+        return total, items, versao_rol
+    finally:
+        conn.close()
+
+
+def consultar_rol_ans_tuss(
+    inp: ConsultarRolAnsInput,
+    *,
+    rol_data: dict[str, Any] | None = None,
+    sqlite_path: Path | None = None,
+) -> ConsultarRolAnsResult:
+    """Pesquisa offline no índice do Rol de Procedimentos ANS (TUSS / segmentações / DUT)."""
+    if rol_data is not None:
+        total, items, versao_rol = _query_rol_ans_dict(rol_data, inp)
+        fonte = "catalogo_local"
+    elif sqlite_path is not None:
+        sq_res = _query_rol_ans_sqlite(sqlite_path, inp)
+        if sq_res is None:
+            total, items, versao_rol, fonte = 0, [], None, "catalogo_nao_baixado"
+        else:
+            total, items, versao_rol = sq_res
+            fonte = "sqlite_local"
+    else:
+        total, items, versao_rol, fonte = 0, [], None, "catalogo_nao_baixado"
+
+    if fonte == "catalogo_nao_baixado":
+        resumo = (
+            "Índice offline do Rol ANS/TUSS ainda não baixado neste ambiente. "
+            "Use `saude-br sync` ou carregue o arquivo local."
+        )
+    elif total > 0:
+        resumo = (
+            f"{total} procedimento(s) encontrado(s) no Rol ANS "
+            f"(exibindo {len(items)}, versão: {versao_rol or 'não informada'})."
+        )
+    else:
+        resumo = (
+            "Nenhum procedimento localizado no Rol ANS para a busca informada. "
+            "Se não constar no Rol, avalie os 5 critérios da ADI 7.265 / Lei 14.454/2022."
+        )
+
+    return ConsultarRolAnsResult(
+        consulta=inp.consulta,
+        segmentacao_filtrada=inp.segmentacao,
+        apenas_com_dut=inp.apenas_com_dut,
+        versao_rol=versao_rol,
+        fonte_dados=fonte,
+        total_encontrados=total,
+        procedimentos=items,
+        resumo=resumo,
+        citacoes=list(_ROL_ANS_CITATIONS),
+        canais_emergencia=list(CANAIS_EMERGENCIA),
+        aviso_legal=AVISO_LEGAL_SAUDE,
+    )
+
+
+def _verify_rol_ans(
+    termo: str,
+    segmentacao_plano: str,
+    *,
+    rol_data: dict[str, Any] | None = None,
+    sqlite_path: Path | None = None,
+) -> RolAnsVerificacaoResult:
+    res = consultar_rol_ans_tuss(
+        ConsultarRolAnsInput(consulta=termo, limite=5),
+        rol_data=rol_data,
+        sqlite_path=sqlite_path,
+    )
+    if res.fonte_dados == "catalogo_nao_baixado":
+        return RolAnsVerificacaoResult(
+            termo_consultado=termo,
+            encontrado_no_rol=False,
+            fonte_dados=res.fonte_dados,
+            versao_rol=res.versao_rol,
+            encaminhamento_extra_rol=None,
+        )
+    if not res.procedimentos:
+        return RolAnsVerificacaoResult(
+            termo_consultado=termo,
+            encontrado_no_rol=False,
+            fonte_dados=res.fonte_dados,
+            versao_rol=res.versao_rol,
+            encaminhamento_extra_rol=(
+                "Procedimento não localizado no Rol ANS consultado: avalie os 5 critérios "
+                "cumulativos da ADI 7.265/STF e Lei nº 14.454/2022 para cobertura extra-rol."
+            ),
+        )
+    principal = res.procedimentos[0]
+    compat: bool | None = None
+    if segmentacao_plano != "nao_informada":
+        compat = segmentacao_plano in principal.segmentacoes
+    return RolAnsVerificacaoResult(
+        termo_consultado=termo,
+        encontrado_no_rol=True,
+        fonte_dados=res.fonte_dados,
+        versao_rol=res.versao_rol,
+        procedimento_principal=principal,
+        possui_dut=bool(principal.dut),
+        compativel_com_segmentacao=compat,
+        encaminhamento_extra_rol=None,
+    )
+
+
 __all__ = [
     "auditar_reajuste_plano_saude",
     "avaliar_carencias_e_portabilidade_ans",
     "avaliar_prazos_e_cobertura_ans",
+    "consultar_rol_ans_tuss",
 ]

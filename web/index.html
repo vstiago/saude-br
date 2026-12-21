@@ -483,6 +483,36 @@
         </form>
         <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
       </div>
+
+      <div class="card-subtle">
+        <h3>Consulta ao Rol de Procedimentos ANS (TUSS / DUT)</h3>
+        <p id="ans-rol-status" class="status-note">Verificando disponibilidade do índice offline do Rol ANS…</p>
+        <form id="form-ans-rol">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-rol-consulta">Procedimento ou código TUSS</label>
+              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: ressonância, 41101014">
+            </div>
+            <div class="field">
+              <label for="ans-rol-seg">Segmentação assistencial</label>
+              <select id="ans-rol-seg" name="segmentacao">
+                <option value="todas">Todas</option>
+                <option value="AMB">AMB (Ambulatorial)</option>
+                <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
+                <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
+                <option value="OD">OD (Odontológica)</option>
+                <option value="REF">REF (Referência)</option>
+                <option value="PAC">PAC (Alta Complexidade)</option>
+              </select>
+            </div>
+          </div>
+          <label class="field-check"><input id="ans-rol-dut" type="checkbox"> Apenas procedimentos com Diretriz de Utilização (DUT)</label>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Consultar no Rol ANS</button>
+          </div>
+        </form>
+        <div id="result-ans-rol" class="result-box" hidden aria-live="polite"></div>
+      </div>
     </section>
 
     <!-- 6. Vacinas PNI 2026 -->

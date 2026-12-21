@@ -8,6 +8,8 @@ import {
   auditarReajustePlanoSaude,
   avaliarCarenciasEPortabilidadeAns,
   avaliarPrazosECoberturaAns,
+  consultarRolAnsTuss,
+  loadRolAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import {
@@ -57,6 +59,9 @@ const runtime = {
   cnesBaseUrl: rootAssetUrl("data/cnes"),
   medsBaseUrl: rootAssetUrl("data/meds"),
   pfpbBaseUrl: rootAssetUrl("data/pfpb"),
+  rolAnsManifest: null,
+  rolAnsData: null,
+  rolAnsBaseUrl: rootAssetUrl("data/ans"),
   lastVacinasResult: null,
 };
 
@@ -209,6 +214,18 @@ async function loadInitialData() {
   } else if (pfpbStatus) {
     pfpbStatus.textContent =
       "Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.";
+  }
+
+  const rolManifest = await fetchJsonOptional(rootAssetUrl("data/ans/rol-ans-manifest.json"));
+  const rolStatus = document.getElementById("ans-rol-status");
+  if (rolManifest) {
+    runtime.rolAnsManifest = rolManifest;
+    if (rolStatus) {
+      rolStatus.textContent = `Índice offline do Rol ANS pronto (${rolManifest.versao_rol || "vigente"} — ${rolManifest.total_procedimentos ?? 0} procedimentos).`;
+    }
+  } else if (rolStatus) {
+    rolStatus.textContent =
+      "O índice offline do Rol ANS/TUSS será carregado sob demanda quando publicado no snapshot.";
   }
 
   await registerSaudeBrWebMcp(runtime);
@@ -729,6 +746,62 @@ function wireAns() {
       appendList(outPort, "Pendências", res.pendencias || []);
     } catch (err) {
       renderError(outPort, err);
+    }
+  });
+
+  const formRol = document.getElementById("form-ans-rol");
+  const outRol = document.getElementById("result-ans-rol");
+  formRol?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!outRol) return;
+    try {
+      const consulta = document.getElementById("ans-rol-consulta")?.value || "";
+      const segmentacao = document.getElementById("ans-rol-seg")?.value || "todas";
+      const apenasDut = Boolean(document.getElementById("ans-rol-dut")?.checked);
+      if (runtime.rolAnsManifest && !runtime.rolAnsData) {
+        runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
+          baseUrl: runtime.rolAnsBaseUrl,
+        });
+      }
+      const res = consultarRolAnsTuss(
+        {
+          consulta,
+          segmentacao,
+          apenas_com_dut: apenasDut,
+          limite: 25,
+        },
+        runtime.rolAnsData || null,
+        runtime.paramsBundle,
+      );
+      clearAndShow(outRol, res.total_encontrados > 0 ? "ok" : "warn");
+      outRol.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.procedimentos?.length) {
+        const wrap = el("div", { class: "table-wrap" });
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["TUSS", "Procedimento", "Segmentações", "DUT", "Grupo"]) {
+          hr.appendChild(el("th", { scope: "col" }, h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const p of res.procedimentos) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, p.codigo_tuss || "-"));
+          tr.appendChild(el("td", {}, p.procedimento || "-"));
+          tr.appendChild(el("td", {}, (p.segmentacoes || []).join(", ") || "-"));
+          tr.appendChild(el("td", {}, p.dut ? `DUT ${p.dut}` : "—"));
+          tr.appendChild(el("td", {}, p.grupo || "-"));
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        outRol.appendChild(wrap);
+      }
+      appendCitations(outRol, res.citacoes);
+    } catch (err) {
+      renderError(outRol, err);
     }
   });
 }

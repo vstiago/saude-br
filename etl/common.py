@@ -421,6 +421,23 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
 
         CREATE INDEX idx_pfpb_uf_mun ON pfpb_farmacias(uf, municipio_norm);
         CREATE INDEX idx_pfpb_nome ON pfpb_farmacias(nome_norm);
+
+        DROP TABLE IF EXISTS rol_ans;
+        CREATE TABLE rol_ans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo_tuss TEXT NOT NULL,
+            procedimento TEXT NOT NULL,
+            procedimento_norm TEXT NOT NULL,
+            segmentacoes TEXT NOT NULL,
+            dut TEXT NOT NULL,
+            grupo TEXT NOT NULL,
+            subgrupo TEXT NOT NULL,
+            vigencia TEXT NOT NULL,
+            rn_alteracao TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_rol_ans_tuss ON rol_ans(codigo_tuss);
+        CREATE INDEX idx_rol_ans_proc_norm ON rol_ans(procedimento_norm);
         """
     )
     conn.commit()

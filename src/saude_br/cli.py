@@ -10,8 +10,10 @@ import click
 
 from saude_br import __version__
 from saude_br.ans import (
+    ConsultarRolAnsInput,
     ReajustePlanoSaudeInput,
     auditar_reajuste_plano_saude,
+    consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
 from saude_br.core.catalog_store import (
@@ -312,6 +314,42 @@ def ans_reajuste_cmd(
         }
     )
     _emit(auditar_reajuste_plano_saude(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("rol-ans")
+@click.option("--consulta", required=True, help="Procedimento ou código TUSS.")
+@click.option(
+    "--segmentacao",
+    default="todas",
+    type=click.Choice(["todas", "AMB", "HCO", "HSO", "OD", "REF", "PAC"]),
+)
+@click.option("--apenas-com-dut", is_flag=True)
+@click.option("--limite", default=20, type=int)
+@click.option("--json", "as_json", is_flag=True)
+def rol_ans_cmd(
+    consulta: str,
+    segmentacao: str,
+    apenas_com_dut: bool,
+    limite: int,
+    as_json: bool,
+) -> None:
+    """Pesquisa offline no Rol de Procedimentos ANS (TUSS / segmentações / DUT)."""
+    from pydantic import ValidationError
+
+    db = get_sqlite_path()
+    try:
+        inp = ConsultarRolAnsInput.model_validate(
+            {
+                "consulta": consulta,
+                "segmentacao": segmentacao,
+                "apenas_com_dut": apenas_com_dut,
+                "limite": limite,
+            }
+        )
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    res = consultar_rol_ans_tuss(inp, sqlite_path=db if db.exists() else None)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("vacinas")

@@ -128,14 +128,21 @@ def test_cli_pcdt_json() -> None:
     assert data["checklists"][0]["slug"] == "asma"
 
 
-def test_mcp_server_registers_12_tools_5_resources_4_prompts() -> None:
+def test_cli_rol_ans_json() -> None:
+    res = CliRunner().invoke(main, ["rol-ans", "--consulta", "ressonancia", "--json"])
+    assert res.exit_code == 0
+    data = json.loads(res.output)
+    assert data["consulta"] == "ressonancia"
+
+
+def test_mcp_server_registers_13_tools_5_resources_4_prompts() -> None:
     server = create_mcp_server()
 
     async def _run() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 12
+        assert len(tools) == 13
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True
