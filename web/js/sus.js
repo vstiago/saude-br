@@ -318,7 +318,9 @@ export function avaliarAcessoRenameEFaltaSus(
     } else {
       exigeLme = true;
       componente =
-        inp.grupo_ceaf !== "nao_informado" ? `ceaf_${inp.grupo_ceaf.slice(-2)}` : "ceaf";
+        inp.grupo_ceaf !== "nao_informado"
+          ? `ceaf_${inp.grupo_ceaf.replace(/^grupo_/, "")}`
+          : "ceaf";
       nomeComp = `CEAF — Componente Especializado (${inp.grupo_ceaf})`;
       enteFin = "Ministério da Saúde (1A/1B) ou Estado/DF (2)";
       localRet = "Farmácia de Alto Custo estadual (CEAF)";

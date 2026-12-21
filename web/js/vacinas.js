@@ -66,8 +66,10 @@ export function consultarCalendarioVacinalPni(rawInput, paramsBundle) {
   }
   const grupo = rawInput.grupo ?? "adulto";
   const gerarIcs = Boolean(rawInput.gerar_ics);
-  const anoRef = Math.min(2035, Math.max(2025, Number(rawInput.ano_referencia ?? 2026)));
-  const mesRef = Math.min(12, Math.max(1, Number(rawInput.mes_referencia ?? 1)));
+  const anoNum = Number(rawInput.ano_referencia ?? 2026);
+  const mesNum = Number(rawInput.mes_referencia ?? 1);
+  const anoRef = Math.min(2035, Math.max(2025, Number.isFinite(anoNum) ? anoNum : 2026));
+  const mesRef = Math.min(12, Math.max(1, Number.isFinite(mesNum) ? mesNum : 1));
   const vacinas = pni.grupos?.[grupo] || [];
   const ics = gerarIcs ? buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) : null;
 

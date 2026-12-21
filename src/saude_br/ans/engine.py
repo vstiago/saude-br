@@ -78,7 +78,13 @@ def auditar_reajuste_plano_saude(
     excesso_pp: Decimal | None = None
 
     if inp.tipo_plano == "individual_familiar":
-        teto_pct = ans.historico_tetos.get(inp.periodo_referencia, ans.teto_reajuste_individual_pct)
+        if inp.periodo_referencia not in ans.historico_tetos:
+            validos = ", ".join(sorted(ans.historico_tetos))
+            raise ValueError(
+                f"Período de referência ANS desconhecido: '{inp.periodo_referencia}'. "
+                f"Períodos disponíveis: {validos}."
+            )
+        teto_pct = ans.historico_tetos[inp.periodo_referencia]
         diff = (inp.percentual_aplicado - teto_pct).quantize(_Q2, rounding=ROUND_HALF_UP)
         excesso_pp = diff
         if diff > 0:
@@ -142,7 +148,7 @@ def auditar_reajuste_plano_saude(
             )
             var_1_7_str = str(var_1_7)
             var_7_10_str = str(var_7_10)
-            if var_7_10 > var_1_7:
+            if v10 * v1 > v7 * v7:
                 violacoes.append(
                     f"RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica "
                     f"7ª→10ª ({var_7_10}%) excede a variação 1ª→7ª ({var_1_7}%)."

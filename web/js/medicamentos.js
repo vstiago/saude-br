@@ -121,6 +121,9 @@ export async function loadMedsShard(shardKey, manifest, options = {}) {
   if (!entry) {
     throw new Error(`Shard de medicamentos '${shardKey}' ausente no manifesto.`);
   }
+  if (!/^[a-zA-Z0-9._-]+$/.test(String(entry.filename || ""))) {
+    throw new Error(`Nome de shard inválido no manifesto: '${entry.filename}'.`);
+  }
   const memKey = `${shardKey}:${entry.sha256}`;
   if (_medsMemCache.has(memKey)) return _medsMemCache.get(memKey);
 

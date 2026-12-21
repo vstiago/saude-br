@@ -3,10 +3,14 @@
  * Paridade com src/saude_br/ans/engine.py.
  */
 
-import { assertZeroPii, resolveParams } from "./core.js";
+import { assertZeroPii, divHalfUpBigInt, fromCents, resolveParams, toCents } from "./core.js";
 
-function round2(num) {
-  return (Math.round((num + Number.EPSILON) * 100) / 100).toFixed(2);
+function divRatioToScale2(num, den) {
+  return divHalfUpBigInt(BigInt(num) * 100n, BigInt(den));
+}
+
+function divPctChangeToScale2(cur, base) {
+  return divHalfUpBigInt((BigInt(cur) - BigInt(base)) * 10000n, BigInt(base));
 }
 
 export function auditarReajustePlanoSaude(
@@ -21,7 +25,8 @@ export function auditarReajustePlanoSaude(
 
   const tipoPlano = rawInput.tipo_plano ?? "individual_familiar";
   const periodo = rawInput.periodo_referencia ?? "2026-2027";
-  const pctAplicado = Number(rawInput.percentual_aplicado ?? 0);
+  const pctAplicadoCents = toCents(rawInput.percentual_aplicado ?? 0);
+  const pctAplicadoStr = fromCents(pctAplicadoCents);
   const vidas =
     rawInput.vidas_no_contrato !== undefined && rawInput.vidas_no_contrato !== null
       ? Number(rawInput.vidas_no_contrato)
@@ -34,17 +39,24 @@ export function auditarReajustePlanoSaude(
   const reajIdade = Boolean(rawInput.reajuste_por_idade_aplicado);
 
   const violacoes = [];
-  let tetoPct = null;
+  let tetoStr = null;
   let excessoPp = null;
 
   if (tipoPlano === "individual_familiar") {
-    const rawTeto = ans.historico_tetos?.[periodo] ?? ans.teto_reajuste_individual_pct;
-    tetoPct = Number(rawTeto);
-    const diff = Number(round2(pctAplicado - tetoPct));
-    excessoPp = round2(pctAplicado - tetoPct);
-    if (diff > 0) {
+    const tetos = ans.historico_tetos || {};
+    if (!(periodo in tetos)) {
+      const validos = Object.keys(tetos).sort().join(", ");
+      throw new Error(
+        `Período de referência ANS desconhecido: '${periodo}'. Períodos disponíveis: ${validos}.`,
+      );
+    }
+    const tetoCents = toCents(tetos[periodo]);
+    tetoStr = fromCents(tetoCents);
+    const diffCents = pctAplicadoCents - tetoCents;
+    excessoPp = fromCents(diffCents);
+    if (diffCents > 0n) {
       violacoes.push(
-        `Reajuste anual (${pctAplicado.toFixed(2)}%) excede o teto ANS de ${tetoPct.toFixed(2)}% (${periodo}) em ${excessoPp} ponto(s) percentual(is).`,
+        `Reajuste anual (${pctAplicadoStr}%) excede o teto ANS de ${tetoStr}% (${periodo}) em ${excessoPp} ponto(s) percentual(is).`,
       );
     }
   } else {
@@ -52,9 +64,9 @@ export function auditarReajustePlanoSaude(
       vidas !== null && vidas < 30
         ? " Contratos coletivos com menos de 30 vidas integram obrigatoriamente o agrupamento único (pool de risco) da operadora."
         : "";
-    if (pctAplicado >= 20) {
+    if (pctAplicadoCents >= 2000n) {
       violacoes.push(
-        `Reajuste coletivo elevado (${pctAplicado.toFixed(2)}%): embora não exista teto numérico ANS, é direito exigir demonstração atuarial/sinistralidade detalhada.${poolMsg}`,
+        `Reajuste coletivo elevado (${pctAplicadoStr}%): embora não exista teto numérico ANS, é direito exigir demonstração atuarial/sinistralidade detalhada.${poolMsg}`,
       );
     }
   }
@@ -68,25 +80,26 @@ export function auditarReajustePlanoSaude(
   let razaoStr = null;
   let var17Str = null;
   let var710Str = null;
-  const v1 = rawInput.valor_primeira_faixa != null ? Number(rawInput.valor_primeira_faixa) : null;
-  const v7 = rawInput.valor_setima_faixa != null ? Number(rawInput.valor_setima_faixa) : null;
-  const v10 = rawInput.valor_decima_faixa != null ? Number(rawInput.valor_decima_faixa) : null;
+  const v1 = rawInput.valor_primeira_faixa != null ? toCents(rawInput.valor_primeira_faixa) : null;
+  const v7 = rawInput.valor_setima_faixa != null ? toCents(rawInput.valor_setima_faixa) : null;
+  const v10 = rawInput.valor_decima_faixa != null ? toCents(rawInput.valor_decima_faixa) : null;
 
-  if (v1 !== null && v10 !== null && !pre2004) {
-    const razao = Number(round2(v10 / v1));
-    razaoStr = round2(v10 / v1);
-    const maxRazao = Number(ans.rn563_max_razao_10a_1a);
-    if (razao > maxRazao) {
+  if (v1 !== null && v10 !== null && v1 > 0n && !pre2004) {
+    const razaoCents = divRatioToScale2(v10, v1);
+    razaoStr = fromCents(razaoCents);
+    const maxRazaoCents = toCents(ans.rn563_max_razao_10a_1a);
+    if (razaoCents > maxRazaoCents) {
       violacoes.push(
         `RN 563/2022 (art. 3º, I): 10ª faixa (59+) equivale a ${razaoStr}x a 1ª faixa (0-18), acima do limite legal de ${ans.rn563_max_razao_10a_1a}x.`,
       );
     }
-    if (v7 !== null) {
-      const var17 = (v7 / v1 - 1) * 100;
-      const var710 = (v10 / v7 - 1) * 100;
-      var17Str = round2(var17);
-      var710Str = round2(var710);
-      if (Number(var710Str) > Number(var17Str)) {
+    if (v7 !== null && v7 > 0n) {
+      const var17Cents = divPctChangeToScale2(v7, v1);
+      const var710Cents = divPctChangeToScale2(v10, v7);
+      var17Str = fromCents(var17Cents);
+      var710Str = fromCents(var710Cents);
+      // Comparação exata sem arredondamento: v10/v7 > v7/v1  <=>  v10 * v1 > v7 * v7
+      if (v10 * v1 > v7 * v7) {
         violacoes.push(
           `RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica 7ª→10ª (${var710Str}%) excede a variação 1ª→7ª (${var17Str}%).`,
         );
@@ -98,8 +111,8 @@ export function auditarReajustePlanoSaude(
     status: violacoes.length > 0 ? "atencao_ou_indicio_abusividade" : "regular",
     tipo_plano: tipoPlano,
     periodo_referencia: periodo,
-    teto_ans_pct: tetoPct !== null ? tetoPct.toFixed(2) : null,
-    percentual_aplicado: round2(pctAplicado),
+    teto_ans_pct: tetoStr,
+    percentual_aplicado: pctAplicadoStr,
     excesso_sobre_teto_pp: excessoPp,
     razao_10a_1a: razaoStr,
     variacao_1a_7a_pct: var17Str,
@@ -109,8 +122,8 @@ export function auditarReajustePlanoSaude(
       violacoes.length > 0
         ? `${violacoes.length} alerta(s) identificado(s) na auditoria do reajuste.`
         : tipoPlano === "individual_familiar"
-          ? `Reajuste de ${round2(pctAplicado)}% dentro do teto ANS de ${tetoPct.toFixed(2)}% (${periodo}).`
-          : `Plano coletivo (${round2(pctAplicado)}%): sem teto ANS; guarde memória de cálculo de sinistralidade e VCMH.`,
+          ? `Reajuste de ${pctAplicadoStr}% dentro do teto ANS de ${tetoStr}% (${periodo}).`
+          : `Plano coletivo (${pctAplicadoStr}%): sem teto ANS; guarde memória de cálculo de sinistralidade e VCMH.`,
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
     canais_emergencia: paramsBundle.canais_emergencia || [],

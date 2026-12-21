@@ -76,7 +76,7 @@ export function foldText(value) {
     .replace(/\s+/g, " ");
 }
 
-export function assertZeroPii(payload, path = "entrada") {
+export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   if (typeof payload === "string") {
     for (const [label, re] of PII_PATTERNS) {
       if (re.test(payload)) {
@@ -87,22 +87,28 @@ export function assertZeroPii(payload, path = "entrada") {
     }
     return;
   }
+  if (!payload || typeof payload !== "object") return;
+  if (seen.has(payload)) return;
+  seen.add(payload);
   if (Array.isArray(payload)) {
     for (let i = 0; i < payload.length; i += 1) {
-      assertZeroPii(payload[i], `${path}[${i}]`);
+      assertZeroPii(payload[i], `${path}[${i}]`, seen);
     }
     return;
   }
-  if (payload && typeof payload === "object") {
-    for (const [k, v] of Object.entries(payload)) {
-      const norm = String(k).trim().toLowerCase();
-      if (FORBIDDEN_PII_KEYS.has(norm)) {
-        throw new Error(
-          `Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`,
-        );
-      }
-      assertZeroPii(v, k);
+  for (const [k, v] of Object.entries(payload)) {
+    const norm = String(k).trim().toLowerCase().replace(/[-\s.]+/g, "_");
+    const collapsed = norm.replaceAll("_", "");
+    if (
+      FORBIDDEN_PII_KEYS.has(norm) ||
+      FORBIDDEN_PII_KEYS.has(collapsed) ||
+      /^(cpf_|cns_|cid_|rg_|prontuario_|carteirinha_)/.test(norm)
+    ) {
+      throw new Error(
+        `Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`,
+      );
     }
+    assertZeroPii(v, `${path}.${k}`, seen);
   }
 }
 
@@ -222,8 +228,9 @@ export async function decompressGzipJson(uint8Bytes) {
   }
   const ds = new DecompressionStream("gzip");
   const writer = ds.writable.getWriter();
-  writer.write(uint8Bytes);
-  writer.close();
-  const ab = await new Response(ds.readable).arrayBuffer();
+  const abPromise = new Response(ds.readable).arrayBuffer();
+  await writer.write(uint8Bytes);
+  await writer.close();
+  const ab = await abPromise;
   return JSON.parse(new TextDecoder("utf-8").decode(ab));
 }

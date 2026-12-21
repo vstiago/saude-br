@@ -394,7 +394,9 @@ def avaliar_acesso_rename_e_falta_sus(
         else:
             exige_lme = True
             componente = (
-                f"ceaf_{inp.grupo_ceaf[-2:]}" if inp.grupo_ceaf != "nao_informado" else "ceaf"
+                f"ceaf_{inp.grupo_ceaf.removeprefix('grupo_')}"
+                if inp.grupo_ceaf != "nao_informado"
+                else "ceaf"
             )
             nome_comp = f"CEAF — Componente Especializado ({inp.grupo_ceaf})"
             ente_fin = "Ministério da Saúde (1A/1B) ou Estado/DF (2)"

@@ -39,7 +39,7 @@ class CnesUnidadesInput(StrictZeroPIIModel):
     categoria: CnesCategoria = "todas"
     busca_nome: str | None = Field(default=None, min_length=2, max_length=80)
     latitude: float | None = Field(default=None, ge=-34.5, le=6.0)
-    longitude: float | None = Field(default=None, ge=-74.5, le=-34.0)
+    longitude: float | None = Field(default=None, ge=-74.5, le=-32.0)
     raio_km: float = Field(default=10.0, gt=0.0, le=100.0)
     limite: int = Field(default=15, ge=1, le=50)
 
