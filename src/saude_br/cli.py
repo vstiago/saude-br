@@ -31,10 +31,12 @@ from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     BuscarFarmaciasPfpbInput,
+    ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
     buscar_farmacias_credenciadas_pfpb,
+    consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -257,6 +259,37 @@ def rename_sus_cmd(
         }
     )
     _emit(avaliar_acesso_rename_e_falta_sus(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("pcdt")
+@click.option("--slug", "pcdt_slug", default=None, help="Slug exato do PCDT (ex.: asma).")
+@click.option("--consulta", default=None, help="Busca textual pelo nome do protocolo.")
+@click.option(
+    "--tipo",
+    "tipo_solicitacao",
+    default="abertura",
+    type=click.Choice(["abertura", "renovacao"]),
+)
+@click.option("--json", "as_json", is_flag=True)
+def pcdt_cmd(
+    pcdt_slug: str | None,
+    consulta: str | None,
+    tipo_solicitacao: str,
+    as_json: bool,
+) -> None:
+    """Consulta checklists administrativos de LME e exames por PCDT (CEAF / Alto Custo)."""
+    inp = ConsultarChecklistPcdtInput.model_validate(
+        {
+            "pcdt_slug": pcdt_slug,
+            "consulta": consulta,
+            "tipo_solicitacao": tipo_solicitacao,
+        }
+    )
+    res = consultar_checklist_lme_pcdt(inp)
+    if not as_json and res.checklists:
+        click.echo("\n\n---\n\n".join(c.checklist_imprimivel_texto for c in res.checklists))
+        return
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("ans-reajuste")

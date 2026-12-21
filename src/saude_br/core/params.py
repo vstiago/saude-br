@@ -285,6 +285,42 @@ def load_calendario_pni() -> CalendarioPni:
     return CalendarioPni.model_validate(_read_toml("calendario_pni_2026.toml"))
 
 
+class PcdtMeta(_FrozenStrictModel):
+    versao: str
+    descricao: str
+    aviso_etico: str
+    fonte_geral: str
+    lme_validade_protocolo_dias: int
+    lme_vigencia_meses: int
+    documentos_base_ceaf: list[str]
+
+
+class PcdtChecklistEntry(_FrozenStrictModel):
+    slug: str
+    titulo: str
+    grupo_ceaf_predominante: Literal["grupo_1a", "grupo_1b", "grupo_2", "misto_1a_1b_2"]
+    portaria_oficial: str
+    orgao_emissor: str
+    url_oficial: str
+    exige_tcle: bool
+    validade_exames_meses: int
+    documentos_especificos: list[str]
+    exames_previstos_protocolo: list[str]
+    documentos_renovacao: list[str]
+    observacoes_administrativas: list[str]
+
+
+class PcdtLmeCatalog(_FrozenStrictModel):
+    meta: PcdtMeta
+    pcdts: list[PcdtChecklistEntry]
+
+
+@lru_cache(maxsize=1)
+def load_pcdt_lme_checklists() -> PcdtLmeCatalog:
+    """Carrega os checklists estritamente administrativos de LME e exames por PCDT."""
+    return PcdtLmeCatalog.model_validate(_read_toml("pcdt_lme_checklists.toml"))
+
+
 __all__ = [
     "DEFAULT_COMPETENCIA",
     "AnsCarencias",
@@ -300,6 +336,9 @@ __all__ = [
     "IcmsUfEntry",
     "IcmsUfTable",
     "MetaParams",
+    "PcdtChecklistEntry",
+    "PcdtLmeCatalog",
+    "PcdtMeta",
     "PfpbItem",
     "PfpbMeta",
     "PniGrupo",
@@ -313,4 +352,5 @@ __all__ = [
     "load_farmacia_popular_elenco",
     "load_icms_uf",
     "load_params",
+    "load_pcdt_lme_checklists",
 ]

@@ -1,0 +1,341 @@
+[meta]
+versao = "2026.1"
+descricao = "Checklists estritamente administrativos de documentos e exames exigidos para protocolo (abertura e renovação) no Componente Especializado da Assistência Farmacêutica (CEAF / Alto Custo)."
+aviso_etico = "Este checklist é estritamente documental/burocrático. Não indica diagnóstico, medicamento, dose ou conduta clínica; a prescrição e o preenchimento do LME competem exclusivamente ao profissional habilitado."
+fonte_geral = "Portaria de Consolidação GM/MS nº 2/2017 (Anexo XXVIII — CEAF) e Portarias Conjuntas MS/CONITEC vigentes"
+lme_validade_protocolo_dias = 90
+lme_vigencia_meses = 6
+documentos_base_ceaf = [
+  "Laudo de Solicitação, Avaliação e Autorização de Medicamento (LME) preenchido, datado, assinado e carimbado pelo prescritor (validade de 90 dias para protocolo)",
+  "Prescrição médica legível por princípio ativo (DCB) em 2 vias, com validade conforme norma local",
+  "Cópia de documento oficial de identidade com foto e CPF",
+  "Cópia do Cartão Nacional de Saúde (CNS)",
+  "Cópia do comprovante de residência atualizado (com CEP)",
+  "Procuração simples e cópia do documento oficial do representante (somente em caso de retirada por terceiro)",
+]
+
+[[pcdts]]
+slug = "artrite_reumatoide"
+titulo = "Artrite Reumatoide"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 33, de 19/01/2026 (DOU 23/01/2026)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 6
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado pelo usuário ou responsável legal e pelo prescritor",
+  "Relatório administrativo de histórico prévio de uso na rede, quando exigido pelo formulário estadual do CEAF",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de exames laboratoriais e de imagem exigidos pelo protocolo estadual para comprovação documental na abertura",
+  "Cópia de laudo de exames de monitoramento periódico exigidos na portaria para protocolo de segurança",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia dos laudos de exames periódicos exigidos na portaria para continuidade do protocolo",
+]
+observacoes_administrativas = [
+  "A abertura do protocolo ocorre na Farmácia de Alto Custo estadual (CEAF) ou polo municipal conveniado.",
+  "A autorização do LME tem vigência máxima de 6 meses (Portaria GM/MS nº 13/2020), exigindo renovação antes do vencimento.",
+]
+
+[[pcdts]]
+slug = "asma"
+titulo = "Asma"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 43, de 24/03/2026 (DOU 02/04/2026)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 12
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado pelo usuário ou responsável legal e pelo prescritor",
+  "Anexo específico de protocolo preenchido pelo prescritor, quando adotado pela Secretaria Estadual de Saúde",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de prova de função pulmonar ou documento comprobatório previsto na portaria para abertura",
+  "Cópia de laudos laboratoriais exigidos no protocolo estadual conforme a etapa de solicitação",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Comprovantes de acompanhamento administrativo exigidos pela unidade dispensadora na renovação",
+]
+observacoes_administrativas = [
+  "Parte dos itens básicos de asma é gratuita também na Farmácia Popular (conferir módulo Farmácia Popular).",
+  "Conferir na farmácia estadual se há formulário próprio de renovação para o seu estado.",
+]
+
+[[pcdts]]
+slug = "diabetes_melito_tipo_1"
+titulo = "Diabete Melito Tipo 1"
+grupo_ceaf_predominante = "grupo_1a"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 17, de 12/11/2019 (DOU 13/11/2019)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 3
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Formulário complementar estadual de comprovação documental exigido para abertura, quando aplicável",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudos laboratoriais recentes exigidos na portaria (dentro da validade definida pelo estado)",
+  "Registro documental de acompanhamento emitido pelo serviço de saúde, quando solicitado no protocolo estadual",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de laudos laboratoriais periódicos exigidos na portaria para renovação semestral",
+]
+observacoes_administrativas = [
+  "Verificar junto ao estado a validade específica aceita para laudos laboratoriais (frequentemente 90 dias na abertura).",
+  "Conferir também a disponibilidade de itens da atenção básica na UBS e na Farmácia Popular.",
+]
+
+[[pcdts]]
+slug = "diabetes_melito_tipo_2"
+titulo = "Diabete Melito Tipo 2"
+grupo_ceaf_predominante = "grupo_1a"
+portaria_oficial = "Portaria SCTIE/MS nº 13, de 21/02/2026 (DOU 24/02/2026)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 3
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado, quando exigido no elenco CEAF",
+  "Comprovação documental de atendimento aos requisitos administrativos da portaria estadual",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudos laboratoriais recentes exigidos na portaria para abertura do processo",
+  "Cópia de relatório documental do prescritor sobre enquadramento formal no protocolo vigente",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de laudos laboratoriais de monitoramento exigidos pela portaria",
+]
+observacoes_administrativas = [
+  "Itens do componente básico e da Farmácia Popular seguem fluxo direto em UBS/farmácia credenciada sem LME.",
+  "Confirmar no portal da Secretaria Estadual de Saúde eventuais anexos atualizados após a portaria de 2026.",
+]
+
+[[pcdts]]
+slug = "doenca_de_alzheimer"
+titulo = "Doença de Alzheimer"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 27, de 27/11/2025 (DOU 28/11/2025)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 6
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado pelo usuário ou responsável legal",
+  "Formulário padronizado de avaliação funcional/cognitiva exigido na portaria preenchido pelo prescritor",
+  "Procuração ou documento de representação legal, quando protocolado por cuidador ou familiar",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de exame de imagem previsto na portaria para abertura documental",
+  "Cópia de laudos laboratoriais exigidos no protocolo para exclusão documental de outras causas",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Formulário de reavaliação periódica previsto na portaria, quando exigido pelo estado",
+]
+observacoes_administrativas = [
+  "A retirada por familiar ou cuidador requer procuração simples e documento oficial com foto do representante.",
+  "Nunca envie cópias de laudos, CNS ou CPF por formulários não oficiais na internet.",
+]
+
+[[pcdts]]
+slug = "doenca_de_parkinson"
+titulo = "Doença de Parkinson"
+grupo_ceaf_predominante = "grupo_2"
+portaria_oficial = "Portaria Conjunta SAES/SECTICS/MS nº 16, de 01/08/2025 (DOU 18/09/2025)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 6
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Relatório administrativo de preenchimento obrigatório pelo prescritor conforme anexo estadual",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo médico descritivo dos critérios administrativos exigidos na portaria",
+  "Cópia de exames complementares previstos pelo protocolo estadual, quando solicitados",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de documentos de acompanhamento exigidos pela farmácia estadual",
+]
+observacoes_administrativas = [
+  "Alguns itens do programa também constam no elenco gratuito da Farmácia Popular.",
+  "Acompanhe o vencimento semestral do LME para evitar interrupção administrativa na entrega.",
+]
+
+[[pcdts]]
+slug = "doenca_renal_cronica_anemia"
+titulo = "Anemia na Doença Renal Crônica"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria SAS/MS nº 365, de 15/02/2017 (DOU 23/02/2017)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 3
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Comprovante de vínculo com serviço de nefrologia ou unidade solicitante, quando pedido no estado",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudos laboratoriais recentes exigidos na portaria para protocolo de abertura",
+  "Cópia de exames periódicos de monitoramento previstos na portaria para controle administrativo",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de laudos laboratoriais atualizados dentro da validade exigida pela farmácia estadual",
+]
+observacoes_administrativas = [
+  "Para pacientes em terapia dialítica, confirmar se a dispensação ocorre diretamente na clínica/hospital ou na farmácia CEAF.",
+  "Guardar o protocolo com data e carimbo em toda entrega de documentação.",
+]
+
+[[pcdts]]
+slug = "dpoc"
+titulo = "Doença Pulmonar Obstrutiva Crônica (DPOC)"
+grupo_ceaf_predominante = "grupo_1b"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 29, de 27/11/2025 (DOU 28/11/2025)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 12
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Formulário específico estadual preenchido pelo prescritor, quando exigido",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de prova de função pulmonar exigido pela portaria na abertura do processo",
+  "Cópia de relatório documental referente aos requisitos administrativos da portaria",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Relatório de renovação ou exames complementares exigidos pela Secretaria Estadual",
+]
+observacoes_administrativas = [
+  "A aquisição de itens do Grupo 1B é realizada pelo Estado com financiamento federal.",
+  "Conferir na farmácia CEAF o prazo local de avaliação após o protocolo do LME.",
+]
+
+[[pcdts]]
+slug = "epilepsia"
+titulo = "Epilepsia"
+grupo_ceaf_predominante = "grupo_2"
+portaria_oficial = "Portaria Conjunta SAS/SCTIE/MS nº 17, de 21/06/2018 (DOU 27/06/2018)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 12
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Receita em talonário especial quando exigida pela legislação sanitária (Portaria SVS/MS nº 344/1998)",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de exame complementar previsto na portaria para abertura do protocolo",
+  "Relatório médico descritivo exigido pela farmácia estadual, quando aplicável",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica (incluindo notificação/receita de controle especial, quando aplicável)",
+  "Documento de acompanhamento exigido pela farmácia CEAF",
+]
+observacoes_administrativas = [
+  "Receitas sujeitas a controle especial possuem prazo de validade menor (em regra 30 dias) — confira no ato da emissão.",
+  "Não deixe a receita vencer antes da data agendada de retirada na unidade dispensadora.",
+]
+
+[[pcdts]]
+slug = "esquizofrenia"
+titulo = "Esquizofrenia"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria SAS/MS nº 364, de 09/04/2013 (DOU 07/05/2014)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 6
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado pelo usuário ou responsável legal",
+  "Receita de controle especial em 2 vias conforme Portaria SVS/MS nº 344/1998, quando aplicável",
+  "Cadastro ou guia de acompanhamento do CAPS, quando adotado pelo fluxo municipal/estadual",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudos laboratoriais previstos na portaria para abertura e segurança do protocolo",
+  "Cópia de laudos de exames periódicos exigidos pela portaria para continuidade documental",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova receita de controle especial dentro do prazo de validade legal",
+  "Cópia de laudos laboratoriais periódicos exigidos na portaria para renovação",
+]
+observacoes_administrativas = [
+  "Em crise de saúde mental ou risco imediato, ligue CVV 188 (24h, gratuito e sigiloso) ou SAMU 192.",
+  "Confirme no polo dispensador o prazo de validade das receitas sujeitas a controle especial.",
+]
+
+[[pcdts]]
+slug = "osteoporose"
+titulo = "Osteoporose"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria Conjunta SAES/SECTICS/MS nº 22, de 22/10/2025 (republicada 31/10/2025)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 12
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Relatório administrativo de preenchimento obrigatório pelo prescritor, quando exigido pelo estado",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudo de exame de imagem previsto na portaria para comprovação documental na abertura",
+  "Cópia de laudos laboratoriais previstos no protocolo estadual para abertura",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de exames periódicos de reavaliação quando solicitados na portaria estadual",
+]
+observacoes_administrativas = [
+  "Conferir na farmácia estadual se há itens disponíveis diretamente na Atenção Básica ou na Farmácia Popular.",
+  "Protocolar a renovação antes do término da vigência de 6 meses do LME.",
+]
+
+[[pcdts]]
+slug = "psoriase"
+titulo = "Psoríase"
+grupo_ceaf_predominante = "misto_1a_1b_2"
+portaria_oficial = "Portaria Conjunta SAES/SCTIE/MS nº 18, de 14/10/2021 (DOU 20/10/2021)"
+orgao_emissor = "Ministério da Saúde / CONITEC"
+url_oficial = "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas"
+exige_tcle = true
+validade_exames_meses = 6
+documentos_especificos = [
+  "Termo de Esclarecimento e Responsabilidade (TCLE) assinado",
+  "Formulário específico de avaliação documental da portaria preenchido pelo prescritor",
+]
+exames_previstos_protocolo = [
+  "Cópia de laudos laboratoriais e de imagem exigidos na portaria para abertura do protocolo",
+  "Cópia de relatório descritivo de acompanhamento exigido pela Secretaria Estadual",
+]
+documentos_renovacao = [
+  "Novo LME preenchido e assinado pelo prescritor dentro do prazo de 90 dias",
+  "Nova prescrição médica em 2 vias (princípio ativo / DCB)",
+  "Cópia de laudos periódicos exigidos na portaria para renovação semestral",
+]
+observacoes_administrativas = [
+  "Confirmar com a farmácia estadual a necessidade de laudos com validade específica (3 a 6 meses).",
+  "Sempre guardar o comprovante de protocolo assinado e datado.",
+]

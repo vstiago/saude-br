@@ -21,6 +21,7 @@ import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
   buscarFarmaciasCredenciadasPfpb,
+  consultarChecklistLmePcdt,
   loadPfpbShard,
 } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
@@ -151,10 +152,25 @@ async function fetchJsonOptional(url) {
   }
 }
 
+function populatePcdtSelects(params) {
+  const pcdts = params?.pcdt_lme_checklists?.pcdts;
+  if (!Array.isArray(pcdts)) return;
+  const sorted = [...pcdts].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
+  for (const id of ["sus-pcdt-slug", "pcdt-slug"]) {
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    while (sel.options.length > 1) sel.remove(1);
+    for (const p of sorted) {
+      sel.appendChild(el("option", { value: p.slug }, p.titulo));
+    }
+  }
+}
+
 async function loadInitialData() {
   const params = await fetchJsonOptional(rootAssetUrl("data/params.json"));
   if (params) {
     runtime.paramsBundle = params;
+    populatePcdtSelects(params);
   }
 
   const medsManifest = await fetchJsonOptional(rootAssetUrl("data/meds/meds-manifest.json"));
@@ -507,6 +523,7 @@ function wireSus() {
     e.preventDefault();
     if (!outFalta) return;
     try {
+      const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
       const res = avaliarAcessoRenameEFaltaSus(
         {
           componente_suspeito: document.getElementById("sus-componente")?.value || "nao_sei",
@@ -521,6 +538,7 @@ function wireSus() {
           houve_falta_ou_negativa: Boolean(document.getElementById("sus-falta")?.checked),
           possui_negativa_escrita: Boolean(document.getElementById("sus-neg-escrita")?.checked),
           tratamento_oncologico: Boolean(document.getElementById("sus-onco")?.checked),
+          pcdt_slug: pcdtSlug || undefined,
         },
         runtime.paramsBundle,
       );
@@ -535,8 +553,82 @@ function wireSus() {
       );
       appendList(outFalta, "Documentos exigidos", res.documentos_exigidos || []);
       appendList(outFalta, "Pendências / alertas", res.pendencias || []);
+      if (res.checklist_pcdt) {
+        outFalta.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Protocolo vinculado: ${res.checklist_pcdt.titulo} (${res.checklist_pcdt.portaria_oficial}).`,
+          ),
+        );
+      }
     } catch (err) {
       renderError(outFalta, err);
+    }
+  });
+
+  const formPcdt = document.getElementById("form-pcdt-checklist");
+  const outPcdt = document.getElementById("result-pcdt-checklist");
+  formPcdt?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outPcdt) return;
+    try {
+      const slug = document.getElementById("pcdt-slug")?.value || "";
+      const consulta = document.getElementById("pcdt-consulta")?.value || "";
+      const tipo = document.getElementById("pcdt-tipo")?.value || "abertura";
+      const res = consultarChecklistLmePcdt(
+        {
+          pcdt_slug: slug || undefined,
+          consulta: consulta || undefined,
+          tipo_solicitacao: tipo,
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
+      outPcdt.appendChild(el("p", { class: "result-title" }, res.resumo));
+      outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+      for (const item of res.checklists) {
+        const card = el("div", { class: "card-subtle" });
+        card.appendChild(el("h4", {}, `${item.titulo} (${item.tipo_solicitacao === "renovacao" ? "Renovação" : "Abertura"})`));
+        card.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `${item.portaria_oficial} · Validade orientativa de exames: até ${item.validade_exames_meses} meses`,
+          ),
+        );
+        appendList(card, "Documentos base (CEAF)", item.documentos_base_ceaf);
+        if (item.tipo_solicitacao === "renovacao") {
+          appendList(card, "Documentos para renovação", item.documentos_renovacao);
+        } else {
+          appendList(card, "Documentos específicos do protocolo", item.documentos_especificos);
+          appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
+        }
+        appendList(card, "Observações administrativas", item.observacoes_administrativas);
+        const btnRow = el("div", { class: "actions-row" });
+        const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(item.checklist_imprimivel_texto);
+            copyBtn.textContent = "Copiado!";
+            setTimeout(() => {
+              copyBtn.textContent = "Copiar checklist";
+            }, 2500);
+          } catch {
+            copyBtn.textContent = "Falha ao copiar";
+          }
+        });
+        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
+        printBtn.addEventListener("click", () => {
+          window.print();
+        });
+        btnRow.appendChild(copyBtn);
+        btnRow.appendChild(printBtn);
+        card.appendChild(btnRow);
+        outPcdt.appendChild(card);
+      }
+    } catch (err) {
+      renderError(outPcdt, err);
     }
   });
 }

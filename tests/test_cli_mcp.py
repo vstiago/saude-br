@@ -120,14 +120,22 @@ def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> N
     assert CliRunner().invoke(main, ["mcp", "--help"]).exit_code == 0
 
 
-def test_mcp_server_registers_11_tools_5_resources_4_prompts() -> None:
+def test_cli_pcdt_json() -> None:
+    res = CliRunner().invoke(main, ["pcdt", "--slug", "asma", "--json"])
+    assert res.exit_code == 0
+    data = json.loads(res.output)
+    assert data["total_encontrados"] == 1
+    assert data["checklists"][0]["slug"] == "asma"
+
+
+def test_mcp_server_registers_12_tools_5_resources_4_prompts() -> None:
     server = create_mcp_server()
 
     async def _run() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 11
+        assert len(tools) == 12
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True

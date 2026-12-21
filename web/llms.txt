@@ -19,5 +19,5 @@
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`
-- `uvx saude-br mcp` (10 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
+- `uvx saude-br mcp` (12 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
 - Documentação detalhada: `/llms-full.txt`

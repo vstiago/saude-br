@@ -8,7 +8,7 @@ import urllib.parse
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -18,15 +18,24 @@ from saude_br.core.citations import (
     StatutoryDeadline,
 )
 from saude_br.core.money import format_brl, quantize_brl
-from saude_br.core.params import load_farmacia_popular_elenco, load_params
+from saude_br.core.params import (
+    PcdtChecklistEntry,
+    PcdtMeta,
+    load_farmacia_popular_elenco,
+    load_params,
+    load_pcdt_lme_checklists,
+)
 from saude_br.sus.models import (
     AcessoRenameFaltaSusInput,
     AcessoRenameFaltaSusResult,
     BuscarFarmaciasPfpbInput,
     BuscarFarmaciasPfpbResult,
+    ConsultarChecklistPcdtInput,
+    ConsultarChecklistPcdtResult,
     FarmaciaCredenciadaItem,
     FarmaciaPopularInput,
     FarmaciaPopularResult,
+    PcdtChecklistItemResult,
     SusStatus,
 )
 
@@ -549,6 +558,25 @@ def avaliar_acesso_rename_e_falta_sus(
         ),
     ]
 
+    checklist_pcdt: PcdtChecklistItemResult | None = None
+    if inp.pcdt_slug:
+        slug_norm = inp.pcdt_slug.strip().lower()
+        catalog = load_pcdt_lme_checklists()
+        entry = next((p for p in catalog.pcdts if p.slug == slug_norm), None)
+        if entry is not None:
+            checklist_pcdt = _build_pcdt_checklist_item(entry, catalog.meta, "abertura")
+            for doc_item in (*entry.documentos_especificos, *entry.exames_previstos_protocolo):
+                if doc_item not in docs:
+                    docs.append(doc_item)
+            citacoes.append(
+                LegalCitation(
+                    norma=entry.portaria_oficial,
+                    dispositivo=f"PCDT — {entry.titulo}",
+                    url_oficial=entry.url_oficial,
+                    resumo="Requisitos estritamente administrativos/documentais do CEAF.",
+                )
+            )
+
     return AcessoRenameFaltaSusResult(
         status=status,
         componente_rename=componente,
@@ -562,6 +590,7 @@ def avaliar_acesso_rename_e_falta_sus(
         cabe_juizado_60sm=cabe_juizado,
         elegivel_defensoria_referencia=elegivel_defensoria,
         documentos_exigidos=docs,
+        checklist_pcdt=checklist_pcdt,
         resumo=resumo,
         pendencias=pendencias,
         prazos_legais=prazos,
@@ -722,9 +751,118 @@ def buscar_farmacias_credenciadas_pfpb(
     )
 
 
+def _build_printable_pcdt_checklist(
+    entry: PcdtChecklistEntry,
+    meta: PcdtMeta,
+    tipo_solicitacao: Literal["abertura", "renovacao"],
+) -> str:
+    tipo_label = "Renovação" if tipo_solicitacao == "renovacao" else "Abertura de protocolo"
+    lines: list[str] = [
+        f"CHECKLIST DOCUMENTAL CEAF / ALTO CUSTO — {entry.titulo} ({tipo_label})",
+        f"Referência normativa: {entry.portaria_oficial}",
+        f"Fonte oficial: {entry.url_oficial}",
+        (
+            f"Validade do LME para protocolar: {meta.lme_validade_protocolo_dias} dias | "
+            f"Vigência: {meta.lme_vigencia_meses} meses"
+        ),
+        (
+            f"Validade orientativa de exames: até {entry.validade_exames_meses} meses "
+            "(confirmar regra estadual)"
+        ),
+        "",
+        "Documentos base (CEAF):",
+    ]
+    for doc in meta.documentos_base_ceaf:
+        lines.append(f"[ ] {doc}")
+    if tipo_solicitacao == "renovacao":
+        lines.extend(["", "Documentos para renovação:"])
+        for doc in entry.documentos_renovacao:
+            lines.append(f"[ ] {doc}")
+    else:
+        lines.extend(["", "Documentos específicos do protocolo:"])
+        for doc in entry.documentos_especificos:
+            lines.append(f"[ ] {doc}")
+        lines.extend(["", "Laudos e exames previstos na portaria:"])
+        for doc in entry.exames_previstos_protocolo:
+            lines.append(f"[ ] {doc}")
+    if entry.observacoes_administrativas:
+        lines.extend(["", "Observações administrativas:"])
+        for obs in entry.observacoes_administrativas:
+            lines.append(f"- {obs}")
+    lines.extend(["", f"Aviso: {meta.aviso_etico}"])
+    return "\n".join(lines)
+
+
+def _build_pcdt_checklist_item(
+    entry: PcdtChecklistEntry,
+    meta: PcdtMeta,
+    tipo_solicitacao: Literal["abertura", "renovacao"],
+) -> PcdtChecklistItemResult:
+    return PcdtChecklistItemResult(
+        slug=entry.slug,
+        titulo=entry.titulo,
+        grupo_ceaf_predominante=entry.grupo_ceaf_predominante,
+        portaria_oficial=entry.portaria_oficial,
+        orgao_emissor=entry.orgao_emissor,
+        url_oficial=entry.url_oficial,
+        exige_tcle=entry.exige_tcle,
+        validade_exames_meses=entry.validade_exames_meses,
+        tipo_solicitacao=tipo_solicitacao,
+        documentos_base_ceaf=list(meta.documentos_base_ceaf),
+        documentos_especificos=list(entry.documentos_especificos),
+        exames_previstos_protocolo=list(entry.exames_previstos_protocolo),
+        documentos_renovacao=list(entry.documentos_renovacao),
+        observacoes_administrativas=list(entry.observacoes_administrativas),
+        checklist_imprimivel_texto=_build_printable_pcdt_checklist(entry, meta, tipo_solicitacao),
+    )
+
+
+def consultar_checklist_lme_pcdt(
+    inp: ConsultarChecklistPcdtInput,
+) -> ConsultarChecklistPcdtResult:
+    """Consulta checklists estritamente administrativos de LME/exames por PCDT (CEAF)."""
+    catalog = load_pcdt_lme_checklists()
+    slug_norm = inp.pcdt_slug.strip().lower() if inp.pcdt_slug else ""
+    consulta_norm = _fold(inp.consulta) if inp.consulta else ""
+
+    if slug_norm:
+        matched = [p for p in catalog.pcdts if p.slug == slug_norm]
+    elif consulta_norm:
+        matched = [
+            p
+            for p in catalog.pcdts
+            if consulta_norm in _fold(p.titulo) or consulta_norm in _fold(p.slug)
+        ]
+    else:
+        matched = list(catalog.pcdts)
+
+    matched.sort(key=lambda p: p.slug)
+    items = [_build_pcdt_checklist_item(p, catalog.meta, inp.tipo_solicitacao) for p in matched]
+    total = len(items)
+    resumo = (
+        f"{total} checklist(s) documental(is) de LME/PCDT encontrado(s) ({inp.tipo_solicitacao})."
+        if total > 0
+        else "Nenhum checklist PCDT encontrado para os filtros informados."
+    )
+    return ConsultarChecklistPcdtResult(
+        versao_catalogo=catalog.meta.versao,
+        fonte_geral=catalog.meta.fonte_geral,
+        aviso_etico=catalog.meta.aviso_etico,
+        tipo_solicitacao=inp.tipo_solicitacao,
+        lme_validade_protocolo_dias=catalog.meta.lme_validade_protocolo_dias,
+        lme_vigencia_meses=catalog.meta.lme_vigencia_meses,
+        total_encontrados=total,
+        checklists=items,
+        resumo=resumo,
+        canais_emergencia=list(CANAIS_EMERGENCIA),
+        aviso_legal=AVISO_LEGAL_SAUDE,
+    )
+
+
 __all__ = [
     "AVISO_ESTOQUE_RECEITA_PFPB",
     "avaliar_acesso_rename_e_falta_sus",
     "avaliar_farmacia_popular",
     "buscar_farmacias_credenciadas_pfpb",
+    "consultar_checklist_lme_pcdt",
 ]

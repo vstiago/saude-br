@@ -538,7 +538,7 @@ th {
   }
 
   .panel[hidden] {
-    display: block !important;
+    display: none !important;
   }
 
   body {
