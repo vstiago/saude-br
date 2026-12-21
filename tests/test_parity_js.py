@@ -199,7 +199,7 @@ const cnesCeo = buscarUnidadesSusCnes(
 );
 const cnesCaps = buscarUnidadesSusCnes({ uf: "PI", categoria: "caps" }, input.cnesShard, params);
 const pfpbOk = avaliarFarmaciaPopular(
-  { indicacao_clinica: "hipertensao", dias_desde_emissao_receita: 30 },
+  { indicacao_clinica: "hipertensao", dias_desde_emissao_receita: 30, cpf_regular: true },
   params,
 );
 const pfpbExp = avaliarFarmaciaPopular(
@@ -323,6 +323,11 @@ const piiResps = await Promise.all([
   medTool.execute({ consulta: "CID_10: E11.9", uf: "SP" }),
 ]);
 
+const pfpbWebMcpOk = await piiTool.execute({
+  indicacao_clinica: "hipertensao",
+  cpf_regular: true,
+});
+
 process.stdout.write(JSON.stringify({
   med,
   cmedAbove,
@@ -334,6 +339,7 @@ process.stdout.write(JSON.stringify({
   pfpbExp,
   pfpbDm,
   pfpbFralda,
+  pfpbWebMcpOk,
   susCeaf,
   susCeaf2,
   ansOk,
@@ -403,6 +409,8 @@ process.stdout.write(JSON.stringify({
     )
     assert js["pfpbOk"]["elegivel"] == py_pfpb_ok.elegivel
     assert js["pfpbOk"]["total_itens_gratuitos_programa"] == 41
+    assert js["pfpbWebMcpOk"]["ok"] is True
+    assert js["pfpbWebMcpOk"]["resultado"]["elegivel"] is True
 
     py_pfpb_exp = avaliar_farmacia_popular(
         FarmaciaPopularInput(indicacao_clinica="hipertensao", dias_desde_emissao_receita=200)

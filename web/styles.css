@@ -247,6 +247,12 @@ textarea:focus-visible {
   color: #24060d;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tab-btn[aria-selected="true"] {
+    color: #24060d;
+  }
+}
+
 /* Painéis e cartões */
 .panel {
   background: var(--bg-surface);
@@ -365,6 +371,12 @@ textarea:focus-visible {
 
 :root[data-theme="dark"] .btn-primary {
   color: #24060d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-primary {
+    color: #24060d;
+  }
 }
 
 .btn-primary:hover {

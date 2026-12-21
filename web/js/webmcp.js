@@ -3,7 +3,6 @@
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
-import { containsPiiInInput as coreContainsPiiInInput } from "../vendor/ecobr/pii-guard.js";
 import {
   DEFAULT_READONLY_ANNOTATIONS,
   getModelContext,
@@ -16,18 +15,18 @@ import {
   avaliarPrazosECoberturaAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
-import { assertZeroPii } from "./core.js";
+import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
 import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./medicamentos.js";
 import { avaliarAcessoRenameEFaltaSus, avaliarFarmaciaPopular } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
 
-export function containsPiiInInput(value, seen = new Set(), opts = {}) {
+export function containsPiiInInput(value, seen = new Set()) {
   try {
-    assertZeroPii(value, "entrada");
+    assertZeroPii(value, "entrada", seen);
+    return null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  return coreContainsPiiInInput(value, seen, opts);
 }
 
 function wrapToolExecute(fn) {
@@ -36,10 +35,13 @@ function wrapToolExecute(fn) {
       const safeInput = input && typeof input === "object" ? input : {};
       const payload =
         safeInput.entrada && typeof safeInput.entrada === "object" ? safeInput.entrada : safeInput;
-      assertZeroPii(payload, "entrada");
       return fn(payload);
     },
-    { returnEnvelope: true, throwOnPii: false },
+    {
+      returnEnvelope: true,
+      throwOnPii: false,
+      piiOptions: { allowedKeys: ALLOWED_NON_PII_KEYS },
+    },
   );
   return async (input = {}, ctx = {}) => {
     if (ctx?.signal?.aborted) {

@@ -76,6 +76,8 @@ _PII_VALUE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+_ALLOWED_NON_PII_KEYS: frozenset[str] = frozenset({"cpf_regular"})
+
 _FORBIDDEN_KEY_PREFIXES: tuple[str, ...] = (
     "cpf_",
     "cns_",
@@ -92,6 +94,8 @@ def _normalize_key(raw_key: Any) -> str:
 
 def _is_forbidden_key(raw_key: Any) -> bool:
     normalized = _normalize_key(raw_key)
+    if normalized in _ALLOWED_NON_PII_KEYS:
+        return False
     collapsed = normalized.replace("_", "")
     if normalized in FORBIDDEN_PII_KEYS or collapsed in FORBIDDEN_PII_KEYS:
         return True

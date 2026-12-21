@@ -1,6 +1,6 @@
 /**
  * Núcleo compartilhado JS do saude-br (camada fina sobre `web/vendor/ecobr/`):
- * - Normalização textual delegada a `eco-shell.js` (`normalizeSearchText`)
+ * - Normalização textual exata (`foldText` em paridade com Python `_fold`)
  * - Aritmética decimal exata BigInt delegada a `decimal-math.js`
  * - Guardrails Zero-PII delegados a `pii-guard.js` + extensões clínicas de saúde
  * - Resolução de parâmetros normativos versionados
@@ -15,13 +15,14 @@ import {
   parseDecimalParts,
   toCents as ecobrToCents,
 } from "../vendor/ecobr/decimal-math.js";
-import { normalizeSearchText } from "../vendor/ecobr/eco-shell.js";
 import {
   FORBIDDEN_PII_KEYS as ECO_FORBIDDEN_PII_KEYS,
   containsPiiInInput as ecobrContainsPiiInInput,
 } from "../vendor/ecobr/pii-guard.js";
 
 const HEALTH_EXTRA_PII_KEYS = Object.freeze(["cro", "coren", "nome_paciente"]);
+export const ALLOWED_NON_PII_KEYS = Object.freeze(["cpf_regular"]);
+const ALLOWED_NON_PII_KEY_SET = new Set(ALLOWED_NON_PII_KEYS);
 
 export const FORBIDDEN_PII_KEYS = new Set([...ECO_FORBIDDEN_PII_KEYS, ...HEALTH_EXTRA_PII_KEYS]);
 
@@ -37,7 +38,23 @@ const FORBIDDEN_KEY_PREFIX_RE = /^(?:cpf_|cns_|cid_|rg_|prontuario_|carteirinha_
 export { divHalfUpBigInt, mulDecimalHalfUp, parseDecimalParts };
 
 export function foldText(value) {
-  return normalizeSearchText(String(value ?? "")).toUpperCase();
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function isForbiddenKey(rawKey) {
+  const norm = String(rawKey).trim().toLowerCase().replace(/[-\s.]+/g, "_");
+  if (ALLOWED_NON_PII_KEY_SET.has(norm)) return false;
+  const collapsed = norm.replaceAll("_", "");
+  return (
+    FORBIDDEN_PII_KEYS.has(norm) ||
+    FORBIDDEN_PII_KEYS.has(collapsed) ||
+    FORBIDDEN_KEY_PREFIX_RE.test(norm)
+  );
 }
 
 function scanHealthExtras(payload, path = "entrada", seen = new Set()) {
@@ -71,19 +88,16 @@ function scanHealthExtras(payload, path = "entrada", seen = new Set()) {
   }
   if (payload instanceof Map) {
     for (const [k, v] of payload.entries()) {
+      if (typeof k === "string" && isForbiddenKey(k)) {
+        throw new Error(`Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`);
+      }
       assertZeroPii(k, `${path}.<key>`, seen);
       assertZeroPii(v, `${path}.${String(k)}`, seen);
     }
     return;
   }
   for (const [k, v] of Object.entries(payload)) {
-    const norm = String(k).trim().toLowerCase().replace(/[-\s.]+/g, "_");
-    const collapsed = norm.replaceAll("_", "");
-    if (
-      FORBIDDEN_PII_KEYS.has(norm) ||
-      FORBIDDEN_PII_KEYS.has(collapsed) ||
-      FORBIDDEN_KEY_PREFIX_RE.test(norm)
-    ) {
+    if (isForbiddenKey(k)) {
       throw new Error(`Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`);
     }
     scanHealthExtras(v, `${path}.${k}`, seen);
@@ -94,6 +108,7 @@ export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   // Delega detecção padrão (CPF/CNPJ/CEP/e-mail/RG/NIS/etc.) ao `pii-guard.js` do ecobr-kit.
   const coreReason = ecobrContainsPiiInInput(payload, new Set(), {
     extraForbiddenKeys: HEALTH_EXTRA_PII_KEYS,
+    allowedKeys: ALLOWED_NON_PII_KEYS,
     rejectEmptyForbiddenKeys: true,
   });
   if (coreReason) {
@@ -107,14 +122,26 @@ export function toCents(value) {
   if (typeof value === "boolean") {
     throw new Error("Valor booleano não é aceito como quantia monetária.");
   }
+  if (value === null || value === undefined || String(value).trim() === "") {
+    throw new Error(`Valor decimal inválido: '${value}'.`);
+  }
+  if (typeof value === "number" && (!Number.isFinite(value) || !Number.isInteger(value))) {
+    throw new Error("Valor float/não finito não é aceito como quantia monetária; use string.");
+  }
   return ecobrToCents(value);
 }
 
 export function fromCents(cents) {
+  if (typeof cents === "boolean") {
+    throw new Error("Valor booleano não é aceito como centavos.");
+  }
   return ecobrFromCents(BigInt(cents));
 }
 
 export function formatBrlFromCents(cents) {
+  if (typeof cents === "boolean") {
+    throw new Error("Valor booleano não é aceito como centavos.");
+  }
   // Normaliza "R$ -1,86" (ecobr-kit) para "-R$ 1,86" (paridade exata com Python `format_brl`).
   return ecobrFormatBrlFromCents(BigInt(cents)).replace(/^R\$ -/, "-R$ ");
 }
