@@ -1,0 +1,174 @@
+"""Modelos Pydantic v2 Zero-PII para auditoria de planos de saúde privados (ANS)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from saude_br.core.citations import (
+    AVISO_LEGAL_SAUDE,
+    CANAIS_EMERGENCIA,
+    ActionStep,
+    EmergencyChannel,
+    LegalCitation,
+    StatutoryDeadline,
+)
+from saude_br.core.zero_pii import StrictZeroPIIModel
+
+
+class _OutModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+AnsStatus = Literal[
+    "regular",
+    "atencao_ou_indicio_abusividade",
+    "direito_configurado",
+    "elegivel_com_ressalvas",
+    "pendente_prazo",
+    "nao_aplicavel",
+]
+
+
+class ReajustePlanoSaudeInput(StrictZeroPIIModel):
+    tipo_plano: Literal["individual_familiar", "coletivo_adesao", "coletivo_empresarial"] = (
+        "individual_familiar"
+    )
+    periodo_referencia: str = Field(default="2026-2027", min_length=9, max_length=9)
+    percentual_aplicado: Decimal = Field(..., ge=Decimal("-20"), le=Decimal("300"))
+    vidas_no_contrato: int | None = Field(default=None, ge=1)
+    contrato_anterior_2004: bool = False
+    idade_beneficiario: int | None = Field(default=None, ge=0, le=120)
+    reajuste_por_idade_aplicado: bool = False
+    valor_primeira_faixa: Decimal | None = Field(default=None, gt=0)
+    valor_setima_faixa: Decimal | None = Field(default=None, gt=0)
+    valor_decima_faixa: Decimal | None = Field(default=None, gt=0)
+
+
+class ReajustePlanoSaudeResult(_OutModel):
+    status: AnsStatus
+    tipo_plano: str
+    periodo_referencia: str
+    teto_ans_pct: str | None = None
+    percentual_aplicado: str
+    excesso_sobre_teto_pp: str | None = None
+    razao_10a_1a: str | None = None
+    variacao_1a_7a_pct: str | None = None
+    variacao_7a_10a_pct: str | None = None
+    violacoes_detectadas: list[str]
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+AnsCategoriaAtendimento = Literal[
+    "urgencia_emergencia",
+    "laboratorio_analises_clinicas",
+    "consulta_basica",
+    "consulta_odontologica",
+    "terapias_multidisciplinares",
+    "exames_diagnostico_terapia_ambulatorial",
+    "hospital_dia",
+    "consulta_especialidade",
+    "procedimento_alta_complexidade",
+    "internacao_eletiva",
+]
+
+
+class PrazosCoberturaAnsInput(StrictZeroPIIModel):
+    tipo_demanda: Literal["prazo_atendimento", "negativa_cobertura_rol", "negativa_fora_do_rol"] = (
+        "prazo_atendimento"
+    )
+    categoria_atendimento: AnsCategoriaAtendimento = "consulta_especialidade"
+    plano_segmentacao_compativel: bool = True
+    carencia_cumprida: bool = True
+    dias_uteis_espera: int = Field(default=0, ge=0, le=365)
+    dias_uteis_sem_resposta_operadora: int = Field(default=0, ge=0, le=365)
+    prescricao_profissional_habilitado: bool = True
+    sem_negativa_expressa_ou_par_ans: bool = False
+    sem_alternativa_adequada_no_rol: bool = False
+    evidencia_cientifica_alto_nivel: bool = False
+    registro_anvisa: bool = False
+
+
+class PrazosCoberturaAnsResult(_OutModel):
+    status: AnsStatus
+    prazo_maximo_rn566_dias_uteis: int
+    prazo_resposta_rn623_dias_uteis: int
+    prazo_rn566_excedido: bool
+    prazo_rn623_excedido: bool
+    criterios_adi7265_atendidos: int
+    criterios_adi7265_pendentes: list[str]
+    direitos: list[str]
+    ressalvas: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+class CarenciasPortabilidadeAnsInput(StrictZeroPIIModel):
+    modo: Literal["carencia", "portabilidade"] = "portabilidade"
+    # Carência
+    tipo_procedimento_carencia: Literal[
+        "urgencia_emergencia", "geral_ambulatorial_hospitalar", "parto_a_termo", "cpt_preexistente"
+    ] = "geral_ambulatorial_hospitalar"
+    horas_desde_contratacao: int = Field(default=48, ge=0, le=100000)
+    dias_desde_contratacao: int = Field(default=30, ge=0, le=20000)
+    # Portabilidade
+    plano_ativo_e_adimplente: bool = True
+    pos_1999_ou_adaptado: bool = True
+    primeira_portabilidade: bool = True
+    cumpriu_cpt: bool = False
+    ampliou_cobertura_na_anterior: bool = False
+    anos_no_plano_origem: Decimal = Field(default=Decimal("2.0"), ge=0, le=80)
+    perda_vinculo_ou_extincao: bool = False
+    dias_desde_ciencia_perda_vinculo: int = Field(default=0, ge=0, le=1000)
+    descredenciamento_hospital_rn585: bool = False
+    dias_desde_descredenciamento: int = Field(default=0, ge=0, le=1000)
+
+
+class CarenciasPortabilidadeAnsResult(_OutModel):
+    status: AnsStatus
+    elegivel: bool
+    carencia_maxima_legal: str | None = None
+    permanencia_minima_exigida_anos: int | None = None
+    exige_faixa_preco_compativel: bool | None = None
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+__all__ = [
+    "AnsCategoriaAtendimento",
+    "AnsStatus",
+    "CarenciasPortabilidadeAnsInput",
+    "CarenciasPortabilidadeAnsResult",
+    "PrazosCoberturaAnsInput",
+    "PrazosCoberturaAnsResult",
+    "ReajustePlanoSaudeInput",
+    "ReajustePlanoSaudeResult",
+]

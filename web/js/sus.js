@@ -1,0 +1,397 @@
+/**
+ * Motor determinístico offline para Farmácia Popular (41 itens), RENAME/CEAF e Falta no SUS.
+ * Paridade com src/saude_br/sus/engine.py.
+ */
+
+import {
+  addDaysIso,
+  assertZeroPii,
+  formatBrlFromCents,
+  mulCentsByDecimalToCents,
+  resolveParams,
+  toCents,
+} from "./core.js";
+
+function boolDef(val, def) {
+  return val === undefined ? def : Boolean(val);
+}
+
+export function avaliarFarmaciaPopular(rawInput, paramsBundle, competencia = null, refDateIso = null) {
+  assertZeroPii(rawInput);
+  const { params, refDate } = resolveParams(paramsBundle, competencia, refDateIso);
+  const fp = params.farmacia_popular;
+  const smCents = toCents(params.salario_minimo.valor);
+
+  const inp = {
+    tipo_solicitacao: rawInput.tipo_solicitacao ?? "medicamento_continuo",
+    indicacao_clinica: rawInput.indicacao_clinica ?? "hipertensao",
+    idade: Number(rawInput.idade ?? 40),
+    cpf_regular: boolDef(rawInput.cpf_regular, true),
+    possui_receita_valida: boolDef(rawInput.possui_receita_valida, true),
+    origem_receita: rawInput.origem_receita ?? "sus",
+    dias_desde_emissao_receita: Number(rawInput.dias_desde_emissao_receita ?? 15),
+    pcd_com_laudo: boolDef(rawInput.pcd_com_laudo, false),
+    retirada_por_terceiro: boolDef(rawInput.retirada_por_terceiro, false),
+    possui_procuracao_ou_responsavel_legal: boolDef(
+      rawInput.possui_procuracao_ou_responsavel_legal,
+      false,
+    ),
+    pessoa_que_menstrua: boolDef(rawInput.pessoa_que_menstrua, false),
+    cadunico_ativo: boolDef(rawInput.cadunico_ativo, false),
+    renda_familiar_total: rawInput.renda_familiar_total ?? "0.00",
+    numero_membros_familia: Number(rawInput.numero_membros_familia ?? 1),
+    estudante_rede_publica: boolDef(rawInput.estudante_rede_publica, false),
+    situacao_rua: boolDef(rawInput.situacao_rua, false),
+    possui_autorizacao_meu_sus: boolDef(rawInput.possui_autorizacao_meu_sus, false),
+    dias_desde_emissao_autorizacao: Number(rawInput.dias_desde_emissao_autorizacao ?? 0),
+  };
+
+  const criterios = [];
+  const pendencias = [];
+  const prazos = [];
+
+  if (inp.cpf_regular) criterios.push("CPF regular perante a Receita Federal.");
+  else pendencias.push("CPF regular é obrigatório para retirada no Farmácia Popular.");
+
+  let chaveInd = inp.indicacao_clinica;
+  if (inp.tipo_solicitacao === "fralda_geriatrica") chaveInd = "incontinencia_fraldas";
+  else if (inp.tipo_solicitacao === "dignidade_menstrual") chaveInd = "dignidade_menstrual";
+  else if (inp.tipo_solicitacao === "diabetes_dcv_dapagliflozina") chaveInd = "diabetes_dcv";
+  else if (inp.tipo_solicitacao === "anticoncepcional") chaveInd = "anticoncepcao";
+
+  const itensRelacionados = (paramsBundle?.farmacia_popular_elenco?.itens || [])
+    .filter((i) => i.indicacao === chaveInd)
+    .map((i) => `${i.principio_ativo} (${i.apresentacao})`);
+
+  let foraCriterio = false;
+  let validadeDias = fp.validade_receita_geral_dias;
+  let docValido = false;
+  let quantidadeOrient = `Conforme prescrição médica (retirada a cada ${fp.intervalo_dispensacao_medicamento_dias} dias no limite do programa).`;
+
+  if (inp.tipo_solicitacao === "dignidade_menstrual") {
+    validadeDias = fp.validade_autorizacao_dignidade_dias;
+    docValido =
+      inp.possui_autorizacao_meu_sus && inp.dias_desde_emissao_autorizacao <= validadeDias;
+    quantidadeOrient = `Até ${fp.dignidade_absorventes_por_ciclo_duplo} absorventes gratuitos por ciclo duplo (${fp.dignidade_intervalo_renovacao_dias} dias).`;
+    const limiteGeral = toCents(fp.dignidade_renda_per_capita_geral);
+    const limiteEst = mulCentsByDecimalToCents(
+      smCents,
+      fp.dignidade_renda_per_capita_estudante_fracao_sm,
+    );
+    const rendaTotal = toCents(inp.renda_familiar_total);
+    const membros = BigInt(inp.numero_membros_familia);
+
+    if (!inp.pessoa_que_menstrua) {
+      foraCriterio = true;
+      pendencias.push("Programa atende exclusivamente pessoas que menstruam.");
+    }
+    if (inp.idade < fp.dignidade_idade_min || inp.idade > fp.dignidade_idade_max) {
+      foraCriterio = true;
+      pendencias.push(
+        `Idade fora da faixa de ${fp.dignidade_idade_min} a ${fp.dignidade_idade_max} anos.`,
+      );
+    }
+    if (inp.situacao_rua) {
+      criterios.push("Situação de rua informada: dispensa limite de renda.");
+    } else if (rendaTotal <= limiteGeral * membros) {
+      criterios.push(`Renda per capita compatível (<= ${formatBrlFromCents(limiteGeral)}).`);
+      if (!inp.cadunico_ativo) pendencias.push("CadÚnico ativo obrigatório para emitir autorização.");
+    } else if (inp.estudante_rede_publica && rendaTotal <= limiteEst * membros) {
+      criterios.push(`Estudante da rede pública (<= 1/2 SM = ${formatBrlFromCents(limiteEst)}).`);
+      if (!inp.cadunico_ativo)
+        pendencias.push("CadÚnico ativo obrigatório para estudante da rede pública.");
+    } else {
+      foraCriterio = true;
+      pendencias.push(
+        `Renda per capita acima de ${formatBrlFromCents(limiteGeral)} (geral) e ${formatBrlFromCents(limiteEst)} (estudante rede pública).`,
+      );
+    }
+    if (!inp.possui_autorizacao_meu_sus) {
+      pendencias.push("Emitir autorização no Meu SUS Digital ou em UBS.");
+    } else if (inp.dias_desde_emissao_autorizacao > validadeDias) {
+      pendencias.push(
+        `Autorização com ${inp.dias_desde_emissao_autorizacao} dias excedeu a validade de ${validadeDias} dias.`,
+      );
+    } else {
+      criterios.push("Autorização do Programa Dignidade Menstrual dentro da validade.");
+    }
+    prazos.push({
+      descricao: "Validade da autorização Dignidade Menstrual",
+      prazo_quantidade: validadeDias,
+      unidade: "dias_corridos",
+      data_limite: inp.possui_autorizacao_meu_sus
+        ? addDaysIso(refDate, validadeDias - inp.dias_desde_emissao_autorizacao)
+        : null,
+      base_legal: "Decreto nº 11.432/2023 e Portaria Interministerial nº 729/2023",
+    });
+  } else {
+    if (inp.tipo_solicitacao === "anticoncepcional") {
+      validadeDias = fp.validade_receita_anticoncepcional_dias;
+    } else if (inp.tipo_solicitacao === "fralda_geriatrica") {
+      validadeDias = fp.validade_receita_fralda_dias;
+      quantidadeOrient = `Até ${fp.fralda_max_unidades_dia} fraldas/dia (retirada máxima de ${fp.fralda_max_unidades_por_retirada} a cada ${fp.fralda_intervalo_retirada_dias} dias).`;
+      if (inp.idade >= fp.fralda_idade_minima)
+        criterios.push(`Idade >= ${fp.fralda_idade_minima} anos atendida.`);
+      else if (inp.pcd_com_laudo) criterios.push("PcD com laudo/prescrição informada.");
+      else {
+        foraCriterio = true;
+        pendencias.push(
+          `Fralda geriátrica exige idade >= ${fp.fralda_idade_minima} anos ou PcD com laudo.`,
+        );
+      }
+    } else if (inp.tipo_solicitacao === "diabetes_dcv_dapagliflozina") {
+      criterios.push("Dapagliflozina 10 mg gratuita para diabetes tipo 2 com doença cardiovascular.");
+    } else if (inp.indicacao_clinica === "outra_fora_elenco") {
+      foraCriterio = true;
+      pendencias.push("Indicação fora dos 41 itens gratuitos do Farmácia Popular.");
+    } else {
+      criterios.push(
+        `Indicação '${inp.indicacao_clinica}' integra o elenco de ${fp.total_itens_gratuitos} itens gratuitos.`,
+      );
+    }
+
+    docValido =
+      inp.possui_receita_valida &&
+      inp.origem_receita !== "sem_receita" &&
+      inp.dias_desde_emissao_receita <= validadeDias;
+    if (!inp.possui_receita_valida || inp.origem_receita === "sem_receita") {
+      pendencias.push("Receita médica/odontológica válida (SUS ou particular) obrigatória.");
+    } else if (inp.dias_desde_emissao_receita > validadeDias) {
+      pendencias.push(
+        `Receita emitida há ${inp.dias_desde_emissao_receita} dias excedeu a validade de ${validadeDias} dias.`,
+      );
+    } else {
+      criterios.push(
+        `Receita dentro da validade (${inp.dias_desde_emissao_receita}/${validadeDias} dias).`,
+      );
+    }
+    if (inp.retirada_por_terceiro) {
+      if (inp.possui_procuracao_ou_responsavel_legal) {
+        criterios.push("Procuração ou comprovação de responsabilidade legal informada.");
+      } else {
+        pendencias.push(
+          "Retirada por terceiro exige procuração pública ou particular (com firma reconhecida/assinatura eletrônica) ou vínculo legal.",
+        );
+      }
+    }
+    prazos.push({
+      descricao: "Validade da receita no Farmácia Popular",
+      prazo_quantidade: validadeDias,
+      unidade: "dias_corridos",
+      data_limite:
+        inp.possui_receita_valida && inp.origem_receita !== "sem_receita"
+          ? addDaysIso(refDate, validadeDias - inp.dias_desde_emissao_receita)
+          : null,
+      base_legal: fp.legal_basis,
+    });
+  }
+
+  let status;
+  let elegivel;
+  let gratuidade;
+  let resumo;
+  if (foraCriterio) {
+    status = "fora_do_elenco_ou_criterio";
+    elegivel = false;
+    gratuidade = 0;
+    resumo = "Solicitação fora do elenco gratuito ou critérios objetivos do programa.";
+  } else if (pendencias.length > 0) {
+    status = "requer_documentacao";
+    elegivel = false;
+    gratuidade = 100;
+    resumo = "Item 100% gratuito no programa, mas há pendência documental antes da retirada.";
+  } else {
+    status = "direito_configurado";
+    elegivel = true;
+    gratuidade = 100;
+    resumo = `Retirada gratuita configurada (100% gratuito — ${fp.total_itens_gratuitos} itens no Farmácia Popular).`;
+  }
+
+  return {
+    status,
+    elegivel,
+    gratuidade_percentual: gratuidade,
+    total_itens_gratuitos_programa: fp.total_itens_gratuitos,
+    validade_documento_dias: validadeDias,
+    documento_dentro_validade: docValido,
+    quantidade_orientativa: quantidadeOrient,
+    itens_relacionados: itensRelacionados,
+    resumo,
+    criterios_atendidos: criterios,
+    pendencias,
+    prazos_legais: prazos,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+export function avaliarAcessoRenameEFaltaSus(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  assertZeroPii(rawInput);
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const rn = params.rename;
+  const fs = params.falta_sus;
+  const smCents = toCents(params.salario_minimo.valor);
+
+  const inp = {
+    componente_suspeito: rawInput.componente_suspeito ?? "nao_sei",
+    grupo_ceaf: rawInput.grupo_ceaf ?? "nao_informado",
+    consta_na_rename: boolDef(rawInput.consta_na_rename, true),
+    possui_registro_anvisa: boolDef(rawInput.possui_registro_anvisa, true),
+    possui_prescricao_dcb: boolDef(rawInput.possui_prescricao_dcb, true),
+    possui_lme_preenchido: boolDef(rawInput.possui_lme_preenchido, false),
+    dias_desde_emissao_lme: Number(rawInput.dias_desde_emissao_lme ?? 0),
+    possui_exames_pcdt: boolDef(rawInput.possui_exames_pcdt, false),
+    possui_tcle: boolDef(rawInput.possui_tcle, false),
+    houve_falta_ou_negativa: boolDef(rawInput.houve_falta_ou_negativa, false),
+    possui_negativa_escrita: boolDef(rawInput.possui_negativa_escrita, false),
+    custo_anual_estimado: rawInput.custo_anual_estimado ?? "0.00",
+    renda_familiar_sm: rawInput.renda_familiar_sm ?? "1.0",
+    tratamento_oncologico: boolDef(rawInput.tratamento_oncologico, false),
+  };
+
+  const tetoFedCents = smCents * BigInt(fs.stf_t1234_competencia_federal_sm_anual);
+  const tetoJuizCents = smCents * BigInt(fs.juizado_fazenda_limite_sm);
+  const custoCents = toCents(inp.custo_anual_estimado);
+  const cabeJuizado = custoCents <= tetoJuizCents;
+  const elegivelDefensoria = Number(inp.renda_familiar_sm) <= fs.defensoria_renda_referencia_sm;
+
+  const docs = [
+    "Documento oficial com foto e CPF (ou Cartão SUS)",
+    "Prescrição médica/odontológica legível com princípio ativo (DCB)",
+  ];
+  const pendencias = [];
+  let exigeLme = false;
+  let lmeValido = null;
+  let compJud = null;
+  let componente;
+  let nomeComp;
+  let enteFin;
+  let localRet;
+  let status;
+  let resumo;
+
+  if (!inp.consta_na_rename || inp.componente_suspeito === "nao_incorporado") {
+    componente = "nao_incorporado_conitec";
+    nomeComp = "Medicamento não incorporado à RENAME / fora do PCDT";
+    enteFin = "Excepcional: STF Tema 1.234 (SV 60) ou Tema 500 (sem registro ANVISA)";
+    localRet = "Exige negativa administrativa escrita antes de eventual ação judicial";
+    if (!inp.possui_registro_anvisa) {
+      status = "fora_do_elenco_ou_criterio";
+      compJud = "Justiça Federal (União — STF Tema 500)";
+      pendencias.push(
+        "Sem registro na ANVISA: fornecimento restrito aos critérios excepcionais do Tema 500.",
+      );
+    } else {
+      status = "via_judicial_excepcional";
+      compJud =
+        custoCents >= tetoFedCents
+          ? "Justiça Federal (União — >= 210 SM anuais, SV 60)"
+          : "Justiça Estadual (Estado/Município — < 210 SM anuais, SV 60)";
+      pendencias.push(
+        "Medicamento fora da RENAME exige 6 requisitos cumulativos da SV 61 (STF Tema 6).",
+      );
+    }
+    resumo = `Não incorporado à RENAME. Competência indicativa: ${compJud}.`;
+  } else if (inp.tratamento_oncologico || inp.componente_suspeito === "oncologia_cacon_unacon") {
+    componente = "oncologia_cacon_unacon";
+    nomeComp = "Assistência Oncológica no SUS (CACON / UNACON)";
+    enteFin = "Ministério da Saúde (APAC) + gestores estadual/municipal";
+    localRet = "Hospital habilitado em Oncologia (CACON/UNACON)";
+    status = inp.houve_falta_ou_negativa ? "via_administrativa_ou_judicial" : "direito_configurado";
+    resumo = "Assistência oncológica via CACON/UNACON com prazos legais de 30d e 60d.";
+  } else if (
+    inp.componente_suspeito === "ceaf_especializado" ||
+    inp.grupo_ceaf !== "nao_informado"
+  ) {
+    if (inp.grupo_ceaf === "grupo_3") {
+      componente = "ceaf_3";
+      nomeComp = "CEAF — Grupo 3 (Atenção Básica / REMUME)";
+      enteFin = "Tripartite (União, Estado e Município)";
+      localRet = "UBS ou Farmácia Básica Municipal";
+    } else {
+      exigeLme = true;
+      componente =
+        inp.grupo_ceaf !== "nao_informado"
+          ? `ceaf_${inp.grupo_ceaf.replace(/^grupo_/, "")}`
+          : "ceaf";
+      nomeComp = `CEAF — Componente Especializado (${inp.grupo_ceaf})`;
+      enteFin = "Ministério da Saúde (1A/1B) ou Estado/DF (2)";
+      localRet = "Farmácia de Alto Custo estadual (CEAF)";
+      lmeValido =
+        inp.possui_lme_preenchido && inp.dias_desde_emissao_lme <= rn.lme_validade_protocolo_dias;
+      docs.push("LME preenchido e assinado", "Exames exigidos no PCDT", "TCLE assinado");
+      if (!inp.possui_lme_preenchido)
+        pendencias.push("LME preenchido é obrigatório para abertura no CEAF.");
+      else if (inp.dias_desde_emissao_lme > rn.lme_validade_protocolo_dias)
+        pendencias.push("LME excedeu validade de 90 dias para protocolo.");
+      if (!inp.possui_exames_pcdt) pendencias.push("Anexar exames exigidos no PCDT.");
+      if (!inp.possui_tcle) pendencias.push("Anexar TCLE assinado quando previsto no PCDT.");
+    }
+    status = inp.houve_falta_ou_negativa
+      ? "via_administrativa_ou_judicial"
+      : pendencias.length > 0
+        ? "requer_documentacao"
+        : "direito_configurado";
+    resumo = `Roteado para ${nomeComp}.`;
+  } else if (inp.componente_suspeito === "cesaf_estrategico") {
+    componente = "cesaf";
+    nomeComp = "CESAF — Componente Estratégico";
+    enteFin = "Ministério da Saúde (compra centralizada)";
+    localRet = "Serviço de referência (CTA/SAE, vigilância ou UBS)";
+    status = inp.houve_falta_ou_negativa ? "via_administrativa_ou_judicial" : "direito_configurado";
+    resumo = "Roteado para o Componente Estratégico (CESAF).";
+  } else if (inp.componente_suspeito === "hospitalar") {
+    componente = "hospitalar_aih";
+    nomeComp = "Assistência Farmacêutica Hospitalar";
+    enteFin = "Financiamento vinculado ao procedimento hospitalar SUS";
+    localRet = "Farmácia hospitalar interna durante atendimento/internação";
+    status = inp.houve_falta_ou_negativa ? "via_administrativa_ou_judicial" : "direito_configurado";
+    resumo = "Fornecimento integral pelo hospital durante a internação/hospital-dia.";
+  } else {
+    componente = "cbaf";
+    nomeComp = "CBAF — Componente Básico (Atenção Primária)";
+    enteFin = "Tripartite (União, Estados e Municípios)";
+    localRet = "UBS ou Farmácia Básica Municipal (conferir REMUME local)";
+    status = inp.houve_falta_ou_negativa ? "via_administrativa_ou_judicial" : "direito_configurado";
+    resumo = `Roteado para o Componente Básico (${rn.edicao_rename}): retirada na UBS.`;
+  }
+
+  if (!inp.possui_prescricao_dcb) {
+    pendencias.push("Prescrição com princípio ativo (DCB) é obrigatória no SUS.");
+    if (status === "direito_configurado") status = "requer_documentacao";
+  }
+  if (inp.houve_falta_ou_negativa) {
+    if (!inp.possui_negativa_escrita) {
+      pendencias.push("Solicitar comprovante escrito da falta ou negativa com data e carimbo.");
+    }
+    resumo += ` Diante da falta/negativa, registre protocolo no Disque ${fs.ouvidoria_sus_telefone} e procure a Defensoria Pública (DPE/DPU).`;
+  }
+
+  return {
+    status,
+    componente_rename: componente,
+    nome_componente: nomeComp,
+    ente_financiador: enteFin,
+    local_retirada: localRet,
+    exige_lme: exigeLme,
+    lme_valido: lmeValido,
+    competencia_judicial_sugerida: compJud,
+    teto_competencia_federal_anual_brl: formatBrlFromCents(tetoFedCents),
+    cabe_juizado_60sm: cabeJuizado,
+    elegivel_defensoria_referencia: elegivelDefensoria,
+    documentos_exigidos: docs,
+    resumo,
+    pendencias,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
