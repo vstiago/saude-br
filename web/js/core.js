@@ -1,84 +1,48 @@
 /**
- * Núcleo compartilhado JS do saude-br:
- * - Normalização textual ASCII (`foldText`)
- * - Aritmética monetária exata com BigInt em centavos (zero float)
- * - Guardrails Zero-PII (LGPD by design)
+ * Núcleo compartilhado JS do saude-br (camada fina sobre `web/vendor/ecobr/`):
+ * - Normalização textual delegada a `eco-shell.js` (`normalizeSearchText`)
+ * - Aritmética decimal exata BigInt delegada a `decimal-math.js`
+ * - Guardrails Zero-PII delegados a `pii-guard.js` + extensões clínicas de saúde
  * - Resolução de parâmetros normativos versionados
- * - SHA-256 e descompressão gzip (Browser Web Crypto/DecompressionStream + Node fallback)
+ * - SHA-256 e descompressão gzip (Web Crypto / DecompressionStream)
  */
 
-export const FORBIDDEN_PII_KEYS = new Set([
-  "cpf",
-  "cns",
-  "cartao_sus",
-  "numero_cns",
-  "numero_carteirinha",
-  "carteirinha",
-  "prontuario",
-  "cid",
-  "cid10",
-  "cid11",
-  "numero_receita",
-  "numero_lme",
-  "crm",
-  "cro",
-  "coren",
-  "nome",
-  "nome_completo",
-  "nome_paciente",
-  "name",
-  "full_name",
-  "primeiro_nome",
-  "sobrenome",
-  "mae",
-  "nome_mae",
-  "pai",
-  "nome_pai",
-  "rg",
-  "nis",
-  "pis",
-  "pasep",
-  "nit",
-  "telefone",
-  "celular",
-  "phone",
-  "email",
-  "endereco",
-  "address",
-  "logradouro",
-  "cep",
-  "data_nascimento",
-  "birth_date",
-  "numero_protocolo",
-  "numero_contrato",
-  "laudo_numero",
-  "senha",
-  "token",
-]);
+import {
+  divHalfUpBigInt,
+  formatBrlFromCents as ecobrFormatBrlFromCents,
+  fromCents as ecobrFromCents,
+  mulDecimalHalfUp,
+  parseDecimalParts,
+  toCents as ecobrToCents,
+} from "../vendor/ecobr/decimal-math.js";
+import { normalizeSearchText } from "../vendor/ecobr/eco-shell.js";
+import {
+  FORBIDDEN_PII_KEYS as ECO_FORBIDDEN_PII_KEYS,
+  containsPiiInInput as ecobrContainsPiiInInput,
+} from "../vendor/ecobr/pii-guard.js";
 
-const PII_PATTERNS = [
-  ["CPF formatado", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/],
+const HEALTH_EXTRA_PII_KEYS = Object.freeze(["cro", "coren", "nome_paciente"]);
+
+export const FORBIDDEN_PII_KEYS = new Set([...ECO_FORBIDDEN_PII_KEYS, ...HEALTH_EXTRA_PII_KEYS]);
+
+// Padrões adicionais além dos cobertos por `vendor/ecobr/pii-guard.js`.
+const HEALTH_EXTRA_PATTERNS = Object.freeze([
   ["CNS (15 dígitos)", /\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b/],
-  ["CPF numérico (11 dígitos)", /\b\d{11}\b/],
-  ["NIS/PIS formatado", /\b\d{3}\.\d{5}\.\d{2}-\d\b/],
-  ["RG formatado", /\b\d{1,2}\.\d{3}\.\d{3}-[\dxX]\b/],
-  ["e-mail", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/],
   ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/],
   ["código CID", /\bCID[-_\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b/i],
-];
+]);
+
+const FORBIDDEN_KEY_PREFIX_RE = /^(?:cpf_|cns_|cid_|rg_|prontuario_|carteirinha_)/;
+
+export { divHalfUpBigInt, mulDecimalHalfUp, parseDecimalParts };
 
 export function foldText(value) {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase()
-    .trim()
-    .replace(/\s+/g, " ");
+  return normalizeSearchText(String(value ?? "")).toUpperCase();
 }
 
-export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
+function scanHealthExtras(payload, path = "entrada", seen = new Set()) {
   if (typeof payload === "string") {
-    for (const [label, re] of PII_PATTERNS) {
+    for (const [label, re] of HEALTH_EXTRA_PATTERNS) {
       if (re.test(payload)) {
         throw new Error(
           `Possível dado pessoal (${label}) detectado no campo '${path}' e rejeitado pela política Zero-PII.`,
@@ -90,9 +54,10 @@ export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   if (!payload || typeof payload !== "object") return;
   if (seen.has(payload)) return;
   seen.add(payload);
+
   if (Array.isArray(payload)) {
     for (let i = 0; i < payload.length; i += 1) {
-      assertZeroPii(payload[i], `${path}[${i}]`, seen);
+      scanHealthExtras(payload[i], `${path}[${i}]`, seen);
     }
     return;
   }
@@ -117,78 +82,45 @@ export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
     if (
       FORBIDDEN_PII_KEYS.has(norm) ||
       FORBIDDEN_PII_KEYS.has(collapsed) ||
-      /^(cpf_|cns_|cid_|rg_|prontuario_|carteirinha_)/.test(norm)
+      FORBIDDEN_KEY_PREFIX_RE.test(norm)
     ) {
-      throw new Error(
-        `Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`,
-      );
+      throw new Error(`Campo de dado pessoal (PII) rejeitado pela política Zero-PII: '${k}'.`);
     }
-    assertZeroPii(v, `${path}.${k}`, seen);
+    scanHealthExtras(v, `${path}.${k}`, seen);
   }
 }
 
-export function divHalfUpBigInt(numerator, denominator) {
-  if (denominator <= 0n) {
-    throw new Error("Divisor deve ser positivo.");
+export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
+  // Delega detecção padrão (CPF/CNPJ/CEP/e-mail/RG/NIS/etc.) ao `pii-guard.js` do ecobr-kit.
+  const coreReason = ecobrContainsPiiInInput(payload, new Set(), {
+    extraForbiddenKeys: HEALTH_EXTRA_PII_KEYS,
+    rejectEmptyForbiddenKeys: true,
+  });
+  if (coreReason) {
+    throw new Error(`${coreReason} (campo '${path}', política Zero-PII).`);
   }
-  if (numerator === 0n) return 0n;
-  const negative = numerator < 0n;
-  const absNum = negative ? -numerator : numerator;
-  const q = absNum / denominator;
-  const r = absNum % denominator;
-  const rounded = r * 2n >= denominator ? q + 1n : q;
-  return negative ? -rounded : rounded;
-}
-
-export function parseDecimalParts(raw) {
-  const text = String(raw).trim();
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text);
-  if (!match) {
-    throw new Error(`Valor decimal inválido: '${raw}'`);
-  }
-  const sign = match[1] === "-" ? -1n : 1n;
-  const whole = match[2];
-  const frac = match[3] || "";
-  return {
-    intVal: sign * BigInt(whole + frac),
-    scale: frac.length,
-  };
+  // Complementa com normalização de separadores, prefixos, Set/Map e 3 padrões clínicos extras.
+  scanHealthExtras(payload, path, seen);
 }
 
 export function toCents(value) {
   if (typeof value === "boolean") {
     throw new Error("Valor booleano não é aceito como quantia monetária.");
   }
-  const text = String(value).trim();
-  const { intVal, scale } = parseDecimalParts(text);
-  if (scale <= 2) {
-    return intVal * 10n ** BigInt(2 - scale);
-  }
-  return divHalfUpBigInt(intVal, 10n ** BigInt(scale - 2));
+  return ecobrToCents(value);
 }
 
 export function fromCents(cents) {
-  const c = BigInt(cents);
-  const neg = c < 0n;
-  const abs = neg ? -c : c;
-  const whole = abs / 100n;
-  const frac = String(abs % 100n).padStart(2, "0");
-  return `${neg ? "-" : ""}${whole}.${frac}`;
+  return ecobrFromCents(BigInt(cents));
 }
 
 export function formatBrlFromCents(cents) {
-  const c = BigInt(cents);
-  const neg = c < 0n;
-  const abs = neg ? -c : c;
-  const wholeStr = String(abs / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  const fracStr = String(abs % 100n).padStart(2, "0");
-  return `${neg ? "-" : ""}R$ ${wholeStr},${fracStr}`;
+  // Normaliza "R$ -1,86" (ecobr-kit) para "-R$ 1,86" (paridade exata com Python `format_brl`).
+  return ecobrFormatBrlFromCents(BigInt(cents)).replace(/^R\$ -/, "-R$ ");
 }
 
 export function mulCentsByDecimalToCents(baseCents, rawDecimal) {
-  const dec = parseDecimalParts(rawDecimal);
-  const denom = 10n ** BigInt(dec.scale);
-  return divHalfUpBigInt(BigInt(baseCents) * dec.intVal, denom);
+  return mulDecimalHalfUp(fromCents(baseCents), rawDecimal, 2);
 }
 
 export function addDaysIso(isoDate, deltaDays) {

@@ -3,6 +3,7 @@
  * Executa 100% no navegador com proteção estrita de privacidade (sem envio de dados).
  */
 
+import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
 import {
   auditarReajustePlanoSaude,
   avaliarCarenciasEPortabilidadeAns,
@@ -123,22 +124,10 @@ function activateModule(moduleId) {
 }
 
 function initThemeToggle() {
-  const btn = document.getElementById("theme-toggle");
-  if (!btn) return;
-  const apply = (mode) => {
-    document.documentElement.setAttribute("data-theme", mode);
-    try {
-      localStorage.setItem("ecobr-theme", mode);
-    } catch {
-      // ignora em modo restrito
-    }
-    btn.textContent = mode === "dark" ? "Tema claro" : "Tema escuro";
-  };
-  const current = document.documentElement.getAttribute("data-theme") || "light";
-  btn.textContent = current === "dark" ? "Tema claro" : "Tema escuro";
-  btn.addEventListener("click", () => {
-    const now = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    apply(now);
+  initEcoPrefs({
+    cycle: "tri",
+    legacyThemeKey: "ecobr-theme",
+    themeButton: document.getElementById("theme-toggle"),
   });
 }
 
