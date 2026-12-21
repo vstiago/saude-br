@@ -1,0 +1,270 @@
+"""Utilitários compartilhados de ETL (normalização, SHA-256, gzip JSON, SQLite e download)."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import os
+import sqlite3
+import unicodedata
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 2
+
+IBGE_UF_BY_PREFIX: dict[str, str] = {
+    "11": "RO",
+    "12": "AC",
+    "13": "AM",
+    "14": "RR",
+    "15": "PA",
+    "16": "AP",
+    "17": "TO",
+    "21": "MA",
+    "22": "PI",
+    "23": "CE",
+    "24": "RN",
+    "25": "PB",
+    "26": "PE",
+    "27": "AL",
+    "28": "SE",
+    "29": "BA",
+    "31": "MG",
+    "32": "ES",
+    "33": "RJ",
+    "35": "SP",
+    "41": "PR",
+    "42": "SC",
+    "43": "RS",
+    "50": "MS",
+    "51": "MT",
+    "52": "GO",
+    "53": "DF",
+}
+
+VALID_UFS: frozenset[str] = frozenset(IBGE_UF_BY_PREFIX.values())
+
+
+def normalize_text(value: str) -> str:
+    """Remove acentos, padroniza caixa alta e colapsa espaços múltiplos."""
+    decomposed = unicodedata.normalize("NFKD", value)
+    ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
+    return " ".join(ascii_only.upper().split())
+
+
+def sha256_bytes(data: bytes) -> str:
+    """Calcula SHA-256 hexadecimal em minúsculas para bytes em memória."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    """Calcula SHA-256 hexadecimal via streaming em arquivo."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1_048_576), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_gzip_json(path: Path, payload: Any) -> tuple[str, int]:
+    """Grava JSON compacto determinístico com gzip (mtime=0) e retorna (sha256, size_bytes)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
+    tmp_path = path.with_name(f"{path.name}.part")
+    try:
+        with (
+            tmp_path.open("wb") as raw_fh,
+            gzip.GzipFile(
+                filename="",
+                mode="wb",
+                fileobj=raw_fh,
+                compresslevel=9,
+                mtime=0,
+            ) as gz_fh,
+        ):
+            gz_fh.write(raw)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return sha256_file(path), path.stat().st_size
+
+
+class StrTable:
+    """Tabela de interning de strings para compactação de shards JSON."""
+
+    def __init__(self) -> None:
+        self._index: dict[str, int] = {}
+        self.items: list[str] = []
+
+    def intern(self, raw: str) -> int:
+        clean = " ".join(str(raw).strip().split())
+        idx = self._index.get(clean)
+        if idx is None:
+            idx = len(self.items)
+            self._index[clean] = idx
+            self.items.append(clean)
+        return idx
+
+
+def detect_encoding_and_delimiter(sample: bytes) -> tuple[str, str]:
+    """Detecta encoding provável e delimitador (';' vs ',') a partir de amostra do cabeçalho."""
+    selected_encoding = "latin-1"
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            sample.decode(encoding)
+            selected_encoding = encoding
+            break
+        except UnicodeDecodeError:
+            continue
+    first_lines = sample.decode(selected_encoding, errors="replace").splitlines()
+    header = first_lines[0] if first_lines else ""
+    delimiter = ";" if header.count(";") >= header.count(",") else ","
+    return selected_encoding, delimiter
+
+
+def resolve_column(fieldmap: dict[str, str], *candidates: str) -> str | None:
+    """Retorna o nome original da primeira coluna normalizada encontrada."""
+    for cand in candidates:
+        if cand in fieldmap:
+            return fieldmap[cand]
+    return None
+
+
+def download_file(url: str, dest: Path, *, timeout: float = 180.0) -> str:
+    """Baixa arquivo via streaming (stdlib urllib) gravando atomicamente e retorna SHA-256."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest.with_name(f"{dest.name}.part")
+    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-etl/0.1.0"})
+    digest = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out_fh:
+            while True:
+                chunk = resp.read(1_048_576)
+                if not chunk:
+                    break
+                out_fh.write(chunk)
+                digest.update(chunk)
+        os.replace(tmp_path, dest)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return digest.hexdigest()
+
+
+def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
+    """Inicializa schema SQLite v2 (ANVISA + CMED + RENAME + CNES)."""
+    conn.executescript(
+        """
+        DROP TABLE IF EXISTS meta;
+        DROP TABLE IF EXISTS anvisa_medicamentos;
+        DROP TABLE IF EXISTS cmed_precos;
+        DROP TABLE IF EXISTS rename_itens;
+        DROP TABLE IF EXISTS cnes_estabelecimentos;
+
+        CREATE TABLE meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE TABLE anvisa_medicamentos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome_produto TEXT NOT NULL,
+            nome_produto_norm TEXT NOT NULL,
+            principio_ativo TEXT NOT NULL,
+            principio_ativo_norm TEXT NOT NULL,
+            categoria_regulatoria TEXT NOT NULL,
+            categoria_norm TEXT NOT NULL,
+            numero_registro TEXT NOT NULL,
+            situacao_registro TEXT NOT NULL,
+            classe_terapeutica TEXT NOT NULL,
+            empresa_detentora TEXT NOT NULL,
+            data_vencimento TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_anvisa_pa_norm ON anvisa_medicamentos(principio_ativo_norm);
+        CREATE INDEX idx_anvisa_nome_norm ON anvisa_medicamentos(nome_produto_norm);
+        CREATE INDEX idx_anvisa_reg ON anvisa_medicamentos(numero_registro);
+
+        CREATE TABLE cmed_precos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            substancia TEXT NOT NULL,
+            substancia_norm TEXT NOT NULL,
+            laboratorio TEXT NOT NULL,
+            numero_registro TEXT NOT NULL,
+            ean1 TEXT NOT NULL,
+            produto TEXT NOT NULL,
+            produto_norm TEXT NOT NULL,
+            apresentacao TEXT NOT NULL,
+            classe_terapeutica TEXT NOT NULL,
+            tipo_produto TEXT NOT NULL,
+            pf_0_cents INTEGER,
+            pmc_json TEXT NOT NULL,
+            pmvg_0_cents INTEGER,
+            cap INTEGER NOT NULL,
+            confaz_87 INTEGER NOT NULL,
+            restricao_hospitalar INTEGER NOT NULL,
+            tarja TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_cmed_subst_norm ON cmed_precos(substancia_norm);
+        CREATE INDEX idx_cmed_reg ON cmed_precos(numero_registro);
+        CREATE INDEX idx_cmed_prod_norm ON cmed_precos(produto_norm);
+
+        CREATE TABLE rename_itens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dcb TEXT NOT NULL,
+            dcb_norm TEXT NOT NULL,
+            apresentacao TEXT NOT NULL,
+            componente TEXT NOT NULL,
+            anexo TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_rename_dcb_norm ON rename_itens(dcb_norm);
+
+        CREATE TABLE cnes_estabelecimentos (
+            co_cnes TEXT PRIMARY KEY,
+            nome_fantasia TEXT NOT NULL,
+            nome_norm TEXT NOT NULL,
+            tp_unidade TEXT NOT NULL,
+            categoria TEXT NOT NULL,
+            descricao_tipo TEXT NOT NULL,
+            uf TEXT NOT NULL,
+            codigo_ibge TEXT NOT NULL,
+            municipio TEXT NOT NULL,
+            bairro TEXT NOT NULL,
+            logradouro TEXT NOT NULL,
+            numero TEXT NOT NULL,
+            cep_unidade TEXT NOT NULL,
+            telefone_unidade TEXT NOT NULL,
+            atende_sus INTEGER NOT NULL,
+            latitude REAL,
+            longitude REAL
+        );
+
+        CREATE INDEX idx_cnes_uf_cat ON cnes_estabelecimentos(uf, categoria);
+        CREATE INDEX idx_cnes_ibge_cat ON cnes_estabelecimentos(codigo_ibge, categoria);
+        CREATE INDEX idx_cnes_lat_lon ON cnes_estabelecimentos(latitude, longitude);
+        """
+    )
+    conn.commit()
+
+
+__all__ = [
+    "IBGE_UF_BY_PREFIX",
+    "SCHEMA_VERSION",
+    "VALID_UFS",
+    "StrTable",
+    "detect_encoding_and_delimiter",
+    "download_file",
+    "init_saude_sqlite_schema",
+    "normalize_text",
+    "resolve_column",
+    "sha256_bytes",
+    "sha256_file",
+    "write_gzip_json",
+]
