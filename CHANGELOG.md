@@ -1,0 +1,23 @@
+# Changelog
+
+Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
+O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [0.1.0] — 2026-12-20
+
+### Adicionado
+- **Fundação & Zero-PII (`#1`–`#3`):** scaffold `uv`, licença MIT, CI, `StrictZeroPIIModel` (Pydantic v2 `extra="forbid"`), aritmética exata `Decimal`/centavos, canais de emergência (`192`, `193`, `188`, `136`, `0800 701 9656`), tabelas TOML versionadas (`ICMS/UF 2026`, `Farmácia Popular 41 itens`, `PNI 2026`, `ANS 2026-2027`) e exportador `web/data/params.json`.
+- **Pipelines ETL (`#4`–`#6`):** ingestão ANVISA + CMED (`TA_PRECO_MEDICAMENTO.csv`, com override opcional `--cmed-xls`) + RENAME + PFPB (índice global + 27 shards), CNES/DataSUS (incl. tipo `40` CEO, 27 shards UF), builder unificado com manifestos SHA-256, workflow mensal e poda de releases antigas.
+- **Motores de Domínio Python + JS (`#7`–`#11`):**
+  - Medicamentos em 1 busca & auditoria de preço teto CMED (PMC/PMVG por UF/ICMS);
+  - Localizador offline CNES com quantização de coordenadas em `0,01°` e alerta CVV 188 para CAPS;
+  - Farmácia Popular (41 itens gratuitos, Dignidade Menstrual, validade 180/365d, procuração) e roteamento RENAME/CEAF/LME/Falta SUS (Oncologia 30/60d e STF Temas 1.234/6/500);
+  - Auditoria ANS completa (teto `5,11%` 2026–2027, RN 563 / Tema 1.016 STJ / vedação 60+, RN 566/623, ADI 7.265 e portabilidade RN 438/585);
+  - Calendário Nacional de Vacinação PNI/MS 2026 (6 grupos) + exportador `.ics` RFC 5545 Zero-PII.
+- **CLI Click, Sync SHA-256 & Servidor MCP v2 (`#12`):** `saude-br` CLI, download verificado por SHA-256 de snapshots `data-saude-*`, servidor stdio MCP v2 com 9 tools `readOnlyHint=True`, 5 resources e 4 prompts.
+- **PWA Offline-First & Páginas Estáticas (`#13`–`#14`):** identidade visual clínica carmim/coral (`#b4233d` / `#ff7b8e`), `ecobr-kit` core vendored, Service Worker (`cachePrefix: "saude-br-"`, `bypassPathPrefixes: ["/data/cnes/", "/data/meds/"]`), WebMCP (9 tools), `llms.txt`/`llms-full.txt`, 6 rotas estáticas SEO, cards OG, `sitemap.xml`, `robots.txt`, `404.html`, auditoria Zero-CDN/CSP e workflow `pages.yml`.
+- **Qualidade & Release (`#15`):** suíte de paridade Python↔Node.js (`tests/test_parity_js.py`), matriz negativa Zero-PII & ética/emergência para todas as 9 tools MCP (`tests/test_zero_pii_and_ethics.py`) e metadados `server.json` (`io.github.vstiago/saude-br`).
+
+### Planejado (Roadmap)
+- **v0.2.0 (`#16`–`#19`):** Direitos do paciente (acompanhante, prontuário, oncologia), Farmácia Popular credenciada, integração opcional com `direitos-br`, registro no `ecobr-kit` e card no hub `vstiago.github.io`.
+- **v0.3.0 (`#20`–`#21`):** Rol ANS / DUTs e checklists PCDT / LME.
