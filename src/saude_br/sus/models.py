@@ -121,6 +121,51 @@ class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
     custo_anual_estimado: Decimal = Field(default=Decimal("0.00"), ge=0)
     renda_familiar_sm: Decimal = Field(default=Decimal("1.0"), ge=0)
     tratamento_oncologico: bool = False
+    pcdt_slug: str | None = Field(default=None, max_length=64)
+
+
+class PcdtChecklistItemResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str
+    titulo: str
+    grupo_ceaf_predominante: str
+    portaria_oficial: str
+    orgao_emissor: str
+    url_oficial: str
+    exige_tcle: bool
+    validade_exames_meses: int
+    tipo_solicitacao: Literal["abertura", "renovacao"]
+    documentos_base_ceaf: list[str]
+    documentos_especificos: list[str]
+    exames_previstos_protocolo: list[str]
+    documentos_renovacao: list[str]
+    observacoes_administrativas: list[str]
+    checklist_imprimivel_texto: str
+
+
+class ConsultarChecklistPcdtInput(StrictZeroPIIModel):
+    pcdt_slug: str | None = Field(default=None, max_length=64)
+    consulta: str | None = Field(default=None, max_length=120)
+    tipo_solicitacao: Literal["abertura", "renovacao"] = "abertura"
+
+
+class ConsultarChecklistPcdtResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    versao_catalogo: str
+    fonte_geral: str
+    aviso_etico: str
+    tipo_solicitacao: Literal["abertura", "renovacao"]
+    lme_validade_protocolo_dias: int
+    lme_vigencia_meses: int
+    total_encontrados: int
+    checklists: list[PcdtChecklistItemResult] = Field(default_factory=list)
+    resumo: str
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
 class AcessoRenameFaltaSusResult(BaseModel):
@@ -138,6 +183,7 @@ class AcessoRenameFaltaSusResult(BaseModel):
     cabe_juizado_60sm: bool
     elegivel_defensoria_referencia: bool
     documentos_exigidos: list[str]
+    checklist_pcdt: PcdtChecklistItemResult | None = None
     resumo: str
     pendencias: list[str]
     prazos_legais: list[StatutoryDeadline]
@@ -232,9 +278,12 @@ __all__ = [
     "AcessoRenameFaltaSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
+    "ConsultarChecklistPcdtInput",
+    "ConsultarChecklistPcdtResult",
     "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
+    "PcdtChecklistItemResult",
     "PfpbIndicacao",
     "PfpbTipoSolicitacao",
     "SusStatus",

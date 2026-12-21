@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (11 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (12 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -37,10 +37,12 @@ from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     BuscarFarmaciasPfpbInput,
+    ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
     buscar_farmacias_credenciadas_pfpb,
+    consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -58,6 +60,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "avaliar_farmacia_popular",
     "buscar_farmacias_credenciadas_pfpb",
     "avaliar_acesso_rename_e_falta_sus",
+    "consultar_checklist_lme_pcdt",
     "auditar_reajuste_plano_saude",
     "avaliar_prazos_e_cobertura_ans",
     "avaliar_carencias_e_portabilidade_ans",
@@ -179,6 +182,20 @@ def create_mcp_server() -> MCPServer:
         """Roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF SVs 60/61 (Temas 1.234/6/500)."""
         try:
             return avaliar_acesso_rename_e_falta_sus(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_checklist_lme_pcdt",
+        title="Checklist Documental de LME e Exames por PCDT (Alto Custo / CEAF)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_checklist_lme_pcdt_tool(
+        entrada: ConsultarChecklistPcdtInput,
+    ) -> dict[str, Any]:
+        """Lista requisitos administrativos (LME/TCLE/laudos) de 12 PCDTs MS/CONITEC (Zero-PII)."""
+        try:
+            return consultar_checklist_lme_pcdt(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

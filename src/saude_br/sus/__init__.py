@@ -5,15 +5,19 @@ from saude_br.sus.engine import (
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
     buscar_farmacias_credenciadas_pfpb,
+    consultar_checklist_lme_pcdt,
 )
 from saude_br.sus.models import (
     AcessoRenameFaltaSusInput,
     AcessoRenameFaltaSusResult,
     BuscarFarmaciasPfpbInput,
     BuscarFarmaciasPfpbResult,
+    ConsultarChecklistPcdtInput,
+    ConsultarChecklistPcdtResult,
     FarmaciaCredenciadaItem,
     FarmaciaPopularInput,
     FarmaciaPopularResult,
+    PcdtChecklistItemResult,
 )
 
 __all__ = [
@@ -22,10 +26,14 @@ __all__ = [
     "AcessoRenameFaltaSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
+    "ConsultarChecklistPcdtInput",
+    "ConsultarChecklistPcdtResult",
     "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
+    "PcdtChecklistItemResult",
     "avaliar_acesso_rename_e_falta_sus",
     "avaliar_farmacia_popular",
     "buscar_farmacias_credenciadas_pfpb",
+    "consultar_checklist_lme_pcdt",
 ]

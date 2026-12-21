@@ -298,6 +298,12 @@
             <label for="sus-dias-lme">Dias desde emissão do LME</label>
             <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
           </div>
+          <div class="field">
+            <label for="sus-pcdt-slug">Protocolo PCDT (opcional)</label>
+            <select id="sus-pcdt-slug" name="pcdt_slug">
+              <option value="">Nenhum / geral</option>
+            </select>
+          </div>
         </div>
         <div class="form-grid" style="margin-top:0.6rem;">
           <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
@@ -313,6 +319,36 @@
         </div>
       </form>
       <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
+
+      <div class="card-subtle">
+        <h3>Checklist documental de LME e exames por PCDT (Alto Custo / CEAF)</h3>
+        <p class="panel-lead">Lista estritamente burocrática de formulários, TCLE e laudos exigidos no protocolo oficial do Ministério da Saúde/CONITEC. Não contém diagnóstico, recomendação de remédio nem posologia.</p>
+        <form id="form-pcdt-checklist">
+          <div class="form-grid">
+            <div class="field">
+              <label for="pcdt-slug">Protocolo oficial (PCDT)</label>
+              <select id="pcdt-slug" name="pcdt_slug">
+                <option value="">Todos os 12 protocolos</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pcdt-consulta">Ou buscar por nome</label>
+              <input id="pcdt-consulta" name="consulta" type="text" placeholder="Ex.: asma, psoríase, alzheimer">
+            </div>
+            <div class="field">
+              <label for="pcdt-tipo">Tipo de solicitação</label>
+              <select id="pcdt-tipo" name="tipo_solicitacao">
+                <option value="abertura">Abertura de protocolo</option>
+                <option value="renovacao">Renovação (a cada 6 meses)</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Gerar checklist documental</button>
+          </div>
+        </form>
+        <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite"></div>
+      </div>
     </section>
 
     <!-- 5. Planos de Saúde ANS -->

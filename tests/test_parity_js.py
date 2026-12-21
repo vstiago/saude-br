@@ -40,10 +40,12 @@ from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     BuscarFarmaciasPfpbInput,
+    ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
     buscar_farmacias_credenciadas_pfpb,
+    consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -182,6 +184,7 @@ import {
   avaliarFarmaciaPopular,
   avaliarAcessoRenameEFaltaSus,
   buscarFarmaciasCredenciadasPfpb,
+  consultarChecklistLmePcdt,
 } from "./web/js/sus.js";
 import {
   auditarReajustePlanoSaude,
@@ -463,6 +466,24 @@ const badToCentsAllThrew = ["", "   ", null, undefined, 12.34, true].every((bad)
   }
 });
 
+const pcdtAb = consultarChecklistLmePcdt(
+  { pcdt_slug: "asma", tipo_solicitacao: "abertura" },
+  params,
+);
+const pcdtRen = consultarChecklistLmePcdt(
+  { pcdt_slug: "diabetes_melito_tipo_1", tipo_solicitacao: "renovacao" },
+  params,
+);
+const pcdtBusca = consultarChecklistLmePcdt({ consulta: "psoriase" }, params);
+const susPcdt = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "ceaf_especializado",
+    grupo_ceaf: "grupo_1a",
+    pcdt_slug: "artrite_reumatoide",
+  },
+  params,
+);
+
 process.stdout.write(JSON.stringify({
   med,
   cmedAbove,
@@ -478,6 +499,10 @@ process.stdout.write(JSON.stringify({
   pfpbWebMcpOk,
   susCeaf,
   susCeaf2,
+  pcdtAb,
+  pcdtRen,
+  pcdtBusca,
+  susPcdt,
   ansOk,
   ansAbusive,
   ansRoundEdge,
@@ -799,9 +824,44 @@ process.stdout.write(JSON.stringify({
     assert js["pfpbFarm"]["aviso_estoque_e_receita"] == py_pfpb_farm.aviso_estoque_e_receita
     assert js["pfpbFarm"]["farmacias"][0]["cnpj"] == py_pfpb_farm.farmacias[0].cnpj
 
-    # 12. WebMCP registra exatamente as 11 tools canônicas e rejeita PII variada
+    # 12. Checklists documentais PCDT/LME (abertura, renovação, busca e vínculo RENAME)
+    py_pcdt_ab = consultar_checklist_lme_pcdt(
+        ConsultarChecklistPcdtInput(pcdt_slug="asma", tipo_solicitacao="abertura")
+    )
+    assert js["pcdtAb"]["total_encontrados"] == py_pcdt_ab.total_encontrados
+    assert (
+        js["pcdtAb"]["checklists"][0]["checklist_imprimivel_texto"]
+        == py_pcdt_ab.checklists[0].checklist_imprimivel_texto
+    )
+
+    py_pcdt_ren = consultar_checklist_lme_pcdt(
+        ConsultarChecklistPcdtInput(
+            pcdt_slug="diabetes_melito_tipo_1", tipo_solicitacao="renovacao"
+        )
+    )
+    assert (
+        js["pcdtRen"]["checklists"][0]["checklist_imprimivel_texto"]
+        == py_pcdt_ren.checklists[0].checklist_imprimivel_texto
+    )
+
+    py_pcdt_busca = consultar_checklist_lme_pcdt(ConsultarChecklistPcdtInput(consulta="psoriase"))
+    assert js["pcdtBusca"]["total_encontrados"] == py_pcdt_busca.total_encontrados
+    assert js["pcdtBusca"]["checklists"][0]["slug"] == py_pcdt_busca.checklists[0].slug
+
+    py_sus_pcdt = avaliar_acesso_rename_e_falta_sus(
+        AcessoRenameFaltaSusInput(
+            componente_suspeito="ceaf_especializado",
+            grupo_ceaf="grupo_1a",
+            pcdt_slug="artrite_reumatoide",
+        )
+    )
+    assert py_sus_pcdt.checklist_pcdt is not None
+    assert js["susPcdt"]["checklist_pcdt"]["slug"] == py_sus_pcdt.checklist_pcdt.slug
+    assert js["susPcdt"]["documentos_exigidos"] == py_sus_pcdt.documentos_exigidos
+
+    # 13. WebMCP registra exatamente as 12 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 11
+    assert js["registeredCount"] == 12
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])

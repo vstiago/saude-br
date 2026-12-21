@@ -377,6 +377,19 @@ export function avaliarAcessoRenameEFaltaSus(
     resumo += ` Diante da falta/negativa, registre protocolo no Disque ${fs.ouvidoria_sus_telefone} e procure a Defensoria Pública (DPE/DPU).`;
   }
 
+  let checklistPcdt = null;
+  if (rawInput.pcdt_slug) {
+    const slugNorm = String(rawInput.pcdt_slug).trim().toLowerCase();
+    const cat = paramsBundle?.pcdt_lme_checklists;
+    const entry = cat?.pcdts?.find((p) => p.slug === slugNorm);
+    if (entry && cat?.meta) {
+      checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, "abertura");
+      for (const item of [...entry.documentos_especificos, ...entry.exames_previstos_protocolo]) {
+        if (!docs.includes(item)) docs.push(item);
+      }
+    }
+  }
+
   return {
     status,
     componente_rename: componente,
@@ -390,10 +403,130 @@ export function avaliarAcessoRenameEFaltaSus(
     cabe_juizado_60sm: cabeJuizado,
     elegivel_defensoria_referencia: elegivelDefensoria,
     documentos_exigidos: docs,
+    checklist_pcdt: checklistPcdt,
     resumo,
     pendencias,
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+function buildPrintablePcdtChecklist(entry, meta, tipoSolicitacao) {
+  const tipoLabel = tipoSolicitacao === "renovacao" ? "Renovação" : "Abertura de protocolo";
+  const lines = [
+    `CHECKLIST DOCUMENTAL CEAF / ALTO CUSTO — ${entry.titulo} (${tipoLabel})`,
+    `Referência normativa: ${entry.portaria_oficial}`,
+    `Fonte oficial: ${entry.url_oficial}`,
+    `Validade do LME para protocolar: ${meta.lme_validade_protocolo_dias} dias | Vigência: ${meta.lme_vigencia_meses} meses`,
+    `Validade orientativa de exames: até ${entry.validade_exames_meses} meses (confirmar regra estadual)`,
+    "",
+    "Documentos base (CEAF):",
+  ];
+  for (const d of meta.documentos_base_ceaf) {
+    lines.push(`[ ] ${d}`);
+  }
+  if (tipoSolicitacao === "renovacao") {
+    lines.push("", "Documentos para renovação:");
+    for (const d of entry.documentos_renovacao) {
+      lines.push(`[ ] ${d}`);
+    }
+  } else {
+    lines.push("", "Documentos específicos do protocolo:");
+    for (const d of entry.documentos_especificos) {
+      lines.push(`[ ] ${d}`);
+    }
+    lines.push("", "Laudos e exames previstos na portaria:");
+    for (const d of entry.exames_previstos_protocolo) {
+      lines.push(`[ ] ${d}`);
+    }
+  }
+  if (entry.observacoes_administrativas?.length) {
+    lines.push("", "Observações administrativas:");
+    for (const obs of entry.observacoes_administrativas) {
+      lines.push(`- ${obs}`);
+    }
+  }
+  lines.push("", `Aviso: ${meta.aviso_etico}`);
+  return lines.join("\n");
+}
+
+function buildPcdtChecklistItem(entry, meta, tipoSolicitacao) {
+  return {
+    slug: entry.slug,
+    titulo: entry.titulo,
+    grupo_ceaf_predominante: entry.grupo_ceaf_predominante,
+    portaria_oficial: entry.portaria_oficial,
+    orgao_emissor: entry.orgao_emissor,
+    url_oficial: entry.url_oficial,
+    exige_tcle: Boolean(entry.exige_tcle),
+    validade_exames_meses: Number(entry.validade_exames_meses),
+    tipo_solicitacao: tipoSolicitacao,
+    documentos_base_ceaf: [...meta.documentos_base_ceaf],
+    documentos_especificos: [...entry.documentos_especificos],
+    exames_previstos_protocolo: [...entry.exames_previstos_protocolo],
+    documentos_renovacao: [...entry.documentos_renovacao],
+    observacoes_administrativas: [...entry.observacoes_administrativas],
+    checklist_imprimivel_texto: buildPrintablePcdtChecklist(entry, meta, tipoSolicitacao),
+  };
+}
+
+export function consultarChecklistLmePcdt(rawInput = {}, paramsBundle = {}) {
+  assertZeroPii(rawInput);
+  const tipo = rawInput.tipo_solicitacao ?? "abertura";
+  if (tipo !== "abertura" && tipo !== "renovacao") {
+    throw new Error(`tipo_solicitacao inválido: '${tipo}'.`);
+  }
+  const cat = paramsBundle?.pcdt_lme_checklists;
+  if (!cat?.meta || !Array.isArray(cat?.pcdts)) {
+    throw new Error("Catálogo pcdt_lme_checklists ausente em params.json.");
+  }
+  const slugRaw =
+    rawInput.pcdt_slug !== undefined && rawInput.pcdt_slug !== null
+      ? String(rawInput.pcdt_slug).trim().toLowerCase()
+      : "";
+  if (slugRaw.length > 64) {
+    throw new Error("pcdt_slug excede o limite de 64 caracteres.");
+  }
+  const consultaRaw =
+    rawInput.consulta !== undefined && rawInput.consulta !== null
+      ? String(rawInput.consulta).trim()
+      : "";
+  if (consultaRaw.length > 120) {
+    throw new Error("consulta excede o limite de 120 caracteres.");
+  }
+
+  let matched;
+  if (slugRaw) {
+    matched = cat.pcdts.filter((p) => p.slug === slugRaw);
+  } else if (consultaRaw) {
+    const needle = foldText(consultaRaw);
+    matched = cat.pcdts.filter(
+      (p) => foldText(p.titulo).includes(needle) || foldText(p.slug).includes(needle),
+    );
+  } else {
+    matched = [...cat.pcdts];
+  }
+  matched.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+
+  const checklists = matched.map((entry) => buildPcdtChecklistItem(entry, cat.meta, tipo));
+  const total = checklists.length;
+  const resumo =
+    total > 0
+      ? `${total} checklist(s) documental(is) de LME/PCDT encontrado(s) (${tipo}).`
+      : "Nenhum checklist PCDT encontrado para os filtros informados.";
+
+  return {
+    versao_catalogo: cat.meta.versao,
+    fonte_geral: cat.meta.fonte_geral,
+    aviso_etico: cat.meta.aviso_etico,
+    tipo_solicitacao: tipo,
+    lme_validade_protocolo_dias: Number(cat.meta.lme_validade_protocolo_dias),
+    lme_vigencia_meses: Number(cat.meta.lme_vigencia_meses),
+    total_encontrados: total,
+    checklists,
+    resumo,
     canais_emergencia: paramsBundle.canais_emergencia || [],
     aviso_legal: paramsBundle.aviso_legal || "",
   };

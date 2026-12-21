@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 11 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 12 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -22,6 +22,7 @@ import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
   buscarFarmaciasCredenciadasPfpb,
+  consultarChecklistLmePcdt,
   loadPfpbShard,
 } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
@@ -224,9 +225,24 @@ export function buildWebMcpTools(runtime) {
           custo_anual_estimado: { type: ["string", "number"] },
           renda_familiar_sm: { type: ["string", "number"] },
           tratamento_oncologico: { type: "boolean" },
+          pcdt_slug: { type: "string" },
         },
       },
       execute: wrapToolExecute((input) => avaliarAcessoRenameEFaltaSus(input, getParams())),
+    },
+    {
+      name: "consultar_checklist_lme_pcdt",
+      description:
+        "Consulta checklists estritamente administrativos de documentos e exames (LME/TCLE) para abertura ou renovação no CEAF/Alto Custo em 12 PCDTs oficiais do MS/CONITEC.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          pcdt_slug: { type: "string" },
+          consulta: { type: "string" },
+          tipo_solicitacao: { type: "string", enum: ["abertura", "renovacao"] },
+        },
+      },
+      execute: wrapToolExecute((input) => consultarChecklistLmePcdt(input, getParams())),
     },
     {
       name: "auditar_reajuste_plano_saude",

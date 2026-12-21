@@ -17,6 +17,7 @@ from saude_br.core.params import (
     load_farmacia_popular_elenco,
     load_icms_uf,
     load_params,
+    load_pcdt_lme_checklists,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,7 @@ def build_web_params_payload() -> dict[str, Any]:
         "icms_uf": load_icms_uf().model_dump(mode="json"),
         "farmacia_popular_elenco": load_farmacia_popular_elenco().model_dump(mode="json"),
         "calendario_pni": load_calendario_pni().model_dump(mode="json"),
+        "pcdt_lme_checklists": load_pcdt_lme_checklists().model_dump(mode="json"),
     }
 
 
