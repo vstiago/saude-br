@@ -100,6 +100,11 @@ def _row_from_mapping(row: dict[str, str], fieldmap: dict[str, str]) -> CmedRow 
             if cents is not None:
                 pmc_by_icms[_clean_icms_key(match.group(1))] = cents
 
+    if "0" not in pmc_by_icms:
+        pmc_zero = parse_cmed_price_cents(_val("PMC_SEM_IMPOSTOS", "PMC_0%", "PMC_0"))
+        if pmc_zero is not None:
+            pmc_by_icms["0"] = pmc_zero
+
     pf_0_cents = parse_cmed_price_cents(_val("PF_SEM_IMPOSTOS", "PF_0%", "PF_0"))
     pmvg_0_cents = parse_cmed_price_cents(_val("PMVG_SEM_IMPOSTOS", "PMVG_0%", "PMVG_0"))
 
@@ -130,7 +135,8 @@ def _normalize_header(name: str) -> str:
 
 def parse_cmed_csv(path: Path) -> Iterator[CmedRow]:
     """Lê `TA_PRECO_MEDICAMENTO.csv` em streaming."""
-    sample = path.read_bytes()[:32_768]
+    with path.open("rb") as raw_fh:
+        sample = raw_fh.read(32_768)
     encoding, delimiter = detect_encoding_and_delimiter(sample)
     with path.open("r", encoding=encoding, newline="", errors="replace") as fh:
         reader = csv.DictReader(fh, delimiter=delimiter)

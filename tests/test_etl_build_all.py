@@ -95,3 +95,33 @@ def test_select_tags_to_prune() -> None:
     ) == ["data-saude-2026-10"]
     with pytest.raises(ValueError, match="keep"):
         select_tags_to_prune(tags, prefix="data-saude-", keep=0)
+
+
+def test_download_file_scheme_and_legacy_xls_and_utf8_tail(tmp_path: Path) -> None:
+    from etl.common import detect_encoding_and_delimiter, download_file
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        download_file("http://example.com/file.csv", tmp_path / "f.csv")
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        download_file("file:///etc/passwd", tmp_path / "f.csv")
+
+    with pytest.raises(ValueError, match="BIFF8"):
+        build_all_snapshots(
+            output_dir=tmp_path / "out",
+            snapshot_tag="data-saude-2026-12",
+            anvisa_csv=_write_tmp(tmp_path / "a.csv", "NOME_PRODUTO;PRINCIPIO_ATIVO\n"),
+            cmed_url="https://example.com/tabela.xls?v=1",
+            cnes_input=_write_tmp(tmp_path / "c.csv", "CO_CNES;NO_FANTASIA;TP_UNIDADE\n"),
+        )
+
+    # Corte no meio de caractere multibyte UTF-8 não deve degradar para cp1252.
+    sample = "COLUNA_1;DESCRIÇÃO\nlinha1;ação\nç".encode()[:-1]
+    enc, delim = detect_encoding_and_delimiter(sample)
+    assert enc in {"utf-8", "utf-8-sig"}
+    assert delim == ";"
+
+
+def _write_tmp(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path

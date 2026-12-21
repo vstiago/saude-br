@@ -67,3 +67,20 @@ def test_build_cnes_artifacts_zip_and_ceo_type_40(tmp_path: Path) -> None:
         == "ceo"
     )
     conn.close()
+
+
+def test_cnes_noronha_and_missing_sus_col(tmp_path: Path) -> None:
+    from etl.cnes.parse import parse_cnes_input
+
+    csv_path = tmp_path / "cnes_noronha.csv"
+    csv_path.write_text(
+        "CO_CNES;NO_FANTASIA;TP_UNIDADE;SG_UF;CO_MUNICIPIO_GESTOR;NO_MUNICIPIO;"
+        "NU_LATITUDE;NU_LONGITUDE\n"
+        "9000001;USF NORONHA;02;PE;260545;FERNANDO DE NORONHA;-3.8400;-32.4300\n"
+        "9000002;FARMACIA PRIVADA;43;PE;260545;FERNANDO DE NORONHA;-3.8500;-32.4200\n",
+        encoding="utf-8",
+    )
+    rows = list(parse_cnes_input(csv_path, sus_only=True))
+    assert len(rows) == 1
+    assert rows[0].co_cnes == "9000001"
+    assert rows[0].longitude == -32.43

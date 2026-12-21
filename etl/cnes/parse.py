@@ -83,9 +83,12 @@ def _parse_brazil_coord(raw_lat: str, raw_lon: str) -> tuple[float | None, float
         lon = float(raw_lon.replace(",", "."))
     except ValueError:
         return None, None
-    if -34.5 <= lat <= 6.0 and -74.5 <= lon <= -34.0:
+    if -34.5 <= lat <= 6.0 and -74.5 <= lon <= -32.0:
         return round(lat, 5), round(lon, 5)
     return None, None
+
+
+MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 
 
 def _pick_zip_member(zf: zipfile.ZipFile) -> str:
@@ -106,6 +109,11 @@ def _open_binary_stream(path: Path) -> Iterator[IO[bytes]]:
     if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as zf:
             member = _pick_zip_member(zf)
+            info = zf.getinfo(member)
+            if info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
+                raise ValueError(
+                    f"Entrada ZIP '{member}' excede o limite de {MAX_ZIP_UNCOMPRESSED_BYTES} bytes."
+                )
             with zf.open(member, "r") as member_stream:
                 yield member_stream
     else:
@@ -159,16 +167,20 @@ def parse_cnes_input(
             if _get(row, col_desab):
                 continue
 
-            sus_flag_raw = normalize_text(_get(row, col_sus))
-            atende_sus = 0 if sus_flag_raw in {"N", "0", "NAO", "FALSE"} else 1
-            if sus_only and not atende_sus:
-                continue
-
             raw_tipo = _get(row, col_tipo)
             if not raw_tipo and is_ubs_dataset:
                 raw_tipo = "02"
             tp_unidade = raw_tipo.zfill(2) if raw_tipo.isdigit() else raw_tipo
             if tp_unidade not in CNES_TARGET_TYPES:
+                continue
+
+            if col_sus is None:
+                # Sem coluna explícita de atendimento SUS, não incluir farmácias privadas (43).
+                atende_sus = 0 if tp_unidade == "43" else 1
+            else:
+                sus_flag_raw = normalize_text(_get(row, col_sus))
+                atende_sus = 0 if sus_flag_raw in {"N", "0", "NAO", "FALSE"} else 1
+            if sus_only and not atende_sus:
                 continue
             categoria, descricao_tipo = CNES_TARGET_TYPES[tp_unidade]
 

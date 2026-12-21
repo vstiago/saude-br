@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import unicodedata
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -111,17 +112,23 @@ class StrTable:
         return idx
 
 
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+
+
 def detect_encoding_and_delimiter(sample: bytes) -> tuple[str, str]:
     """Detecta encoding provável e delimitador (';' vs ',') a partir de amostra do cabeçalho."""
+    # Evita que corte de amostra no meio de caractere UTF-8 multibyte force fallback para cp1252.
+    last_nl = sample.rfind(b"\n")
+    probe = sample[:last_nl] if last_nl > 0 else sample
     selected_encoding = "latin-1"
     for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
         try:
-            sample.decode(encoding)
+            probe.decode(encoding)
             selected_encoding = encoding
             break
         except UnicodeDecodeError:
             continue
-    first_lines = sample.decode(selected_encoding, errors="replace").splitlines()
+    first_lines = probe.decode(selected_encoding, errors="replace").splitlines()
     header = first_lines[0] if first_lines else ""
     delimiter = ";" if header.count(";") >= header.count(",") else ","
     return selected_encoding, delimiter
@@ -135,18 +142,38 @@ def resolve_column(fieldmap: dict[str, str], *candidates: str) -> str | None:
     return None
 
 
-def download_file(url: str, dest: Path, *, timeout: float = 180.0) -> str:
-    """Baixa arquivo via streaming (stdlib urllib) gravando atomicamente e retorna SHA-256."""
+def download_file(
+    url: str,
+    dest: Path,
+    *,
+    timeout: float = 180.0,
+    max_bytes: int = MAX_DOWNLOAD_BYTES,
+    allow_file: bool = False,
+) -> str:
+    """Baixa arquivo via streaming (stdlib urllib) com allowlist HTTPS, teto e SHA-256."""
+    parsed = urllib.parse.urlparse(url)
+    allowed_schemes = {"https", "file"} if allow_file else {"https"}
+    if parsed.scheme.lower() not in allowed_schemes:
+        raise ValueError(
+            f"Esquema de URL não permitido em download_file: {parsed.scheme!r}. "
+            "Use exclusivamente HTTPS."
+        )
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_name(f"{dest.name}.part")
     req = urllib.request.Request(url, headers={"User-Agent": "saude-br-etl/0.1.0"})
     digest = hashlib.sha256()
+    total = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out_fh:
             while True:
                 chunk = resp.read(1_048_576)
                 if not chunk:
                     break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(
+                        f"Download excedeu limite máximo de {max_bytes} bytes para {url}."
+                    )
                 out_fh.write(chunk)
                 digest.update(chunk)
         os.replace(tmp_path, dest)

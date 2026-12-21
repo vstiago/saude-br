@@ -43,7 +43,8 @@ def parse_anvisa_csv(
     include_inactive: bool = False,
 ) -> Iterator[AnvisaRow]:
     """Lê `DADOS_ABERTOS_MEDICAMENTOS.csv` produzindo registros normalizados."""
-    sample = path.read_bytes()[:32_768]
+    with path.open("rb") as raw_fh:
+        sample = raw_fh.read(32_768)
     encoding, delimiter = detect_encoding_and_delimiter(sample)
     with path.open("r", encoding=encoding, newline="", errors="replace") as fh:
         reader = csv.DictReader(fh, delimiter=delimiter)

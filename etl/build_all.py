@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
+from urllib.parse import urlparse
 
 from etl.cnes.build import build_cnes_artifacts
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
@@ -61,7 +62,13 @@ def build_all_snapshots(
             cmed_sha256 = sha256_file(resolved_cmed)
             cmed_origin = str(cmed_file)
         else:
-            ext = ".xlsx" if cmed_url.lower().endswith((".xlsx", ".xlsm")) else ".csv"
+            cmed_path = urlparse(cmed_url).path.lower()
+            if cmed_path.endswith(".xls") and not cmed_path.endswith(".xlsx"):
+                raise ValueError(
+                    "Formato CMED .xls (BIFF8 legado) não é suportado diretamente; "
+                    "forneça um arquivo .xlsx ou .csv."
+                )
+            ext = ".xlsx" if cmed_path.endswith((".xlsx", ".xlsm")) else ".csv"
             resolved_cmed = tmp_dir / f"TA_PRECO_MEDICAMENTO{ext}"
             cmed_sha256 = download_file(cmed_url, resolved_cmed)
             cmed_origin = cmed_url
