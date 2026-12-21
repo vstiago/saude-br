@@ -1,0 +1,71 @@
+{
+  "id": "/saude-br/",
+  "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
+  "short_name": "saude-br",
+  "description": "Ferramentas 100% offline e privadas sobre medicamentos regulados (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS) e Calendário Vacinal PNI 2026 com exportação .ics.",
+  "categories": ["health", "utilities"],
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "lang": "pt-BR",
+  "background_color": "#faf8f3",
+  "theme_color": "#b4233d",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Medicamentos e Teto CMED",
+      "short_name": "Remédios",
+      "url": "./medicamentos/",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Unidades SUS (CNES)",
+      "short_name": "Unidades SUS",
+      "url": "./unidades-sus/",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Farmácia Popular (41 itens)",
+      "short_name": "Farm. Popular",
+      "url": "./farmacia-popular/",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Auditoria ANS (Planos)",
+      "short_name": "Plano ANS",
+      "url": "./plano-saude/",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Calendário Vacinal PNI 2026",
+      "short_name": "Vacinas",
+      "url": "./vacinas/",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

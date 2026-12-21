@@ -1,0 +1,22 @@
+# saude-br
+
+> Ferramentas determinísticas, gratuitas, 100% offline no navegador e sem coleta de dados pessoais sobre acesso ao SUS, medicamentos regulados (ANVISA, CMED, RENAME, Farmácia Popular), planos de saúde (ANS) e Calendário Nacional de Vacinação (PNI/MS 2026).
+
+## Limite ético obrigatório
+- O `saude-br` NÃO é ferramenta médica.
+- Não faz diagnóstico, não realiza triagem de sintomas e não recomenda posologia.
+- Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
+- Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
+
+## Módulos disponíveis
+- `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
+- `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
+- `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
+- `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
+- `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027), RN 563 (6x / Tema 1.016 STJ / 60+), RN 566/623, ADI 7.265 e portabilidade RN 438/585.
+- `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
+
+## CLI e Servidor MCP
+- `uvx saude-br --help`
+- `uvx saude-br mcp` (9 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
+- Documentação detalhada: `/llms-full.txt`

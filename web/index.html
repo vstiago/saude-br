@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
+  <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
+  <meta name="description" content="Ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS) e vacinas PNI 2026.">
+  <meta name="theme-color" content="#b4233d">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="saude-br — Saúde Pública, Medicamentos e Direitos do Paciente">
+  <meta property="og:description" content="Consultas determinísticas 100% no aparelho sobre SUS, teto CMED, Farmácia Popular, planos ANS e Calendário Vacinal PNI 2026.">
+  <meta property="og:image" content="./og-image.png">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script src="./vendor/ecobr/theme-init.js"></script>
+  <link rel="stylesheet" href="./vendor/ecobr/tokens.css">
+  <link rel="stylesheet" href="./vendor/ecobr/components.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-active-module="medicamentos">
+  <a class="skip-link" href="#main-content">Ir para o conteúdo principal</a>
+
+  <div class="emergency-bar" role="region" aria-label="Canais oficiais de emergência e ouvidoria">
+    <div class="emergency-bar-inner">
+      <span><strong>Emergência?</strong> Procure atendimento imediato:</span>
+      <div class="emergency-channels">
+        <span>SAMU 192</span>
+        <span>Bombeiros 193</span>
+        <span>CVV 188</span>
+        <span>Disque Saúde 136</span>
+        <span>ANS 0800 701 9656</span>
+      </div>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container">
+      <div class="header-inner">
+        <a class="brand" href="./">
+          <img class="brand-mark" src="./icons/icon.svg" alt="" width="40" height="40">
+          <div>
+            <h1 class="brand-title">saude-br</h1>
+            <p class="brand-subtitle">SUS, medicamentos regulados, planos ANS e vacinas PNI 2026</p>
+          </div>
+        </a>
+        <div class="header-actions">
+          <span class="privacy-pill">100% no aparelho · Sem cadastro</span>
+          <button type="button" id="theme-toggle" class="icon-btn" aria-label="Alternar tema claro ou escuro">Tema</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container">
+    <div class="disclaimer-banner" role="note">
+      <strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.
+    </div>
+
+    <nav class="module-tabs" role="tablist" aria-label="Módulos do saude-br">
+      <button type="button" class="tab-btn" role="tab" id="tab-medicamentos" data-module="medicamentos" aria-controls="panel-medicamentos" aria-selected="true">Medicamentos e CMED</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-unidades-sus" data-module="unidades-sus" aria-controls="panel-unidades-sus" aria-selected="false">Unidades SUS (CNES)</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-farmacia-popular" data-module="farmacia-popular" aria-controls="panel-farmacia-popular" aria-selected="false">Farmácia Popular</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-falta-sus" data-module="falta-sus" aria-controls="panel-falta-sus" aria-selected="false">RENAME e Falta SUS</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-plano-saude" data-module="plano-saude" aria-controls="panel-plano-saude" aria-selected="false">Planos ANS</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-vacinas" data-module="vacinas" aria-controls="panel-vacinas" aria-selected="false">Vacinas PNI 2026</button>
+    </nav>
+
+    <!-- 1. Medicamentos & CMED -->
+    <section id="panel-medicamentos" class="panel" role="tabpanel" aria-labelledby="tab-medicamentos">
+      <h2>Medicamentos em 1 busca e Auditoria CMED</h2>
+      <p class="panel-lead">Cruza registro ANVISA, teto de preço CMED (PMC por alíquota ICMS da UF), componentes RENAME e os 41 itens gratuitos da Farmácia Popular.</p>
+      <p id="meds-catalog-status" class="status-note">Verificando catálogo local de medicamentos…</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Consultar medicamento</h3>
+          <form id="form-med-busca">
+            <div class="form-grid">
+              <div class="field">
+                <label for="med-consulta">Princípio ativo ou nome comercial</label>
+                <input id="med-consulta" name="consulta" type="text" required placeholder="Ex.: losartana, metformina, dipirona">
+              </div>
+              <div class="field">
+                <label for="med-uf">UF (ICMS modal)</label>
+                <select id="med-uf" name="uf"></select>
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Consultar</button>
+            </div>
+          </form>
+          <div id="result-med-busca" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Auditar preço cobrado (Teto CMED)</h3>
+          <form id="form-cmed-audit">
+            <div class="form-grid">
+              <div class="field">
+                <label for="cmed-consulta">Medicamento</label>
+                <input id="cmed-consulta" name="consulta" type="text" required placeholder="Ex.: losartana">
+              </div>
+              <div class="field">
+                <label for="cmed-uf">UF</label>
+                <select id="cmed-uf" name="uf"></select>
+              </div>
+              <div class="field">
+                <label for="cmed-preco">Preço cobrado (R$)</label>
+                <input id="cmed-preco" name="preco_cobrado" type="text" inputmode="decimal" required placeholder="Ex.: 24,90">
+              </div>
+              <div class="field">
+                <label for="cmed-teto">Teto PMC da lista CMED (opcional, R$)</label>
+                <input id="cmed-teto" name="pmc_teto_override" type="text" inputmode="decimal" placeholder="Ex.: 16,86">
+              </div>
+            </div>
+            <label class="field-check">
+              <input id="cmed-pmvg" name="compra_publica_pmvg" type="checkbox">
+              Compra pública / decisão judicial (aplicar referência PMVG)
+            </label>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Auditar preço</button>
+            </div>
+          </form>
+          <div id="result-cmed-audit" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Unidades SUS / CNES -->
+    <section id="panel-unidades-sus" class="panel" role="tabpanel" aria-labelledby="tab-unidades-sus" hidden>
+      <h2>Rede Pública SUS (CNES offline)</h2>
+      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia — tipo 40) e Farmácia SUS por UF, município ou coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <p id="cnes-catalog-status" class="status-note">Verificando base local CNES…</p>
+
+      <form id="form-cnes">
+        <div class="form-grid">
+          <div class="field">
+            <label for="cnes-uf">UF</label>
+            <select id="cnes-uf" name="uf"></select>
+          </div>
+          <div class="field">
+            <label for="cnes-categoria">Tipo de unidade</label>
+            <select id="cnes-categoria" name="categoria">
+              <option value="todas">Todas as categorias</option>
+              <option value="ubs">UBS / Posto / Centro de Saúde</option>
+              <option value="upa">UPA 24h / Pronto Atendimento</option>
+              <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
+              <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
+              <option value="farmacia">Farmácia Pública SUS</option>
+              <option value="hospital">Hospital</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cnes-municipio">Município ou IBGE (opcional)</label>
+            <input id="cnes-municipio" name="municipio" type="text" placeholder="Ex.: Recife, Manaus, 3550308">
+          </div>
+          <div class="field">
+            <label for="cnes-busca">Parte do nome (opcional)</label>
+            <input id="cnes-busca" name="busca_nome" type="text" placeholder="Ex.: Centro, Vila Nova">
+          </div>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="btn-primary">Buscar unidades SUS</button>
+        </div>
+      </form>
+      <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 3. Farmácia Popular -->
+    <section id="panel-farmacia-popular" class="panel" role="tabpanel" aria-labelledby="tab-farmacia-popular" hidden>
+      <h2>Farmácia Popular do Brasil (41 itens gratuitos)</h2>
+      <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos / 365 dias fraldas geriátricas), retirada por procuração e programa Dignidade Menstrual.</p>
+
+      <form id="form-pfpb">
+        <div class="form-grid">
+          <div class="field">
+            <label for="pfpb-indicacao">Programa / indicação</label>
+            <select id="pfpb-indicacao" name="indicacao_clinica">
+              <option value="hipertensao">Hipertensão arterial (10 itens)</option>
+              <option value="diabetes">Diabetes mellitus (6 itens)</option>
+              <option value="diabetes_doenca_cardiovascular">Diabetes + doença cardiovascular (1 item)</option>
+              <option value="asma">Asma (7 itens)</option>
+              <option value="rinite">Rinite (1 item)</option>
+              <option value="osteoporose">Osteoporose (3 itens)</option>
+              <option value="anticoncepcao">Anticoncepção (3 itens)</option>
+              <option value="parkinson">Doença de Parkinson (2 itens)</option>
+              <option value="glaucoma">Glaucoma (2 itens)</option>
+              <option value="dislipidemia">Dislipidemia (4 itens)</option>
+              <option value="fralda_geriatrica">Fralda geriátrica (1 item)</option>
+              <option value="dignidade_menstrual">Dignidade Menstrual (absorventes)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pfpb-idade">Idade (anos)</label>
+            <input id="pfpb-idade" name="idade" type="number" min="0" max="120" value="45">
+          </div>
+          <div class="field">
+            <label for="pfpb-origem">Origem da receita</label>
+            <select id="pfpb-origem" name="origem_receita">
+              <option value="sus">Rede pública (SUS)</option>
+              <option value="privada">Rede privada</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pfpb-dias-receita">Dias desde emissão da receita</label>
+            <input id="pfpb-dias-receita" name="dias_desde_emissao_receita" type="number" min="0" max="900" value="15">
+          </div>
+          <div class="field">
+            <label for="pfpb-renda">Renda familiar mensal (Dignidade Menstrual, R$)</label>
+            <input id="pfpb-renda" name="renda_familiar_total" type="text" inputmode="decimal" value="0">
+          </div>
+          <div class="field">
+            <label for="pfpb-membros">Membros na família</label>
+            <input id="pfpb-membros" name="numero_membros_familia" type="number" min="1" max="30" value="1">
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:0.6rem;">
+          <label class="field-check"><input id="pfpb-receita-ok" type="checkbox" checked> Possui receita válida</label>
+          <label class="field-check"><input id="pfpb-cpf-ok" type="checkbox" checked> Cadastro regular no programa</label>
+          <label class="field-check"><input id="pfpb-terceiro" type="checkbox"> Retirada por terceiro</label>
+          <label class="field-check"><input id="pfpb-procuracao" type="checkbox"> Possui procuração / responsável legal</label>
+          <label class="field-check"><input id="pfpb-pcd" type="checkbox"> PcD com laudo (fralda geriátrica)</label>
+          <label class="field-check"><input id="pfpb-cadunico" type="checkbox"> CadÚnico ativo (Dignidade Menstrual)</label>
+          <label class="field-check"><input id="pfpb-meusus" type="checkbox"> Autorização Meu SUS Digital ativa</label>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="btn-primary">Avaliar elegibilidade</button>
+        </div>
+      </form>
+      <div id="result-pfpb" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 4. RENAME & Falta SUS -->
+    <section id="panel-falta-sus" class="panel" role="tabpanel" aria-labelledby="tab-falta-sus" hidden>
+      <h2>RENAME e Falta de Medicamento no SUS</h2>
+      <p class="panel-lead">Roteia CBAF (UBS), CESAF (vigilância), CEAF/LME (Alto Custo), prazos da Oncologia (30/60 dias) e caminhos diante de falta ou negativa (OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF).</p>
+
+      <form id="form-falta-sus">
+        <div class="form-grid">
+          <div class="field">
+            <label for="sus-componente">Componente provável</label>
+            <select id="sus-componente" name="componente_suspeito">
+              <option value="nao_sei">Não sei / verificar</option>
+              <option value="cbaf">CBAF (Atenção Básica — UBS)</option>
+              <option value="cesaf">CESAF (Estratégico / Vigilância)</option>
+              <option value="ceaf">CEAF (Especializado / Alto Custo / LME)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
+            <select id="sus-grupo-ceaf" name="grupo_ceaf">
+              <option value="nao_informado">Não informado</option>
+              <option value="1A">Grupo 1A (União financia/adquire)</option>
+              <option value="1B">Grupo 1B (União financia, Estado adquire)</option>
+              <option value="2">Grupo 2 (Estado financia/adquire)</option>
+              <option value="3">Grupo 3 (Município / CBAF)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sus-custo">Custo anual estimado (R$)</label>
+            <input id="sus-custo" name="custo_anual_estimado" type="text" inputmode="decimal" value="0">
+          </div>
+          <div class="field">
+            <label for="sus-renda-sm">Renda familiar (em salários mínimos)</label>
+            <input id="sus-renda-sm" name="renda_familiar_sm" type="text" inputmode="decimal" value="1">
+          </div>
+          <div class="field">
+            <label for="sus-dias-lme">Dias desde emissão do LME</label>
+            <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:0.6rem;">
+          <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
+          <label class="field-check"><input id="sus-anvisa" type="checkbox" checked> Registro válido na ANVISA</label>
+          <label class="field-check"><input id="sus-dcb" type="checkbox" checked> Prescrição por princípio ativo (DCB)</label>
+          <label class="field-check"><input id="sus-lme" type="checkbox"> Possui LME preenchido</label>
+          <label class="field-check"><input id="sus-falta" type="checkbox"> Houve falta ou negativa</label>
+          <label class="field-check"><input id="sus-neg-escrita" type="checkbox"> Possui negativa por escrito</label>
+          <label class="field-check"><input id="sus-onco" type="checkbox"> Tratamento oncológico (Lei 30/60 dias)</label>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="btn-primary">Gerar orientação de acesso</button>
+        </div>
+      </form>
+      <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 5. Planos de Saúde ANS -->
+    <section id="panel-plano-saude" class="panel" role="tabpanel" aria-labelledby="tab-plano-saude" hidden>
+      <h2>Auditoria de Planos de Saúde (ANS)</h2>
+      <p class="panel-lead">Confere teto anual individual/familiar (5,11% no ciclo 2026–2027), faixas etárias (RN 563 / 60+), prazos máximos (RN 566/623), critérios extra-rol (ADI 7.265) e portabilidade (RN 438/585).</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Reajuste anual e faixa etária</h3>
+          <form id="form-ans-reajuste">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-tipo">Tipo de plano</label>
+                <select id="ans-tipo" name="tipo_plano">
+                  <option value="individual_familiar">Individual / familiar</option>
+                  <option value="coletivo_empresarial">Coletivo empresarial</option>
+                  <option value="coletivo_por_adesao">Coletivo por adesão</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-periodo">Período</label>
+                <select id="ans-periodo" name="periodo_referencia">
+                  <option value="2026-2027">2026–2027 (teto 5,11%)</option>
+                  <option value="2025-2026">2025–2026 (teto 6,06%)</option>
+                  <option value="2024-2025">2024–2025 (teto 6,91%)</option>
+                  <option value="2023-2024">2023–2024 (teto 9,63%)</option>
+                  <option value="2022-2023">2022–2023 (teto 15,50%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-pct">Percentual aplicado (%)</label>
+                <input id="ans-pct" name="percentual_aplicado" type="text" inputmode="decimal" required value="5,11">
+              </div>
+              <div class="field">
+                <label for="ans-idade">Idade do beneficiário (opcional)</label>
+                <input id="ans-idade" name="idade_beneficiario" type="number" min="0" max="120" placeholder="Ex.: 62">
+              </div>
+              <div class="field">
+                <label for="ans-f1">Valor 1ª faixa (opcional, R$)</label>
+                <input id="ans-f1" name="valor_primeira_faixa" type="text" inputmode="decimal" placeholder="Ex.: 300">
+              </div>
+              <div class="field">
+                <label for="ans-f10">Valor 10ª faixa (opcional, R$)</label>
+                <input id="ans-f10" name="valor_decima_faixa" type="text" inputmode="decimal" placeholder="Ex.: 1900">
+              </div>
+            </div>
+            <label class="field-check"><input id="ans-reaj-idade" type="checkbox"> Reajuste por mudança de faixa etária</label>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Auditar reajuste</button>
+            </div>
+          </form>
+          <div id="result-ans-reajuste" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Prazos (RN 566/623) e extra-rol (ADI 7.265)</h3>
+          <form id="form-ans-prazos">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-cat">Categoria de atendimento</label>
+                <select id="ans-cat" name="categoria_atendimento">
+                  <option value="consulta_basica">Consulta básica (7 dias úteis)</option>
+                  <option value="consulta_especialidade">Consulta especialidade (14 dias úteis)</option>
+                  <option value="exame_diagnostico">Exame diagnóstico / lab (3–10 dias úteis)</option>
+                  <option value="terapia_simples">Terapia / fisioterapia (10 dias úteis)</option>
+                  <option value="cirurgia_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
+                  <option value="urgencia_emergencia">Urgência e emergência (imediato)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-demanda">Tipo de análise</label>
+                <select id="ans-demanda" name="tipo_demanda">
+                  <option value="prazo_atendimento">Prazo de atendimento (RN 566)</option>
+                  <option value="negativa_cobertura">Negativa / procedimento fora do rol (ADI 7.265)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-espera">Dias úteis de espera</label>
+                <input id="ans-espera" name="dias_uteis_espera" type="number" min="0" max="365" value="10">
+              </div>
+              <div class="field">
+                <label for="ans-sem-resp">Dias úteis sem resposta da operadora</label>
+                <input id="ans-sem-resp" name="dias_uteis_sem_resposta_operadora" type="number" min="0" max="180" value="0">
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Avaliar prazos / cobertura</button>
+            </div>
+          </form>
+          <div id="result-ans-prazos" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card-subtle" style="margin-top:1rem;">
+        <h3>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h3>
+        <form id="form-ans-portab">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-modo">Modo</label>
+              <select id="ans-modo" name="modo">
+                <option value="portabilidade">Portabilidade sem nova carência</option>
+                <option value="carencia">Conferir teto de carência</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ans-anos">Anos no plano de origem</label>
+              <input id="ans-anos" name="anos_no_plano_origem" type="number" min="0" max="60" step="0.5" value="2">
+            </div>
+            <div class="field">
+              <label for="ans-proc-car">Procedimento (modo carência)</label>
+              <select id="ans-proc-car" name="tipo_procedimento_carencia">
+                <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
+                <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
+                <option value="parto_termo">Parto a termo (300 dias)</option>
+                <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ans-dias-cont">Dias desde contratação</label>
+              <input id="ans-dias-cont" name="dias_desde_contratacao" type="number" min="0" max="1500" value="30">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="ans-adimplente" type="checkbox" checked> Plano ativo e adimplente</label>
+            <label class="field-check"><input id="ans-descred" type="checkbox"> Descredenciamento hospitalar (RN 585)</label>
+            <label class="field-check"><input id="ans-perda" type="checkbox"> Perda de vínculo / extinção</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Verificar elegibilidade</button>
+          </div>
+        </form>
+        <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 6. Vacinas PNI 2026 -->
+    <section id="panel-vacinas" class="panel" role="tabpanel" aria-labelledby="tab-vacinas" hidden>
+      <h2>Calendário Nacional de Vacinação (PNI/MS 2026)</h2>
+      <p class="panel-lead">Consulta as vacinas oficiais por faixa etária ou grupo prioritário e gera lembrete <code>.ics</code> totalmente anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
+
+      <form id="form-vacinas">
+        <div class="form-grid">
+          <div class="field">
+            <label for="vac-grupo">Grupo</label>
+            <select id="vac-grupo" name="grupo">
+              <option value="crianca">Criança</option>
+              <option value="adolescente">Adolescente</option>
+              <option value="adulto" selected>Adulto</option>
+              <option value="idoso">Idoso (60+)</option>
+              <option value="gestante">Gestante</option>
+              <option value="povos_indigenas">Povos indígenas</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="vac-ano">Ano de referência</label>
+            <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
+          </div>
+          <div class="field">
+            <label for="vac-mes">Mês inicial do lembrete</label>
+            <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+          </div>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="btn-primary">Listar vacinas</button>
+          <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+        </div>
+      </form>
+      <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <section class="faq-section" id="faq-section" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">Perguntas frequentes</h2>
+      <details>
+        <summary>O saude-br substitui médico ou atendimento na UBS?</summary>
+        <p>Não. O site apenas organiza dados públicos oficiais sobre acesso ao SUS, tetos de preço CMED, regras da Farmácia Popular, prazos ANS e Calendário PNI. Em caso de sintomas ou urgência, procure uma unidade de saúde ou ligue 192 (SAMU).</p>
+      </details>
+      <details>
+        <summary>Meus dados ou consultas são enviados para algum servidor?</summary>
+        <p>Não. Todos os cálculos acontecem localmente no seu navegador e o aplicativo funciona offline após o primeiro carregamento.</p>
+      </details>
+      <details>
+        <summary>Como denunciar preço acima do teto CMED ou negativa de plano de saúde?</summary>
+        <p>Para preços de medicamentos, guarde a nota fiscal e registre reclamação no Procon local ou consumidor.gov.br. Para planos de saúde, registre NIP na ANS pelo 0800 701 9656. Para falta de medicamento no SUS, ligue Disque Saúde / OuvSUS 136.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <strong>saude-br</strong> · Software livre (MIT) · Dados oficiais: ANVISA, CMED, DataSUS/CNES, Ministério da Saúde (RENAME, Farmácia Popular, PNI) e ANS.
+      </div>
+      <div>
+        <a href="./llms.txt">llms.txt</a> · <a href="./llms-full.txt">Referência completa</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
