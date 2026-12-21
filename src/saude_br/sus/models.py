@@ -1,0 +1,162 @@
+"""Modelos Pydantic v2 Zero-PII para Farmácia Popular, RENAME/CEAF e Falta no SUS."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from saude_br.core.citations import (
+    AVISO_LEGAL_SAUDE,
+    CANAIS_EMERGENCIA,
+    ActionStep,
+    EmergencyChannel,
+    LegalCitation,
+    StatutoryDeadline,
+)
+from saude_br.core.zero_pii import StrictZeroPIIModel
+
+PfpbTipoSolicitacao = Literal[
+    "medicamento_continuo",
+    "diabetes_dcv_dapagliflozina",
+    "anticoncepcional",
+    "fralda_geriatrica",
+    "dignidade_menstrual",
+]
+
+PfpbIndicacao = Literal[
+    "hipertensao",
+    "diabetes",
+    "diabetes_dcv",
+    "asma",
+    "osteoporose",
+    "dislipidemia",
+    "rinite",
+    "parkinson",
+    "glaucoma",
+    "anticoncepcao",
+    "incontinencia_fraldas",
+    "dignidade_menstrual",
+    "outra_fora_elenco",
+]
+
+SusStatus = Literal[
+    "direito_configurado",
+    "requer_documentacao",
+    "via_administrativa_ou_judicial",
+    "via_judicial_excepcional",
+    "fora_do_elenco_ou_criterio",
+]
+
+
+class FarmaciaPopularInput(StrictZeroPIIModel):
+    tipo_solicitacao: PfpbTipoSolicitacao = "medicamento_continuo"
+    indicacao_clinica: PfpbIndicacao = "hipertensao"
+    idade: int = Field(default=40, ge=0, le=120)
+    cpf_regular: bool = True
+    possui_receita_valida: bool = True
+    origem_receita: Literal["sus", "particular", "sem_receita"] = "sus"
+    dias_desde_emissao_receita: int = Field(default=15, ge=0, le=1000)
+    pcd_com_laudo: bool = False
+    retirada_por_terceiro: bool = False
+    possui_procuracao_ou_responsavel_legal: bool = False
+    pessoa_que_menstrua: bool = False
+    cadunico_ativo: bool = False
+    renda_familiar_total: Decimal = Field(default=Decimal("0.00"), ge=0)
+    numero_membros_familia: int = Field(default=1, ge=1, le=30)
+    estudante_rede_publica: bool = False
+    situacao_rua: bool = False
+    possui_autorizacao_meu_sus: bool = False
+    dias_desde_emissao_autorizacao: int = Field(default=0, ge=0, le=1000)
+
+
+class FarmaciaPopularResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: SusStatus
+    elegivel: bool
+    gratuidade_percentual: int
+    total_itens_gratuitos_programa: int
+    validade_documento_dias: int
+    documento_dentro_validade: bool
+    quantidade_orientativa: str
+    itens_relacionados: list[str]
+    resumo: str
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
+    componente_suspeito: Literal[
+        "nao_sei",
+        "cbaf_basico",
+        "cesaf_estrategico",
+        "ceaf_especializado",
+        "oncologia_cacon_unacon",
+        "hospitalar",
+        "nao_incorporado",
+    ] = "nao_sei"
+    grupo_ceaf: Literal["nao_informado", "grupo_1a", "grupo_1b", "grupo_2", "grupo_3"] = (
+        "nao_informado"
+    )
+    consta_na_rename: bool = True
+    possui_registro_anvisa: bool = True
+    possui_prescricao_dcb: bool = True
+    possui_lme_preenchido: bool = False
+    dias_desde_emissao_lme: int = Field(default=0, ge=0, le=1000)
+    possui_exames_pcdt: bool = False
+    possui_tcle: bool = False
+    houve_falta_ou_negativa: bool = False
+    possui_negativa_escrita: bool = False
+    custo_anual_estimado: Decimal = Field(default=Decimal("0.00"), ge=0)
+    renda_familiar_sm: Decimal = Field(default=Decimal("1.0"), ge=0)
+    tratamento_oncologico: bool = False
+
+
+class AcessoRenameFaltaSusResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: SusStatus
+    componente_rename: str
+    nome_componente: str
+    ente_financiador: str
+    local_retirada: str
+    exige_lme: bool
+    lme_valido: bool | None = None
+    competencia_judicial_sugerida: str | None = None
+    teto_competencia_federal_anual_brl: str
+    cabe_juizado_60sm: bool
+    elegivel_defensoria_referencia: bool
+    documentos_exigidos: list[str]
+    resumo: str
+    pendencias: list[str]
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+__all__ = [
+    "AcessoRenameFaltaSusInput",
+    "AcessoRenameFaltaSusResult",
+    "FarmaciaPopularInput",
+    "FarmaciaPopularResult",
+    "PfpbIndicacao",
+    "PfpbTipoSolicitacao",
+    "SusStatus",
+]
