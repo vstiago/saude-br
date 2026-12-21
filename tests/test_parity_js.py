@@ -163,7 +163,8 @@ import {
   avaliarCarenciasEPortabilidadeAns,
 } from "./web/js/ans.js";
 import { consultarCalendarioVacinalPni } from "./web/js/vacinas.js";
-import { buildWebMcpTools } from "./web/js/webmcp.js";
+import { toCents } from "./web/js/core.js";
+import { buildWebMcpTools, registerSaudeBrWebMcp } from "./web/js/webmcp.js";
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
@@ -318,6 +319,7 @@ const piiResps = await Promise.all([
   piiTool.execute({ cpf: "123.456.789-01" }),
   piiTool.execute({ cid_10: "E11.9" }),
   piiTool.execute({ "e-mail": "paciente@example.com" }),
+  piiTool.execute({ cpf_regular: "123.456.789-01" }),
   medTool.execute({ consulta: "700 1234 5678 9012", uf: "SP" }),
   medTool.execute({ consulta: "(11) 98765 4321", uf: "SP" }),
   medTool.execute({ consulta: "CID_10: E11.9", uf: "SP" }),
@@ -326,6 +328,22 @@ const piiResps = await Promise.all([
 const pfpbWebMcpOk = await piiTool.execute({
   indicacao_clinica: "hipertensao",
   cpf_regular: true,
+});
+
+const registeredNames = [];
+const mockMc = { registerTool(desc) { registeredNames.push(desc.name); } };
+const registeredCount = await registerSaudeBrWebMcp(
+  { paramsBundle: params, medsIndex: [], medsShards: {}, cnesShards: {} },
+  mockMc,
+);
+
+const badToCentsAllThrew = ["", "   ", null, undefined, 12.34, true].every((bad) => {
+  try {
+    toCents(bad);
+    return false;
+  } catch {
+    return true;
+  }
 });
 
 process.stdout.write(JSON.stringify({
@@ -351,6 +369,9 @@ process.stdout.write(JSON.stringify({
   ansCar,
   vacs,
   webmcpToolNames: tools.map((t) => t.name),
+  registeredCount,
+  registeredNames,
+  badToCentsAllThrew,
   piiResps,
 }));
 """
@@ -552,6 +573,9 @@ process.stdout.write(JSON.stringify({
 
     # 10. WebMCP registra exatamente as 9 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
+    assert js["registeredCount"] == 9
+    assert js["registeredNames"] == list(TOOL_NAMES)
+    assert js["badToCentsAllThrew"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])
 
 

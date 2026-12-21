@@ -101,6 +101,8 @@ def test_allows_cpf_regular_boolean_non_pii() -> None:
         {"indicacao_clinica": "hipertensao", "cpf_regular": True}
     )
     assert obj.cpf_regular is True
+    with pytest.raises(ValidationError, match="Zero-PII"):
+        FarmaciaPopularInput.model_validate({"cpf_regular": "123.456.789-01"})
 
 
 def test_rejects_pii_in_nested_structures() -> None:

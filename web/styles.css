@@ -61,6 +61,16 @@ body {
   border-radius: 0 0 var(--radius-sm) 0;
 }
 
+:root[data-theme="dark"] .skip-link {
+  color: #24060d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .skip-link {
+    color: #24060d;
+  }
+}
+
 .skip-link:focus {
   left: 0;
   outline: none;

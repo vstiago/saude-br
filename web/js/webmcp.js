@@ -286,10 +286,13 @@ export function buildWebMcpTools(runtime) {
   }));
 }
 
-export async function registerSaudeBrWebMcp(runtime) {
-  const mc = getModelContext();
+export async function registerSaudeBrWebMcp(runtime, modelContextOverride = null) {
+  const mc = modelContextOverride || getModelContext();
   if (!mc) return false;
   const tools = buildWebMcpTools(runtime);
-  await registerWebMcpToolsBatchAsync(mc, tools);
-  return true;
+  const res = await registerWebMcpToolsBatchAsync(tools, {
+    modelContext: mc,
+    wrapExecute: false,
+  });
+  return res.registeredCount;
 }
