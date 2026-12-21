@@ -196,7 +196,7 @@ import {
 } from "./web/js/ans.js";
 import { consultarCalendarioVacinalPni } from "./web/js/vacinas.js";
 import { avaliarDireitosPaciente } from "./web/js/paciente.js";
-import { toCents } from "./web/js/core.js";
+import { formatIsoToBrDate, parseBrDateToIso, toCents } from "./web/js/core.js";
 import { buildWebMcpTools, registerSaudeBrWebMcp } from "./web/js/webmcp.js";
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -469,6 +469,21 @@ const badToCentsAllThrew = ["", "   ", null, undefined, 12.34, true].every((bad)
   }
 });
 
+const brDateHelpersOk =
+  parseBrDateToIso("01/10/2026") === "2026-10-01" &&
+  parseBrDateToIso("01-10-2026") === "2026-10-01" &&
+  parseBrDateToIso("2026-10-01") === "2026-10-01" &&
+  formatIsoToBrDate("2026-11-30") === "30/11/2026" &&
+  parseBrDateToIso("") === "" &&
+  ["10/31/2026", "31/02/2026", "01/10-2026", "2026/10/01", "1/10/2026"].every((bad) => {
+    try {
+      parseBrDateToIso(bad);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+
 const pcdtAb = consultarChecklistLmePcdt(
   { pcdt_slug: "asma", tipo_solicitacao: "abertura" },
   params,
@@ -580,6 +595,7 @@ process.stdout.write(JSON.stringify({
   registeredCount,
   registeredNames,
   badToCentsAllThrew,
+  brDateHelpersOk,
   piiResps,
 }));
 """
@@ -995,6 +1011,7 @@ process.stdout.write(JSON.stringify({
     assert js["registeredCount"] == 13
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
+    assert js["brDateHelpersOk"] is True
     assert all(resp["ok"] is False for resp in js["piiResps"])
 
 
