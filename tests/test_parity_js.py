@@ -475,6 +475,17 @@ const pcdtRen = consultarChecklistLmePcdt(
   params,
 );
 const pcdtBusca = consultarChecklistLmePcdt({ consulta: "psoriase" }, params);
+const pcdtEdgeOk =
+  consultarChecklistLmePcdt({ pcdt_slug: "  ASMA  " }, params).total_encontrados === 1 &&
+  consultarChecklistLmePcdt({ pcdt_slug: "inexistente" }, params).total_encontrados === 0 &&
+  [{ tipo_solicitacao: null }, { tipo_solicitacao: "invalido" }].every((bad) => {
+    try {
+      consultarChecklistLmePcdt(bad, params);
+      return false;
+    } catch {
+      return true;
+    }
+  });
 const susPcdt = avaliarAcessoRenameEFaltaSus(
   {
     componente_suspeito: "ceaf_especializado",
@@ -502,6 +513,7 @@ process.stdout.write(JSON.stringify({
   pcdtAb,
   pcdtRen,
   pcdtBusca,
+  pcdtEdgeOk,
   susPcdt,
   ansOk,
   ansAbusive,
@@ -847,6 +859,7 @@ process.stdout.write(JSON.stringify({
     py_pcdt_busca = consultar_checklist_lme_pcdt(ConsultarChecklistPcdtInput(consulta="psoriase"))
     assert js["pcdtBusca"]["total_encontrados"] == py_pcdt_busca.total_encontrados
     assert js["pcdtBusca"]["checklists"][0]["slug"] == py_pcdt_busca.checklists[0].slug
+    assert js["pcdtEdgeOk"] is True
 
     py_sus_pcdt = avaliar_acesso_rename_e_falta_sus(
         AcessoRenameFaltaSusInput(

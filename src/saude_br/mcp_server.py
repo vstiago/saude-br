@@ -90,7 +90,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 11 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 12 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(

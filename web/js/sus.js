@@ -378,14 +378,22 @@ export function avaliarAcessoRenameEFaltaSus(
   }
 
   let checklistPcdt = null;
-  if (rawInput.pcdt_slug) {
-    const slugNorm = String(rawInput.pcdt_slug).trim().toLowerCase();
-    const cat = paramsBundle?.pcdt_lme_checklists;
-    const entry = cat?.pcdts?.find((p) => p.slug === slugNorm);
-    if (entry && cat?.meta) {
-      checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, "abertura");
-      for (const item of [...entry.documentos_especificos, ...entry.exames_previstos_protocolo]) {
-        if (!docs.includes(item)) docs.push(item);
+  if (rawInput.pcdt_slug !== undefined && rawInput.pcdt_slug !== null) {
+    if (typeof rawInput.pcdt_slug !== "string") {
+      throw new Error("pcdt_slug deve ser string.");
+    }
+    const slugNorm = rawInput.pcdt_slug.trim().toLowerCase();
+    if (slugNorm.length > 64) {
+      throw new Error("pcdt_slug excede o limite de 64 caracteres.");
+    }
+    if (slugNorm) {
+      const cat = paramsBundle?.pcdt_lme_checklists;
+      const entry = cat?.pcdts?.find((p) => p.slug === slugNorm);
+      if (entry && cat?.meta) {
+        checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, "abertura");
+        for (const item of [...entry.documentos_especificos, ...entry.exames_previstos_protocolo]) {
+          if (!docs.includes(item)) docs.push(item);
+        }
       }
     }
   }
@@ -474,7 +482,7 @@ function buildPcdtChecklistItem(entry, meta, tipoSolicitacao) {
 
 export function consultarChecklistLmePcdt(rawInput = {}, paramsBundle = {}) {
   assertZeroPii(rawInput);
-  const tipo = rawInput.tipo_solicitacao ?? "abertura";
+  const tipo = rawInput.tipo_solicitacao === undefined ? "abertura" : rawInput.tipo_solicitacao;
   if (tipo !== "abertura" && tipo !== "renovacao") {
     throw new Error(`tipo_solicitacao inválido: '${tipo}'.`);
   }

@@ -611,6 +611,9 @@ function wireSus() {
           try {
             await navigator.clipboard.writeText(item.checklist_imprimivel_texto);
             copyBtn.textContent = "Copiado!";
+            setTimeout(() => {
+              copyBtn.textContent = "Copiar checklist";
+            }, 2500);
           } catch {
             copyBtn.textContent = "Falha ao copiar";
           }
