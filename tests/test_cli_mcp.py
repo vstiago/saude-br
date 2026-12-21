@@ -1,0 +1,158 @@
+"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (9/5/4)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+from etl.build_all import build_all_snapshots
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, GetPromptResult
+
+from saude_br.cli import main
+from saude_br.core.catalog_store import get_catalog_status, sync_catalog
+from saude_br.mcp_server import PROMPT_NAMES, RESOURCE_URIS, TOOL_NAMES, create_mcp_server
+
+
+def test_cli_commands_smoke() -> None:
+    runner = CliRunner()
+    assert runner.invoke(main, ["--version"]).exit_code == 0
+    assert "2026-10" in runner.invoke(main, ["params", "--list"]).output
+
+    st = runner.invoke(main, ["data", "status", "--json"])
+    assert st.exit_code == 0
+    assert "disponivel" in json.loads(st.output)
+
+    med = runner.invoke(main, ["medicamentos", "losartana", "--uf", "SP", "--json"])
+    assert med.exit_code == 0
+    assert json.loads(med.output)["total_encontrados"] >= 1
+
+    cmed = runner.invoke(main, ["cmed", "losartana", "--preco", "25", "--teto", "16.86", "--json"])
+    assert cmed.exit_code == 0
+    assert json.loads(cmed.output)["status"] == "acima_do_teto"
+
+    fp = runner.invoke(main, ["farmacia-popular", "--json"])
+    assert fp.exit_code == 0
+    assert json.loads(fp.output)["elegivel"] is True
+
+    ans = runner.invoke(main, ["ans-reajuste", "--percentual", "8.0", "--json"])
+    assert ans.exit_code == 0
+    assert json.loads(ans.output)["status"] == "atencao_ou_indicio_abusividade"
+
+    vac = runner.invoke(main, ["vacinas", "--grupo", "crianca", "--ics"])
+    assert vac.exit_code == 0
+    assert "BEGIN:VCALENDAR" in vac.output
+
+
+def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> None:
+    anvisa = tmp_path / "anvisa.csv"
+    anvisa.write_text(
+        "NOME_PRODUTO;PRINCIPIO_ATIVO;CATEGORIA_REGULATORIA;NUMERO_REGISTRO_PRODUTO;"
+        "SITUACAO_REGISTRO;CLASSE_TERAPEUTICA;EMPRESA_DETENTORA_REGISTRO;DATA_VENCIMENTO_REGISTRO\n"
+        "LOSARTANA;LOSARTANA POTASSICA;Generico;11111;Valido;C9A;EMS;12/2030\n",
+        encoding="utf-8",
+    )
+    cmed = tmp_path / "cmed.csv"
+    cmed.write_text(
+        "SUBSTANCIA;LABORATORIO;REGISTRO;EAN 1;PRODUTO;APRESENTACAO;CLASSE TERAPEUTICA;"
+        "TIPO DE PRODUTO;PF Sem Impostos;PMC 18%;PMVG Sem Impostos;CAP;CONFAZ 87;"
+        "RESTRICAO HOSPITALAR;TARJA\n"
+        "LOSARTANA POTASSICA;EMS;11111;7891;LOSARTANA;50 MG;C9A;Generico;"
+        "10,00;16,86;7,85;Nao;Nao;Nao;Vermelha\n",
+        encoding="utf-8",
+    )
+    cnes = tmp_path / "cnes.csv"
+    cnes.write_text(
+        "CO_CNES;NO_FANTASIA;TP_UNIDADE;SG_UF;CO_MUNICIPIO_GESTOR;NO_MUNICIPIO;NO_BAIRRO;"
+        "NO_LOGRADOURO;NU_ENDERECO;CO_CEP;NU_TELEFONE;ST_ATENDIMENTO_SUS;NU_LATITUDE;NU_LONGITUDE\n"
+        "10001;UBS A;02;SP;355030;SAO PAULO;SE;RUA A;1;01001000;1133334444;S;-23.55;-46.63\n",
+        encoding="utf-8",
+    )
+    release_dir = tmp_path / "release"
+    build_all_snapshots(
+        output_dir=release_dir,
+        snapshot_tag="data-saude-test",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+    )
+
+    cache_dir = tmp_path / "cache"
+    synced = sync_catalog(base_url=release_dir.as_uri(), dest_dir=cache_dir)
+    assert synced["snapshot_tag"] == "data-saude-test"
+    status = get_catalog_status(Path(synced["sqlite_path"]))
+    assert status["disponivel"] is True
+    assert status["counts"]["cnes_estabelecimentos"] == 1
+
+    # Adulterar manifesto para validar rejeição de SHA-256
+    manifest_path = release_dir / "manifest.json"
+    tampered = json.loads(manifest_path.read_text(encoding="utf-8"))
+    tampered["archive_sha256"] = "0" * 64
+    manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 divergente"):
+        sync_catalog(base_url=release_dir.as_uri(), dest_dir=tmp_path / "cache_bad")
+
+    # Path traversal em archive_filename deve ser rejeitado
+    traversal = dict(tampered)
+    traversal["archive_filename"] = "../evil.gz"
+    manifest_path.write_text(json.dumps(traversal), encoding="utf-8")
+    with pytest.raises(ValueError, match="inseguro"):
+        sync_catalog(base_url=release_dir.as_uri(), dest_dir=tmp_path / "cache_trav")
+
+    from saude_br.core.catalog_store import read_local_submanifest
+
+    with pytest.raises(ValueError, match="inseguro"):
+        read_local_submanifest("../secret.json")
+
+    assert CliRunner().invoke(main, ["mcp", "--help"]).exit_code == 0
+
+
+def test_mcp_server_registers_9_tools_5_resources_4_prompts() -> None:
+    server = create_mcp_server()
+
+    async def _run() -> None:
+        tools = await server.list_tools()
+        names = {t.name for t in tools}
+        assert names == set(TOOL_NAMES)
+        assert len(tools) == 9
+        for tool in tools:
+            assert tool.annotations is not None
+            assert tool.annotations.read_only_hint is True
+
+        resources = await server.list_resources()
+        templates = await server.list_resource_templates()
+        uris = {str(r.uri) for r in resources} | {t.uri_template for t in templates}
+        assert set(RESOURCE_URIS).issubset(uris)
+
+        prompts = await server.list_prompts()
+        assert {p.name for p in prompts} == set(PROMPT_NAMES)
+
+        # Chamada válida
+        call_result = await server.call_tool(
+            "auditar_reajuste_plano_saude",
+            {"entrada": {"percentual_aplicado": "5.11", "periodo_referencia": "2026-2027"}},
+        )
+        assert isinstance(call_result, CallToolResult)
+        assert call_result.structured_content is not None
+        assert call_result.structured_content["status"] == "regular"
+
+        # Chamada com PII deve falhar com ToolError
+        with pytest.raises(ToolError, match="Zero-PII"):
+            await server.call_tool(
+                "avaliar_farmacia_popular",
+                {"entrada": {"cpf": "123.456.789-01"}},
+            )
+
+        # Verificar leitura de resource e prompt
+        resource_res = await server.read_resource("saude-br://canais-emergencia")
+        assert resource_res
+        prompt_res = await server.get_prompt(
+            "checar_medicamento_e_acesso_sus", {"medicamento": "losartana"}
+        )
+        assert isinstance(prompt_res, GetPromptResult)
+        assert prompt_res.messages
+
+    asyncio.run(_run())

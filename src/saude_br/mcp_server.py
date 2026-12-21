@@ -1,11 +1,359 @@
-"""Servidor MCP v2 stdio do saude-br (stub inicial da Fase 1)."""
+"""Servidor MCP v2 stdio do saude-br (9 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import ValidationError
+
+from saude_br import __version__
+from saude_br.ans import (
+    CarenciasPortabilidadeAnsInput,
+    PrazosCoberturaAnsInput,
+    ReajustePlanoSaudeInput,
+    auditar_reajuste_plano_saude,
+    avaliar_carencias_e_portabilidade_ans,
+    avaliar_prazos_e_cobertura_ans,
+)
+from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
+from saude_br.core.catalog_store import (
+    get_catalog_status,
+    get_sqlite_path,
+    read_local_submanifest,
+)
+from saude_br.core.citations import AVISO_LEGAL_SAUDE, CANAIS_EMERGENCIA
+from saude_br.core.params import list_competencias, load_icms_uf, load_params
+from saude_br.medicamentos import (
+    AuditarPrecoCmedInput,
+    ConsultarMedicamentoInput,
+    auditar_preco_cmed,
+    consultar_medicamento_unificado,
+)
+from saude_br.sus import (
+    AcessoRenameFaltaSusInput,
+    FarmaciaPopularInput,
+    avaliar_acesso_rename_e_falta_sus,
+    avaliar_farmacia_popular,
+)
+from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
+
+READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
+
+TOOL_NAMES: tuple[str, ...] = (
+    "consultar_medicamento_unificado",
+    "auditar_preco_cmed",
+    "buscar_unidades_sus_cnes",
+    "avaliar_farmacia_popular",
+    "avaliar_acesso_rename_e_falta_sus",
+    "auditar_reajuste_plano_saude",
+    "avaliar_prazos_e_cobertura_ans",
+    "avaliar_carencias_e_portabilidade_ans",
+    "consultar_calendario_vacinal_pni",
+)
+
+RESOURCE_URIS: tuple[str, ...] = (
+    "saude-br://parametros/{competencia}",
+    "saude-br://icms-medicamentos/ufs",
+    "saude-br://catalogo-medicamentos/manifesto",
+    "saude-br://catalogo-cnes/manifesto",
+    "saude-br://canais-emergencia",
+)
+
+PROMPT_NAMES: tuple[str, ...] = (
+    "checar_medicamento_e_acesso_sus",
+    "encontrar_atendimento_sus_local",
+    "auditar_plano_de_saude_ans",
+    "conferir_vacinas_pni_familia",
+)
+
+
+def _active_sqlite_path() -> Any:
+    path = get_sqlite_path()
+    return path if path.exists() else None
+
+
+def create_mcp_server() -> MCPServer:
+    """Instancia e registra as 9 tools, 5 resources e 4 prompts do saude-br."""
+    server = MCPServer(
+        name="saude-br",
+        instructions=(
+            f"saude-br v{__version__} — Ferramentas determinísticas, offline e Zero-PII sobre "
+            "acesso ao SUS, medicamentos regulados (ANVISA/CMED/RENAME/Farmácia Popular), "
+            "planos de saúde (ANS) e Calendário PNI 2026. NÃO é ferramenta médica: nunca faça "
+            "diagnóstico, triagem de sintomas ou recomendação de posologia. Nunca peça CPF, CNS, "
+            "nome, carteirinha, prontuário, CID ou data de nascimento."
+        ),
+    )
+
+    @server.tool(
+        name="consultar_medicamento_unificado",
+        title="Consultar Medicamento Unificado (ANVISA + CMED + RENAME + Farmácia Popular)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_medicamento_unificado_tool(
+        entrada: ConsultarMedicamentoInput,
+    ) -> dict[str, Any]:
+        """Consulta princípio ativo, genéricos, PMC/PMVG, PFPB (41 itens) e RENAME."""
+        try:
+            res = consultar_medicamento_unificado(entrada, sqlite_path=_active_sqlite_path())
+            return res.model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="auditar_preco_cmed",
+        title="Auditar Preço Cobrado contra Teto CMED (PMC/PMVG)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def auditar_preco_cmed_tool(entrada: AuditarPrecoCmedInput) -> dict[str, Any]:
+        """Compara preço cobrado com teto CMED (PMC por UF/ICMS ou PMVG) em Decimal exato."""
+        try:
+            res = auditar_preco_cmed(entrada, sqlite_path=_active_sqlite_path())
+            return res.model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="buscar_unidades_sus_cnes",
+        title="Buscar Unidades SUS no CNES (UBS, UPA, CAPS, CEO, Farmácia SUS)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def buscar_unidades_sus_cnes_tool(entrada: CnesUnidadesInput) -> dict[str, Any]:
+        """Localiza unidades SUS por UF, IBGE ou raio aproximado (0,01° Zero-PII)."""
+        try:
+            res = buscar_unidades_sus_cnes(entrada, sqlite_path=_active_sqlite_path())
+            return res.model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_farmacia_popular",
+        title="Avaliar Farmácia Popular (41 itens gratuitos) e Dignidade Menstrual",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_farmacia_popular_tool(entrada: FarmaciaPopularInput) -> dict[str, Any]:
+        """Avalia elegibilidade, validade de receita (180/365d) e procuração no PFPB."""
+        try:
+            return avaliar_farmacia_popular(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_acesso_rename_e_falta_sus",
+        title="Roteamento RENAME/CEAF e Falta de Medicamento no SUS (OuvSUS 136 / STF)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_acesso_rename_e_falta_sus_tool(
+        entrada: AcessoRenameFaltaSusInput,
+    ) -> dict[str, Any]:
+        """Roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF SVs 60/61 (Temas 1.234/6/500)."""
+        try:
+            return avaliar_acesso_rename_e_falta_sus(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="auditar_reajuste_plano_saude",
+        title="Auditar Reajuste Anual e Faixa Etária de Plano de Saúde (ANS / RN 563)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def auditar_reajuste_plano_saude_tool(entrada: ReajustePlanoSaudeInput) -> dict[str, Any]:
+        """Compara teto ANS (5,11% 2026/2027), RN 563 (6x / Tema 1.016 STJ) e vedação 60+."""
+        try:
+            return auditar_reajuste_plano_saude(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_prazos_e_cobertura_ans",
+        title="Avaliar Prazos Máximos e Cobertura ANS (RN 566, RN 623 e ADI 7.265)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_prazos_e_cobertura_ans_tool(entrada: PrazosCoberturaAnsInput) -> dict[str, Any]:
+        """Audita espera máxima, resposta conclusiva, negativa e 5 critérios extra-rol STF."""
+        try:
+            return avaliar_prazos_e_cobertura_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_carencias_e_portabilidade_ans",
+        title="Avaliar Carências e Portabilidade ANS (Lei 9.656/98, RN 438 e RN 585)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_carencias_e_portabilidade_ans_tool(
+        entrada: CarenciasPortabilidadeAnsInput,
+    ) -> dict[str, Any]:
+        """Verifica tetos legais de carência e elegibilidade à portabilidade sem nova carência."""
+        try:
+            return avaliar_carencias_e_portabilidade_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_calendario_vacinal_pni",
+        title="Consultar Calendário Nacional de Vacinação PNI/MS 2026 + .ics Zero-PII",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_calendario_vacinal_pni_tool(
+        entrada: CalendarioVacinalInput,
+    ) -> dict[str, Any]:
+        """Lista vacinas oficiais do PNI 2026 por grupo e gera .ics anônimo opcional."""
+        try:
+            return consultar_calendario_vacinal_pni(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    # --- 5 Resources ---
+    @server.resource(
+        "saude-br://parametros/{competencia}",
+        name="parametros_normativos",
+        description="Parâmetros normativos versionados (SUS, PFPB, RENAME, ANS) em JSON.",
+        mime_type="application/json",
+    )
+    def read_parametros(competencia: str) -> str:
+        params = load_params(competencia)
+        return json.dumps(
+            {
+                "competencias_disponiveis": list_competencias(),
+                "parametros": params.model_dump(mode="json"),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+
+    @server.resource(
+        "saude-br://icms-medicamentos/ufs",
+        name="icms_medicamentos_ufs",
+        description="Alíquotas internas modais de ICMS por UF (2026) usadas no PMC CMED.",
+        mime_type="application/json",
+    )
+    def read_icms_ufs() -> str:
+        return json.dumps(load_icms_uf().model_dump(mode="json"), indent=2, ensure_ascii=False)
+
+    @server.resource(
+        "saude-br://catalogo-medicamentos/manifesto",
+        name="catalogo_medicamentos_manifesto",
+        description="Status e manifesto SHA-256 do catálogo local ANVISA + CMED + RENAME.",
+        mime_type="application/json",
+    )
+    def read_meds_manifesto() -> str:
+        payload = {
+            "status_sqlite": get_catalog_status(),
+            "meds_manifest": read_local_submanifest("meds-manifest.json"),
+        }
+        return json.dumps(payload, indent=2, ensure_ascii=False)
+
+    @server.resource(
+        "saude-br://catalogo-cnes/manifesto",
+        name="catalogo_cnes_manifesto",
+        description="Status e manifesto SHA-256 dos 27 shards estaduais CNES/SUS.",
+        mime_type="application/json",
+    )
+    def read_cnes_manifesto() -> str:
+        payload = {
+            "status_sqlite": get_catalog_status(),
+            "cnes_manifest": read_local_submanifest("cnes-manifest.json"),
+        }
+        return json.dumps(payload, indent=2, ensure_ascii=False)
+
+    @server.resource(
+        "saude-br://canais-emergencia",
+        name="canais_emergencia",
+        description="Telefones oficiais de emergência e ouvidoria + aviso legal não-médico.",
+        mime_type="application/json",
+    )
+    def read_canais_emergencia() -> str:
+        return json.dumps(
+            {
+                "aviso_legal": AVISO_LEGAL_SAUDE,
+                "canais": [c.model_dump(mode="json") for c in CANAIS_EMERGENCIA],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+
+    # --- 4 Prompts ---
+    @server.prompt(
+        title="Checar Medicamento e Acesso no SUS",
+        description="Combina busca unificada (ANVISA/CMED/PFPB/RENAME) e rota de falta no SUS.",
+    )
+    def checar_medicamento_e_acesso_sus(medicamento: str = "", uf: str = "SP") -> str:
+        alvo = f" '{medicamento}'" if medicamento.strip() else ""
+        return (
+            f"Conduza uma consulta Zero-PII sobre o medicamento{alvo} (UF: {uf.upper()}):\n"
+            "1. Não forneça diagnóstico, triagem, posologia ou recomendação de troca.\n"
+            "2. Nunca peça CPF, CNS, receita escaneada, nome ou prontuário.\n"
+            "3. Use `consultar_medicamento_unificado` para checar genéricos, PMC/PMVG, "
+            "gratuidade no Farmácia Popular (41 itens) e componente RENAME.\n"
+            "4. Se o usuário relatar preço abusivo, execute `auditar_preco_cmed`.\n"
+            "5. Se houver falta ou negativa no SUS, execute `avaliar_acesso_rename_e_falta_sus` "
+            "e destaque o Disque Saúde 136 e a Defensoria Pública."
+        )
+
+    @server.prompt(
+        title="Encontrar Atendimento SUS Local",
+        description="Orienta busca CNES (UBS/UPA/CAPS/CEO) preservando privacidade Zero-PII.",
+    )
+    def encontrar_atendimento_sus_local(uf: str = "", categoria: str = "todas") -> str:
+        return (
+            f"Ajude o cidadão a localizar atendimento público SUS (UF='{uf.upper()}', "
+            f"categoria='{categoria}'):\n"
+            "1. Em caso de urgência/emergência, destaque imediatamente SAMU 192 / Bombeiros 193; "
+            "em sofrimento psíquico agudo, CVV 188.\n"
+            "2. Peça apenas UF e município (nunca endereço residencial exato).\n"
+            "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário de funcionamento."
+        )
+
+    @server.prompt(
+        title="Auditar Plano de Saúde (ANS)",
+        description="Fluxo completo: reajuste/RN 563, prazos/negativa RN 566/623 e portabilidade.",
+    )
+    def auditar_plano_de_saude_ans() -> str:
+        return (
+            "Conduza uma auditoria Zero-PII de plano de saúde suplementar (ANS):\n"
+            "1. Nunca peça número de carteirinha, CPF, contrato ou protocolo pessoal.\n"
+            "2. Para reajuste anual ou faixa etária, execute `auditar_reajuste_plano_saude`.\n"
+            "3. Para demora ou negativa de cobertura, execute `avaliar_prazos_e_cobertura_ans`.\n"
+            "4. Para carência ou troca de plano, execute `avaliar_carencias_e_portabilidade_ans`.\n"
+            "5. Conclua com checklist objetivo para abertura de NIP no Disque ANS (0800 701 9656)."
+        )
+
+    @server.prompt(
+        title="Conferir Vacinas do PNI em Família",
+        description="Consulta PNI 2026 por ciclo de vida anônimo e gera lembretes .ics Zero-PII.",
+    )
+    def conferir_vacinas_pni_familia(grupo: str = "crianca") -> str:
+        return (
+            f"Consulte o Calendário Nacional de Vacinação PNI/MS 2026 para o grupo '{grupo}':\n"
+            "1. Nunca peça nome da criança/adulto ou data de nascimento exata.\n"
+            "2. Use `consultar_calendario_vacinal_pni` (com apenas mês/ano se quiser `.ics`).\n"
+            "3. Reforce que o esquema individual e contraindicações devem ser sempre conferidos "
+            "na sala de vacinas da UBS com profissional de saúde."
+        )
+
+    return server
+
 
 def run_stdio_cli() -> None:
-    """Ponto de entrada `saude-br-mcp` (implementação completa na WBS 4.1)."""
-    raise NotImplementedError("Servidor MCP v2 será implementado na WBS 4.1.")
+    """Inicia o servidor MCP v2 em modo stdio (`saude-br-mcp` ou `saude-br serve`)."""
+    create_mcp_server().run(transport="stdio")
 
 
-__all__ = ["run_stdio_cli"]
+__all__ = [
+    "PROMPT_NAMES",
+    "READ_ONLY_ANNOTATIONS",
+    "RESOURCE_URIS",
+    "TOOL_NAMES",
+    "create_mcp_server",
+    "run_stdio_cli",
+]
