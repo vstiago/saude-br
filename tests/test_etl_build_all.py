@@ -321,3 +321,97 @@ def test_download_file_fails_fast_on_404_and_exhausts_retries(
     assert calls_exhaust == 3
     assert sleeps_exhaust == [5.0, 10.0]
     assert not dest_fail.with_name(f"{dest_fail.name}.part").exists()
+
+
+def test_download_file_edge_cases_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import http.client
+    import ssl
+    import urllib.error
+    import urllib.request
+    from datetime import UTC, datetime, timedelta
+
+    from etl.common import _parse_retry_after, download_file
+
+    # Invalid / non-finite / negative Retry-After values return None.
+    for bad_hdr in ("nan", "inf", "-inf", "-5", "", "   ", "not-a-date"):
+        assert _parse_retry_after(bad_hdr) is None
+    assert _parse_retry_after("0") == 0.0
+    naive_future = (datetime.now(tz=UTC) + timedelta(seconds=20)).strftime("%a, %d %b %Y %H:%M:%S")
+    parsed_naive = _parse_retry_after(naive_future)
+    assert parsed_naive is not None
+    assert 10.0 <= parsed_naive <= 25.0
+
+    url = "https://dados.anvisa.gov.br/edge.csv"
+    with pytest.raises(ValueError, match="max_attempts"):
+        download_file(url, tmp_path / "a.csv", max_attempts=0)
+    with pytest.raises(ValueError, match=">= 0"):
+        download_file(url, tmp_path / "a.csv", initial_backoff=-1.0)
+    with pytest.raises(ValueError, match=">= 0"):
+        download_file(url, tmp_path / "a.csv", max_backoff=-1.0)
+    with pytest.raises(ValueError, match=">= 0"):
+        download_file(url, tmp_path / "a.csv", jitter=-0.1)
+
+    # max_bytes fails fast on attempt 1 even when max_attempts > 1.
+    mb_calls = 0
+
+    class _TooBigOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeResponse:
+            nonlocal mb_calls
+            mb_calls += 1
+            return _FakeResponse(b"0123456789")
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _TooBigOpener())
+    with pytest.raises(ValueError, match="limite máximo"):
+        download_file(
+            url, tmp_path / "big.csv", max_bytes=4, max_attempts=4, sleep_fn=lambda _: None
+        )
+    assert mb_calls == 1
+
+    # SSLCertVerificationError inside URLError fails fast without retry.
+    ssl_calls = 0
+
+    class _SslOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeResponse:
+            nonlocal ssl_calls
+            ssl_calls += 1
+            raise urllib.error.URLError(ssl.SSLCertVerificationError("bad cert"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _SslOpener())
+    with pytest.raises(urllib.error.URLError):
+        download_file(url, tmp_path / "ssl.csv", max_attempts=4, sleep_fn=lambda _: None)
+    assert ssl_calls == 1
+
+    # Retries 408, 500, 502, 504 and IncompleteRead with bounded positive jitter.
+    sleeps: list[float] = []
+    outcomes: list[Exception | _FakeResponse] = [
+        _http_error(url, 408),
+        _http_error(url, 500),
+        _http_error(url, 502),
+        _http_error(url, 504),
+        http.client.IncompleteRead(b"partial"),
+        _FakeResponse(b"done"),
+    ]
+
+    class _MultiRetryOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeResponse:
+            item = outcomes.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _MultiRetryOpener())
+    download_file(
+        url,
+        tmp_path / "multi.csv",
+        max_attempts=6,
+        initial_backoff=1.0,
+        max_backoff=4.0,
+        jitter=0.2,
+        sleep_fn=sleeps.append,
+    )
+    assert len(sleeps) == 5
+    # Base delays: 1, 2, 4, 4, 4; with positive jitter <= 20%
+    for wait, base in zip(sleeps, [1.0, 2.0, 4.0, 4.0, 4.0], strict=True):
+        assert base <= wait <= base * 1.2 + 1e-9

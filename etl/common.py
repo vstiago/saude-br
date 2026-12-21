@@ -7,9 +7,11 @@ import gzip
 import hashlib
 import http.client
 import json
+import math
 import os
 import random
 import sqlite3
+import ssl
 import sys
 import time
 import unicodedata
@@ -189,12 +191,25 @@ def _parse_retry_after(
     except ValueError:
         try:
             dt = email.utils.parsedate_to_datetime(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, IndexError, OverflowError):
             return None
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         seconds = (dt - datetime.now(tz=UTC)).total_seconds()
-    return max(0.0, min(max_wait, seconds))
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return min(max_wait, seconds)
+
+
+def _compute_backoff(
+    attempt: int,
+    initial_backoff: float,
+    max_backoff: float,
+    jitter: float,
+) -> float:
+    base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
+    extra = random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0
+    return base_delay + extra
 
 
 def download_file(
@@ -213,6 +228,8 @@ def download_file(
     """Baixa arquivo via streaming (stdlib urllib) com allowlist HTTPS, retry/backoff e SHA-256."""
     if max_attempts < 1:
         raise ValueError("max_attempts deve ser >= 1.")
+    if initial_backoff < 0 or max_backoff < 0 or jitter < 0:
+        raise ValueError("initial_backoff, max_backoff e jitter devem ser >= 0.")
     parsed = urllib.parse.urlparse(url)
     scheme = parsed.scheme.lower()
     allowed_schemes = {"https", "file"} if allow_file else {"https"}
@@ -254,25 +271,34 @@ def download_file(
             return digest.hexdigest()
         except urllib.error.HTTPError as exc:
             tmp_path.unlink(missing_ok=True)
-            if exc.code not in RETRYABLE_HTTP_STATUSES or attempt >= attempts:
-                raise
-            base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
-            wait = base_delay + (random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0)
+            code = exc.code
             retry_after_header = exc.headers.get("Retry-After") if exc.headers else None
+            exc.close()
+            if code not in RETRYABLE_HTTP_STATUSES or attempt >= attempts:
+                raise
+            wait = _compute_backoff(attempt, initial_backoff, max_backoff, jitter)
             retry_after = _parse_retry_after(retry_after_header)
             if retry_after is not None:
-                wait = min(MAX_RETRY_AFTER_SECONDS, max(wait, retry_after))
+                wait = max(wait, retry_after)
             sys.stderr.write(
-                f"[saude-br-etl] tentativa {attempt}/{attempts} falhou (HTTP {exc.code}) "
+                f"[saude-br-etl] tentativa {attempt}/{attempts} falhou (HTTP {code}) "
                 f"para {url}; aguardando {wait:.1f}s...\n"
             )
             sleep_fn(wait)
-        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            http.client.HTTPException,
+            ConnectionError,
+        ) as exc:
             tmp_path.unlink(missing_ok=True)
+            if isinstance(exc, urllib.error.URLError) and isinstance(
+                exc.reason, ssl.SSLCertVerificationError
+            ):
+                raise
             if attempt >= attempts:
                 raise
-            base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
-            wait = base_delay + (random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0)
+            wait = _compute_backoff(attempt, initial_backoff, max_backoff, jitter)
             sys.stderr.write(
                 f"[saude-br-etl] tentativa {attempt}/{attempts} falhou "
                 f"({type(exc).__name__}: {exc}) para {url}; aguardando {wait:.1f}s...\n"
