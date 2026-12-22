@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -16,6 +16,11 @@ from saude_br.core.citations import (
     StatutoryDeadline,
 )
 from saude_br.core.zero_pii import StrictZeroPIIModel
+
+
+class _OutModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
 
 PfpbTipoSolicitacao = Literal[
     "medicamento_continuo",
@@ -273,9 +278,57 @@ class BuscarFarmaciasPfpbResult(BaseModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+ModalTransporteTfd = Literal["terrestre", "fluvial", "aereo"]
+
+
+class AvaliarTfdSusInput(StrictZeroPIIModel):
+    distancia_km: Decimal = Field(..., ge=Decimal("0"), le=Decimal("10000"), allow_inf_nan=False)
+    meios_tratamento_esgotados_municipio_origem: bool = True
+    atendimento_em_unidade_sus_ou_conveniada: bool = True
+    possui_agendamento_ou_referencia_sus: bool = True
+    necessita_pernoite: bool = False
+    necessita_acompanhante: bool = False
+    possui_justificativa_medica_acompanhante: bool = False
+    modal_transporte_indicado: ModalTransporteTfd = "terrestre"
+
+    @field_validator("distancia_km", mode="before")
+    @classmethod
+    def _reject_bool_and_float_distancia(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("distancia_km não aceita valor booleano.")
+        if isinstance(value, float):
+            raise ValueError("distancia_km não aceita float; use Decimal, str ou int exato.")
+        return value
+
+
+class AvaliarTfdSusResult(_OutModel):
+    status: SusStatus
+    elegivel: bool
+    distancia_km: str
+    distancia_minima_km: int
+    distancia_atendida: bool
+    acompanhante_elegivel: bool
+    beneficios_previstos: list[str]
+    documentos_exigidos: list[str]
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    alertas: list[str]
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
+    "AvaliarTfdSusInput",
+    "AvaliarTfdSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
     "ConsultarChecklistPcdtInput",
@@ -283,6 +336,7 @@ __all__ = [
     "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
+    "ModalTransporteTfd",
     "PcdtChecklistItemResult",
     "PfpbIndicacao",
     "PfpbTipoSolicitacao",
