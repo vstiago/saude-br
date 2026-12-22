@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 13 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 17 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -10,9 +10,13 @@ import {
   wrapSafeToolExecute,
 } from "../vendor/ecobr/webmcp-core.js";
 import {
+  auditarFaixasEtariasAns,
   auditarReajustePlanoSaude,
   avaliarCarenciasEPortabilidadeAns,
+  avaliarManutencaoRescisaoAns,
   avaliarPrazosECoberturaAns,
+  avaliarReembolsoEDescredenciamentoAns,
+  avaliarRnEUrgenciaCarenciaAns,
   consultarRolAnsTuss,
   loadRolAns,
 } from "./ans.js";
@@ -282,6 +286,29 @@ export function buildWebMcpTools(runtime) {
       execute: wrapToolExecute((input) => auditarReajustePlanoSaude(input, getParams())),
     },
     {
+      name: "auditar_faixas_etarias_ans",
+      description:
+        "Audita tabela completa de 10 faixas (RN 563/2022) ou 7 faixas (CONSU nº 6/1998), razão 6x, regra geométrica (Tema 1.016 STJ) e vedação 60+.",
+      inputSchema: {
+        type: "object",
+        required: ["valores_faixas"],
+        properties: {
+          regime: { type: "string", enum: ["rn563_10_faixas", "consu6_7_faixas"] },
+          valores_faixas: {
+            type: "array",
+            items: { type: ["string", "number"] },
+            minItems: 7,
+            maxItems: 10,
+          },
+          faixa_atual_indice: { type: "integer", minimum: 1, maximum: 10 },
+          idade_beneficiario: { type: "integer", minimum: 0, maximum: 120 },
+          reajuste_por_idade_aplicado: { type: "boolean" },
+          anos_no_plano_pre2004: { type: "integer", minimum: 0, maximum: 80 },
+        },
+      },
+      execute: wrapToolExecute((input) => auditarFaixasEtariasAns(input, getParams())),
+    },
+    {
       name: "avaliar_prazos_e_cobertura_ans",
       description:
         "Audita prazos máximos de atendimento (RN 566), prazos de resposta a negativa (RN 623) e 5 critérios cumulativos extra-rol do STF (ADI 7.265).",
@@ -371,6 +398,113 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => avaliarCarenciasEPortabilidadeAns(input, getParams())),
+    },
+    {
+      name: "avaliar_manutencao_rescisao_ans",
+      description:
+        "Avalia manutenção de demitido/aposentado (Lei 9.656/98 arts. 30–31 / RN 488), rescisão por inadimplência (RN 593 / STJ Tema 1.082) e cancelamento a pedido (RN 561).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          modo: {
+            type: "string",
+            enum: ["demitido_aposentado", "inadimplencia_rescisao", "cancelamento_pedido"],
+          },
+          tipo_desligamento: {
+            type: "string",
+            enum: [
+              "demissao_sem_justa_causa",
+              "demissao_justa_causa",
+              "pedido_demissao",
+              "aposentadoria",
+            ],
+          },
+          meses_contribuicao_titular: { type: "integer", minimum: 0, maximum: 720 },
+          contribuicao_apenas_coparticipacao_ou_franquia: { type: "boolean" },
+          assume_pagamento_integral: { type: "boolean" },
+          dias_desde_comunicacao_empregador: { type: "integer", minimum: 0, maximum: 3650 },
+          houve_comunicacao_inequivoca: { type: "boolean" },
+          admitido_novo_emprego_com_plano: { type: "boolean" },
+          tipo_contrato_rescisao: {
+            type: "string",
+            enum: ["individual_familiar", "coletivo_adesao", "coletivo_empresarial"],
+          },
+          dias_inadimplencia_ultimos_12m: { type: "integer", minimum: 0, maximum: 365 },
+          notificacao_previa_valida: { type: "boolean" },
+          notificacao_ate_50_dia: { type: "boolean" },
+          em_internacao_ou_tratamento_doenca_grave: { type: "boolean" },
+          canal_solicitacao: { type: "string", enum: ["digital", "telefone", "presencial"] },
+          operadora_emitiu_comprovante: { type: "boolean" },
+          operadora_condicionou_a_quitacao: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarManutencaoRescisaoAns(input, getParams())),
+    },
+    {
+      name: "avaliar_rn_e_urgencia_carencia_ans",
+      description:
+        "Verifica prazo de 30 dias para inclusão de recém-nascido/filho adotivo (Lei 9.656/98 art. 12, III/VII) e urgência/emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          modo: {
+            type: "string",
+            enum: ["inclusao_recem_nascido", "inclusao_filho_adotivo", "urgencia_em_carencia_cpt"],
+          },
+          data_evento_parto_ou_adocao: { type: "string" },
+          dias_desde_evento: { type: "integer", minimum: 0, maximum: 3650 },
+          possui_segmentacao_hospitalar_obstetricia: { type: "boolean" },
+          carencia_parto_titular_cumprida: { type: "boolean" },
+          idade_filho_adotivo_anos: { type: "integer", minimum: 0, maximum: 17 },
+          horas_desde_contratacao: { type: "integer", minimum: 0, maximum: 20000 },
+          dias_desde_contratacao: { type: "integer", minimum: 0, maximum: 36500 },
+          em_carencia_geral_ou_cpt: { type: "boolean" },
+          motivo_urgencia: {
+            type: "string",
+            enum: ["acidente_pessoal", "complicacao_gestacional", "urgencia_emergencia_geral"],
+          },
+          possui_segmentacao_hospitalar: { type: "boolean" },
+          operadora_limitou_12h_ou_negou: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarRnEUrgenciaCarenciaAns(input, getParams())),
+    },
+    {
+      name: "avaliar_reembolso_descredenciamento_ans",
+      description:
+        "Audita reembolso (30d corridos / integral por indisponibilidade ou urgência), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          modo: {
+            type: "string",
+            enum: ["reembolso", "coparticipacao_franquia", "descredenciamento_hospitalar"],
+          },
+          motivo_reembolso: {
+            type: "string",
+            enum: [
+              "livre_escolha_contratual",
+              "indisponibilidade_rede_rn566",
+              "urgencia_emergencia_sem_rede",
+            ],
+          },
+          valor_pago_brl: { type: ["string", "number"] },
+          valor_unidade_servico_brl: { type: ["string", "number"] },
+          multiplo_reembolso: { type: ["string", "number"] },
+          quantidade_us: { type: ["string", "number"] },
+          dias_corridos_desde_protocolo: { type: "integer", minimum: 0, maximum: 3650 },
+          valor_procedimento_brl: { type: ["string", "number"] },
+          valor_coparticipacao_cobrado_brl: { type: ["string", "number"] },
+          possui_teto_contratual_claro: { type: "boolean" },
+          internacao_cobranca_percentual: { type: "boolean" },
+          dias_aviso_previo_operadora: { type: "integer", minimum: 0, maximum: 3650 },
+          substituto_equivalente_informado: { type: "boolean" },
+          substituto_mesmo_municipio_ou_limitrofe: { type: "boolean" },
+          beneficiario_internado_no_hospital: { type: "boolean" },
+          dias_desde_descredenciamento: { type: "integer", minimum: 0, maximum: 3650 },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarReembolsoEDescredenciamentoAns(input, getParams())),
     },
     {
       name: "consultar_calendario_vacinal_pni",
