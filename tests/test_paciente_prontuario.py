@@ -55,6 +55,11 @@ def test_prontuario_representante_e_familiar_falecido() -> None:
     assert any("Procon" in p for p in res_rep.passos_praticos)
     assert all("13.460/2017" not in c.norma for c in res_rep.citacoes)
 
+    assert all("Parecer CFM" not in c.norma for c in res_rep.citacoes)
+    assert all("portal.cfm.org.br" not in c.url_oficial for c in res_rep.citacoes)
+    assert any("Resolução CFM nº 1.821/2007" == c.norma for c in res_rep.citacoes)
+    assert any("2.217/2018" in c.norma for c in res_rep.citacoes)
+
     res_fam = avaliar_acesso_prontuario(
         AcessoProntuarioInput(
             perfil_solicitante="familiar_paciente_falecido",
@@ -63,8 +68,15 @@ def test_prontuario_representante_e_familiar_falecido() -> None:
     )
     assert res_fam.status == "direito_assegurado"
     assert res_fam.acesso_garantido is True
+    assert any("Recomendação CFM nº 3/2014" in c for c in res_fam.criterios_atendidos)
     assert any("4º grau" in c for c in res_fam.criterios_atendidos)
     assert any("óbito" in a for a in res_fam.alertas)
+    cit_rec = [c for c in res_fam.citacoes if c.norma == "Recomendação CFM nº 3/2014"]
+    assert len(cit_rec) == 1
+    assert (
+        cit_rec[0].url_oficial
+        == "https://sistemas.cfm.org.br/normas/visualizar/recomendacoes/BR/2014/3"
+    )
 
 
 def test_prontuario_terceiro_sem_procuracao_negado_sigilo() -> None:
@@ -78,11 +90,15 @@ def test_prontuario_terceiro_sem_procuracao_negado_sigilo() -> None:
     )
     assert res.status == "negado_sigilo"
     assert res.acesso_garantido is False
+    assert res.prazo_lgpd_excedido is False
     assert any("Sigilo médico" in a for a in res.alertas)
     assert any("não afastam o impedimento de sigilo" in a for a in res.alertas)
     assert all("RECUSA GRAVE" not in a for a in res.alertas)
     assert all("custo razoável" not in a for a in res.alertas)
     assert all("Prazo legal da LGPD excedido" not in a for a in res.alertas)
+    assert any("não confere direito de acesso a terceiro" in c for c in res.criterios_atendidos)
+    assert all("13.460/2017" not in c.norma for c in res.citacoes)
+    assert all("Recomendação CFM nº 3/2014" != c.norma for c in res.citacoes)
     cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]
     assert len(cit_lgpd) == 1
     assert "não confere prazo ou acesso a terceiro sem autorização" in cit_lgpd[0].resumo
@@ -133,7 +149,21 @@ def test_prontuario_retencao_inadimplencia_e_cobranca_abusiva() -> None:
     assert res_ret.status == "recusa_irregular"
     assert res_ret.acesso_garantido is True
     assert res_ret.dentro_prazo_guarda is False
+    assert "Ressalva: o prazo mínimo legal de guarda de 20 anos já foi cumprido" in res_ret.resumo
     assert any("inadimplência" in a for a in res_ret.alertas)
+
+    res_prazo_guarda = avaliar_acesso_prontuario(
+        AcessoProntuarioInput(
+            anos_desde_ultimo_registro=22,
+            dias_corridos_desde_pedido=20,
+        )
+    )
+    assert res_prazo_guarda.status == "prazo_excedido"
+    assert res_prazo_guarda.dentro_prazo_guarda is False
+    assert (
+        "Ressalva: o prazo mínimo legal de guarda de 20 anos já foi cumprido"
+        in res_prazo_guarda.resumo
+    )
 
     res_cob = avaliar_acesso_prontuario(
         AcessoProntuarioInput(
@@ -184,6 +214,9 @@ def test_prontuario_dynamic_params_no_hardcoded_136_or_deadlines(
     cit_13787 = [c for c in res.citacoes if "13.787/2018" in c.norma]
     assert "25 anos" in cit_13787[0].resumo
     assert "20 anos" not in cit_13787[0].resumo
+    cit_cfm_1821 = [c for c in res.citacoes if "1.821/2007" in c.norma]
+    assert "25 anos" in cit_cfm_1821[0].resumo
+    assert "20 anos" not in cit_cfm_1821[0].resumo
     cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]
     assert "30 dias" in cit_lgpd[0].resumo
     assert "15 dias" not in cit_lgpd[0].resumo

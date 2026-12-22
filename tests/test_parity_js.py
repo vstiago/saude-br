@@ -3360,6 +3360,9 @@ const badInputs = [
   { pcdt_slug: 123 },
   { pcdt_slug: ["asma"] },
   { pcdt_slug: "a".repeat(81) },
+  { pcdt_slug: " " + "a".repeat(80) },
+  { pcdt_slug: "asma\n" },
+  { pcdt_slug: "asma\x00" },
   { pcdt_slug: "CID-10: M05.9" },
   { cpf: "123.456.789-01" },
   { cns: "700123456789012" },
@@ -3416,6 +3419,12 @@ const resCustom = calcularCalendarioLmeCeaf(
   { data_emissao_lme: "2026-08-01", data_inicio_vigencia: "2026-08-31", gerar_ics: true },
   customParams,
 );
+const vig1Params = structuredClone(params);
+vig1Params.parametros["2026-10"].rename.lme_vigencia_autorizacao_meses = 1;
+const resVig1 = calcularCalendarioLmeCeaf(
+  { data_inicio_vigencia: "2026-08-01", gerar_ics: true },
+  vig1Params,
+);
 
 const badBundles = [
   ["null", null],
@@ -3440,11 +3449,29 @@ for (const [label, mut] of [
   }],
   ["missing_falta_sus", (b) => { delete b.parametros["2026-10"].falta_sus; }],
   ["empty_ouvidoria", (b) => { b.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "  "; }],
+  ["missing_canais", (b) => { delete b.canais_emergencia; }],
+  ["empty_canais", (b) => { b.canais_emergencia = []; }],
+  ["bad_canais_item", (b) => { b.canais_emergencia = [{}]; }],
+  ["missing_aviso", (b) => { delete b.aviso_legal; }],
+  ["empty_aviso", (b) => { b.aviso_legal = "   "; }],
+  ["bad_aviso_type", (b) => { b.aviso_legal = 123; }],
+  ["corrupt_pcdt_str", (b) => { b.pcdt_lme_checklists = "corrupt"; }],
+  ["corrupt_pcdt_null", (b) => { b.pcdt_lme_checklists = null; }],
+  ["corrupt_pcdt_no_meta", (b) => { delete b.pcdt_lme_checklists.meta; }],
+  ["corrupt_pcdt_no_base_docs", (b) => { delete b.pcdt_lme_checklists.meta.documentos_base_ceaf; }],
+  ["corrupt_pcdt_bad_base_doc", (b) => { b.pcdt_lme_checklists.meta.documentos_base_ceaf = [""]; }],
+  ["corrupt_pcdt_no_array", (b) => { delete b.pcdt_lme_checklists.pcdts; }],
+  ["corrupt_pcdt_bad_entry", (b) => { b.pcdt_lme_checklists.pcdts = [null]; }],
 ]) {
   const b = structuredClone(params);
   mut(b);
   badBundles.push([label, b]);
 }
+const badEntryRenov = structuredClone(params);
+delete badEntryRenov.pcdt_lme_checklists.pcdts[0].documentos_renovacao;
+const badEntryRenovSlug = badEntryRenov.pcdt_lme_checklists.pcdts[0].slug;
+const badEntryRenovItem = structuredClone(params);
+badEntryRenovItem.pcdt_lme_checklists.pcdts[0].documentos_renovacao = [123];
 for (const field of ["lme_validade_protocolo_dias", "lme_vigencia_autorizacao_meses"]) {
   for (const [vLabel, v] of [
     ["null", null],
@@ -3475,12 +3502,26 @@ for (const [label, b] of badBundles) {
     }
   }
 }
+for (const [label, b] of [
+  ["missing_renov_docs", badEntryRenov],
+  ["bad_renov_doc_item", badEntryRenovItem],
+]) {
+  try {
+    calcularCalendarioLmeCeaf({ pcdt_slug: badEntryRenovSlug }, b);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
 
 console.log(JSON.stringify({
   results,
   res2027,
   resRef2027,
   resCustom,
+  resVig1,
   badNotThrown,
   badCompRefNotThrown,
   badBundlesNotThrown,
@@ -3502,6 +3543,14 @@ console.log(JSON.stringify({
     assert js["resCustom"]["data_fim_vigencia_iso"] == "2027-05-31"
     assert "120 dias" in js["resCustom"]["resumo"]
     assert "90 dias" not in js["resCustom"]["resumo"]
+    assert "1 mês" in js["resVig1"]["resumo"]
+    assert "1 meses" not in js["resVig1"]["resumo"]
+    assert "(1 mes)" in js["resVig1"]["ics_conteudo"]
+    assert any(
+        "no próprio mês do fim da vigência" in p["base_legal"]
+        for p in js["resVig1"]["prazos_legais"]
+    )
+    assert all("0 meses antes" not in p["base_legal"] for p in js["resVig1"]["prazos_legais"])
     assert any("999" in p["canal"] for p in js["resCustom"]["passos_praticos"])
     assert all("136" not in p["canal"] for p in js["resCustom"]["passos_praticos"])
     assert any(
@@ -3580,6 +3629,11 @@ def test_python_js_parity_acesso_prontuario() -> None:
             "perfil_solicitante": "terceiro_sem_procuracao",
             "dias_corridos_desde_pedido": 30,
             "houve_recusa_ou_cobranca_abusiva": True,
+            "retencao_por_inadimplencia": True,
+        },
+        "fora_guarda_retencao": {
+            "tipo_servico": "privado_clinica_hospital",
+            "anos_desde_ultimo_registro": 22,
             "retencao_por_inadimplencia": True,
         },
         "defaults": {},
@@ -3719,6 +3773,12 @@ for (const [label, mut] of [
   }],
   ["missing_falta_sus", (b) => { delete b.parametros["2026-10"].falta_sus; }],
   ["empty_ouvidoria", (b) => { b.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = ""; }],
+  ["missing_canais", (b) => { delete b.canais_emergencia; }],
+  ["empty_canais", (b) => { b.canais_emergencia = []; }],
+  ["bad_canais_item", (b) => { b.canais_emergencia = [{ servico: "SAMU" }]; }],
+  ["missing_aviso", (b) => { delete b.aviso_legal; }],
+  ["empty_aviso", (b) => { b.aviso_legal = ""; }],
+  ["bad_aviso_type", (b) => { b.aviso_legal = 42; }],
 ]) {
   const b = structuredClone(params);
   mut(b);
@@ -3785,10 +3845,22 @@ console.log(JSON.stringify({
     assert any("999" in p for p in js["resCustom"]["passos_praticos"])
     assert all("136" not in c["dispositivo"] for c in js["resCustom"]["citacoes"])
     assert any("Disque 999" in c["dispositivo"] for c in js["resCustom"]["citacoes"])
-    terceiro_alertas = js["results"]["terceiro_sem_procuracao"]["alertas"]
+    terceiro = js["results"]["terceiro_sem_procuracao"]
+    assert terceiro["prazo_lgpd_excedido"] is False
+    assert all("13.460/2017" not in c["norma"] for c in terceiro["citacoes"])
+    terceiro_alertas = terceiro["alertas"]
     assert any("Sigilo médico" in a for a in terceiro_alertas)
     assert all("RECUSA GRAVE" not in a for a in terceiro_alertas)
     assert all("custo razoável" not in a for a in terceiro_alertas)
+    assert all(
+        "portal.cfm.org.br" not in c["url_oficial"]
+        for c in js["results"]["proprio_sus_regular"]["citacoes"]
+    )
+    assert any(
+        c["norma"] == "Recomendação CFM nº 3/2014"
+        for c in js["results"]["familiar_falecido_cobranca"]["citacoes"]
+    )
+    assert "Ressalva:" in js["results"]["fora_guarda_retencao"]["resumo"]
 
     compare_keys = (
         "status",

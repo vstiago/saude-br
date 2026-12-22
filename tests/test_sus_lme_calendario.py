@@ -203,6 +203,33 @@ def test_calendario_lme_dynamic_params_no_hardcoded_90_or_136(
     assert "90 dias" not in unfolded
 
 
+def test_calendario_lme_vigencia_1_mes_pluralization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = load_params("2026-10")
+    custom = base.model_copy(
+        update={
+            "rename": base.rename.model_copy(update={"lme_vigencia_autorizacao_meses": 1}),
+        }
+    )
+    monkeypatch.setattr(
+        "saude_br.sus.lme_calendario.load_params",
+        lambda competencia=None, reference_date=None: custom,
+    )
+    res = calcular_calendario_lme_ceaf(
+        CalendarioLmeCeafInput(data_inicio_vigencia=date(2026, 8, 1), gerar_ics=True)
+    )
+    assert "1 mês" in res.resumo
+    assert "1 meses" not in res.resumo
+    assert any("no próprio mês do fim da vigência" in p.base_legal for p in res.prazos_legais)
+    assert all("0 meses antes" not in p.base_legal for p in res.prazos_legais)
+    assert all("1 meses" not in p.acao for p in res.passos_praticos)
+    assert all("1 meses" not in c.resumo for c in res.citacoes)
+    assert res.ics_conteudo is not None
+    assert "(1 mes)" in res.ics_conteudo
+    assert "1 meses" not in res.ics_conteudo
+
+
 def test_calendario_lme_competencia_2027_provisional() -> None:
     res = calcular_calendario_lme_ceaf(
         CalendarioLmeCeafInput(data_emissao_lme=date(2027, 1, 10)),
@@ -244,6 +271,15 @@ def test_calendario_lme_reference_date_and_overflow_guards() -> None:
             validade_protocolo_dias=0,
             vigencia_meses=6,
         )
+    with pytest.raises(ValueError, match="datetime"):
+        build_lme_zero_pii_ics(
+            data_limite_protocolo=datetime(2026, 10, 1, 12, 0),
+            data_inicio_renovacao=None,
+            data_protocolo_renovacao=None,
+            data_fim_vigencia=None,
+            validade_protocolo_dias=90,
+            vigencia_meses=6,
+        )
 
 
 @pytest.mark.parametrize(
@@ -274,6 +310,9 @@ def test_calendario_lme_reference_date_and_overflow_guards() -> None:
         {"pcdt_slug": 123},
         {"pcdt_slug": True},
         {"pcdt_slug": b"asma"},
+        {"pcdt_slug": "asma\n"},
+        {"pcdt_slug": "asma\x00"},
+        {"pcdt_slug": " " + "a" * 80},
         {"campo_extra": 1},
     ],
 )
