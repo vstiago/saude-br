@@ -782,3 +782,425 @@ export function avaliarAcessoProntuario(
     aviso_legal: avisoLegal,
   };
 }
+
+const CIT_LEI_11634 = {
+  norma: "Lei nº 11.634/2007",
+  dispositivo: "Art. 1º",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/lei/l11634.htm",
+  resumo:
+    "Assegura à gestante assistida pelo SUS o direito ao conhecimento e à vinculação prévia à maternidade na qual será realizado o parto.",
+};
+
+const CIT_LEI_11108 = {
+  norma: "Lei nº 11.108/2005",
+  dispositivo: "Art. 19-J da Lei nº 8.080/1990 e Portaria MS nº 2.418/2005",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2005/lei/l11108.htm",
+  resumo:
+    "Garante à gestante um acompanhante de sua livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias, conforme Portaria MS nº 2.418/2005).",
+};
+
+const CIT_LEI_14721 = {
+  norma: "Lei nº 14.721/2023",
+  dispositivo: "Art. 8º, § 4º, da Lei nº 8.069/1990 (ECA)",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14721.htm",
+  resumo:
+    "Assegura assistência psicológica à gestante, parturiente e puérpera no SUS durante o pré-natal, o parto e o pós-parto.",
+};
+
+const CIT_LEI_14737 = {
+  norma: "Lei nº 14.737/2023",
+  dispositivo: "Art. 19-J da Lei nº 8.080/1990",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14737.htm",
+  resumo:
+    "Garante à mulher acompanhante maior de idade em consultas, exames e procedimentos nos serviços públicos ou privados de saúde.",
+};
+
+const CIT_LEI_14154 = {
+  norma: "Lei nº 14.154/2021",
+  dispositivo: "Art. 10, § 1º, do ECA (ampliação escalonada do Teste do Pezinho)",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14154.htm",
+  resumo:
+    "Amplia o rol de doenças rastreadas pelo Teste do Pezinho no SUS de forma escalonada, conforme etapas e cronograma do Ministério da Saúde.",
+};
+
+const CIT_LEI_12303 = {
+  norma: "Lei nº 12.303/2010",
+  dispositivo: "Art. 1º",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2010/lei/l12303.htm",
+  resumo:
+    "Torna obrigatória a realização gratuita do exame Emissões Otoacústicas Evocadas (Teste da Orelhinha) em todos os hospitais e maternidades.",
+};
+
+const CIT_LEI_13002 = {
+  norma: "Lei nº 13.002/2014",
+  dispositivo: "Art. 1º",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2014/lei/l13002.htm",
+  resumo:
+    "Torna obrigatória a realização do Protocolo de Avaliação do Frênulo da Língua em Bebês (Teste da Linguinha).",
+};
+
+const CIT_PRC_RAPS = {
+  norma: "Portaria de Consolidação GM/MS nº 3/2017",
+  dispositivo: "Anexo V — Rede de Atenção Psicossocial (RAPS)",
+  url_oficial: "https://www.gov.br/saude/pt-br/composicao/saes/desmad/raps",
+  resumo:
+    "Institui a RAPS e estabelece o funcionamento dos CAPS como serviços de porta aberta, sem necessidade de encaminhamento prévio.",
+};
+
+const CIT_LEI_10216 = {
+  norma: "Lei nº 10.216/2001",
+  dispositivo: "Arts. 6º a 9º",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/leis/leis_2001/l10216.htm",
+  resumo:
+    "Dispõe sobre a proteção e os direitos das pessoas portadoras de transtornos mentais, exigindo laudo médico circunstanciado para internação e comunicação ao Ministério Público estadual em até 72 horas na modalidade involuntária.",
+};
+
+const TESTES_NEONATAIS_GRATUITOS = [
+  "Teste do Pezinho ampliado (Lei nº 14.154/2021 — implementação escalonada conforme etapas do Ministério da Saúde)",
+  "Teste da Orelhinha — Emissões Otoacústicas Evocadas (Lei nº 12.303/2010)",
+  "Teste do Olhinho — reflexo vermelho (protocolos do Ministério da Saúde)",
+  "Teste do Coraçãozinho — oximetria de pulso (protocolos do Ministério da Saúde)",
+  "Teste da Linguinha — avaliação do frênulo lingual (Lei nº 13.002/2014)",
+];
+
+const PORTAS_ENTRADA_RAPS = {
+  adulto_geral:
+    "UBS e CAPS I / II / III (porta aberta — sem necessidade de encaminhamento prévio)",
+  crianca_adolescente:
+    "UBS e CAPS i (infantojuvenil — porta aberta, sem necessidade de encaminhamento prévio)",
+  alcool_outras_drogas:
+    "UBS e CAPS AD / CAPS AD III (porta aberta — sem necessidade de encaminhamento prévio)",
+  urgencia_crise:
+    "UPA 24h, SAMU 192, pronto-socorro geral e apoio emocional CVV 188 (24h, gratuito e sigiloso)",
+};
+
+const PRAZO_MP_HORAS = 72;
+
+const GESTANTE_RAPS_MODOS = new Set(["gestante_parto_neonatal", "saude_mental_raps"]);
+const GESTANTE_RAPS_ETAPAS = new Set([
+  "pre_natal",
+  "vinculacao_maternidade",
+  "parto_pos_parto",
+  "triagem_neonatal",
+]);
+const GESTANTE_RAPS_PUBLICOS = new Set([
+  "adulto_geral",
+  "crianca_adolescente",
+  "alcool_outras_drogas",
+  "urgencia_crise",
+]);
+const GESTANTE_RAPS_MODALIDADES = new Set([
+  "nenhuma_ambulatorial",
+  "voluntaria",
+  "involuntaria",
+  "compulsoria",
+]);
+const GESTANTE_RAPS_ALLOWED_KEYS = new Set([
+  "modo",
+  "etapa_gestacao",
+  "maternidade_vinculada_informada",
+  "houve_recusa_vaga_ou_acompanhante",
+  "publico_raps",
+  "modalidade_internacao",
+  "horas_desde_internacao_involuntaria",
+  "comunicacao_mp_realizada",
+  "unidade_exigiu_encaminhamento_caps",
+]);
+
+export function avaliarGestanteERaps(rawInput = {}, paramsBundle = {}) {
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para avaliarGestanteERaps.");
+  }
+  const proto = Object.getPrototypeOf(rawInput);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("Entrada inválida para avaliarGestanteERaps.");
+  }
+  assertZeroPii(rawInput);
+  for (const key of Object.keys(rawInput)) {
+    if (!GESTANTE_RAPS_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Campo desconhecido não permitido: '${key}'.`);
+    }
+  }
+
+  const modo = parseStrictEnumProntuario(
+    rawInput.modo,
+    "modo",
+    GESTANTE_RAPS_MODOS,
+    "gestante_parto_neonatal",
+  );
+  const etapa = parseStrictEnumProntuario(
+    rawInput.etapa_gestacao,
+    "etapa_gestacao",
+    GESTANTE_RAPS_ETAPAS,
+    "vinculacao_maternidade",
+  );
+  const maternidadeInformada = parseStrictBoolProntuario(
+    rawInput.maternidade_vinculada_informada,
+    "maternidade_vinculada_informada",
+    true,
+  );
+  const houveRecusa = parseStrictBoolProntuario(
+    rawInput.houve_recusa_vaga_ou_acompanhante,
+    "houve_recusa_vaga_ou_acompanhante",
+    false,
+  );
+  const publicoRaps = parseStrictEnumProntuario(
+    rawInput.publico_raps,
+    "publico_raps",
+    GESTANTE_RAPS_PUBLICOS,
+    "adulto_geral",
+  );
+  const modalidade = parseStrictEnumProntuario(
+    rawInput.modalidade_internacao,
+    "modalidade_internacao",
+    GESTANTE_RAPS_MODALIDADES,
+    "nenhuma_ambulatorial",
+  );
+  const horasInvoluntaria = parseStrictIntProntuario(
+    rawInput.horas_desde_internacao_involuntaria,
+    "horas_desde_internacao_involuntaria",
+    0,
+    8760,
+    0,
+  );
+  const comunicacaoMp = parseStrictBoolProntuario(
+    rawInput.comunicacao_mp_realizada,
+    "comunicacao_mp_realizada",
+    false,
+  );
+  const exigiuEncaminhamento = parseStrictBoolProntuario(
+    rawInput.unidade_exigiu_encaminhamento_caps,
+    "unidade_exigiu_encaminhamento_caps",
+    false,
+  );
+
+  const canais = paramsBundle?.canais_emergencia || [];
+  const aviso = paramsBundle?.aviso_legal || "";
+
+  if (modo === "saude_mental_raps") {
+    const porta = PORTAS_ENTRADA_RAPS[publicoRaps];
+    let status = "direito_assegurado";
+    const direitos = [
+      "Acesso aos serviços da RAPS (UBS e CAPS) em regime de porta aberta, sem necessidade de encaminhamento prévio (Portaria de Consolidação GM/MS nº 3/2017, Anexo V).",
+      "Atenção em saúde mental orientada ao cuidado em liberdade, ao sigilo e ao respeito à dignidade da pessoa (Lei nº 10.216/2001).",
+    ];
+    const alertas = [];
+    const passos = [];
+    let prazoMpHoras = null;
+    let prazoMpExcedido = null;
+
+    if (publicoRaps === "urgencia_crise") {
+      alertas.push(
+        "Em urgência ou crise imediata, acione apoio agora: CVV 188 (apoio emocional 24h, gratuito e sigiloso), SAMU 192 ou Corpo de Bombeiros 193.",
+      );
+      passos.push(
+        "Apoio imediato e gratuito 24h: ligue CVV 188 (apoio emocional sigiloso), SAMU 192 (emergência médica) ou Corpo de Bombeiros 193 (resgate).",
+      );
+    }
+
+    passos.push(`Porta de entrada recomendada (sem encaminhamento prévio): ${porta}.`);
+
+    if (publicoRaps !== "urgencia_crise") {
+      passos.push(
+        "Em caso de urgência ou crise aguda, acione imediatamente CVV 188 (24h, gratuito e sigiloso), SAMU 192 ou Corpo de Bombeiros 193.",
+      );
+    }
+
+    if (exigiuEncaminhamento) {
+      status = "atencao_ou_irregularidade";
+      alertas.push(
+        "Exigência indevida de encaminhamento: na Rede de Atenção Psicossocial (RAPS), os CAPS operam em regime de porta aberta, sem necessidade de encaminhamento prévio (Portaria de Consolidação GM/MS nº 3/2017, Anexo V).",
+      );
+      passos.push(
+        "Solicite registro formal por escrito caso o atendimento em CAPS seja condicionado a encaminhamento prévio e registre manifestação no OuvSUS 136 ou na Ouvidoria municipal de saúde.",
+      );
+    }
+
+    if (modalidade === "voluntaria") {
+      direitos.push(
+        "Internação voluntária exige consentimento expresso da pessoa, mediante termo assinado no ato de admissão (Lei nº 10.216/2001, art. 7º).",
+        "O término da internação voluntária ocorre por solicitação escrita da própria pessoa internada ou por determinação do médico assistente (art. 7º, parágrafo único).",
+      );
+    } else if (modalidade === "involuntaria") {
+      prazoMpHoras = PRAZO_MP_HORAS;
+      prazoMpExcedido = !comunicacaoMp && horasInvoluntaria > PRAZO_MP_HORAS;
+      direitos.push(
+        "Internação involuntária exige laudo médico circunstanciado caracterizando os motivos (Lei nº 10.216/2001, art. 6º).",
+        "Comunicação obrigatória pelo responsável técnico do estabelecimento ao Ministério Público estadual no prazo máximo de 72 horas (art. 8º, § 1º), bem como seu término.",
+        "O término da internação involuntária ocorre por solicitação escrita do familiar/responsável legal ou por determinação do especialista responsável pelo tratamento (art. 8º, § 2º).",
+      );
+      if (prazoMpExcedido) {
+        status = "prazo_excedido";
+        alertas.push(
+          `PRAZO EXCEDIDO (Lei nº 10.216/2001, art. 8º, § 1º): já se passaram ${horasInvoluntaria} horas desde a internação involuntária sem confirmação de comunicação ao Ministério Público estadual (prazo máximo: 72 horas).`,
+        );
+        passos.push(
+          "Acione imediatamente o Ministério Público estadual, a Defensoria Pública (DPE/DPU) e registre manifestação no OuvSUS 136 informando o descumprimento do prazo de 72 horas.",
+        );
+      } else if (comunicacaoMp) {
+        passos.push(
+          "Solicite comprovante ou protocolo da comunicação realizada ao Ministério Público estadual (sem expor dados pessoais em canais públicos).",
+        );
+      } else {
+        const restantes = PRAZO_MP_HORAS - horasInvoluntaria;
+        passos.push(
+          `Acompanhamento de prazo: restam ${restantes} hora(s) dentro do limite legal de 72h para o responsável técnico comunicar a internação involuntária ao Ministério Público estadual (art. 8º, § 1º).`,
+        );
+      }
+    } else if (modalidade === "compulsoria") {
+      direitos.push(
+        "Internação compulsória é determinada exclusivamente pela Justiça, mediante laudo médico circunstanciado e observando a legislação vigente (Lei nº 10.216/2001, art. 9º).",
+        "A pessoa internada mantém todos os direitos à dignidade, ao sigilo e à assistência integral, cabendo ao juiz competente zelar pelas condições de segurança do estabelecimento.",
+      );
+      passos.push(
+        "Acompanhe os atos processuais com apoio de advogado ou da Defensoria Pública (DPE/DPU).",
+      );
+    }
+
+    passos.push(
+      "Para informações, elogios ou reclamações sobre a rede pública, utilize o Disque Saúde / OuvSUS 136.",
+    );
+
+    let resumo;
+    if (prazoMpExcedido) {
+      resumo = `Prazo legal de 72h excedido (${horasInvoluntaria}h) para comunicação da internação involuntária ao Ministério Público estadual (Lei nº 10.216/2001, art. 8º, § 1º). Porta de entrada RAPS: ${porta}.`;
+    } else if (exigiuEncaminhamento) {
+      resumo = `Atenção: exigência indevida de encaminhamento prévio. Na RAPS, o atendimento é porta aberta. Porta de entrada: ${porta}.`;
+    } else if (modalidade === "involuntaria") {
+      resumo = `Internação involuntária exige laudo médico circunstanciado e comunicação ao Ministério Público estadual em até 72h (Lei nº 10.216/2001, art. 8º, § 1º). Porta de entrada RAPS: ${porta}.`;
+    } else if (modalidade === "compulsoria") {
+      resumo = `Internação compulsória é determinada exclusivamente pela Justiça, com respeito à dignidade da pessoa (Lei nº 10.216/2001, art. 9º). Porta de entrada RAPS: ${porta}.`;
+    } else if (modalidade === "voluntaria") {
+      resumo = `Internação voluntária depende de consentimento expresso e termina a pedido escrito ou do médico assistente (Lei nº 10.216/2001, art. 7º). Porta de entrada RAPS: ${porta}.`;
+    } else {
+      resumo = `Roteador RAPS (sem triagem clínica): porta de entrada recomendada — ${porta}.`;
+    }
+
+    return {
+      modo: "saude_mental_raps",
+      status,
+      porta_entrada_recomendada: porta,
+      exige_encaminhamento_previo: false,
+      prazo_comunicacao_mp_horas: prazoMpHoras,
+      prazo_mp_excedido: prazoMpExcedido,
+      direitos_garantidos: direitos,
+      testes_neonatais_gratuitos: [],
+      alertas,
+      passos_praticos: passos,
+      resumo,
+      citacoes: [CIT_PRC_RAPS, CIT_LEI_10216],
+      canais_emergencia: canais,
+      aviso_legal: aviso,
+    };
+  }
+
+  let status = "direito_assegurado";
+  const direitos = [];
+  const testes = [];
+  const alertas = [];
+  const passos = [];
+  const citacoes = [];
+  let baseResumo;
+
+  if (etapa === "pre_natal") {
+    direitos.push(
+      "Acompanhamento pré-natal gratuito e contínuo na Atenção Primária (UBS) do SUS.",
+      "Assistência psicológica à gestante e puérpera no pré-natal, parto e pós-parto (Lei nº 14.721/2023).",
+      "Direito a acompanhante maior de idade em consultas, exames e procedimentos em serviços públicos ou privados (Lei nº 14.737/2023).",
+      "Direito ao conhecimento e à vinculação prévia à maternidade de referência para o parto (Lei nº 11.634/2007).",
+    );
+    citacoes.push(CIT_LEI_14721, CIT_LEI_14737, CIT_LEI_11634);
+    passos.push(
+      "Mantenha o registro de consultas e exames na Caderneta da Gestante junto à UBS de referência (sem expor dados pessoais em canais públicos).",
+      "Caso deseje, solicite à equipe do pré-natal o acesso ao acompanhamento psicológico previsto na Lei nº 14.721/2023.",
+      "Informe à recepção o exercício do direito a acompanhante maior de idade em consultas e exames (a Lei nº 14.737/2023 dispensa aviso prévio).",
+    );
+    baseResumo =
+      "Direitos assegurados no pré-natal do SUS: acompanhamento pré-natal, assistência psicológica no pré-natal e puerpério (Lei nº 14.721/2023) e acompanhante maior de idade em consultas e exames (Lei nº 14.737/2023).";
+  } else if (etapa === "vinculacao_maternidade") {
+    direitos.push(
+      "Vinculação prévia à maternidade de referência no SUS ('vaga sempre'), garantindo conhecimento antecipado do local do parto (Lei nº 11.634/2007).",
+      "Direito à visita antecipada à maternidade vinculada antes do parto.",
+      "Direito a acompanhante de livre escolha durante trabalho de parto, parto e pós-parto imediato (Lei nº 11.108/2005 e Portaria MS nº 2.418/2005).",
+    );
+    citacoes.push(CIT_LEI_11634, CIT_LEI_11108);
+    passos.push(
+      "Solicite na UBS/pré-natal o registro formal da maternidade de referência na Caderneta da Gestante.",
+      "Consulte a maternidade vinculada para agendar visita antecipada e conhecer as rotinas de acolhimento e acesso.",
+    );
+    if (!maternidadeInformada) {
+      status = "atencao_ou_irregularidade";
+      alertas.push(
+        "Maternidade de referência não informada: a gestante tem direito legal ao conhecimento e à vinculação prévia à maternidade onde será realizado o parto (Lei nº 11.634/2007).",
+      );
+      passos.push(
+        "Peça a indicação formal da maternidade vinculada na UBS; se não houver resposta, registre manifestação na Ouvidoria municipal de saúde e no OuvSUS 136.",
+      );
+      baseResumo =
+        "Atenção: maternidade de referência ainda não informada. A vinculação prévia ('vaga sempre') é direito legal no SUS (Lei nº 11.634/2007).";
+    } else {
+      baseResumo =
+        "Vinculação prévia à maternidade assegurada no SUS ('vaga sempre'), com direito a visita antecipada (Lei nº 11.634/2007).";
+    }
+  } else if (etapa === "parto_pos_parto") {
+    direitos.push(
+      "Acompanhante de livre escolha durante todo o trabalho de parto, parto e pós-parto imediato (10 dias — Lei nº 11.108/2005 e Portaria MS nº 2.418/2005), independentemente de gênero ou parentesco.",
+      "Assistência psicológica à gestante, parturiente e puérpera no pré-natal, parto e pós-parto (Lei nº 14.721/2023).",
+      "Acompanhante maior de idade em exames e procedimentos correlatos nos serviços públicos ou privados (Lei nº 14.737/2023).",
+    );
+    citacoes.push(CIT_LEI_11108, CIT_LEI_14721, CIT_LEI_14737);
+    passos.push(
+      "Informe à maternidade a escolha do acompanhante para o trabalho de parto, parto e pós-parto imediato.",
+      "Caso deseje, solicite à equipe da unidade acesso ao acompanhamento psicológico no pós-parto (Lei nº 14.721/2023).",
+    );
+    baseResumo =
+      "Direitos assegurados no parto e pós-parto: acompanhante de livre escolha por até 10 dias no pós-parto imediato (Lei nº 11.108/2005 e Portaria MS nº 2.418/2005) e assistência psicológica (Lei nº 14.721/2023).";
+  } else {
+    testes.push(...TESTES_NEONATAIS_GRATUITOS);
+    direitos.push(
+      "Realização gratuita dos 5 testes de triagem neonatal no SUS: Pezinho ampliado, Orelhinha, Olhinho, Coraçãozinho e Linguinha.",
+      "Continuidade da assistência psicológica materna no pós-parto/puerpério (Lei nº 14.721/2023).",
+    );
+    citacoes.push(CIT_LEI_14154, CIT_LEI_12303, CIT_LEI_13002, CIT_LEI_14721);
+    passos.push(
+      "Confira na maternidade ou na UBS de referência a realização e o registro dos 5 testes gratuitos na Caderneta da Criança.",
+      "Confirme com a equipe de saúde o fluxo de coleta e retirada de resultados do Teste do Pezinho e demais exames neonatais.",
+    );
+    baseResumo =
+      "Triagem neonatal gratuita assegurada no SUS com os 5 testes obrigatórios/protocolares: Pezinho ampliado (Lei nº 14.154/2021, escalonado), Orelhinha (Lei nº 12.303/2010), Olhinho, Coraçãozinho e Linguinha (Lei nº 13.002/2014).";
+  }
+
+  let resumo;
+  if (houveRecusa) {
+    status = "atencao_ou_irregularidade";
+    alertas.push(
+      "RECUSA IRREGULAR: a negativa de vaga em maternidade vinculada (Lei nº 11.634/2007) ou de acompanhante legal (Leis nº 11.108/2005 e nº 14.737/2023) viola direitos garantidos.",
+    );
+    passos.push(
+      "Solicite a recusa ou justificativa formal por escrito, com identificação do setor, data e hora (sem expor dados pessoais em canais públicos).",
+      "Registre reclamação no Disque Saúde / OuvSUS 136 e na Ouvidoria da unidade ou Secretaria de Saúde.",
+      "Acione a Defensoria Pública (DPE/DPU) ou o Ministério Público para garantia imediata da vaga ou do direito a acompanhante.",
+      "Se houver plano de saúde privado envolvido, registre também NIP na ANS pelo telefone 0800 701 9656.",
+    );
+    resumo = `Atenção — possível irregularidade por recusa de vaga ou acompanhante: ${baseResumo}`;
+  } else {
+    resumo = baseResumo;
+  }
+
+  return {
+    modo: "gestante_parto_neonatal",
+    status,
+    porta_entrada_recomendada: null,
+    exige_encaminhamento_previo: null,
+    prazo_comunicacao_mp_horas: null,
+    prazo_mp_excedido: null,
+    direitos_garantidos: direitos,
+    testes_neonatais_gratuitos: testes,
+    alertas,
+    passos_praticos: passos,
+    resumo,
+    citacoes,
+    canais_emergencia: canais,
+    aviso_legal: aviso,
+  };
+}
