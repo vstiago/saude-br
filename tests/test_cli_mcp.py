@@ -211,6 +211,21 @@ def test_cli_v05_new_commands_smoke() -> None:
     assert tfd_data["elegivel"] is True
     assert tfd_data["distancia_km"] == "85.50"
 
+    tfd_metro = runner.invoke(
+        main,
+        ["tfd", "--distancia", "85.5", "--regiao-metropolitana", "--json"],
+    )
+    assert tfd_metro.exit_code == 0
+    tfd_metro_data = json.loads(tfd_metro.output)
+    assert tfd_metro_data["elegivel"] is False
+    assert "regiões metropolitanas" in tfd_metro_data["resumo"].lower()
+
+    tfd_50 = runner.invoke(main, ["tfd", "--distancia", "50", "--json"])
+    assert tfd_50.exit_code == 0
+    tfd_50_data = json.loads(tfd_50.output)
+    assert tfd_50_data["elegivel"] is True
+    assert tfd_50_data["distancia_atendida"] is True
+
     tfd_bad = runner.invoke(main, ["tfd", "--distancia", "-5", "--json"])
     assert tfd_bad.exit_code != 0
 
@@ -233,6 +248,32 @@ def test_cli_v05_new_commands_smoke() -> None:
     rec_data = json.loads(rec.output)
     assert rec_data["receita_valida"] is True
     assert rec_data["data_limite_iso"] == "2026-10-11"
+
+    from datetime import date as _date
+
+    rec_today = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            _date.today().isoformat(),
+            "--json",
+        ],
+    )
+    assert rec_today.exit_code == 0
+    assert json.loads(rec_today.output)["receita_valida"] is True
+
+    rec_b = runner.invoke(
+        main,
+        ["receitas", "--tipo", "notificacao_b1_b2_azul", "--json"],
+    )
+    assert rec_b.exit_code == 0
+    rec_b_data = json.loads(rec_b.output)
+    assert rec_b_data["quantidade_maxima_tratamento_dias"] is None
+    assert "None dias" not in rec_b_data["resumo"]
+    assert "null dias" not in rec_b_data["resumo"]
 
     lme_json = runner.invoke(
         main,
@@ -302,9 +343,12 @@ def test_cli_v05_new_commands_smoke() -> None:
     req_txt = runner.invoke(main, ["requerimento", "--modelo", "solicitacao_tfd"])
     assert req_txt.exit_code == 0
     assert "[SEU CPF]" in req_txt.output
+    assert ">= 50 km" in req_txt.output
 
 
 def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
+    from datetime import date as _date
+
     server = create_mcp_server()
 
     async def _run() -> None:
@@ -332,6 +376,29 @@ def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
         assert isinstance(call_result, CallToolResult)
         assert call_result.structured_content is not None
         assert call_result.structured_content["status"] == "regular"
+
+        # Chamada TFD com região metropolitana
+        tfd_res = await server.call_tool(
+            "avaliar_tfd_sus",
+            {"entrada": {"distancia_km": "80", "deslocamento_regiao_metropolitana": True}},
+        )
+        assert isinstance(tfd_res, CallToolResult)
+        assert tfd_res.structured_content is not None
+        assert tfd_res.structured_content["elegivel"] is False
+
+        # Chamada receitas com data_emissao sem dias_desde_emissao (usa hoje sem contradição)
+        rec_res = await server.call_tool(
+            "validar_receita_administrativa",
+            {
+                "entrada": {
+                    "tipo_receita": "antimicrobiano",
+                    "data_emissao": _date.today().isoformat(),
+                }
+            },
+        )
+        assert isinstance(rec_res, CallToolResult)
+        assert rec_res.structured_content is not None
+        assert rec_res.structured_content["receita_valida"] is True
 
         # Chamada com PII deve falhar com ToolError
         with pytest.raises(ToolError, match="Zero-PII"):
