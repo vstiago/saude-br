@@ -1126,3 +1126,295 @@ console.log(JSON.stringify({ items: idx.items, requestedUrls, missingError, shaE
     ]
     assert js["missingError"] == "Shard de medicamentos 'Z' ausente no manifesto."
     assert js["shaError"] == "Integridade SHA-256 inválida para meds-index.json.gz."
+
+
+def test_webmcp_lazy_loads_meds_index_and_shards_and_boot_skips_json() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "data/meds/meds-index.json" not in app_js
+    assert "runtime.cnesManifest?.ufs?.[uf]" in app_js
+
+    index_payload = json.dumps(
+        {"schema_version": 2, "snapshot_tag": "data-saude-test", "items": _MED_INDEX},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    index_gz = gzip.compress(index_payload, mtime=0)
+    shard_l_gz = gzip.compress(
+        json.dumps(_MED_SHARDS["L"], ensure_ascii=False).encode("utf-8"), mtime=0
+    )
+    manifest: dict[str, Any] = {
+        "index": {
+            "filename": "meds-index.json.gz",
+            "count": len(_MED_INDEX),
+            "sha256": hashlib.sha256(index_gz).hexdigest(),
+            "size_bytes": len(index_gz),
+        },
+        "shards": {
+            "L": {
+                "filename": "meds-L.json.gz",
+                "count": 1,
+                "sha256": hashlib.sha256(shard_l_gz).hexdigest(),
+                "size_bytes": len(shard_l_gz),
+            }
+        },
+    }
+    script = r"""
+import fs from "node:fs";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const fetched = [];
+globalThis.fetch = async (url) => {
+  const s = String(url);
+  fetched.push(s);
+  if (s.endsWith("/meds-index.json.gz")) {
+    return new Response(Buffer.from(input.indexGzBase64, "base64"), { status: 200 });
+  }
+  if (s.endsWith("/meds-L.json.gz")) {
+    return new Response(Buffer.from(input.shardLGzBase64, "base64"), { status: 200 });
+  }
+  return new Response("not found", { status: 404 });
+};
+
+const runtime = {
+  paramsBundle: params,
+  medsManifest: input.manifest,
+  medsBaseUrl: "https://example.test/meds",
+  medsIndex: [],
+  medsShards: {},
+};
+const tools = new Map(buildWebMcpTools(runtime).map((t) => [t.name, t]));
+const medResp = await tools.get("consultar_medicamento_unificado").execute({
+  consulta: "losartana",
+  uf: "RJ",
+});
+const cmedResp = await tools.get("auditar_preco_cmed").execute({
+  consulta: "losartana",
+  uf: "SP",
+  preco_cobrado: "20.00",
+});
+console.log(JSON.stringify({
+  fetched,
+  medResp,
+  cmedResp,
+  indexLen: runtime.medsIndex.length,
+  hasShardL: Boolean(runtime.medsShards.L),
+}));
+"""
+    js = _run_node(
+        script,
+        {
+            "manifest": manifest,
+            "indexGzBase64": base64.b64encode(index_gz).decode("ascii"),
+            "shardLGzBase64": base64.b64encode(shard_l_gz).decode("ascii"),
+        },
+    )
+    assert js["fetched"] == [
+        "https://example.test/meds/meds-index.json.gz",
+        "https://example.test/meds/meds-L.json.gz",
+    ]
+    assert js["medResp"]["ok"] is True
+    assert js["medResp"]["resultado"]["total_encontrados"] == 1
+    assert js["medResp"]["resultado"]["resultados"][0]["pmc_uf_brl"] == "R$ 17,72"
+    assert js["cmedResp"]["ok"] is True
+    assert js["cmedResp"]["resultado"]["status"] == "acima_do_teto"
+    assert js["indexLen"] == 1
+    assert js["hasShardL"] is True
+
+
+def test_shard_loaders_normalize_cache_key_and_validate_sha256() -> None:
+    meds_gz = gzip.compress(
+        json.dumps(_MED_SHARDS["L"], ensure_ascii=False).encode("utf-8"), mtime=0
+    )
+    cnes_gz = gzip.compress(json.dumps(_CNES_SHARD_PI, ensure_ascii=False).encode("utf-8"), mtime=0)
+    pfpb_gz = gzip.compress(json.dumps(_PFPB_SHARD_PI, ensure_ascii=False).encode("utf-8"), mtime=0)
+    meds_sha = hashlib.sha256(meds_gz).hexdigest()
+    cnes_sha = hashlib.sha256(cnes_gz).hexdigest()
+    pfpb_sha = hashlib.sha256(pfpb_gz).hexdigest()
+
+    script = r"""
+import fs from "node:fs";
+import { loadMedsShard } from "./web/js/medicamentos.js";
+import { loadCnesUf } from "./web/js/cnes.js";
+import { loadPfpbShard } from "./web/js/sus.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const cacheEvents = [];
+const store = new Map();
+globalThis.caches = {
+  async open(name) {
+    return {
+      async match(key) {
+        cacheEvents.push({ op: "match", name, key: String(key) });
+        return store.get(`${name}::${key}`) || undefined;
+      },
+      async put(key, resp) {
+        cacheEvents.push({ op: "put", name, key: String(key) });
+        store.set(`${name}::${key}`, resp);
+      },
+      async delete(key) {
+        cacheEvents.push({ op: "delete", name, key: String(key) });
+        store.delete(`${name}::${key}`);
+      },
+    };
+  },
+};
+
+globalThis.fetch = async (url) => {
+  const s = String(url);
+  if (s.endsWith("/meds-L.json.gz")) {
+    return new Response(Buffer.from(input.medsGzBase64, "base64"), { status: 200 });
+  }
+  if (s.endsWith("/cnes-PI.json.gz")) {
+    return new Response(Buffer.from(input.cnesGzBase64, "base64"), { status: 200 });
+  }
+  if (s.endsWith("/pfpb-PI.json.gz")) {
+    return new Response(Buffer.from(input.pfpbGzBase64, "base64"), { status: 200 });
+  }
+  return new Response("not found", { status: 404 });
+};
+
+await loadMedsShard(
+  "L",
+  { shards: { L: { filename: "meds-L.json.gz", sha256: input.medsSha.toUpperCase() } } },
+  { baseUrl: "https://example.test/sub/data/meds/" },
+);
+await loadCnesUf(
+  "PI",
+  { ufs: { PI: { filename: "cnes-PI.json.gz", sha256: input.cnesSha.toUpperCase() } } },
+  { baseUrl: "https://example.test/sub/data/cnes/" },
+);
+await loadPfpbShard(
+  "PI",
+  { ufs: { PI: { filename: "pfpb-PI.json.gz", sha256: input.pfpbSha.toUpperCase() } } },
+  { baseUrl: "https://example.test/sub/data/pfpb/" },
+);
+
+const errors = {};
+const checkErr = async (label, fn) => {
+  try {
+    await fn();
+    errors[label] = "";
+  } catch (err) {
+    errors[label] = err instanceof Error ? err.message : String(err);
+  }
+};
+await checkErr("medsBadSha", () =>
+  loadMedsShard("L", { shards: { L: { filename: "meds-L.json.gz", sha256: "not-a-sha" } } }),
+);
+await checkErr("medsDotFile", () =>
+  loadMedsShard("L", { shards: { L: { filename: ".hidden.json.gz", sha256: input.medsSha } } }),
+);
+await checkErr("cnesBadSha", () =>
+  loadCnesUf("PI", { ufs: { PI: { filename: "cnes-PI.json.gz", sha256: "not-a-sha" } } }),
+);
+await checkErr("cnesDotFile", () =>
+  loadCnesUf("PI", { ufs: { PI: { filename: ".hidden.json.gz", sha256: input.cnesSha } } }),
+);
+console.log(JSON.stringify({ cacheEvents, errors }));
+"""
+    js = _run_node(
+        script,
+        {
+            "medsGzBase64": base64.b64encode(meds_gz).decode("ascii"),
+            "cnesGzBase64": base64.b64encode(cnes_gz).decode("ascii"),
+            "pfpbGzBase64": base64.b64encode(pfpb_gz).decode("ascii"),
+            "medsSha": meds_sha,
+            "cnesSha": cnes_sha,
+            "pfpbSha": pfpb_sha,
+        },
+    )
+    expected_keys = {
+        f"https://example.test/sub/data/meds/meds-L.json.gz?sha={meds_sha}",
+        f"https://example.test/sub/data/cnes/cnes-PI.json.gz?sha={cnes_sha}",
+        f"https://example.test/sub/data/pfpb/pfpb-PI.json.gz?sha={pfpb_sha}",
+    }
+    assert {ev["key"] for ev in js["cacheEvents"]} == expected_keys
+    assert all(not ev["key"].startswith("./") for ev in js["cacheEvents"])
+    assert js["errors"]["medsBadSha"] == "Hash SHA-256 inválido para shard 'meds-L.json.gz'."
+    assert js["errors"]["medsDotFile"] == "Nome de shard inválido no manifesto: '.hidden.json.gz'."
+    assert js["errors"]["cnesBadSha"] == "Hash SHA-256 inválido para shard CNES 'cnes-PI.json.gz'."
+    assert (
+        js["errors"]["cnesDotFile"]
+        == "Nome de shard CNES inválido no manifesto: '.hidden.json.gz'."
+    )
+
+
+def test_sw_activate_preserves_shard_caches() -> None:
+    script = r"""
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const listeners = {};
+const deleted = [];
+const existingCaches = [
+  "saude-br-v0.3.0-old",
+  "saude-br-v0.4.0-hub1",
+  "saude-br-meds-shards-v1",
+  "saude-br-cnes-shards-v1",
+  "saude-br-pfpb-shards-v1",
+  "saude-br-ans-rol-v1",
+  "outro-app-v1",
+];
+let claimed = false;
+const selfObj = {
+  addEventListener(name, fn) {
+    listeners[name] = fn;
+  },
+  clients: {
+    async claim() {
+      claimed = true;
+    },
+  },
+  skipWaiting: async () => {},
+  importScripts(rel) {
+    const abs = path.resolve("./web", rel);
+    const code = fs.readFileSync(abs, "utf8");
+    vm.runInContext(code, ctx, { filename: abs });
+  },
+};
+selfObj.self = selfObj;
+const ctx = vm.createContext({
+  self: selfObj,
+  importScripts: selfObj.importScripts.bind(selfObj),
+  caches: {
+    async keys() {
+      return [...existingCaches];
+    },
+    async delete(k) {
+      deleted.push(k);
+      return true;
+    },
+  },
+  Set,
+  Promise,
+  Array,
+  Object,
+  String,
+  Boolean,
+  Error,
+});
+const swCode = fs.readFileSync("./web/sw.js", "utf8");
+vm.runInContext(swCode, ctx, { filename: "web/sw.js" });
+let waitPromise = null;
+listeners.activate({
+  waitUntil(p) {
+    waitPromise = p;
+  },
+});
+await waitPromise;
+const kept = existingCaches.filter((k) => !deleted.includes(k));
+console.log(JSON.stringify({ deleted, kept, claimed }));
+"""
+    js = _run_node(script, {})
+    assert js["claimed"] is True
+    assert js["deleted"] == ["saude-br-v0.3.0-old"]
+    assert js["kept"] == [
+        "saude-br-v0.4.0-hub1",
+        "saude-br-meds-shards-v1",
+        "saude-br-cnes-shards-v1",
+        "saude-br-pfpb-shards-v1",
+        "saude-br-ans-rol-v1",
+        "outro-app-v1",
+    ]

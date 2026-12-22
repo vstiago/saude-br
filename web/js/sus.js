@@ -583,8 +583,9 @@ export async function loadPfpbShard(uf, manifest, options = {}) {
   const memKey = `${ufCode}:${expectedSha}`;
   if (_pfpbMemCache.has(memKey)) return _pfpbMemCache.get(memKey);
 
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/pfpb";
   const cacheName = options.cacheName || PFPB_SHARD_CACHE_DEFAULT;
-  const cacheKeyUrl = `./data/pfpb/${fname}?sha=${expectedSha}`;
+  const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;
   if (typeof caches !== "undefined") {
     try {
@@ -604,7 +605,6 @@ export async function loadPfpbShard(uf, manifest, options = {}) {
     }
   }
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/pfpb";
   const resp = await fetch(`${base}/${fname}`);
   if (!resp.ok) {
     throw new Error(`Falha ao baixar shard PFPB ${fname}: HTTP ${resp.status}`);

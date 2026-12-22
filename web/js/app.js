@@ -23,8 +23,7 @@ import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
 import {
   auditarPrecoCmed,
   consultarMedicamentoUnificado,
-  loadMedsShard,
-  searchMedsIndex,
+  ensureMedsShardsForQuery,
 } from "./medicamentos.js";
 import { avaliarDireitosPaciente } from "./paciente.js";
 import {
@@ -441,8 +440,6 @@ async function loadInitialData() {
   const medsStatus = document.getElementById("meds-catalog-status");
   if (medsManifest) {
     runtime.medsManifest = medsManifest;
-    const idx = await fetchJsonOptional(rootAssetUrl("data/meds/meds-index.json"));
-    if (Array.isArray(idx)) runtime.medsIndex = idx;
     if (medsStatus) {
       medsStatus.textContent = `Catálogo local pronto (snapshot ${medsManifest.snapshot_tag || "atual"}).`;
     }
@@ -490,41 +487,6 @@ async function loadInitialData() {
   await registerSaudeBrWebMcp(runtime);
 }
 
-let _medsIndexPromise = null;
-
-async function ensureMedsIndex() {
-  if (!runtime.medsManifest || runtime.medsIndex.length > 0) return;
-  if (!_medsIndexPromise) {
-    _medsIndexPromise = (async () => {
-      const idxShard = await loadMedsShard("index", runtime.medsManifest, {
-        baseUrl: runtime.medsBaseUrl,
-      });
-      if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
-    })().finally(() => {
-      _medsIndexPromise = null;
-    });
-  }
-  await _medsIndexPromise;
-}
-
-async function ensureMedsShardsForQuery(consulta, limite = 10) {
-  await ensureMedsIndex();
-  if (!runtime.medsManifest || runtime.medsIndex.length === 0) return;
-  const hits = searchMedsIndex(consulta, runtime.medsIndex, limite);
-  const neededKeys = new Set(hits.map((entry) => entry[1]?.[3]).filter(Boolean));
-  for (const key of neededKeys) {
-    if (!runtime.medsShards[key]) {
-      try {
-        runtime.medsShards[key] = await loadMedsShard(key, runtime.medsManifest, {
-          baseUrl: runtime.medsBaseUrl,
-        });
-      } catch {
-        // segue sem detalhe caso shard esteja indisponível offline
-      }
-    }
-  }
-}
-
 function wireMedicamentos() {
   const formBusca = document.getElementById("form-med-busca");
   const outBusca = document.getElementById("result-med-busca");
@@ -534,7 +496,7 @@ function wireMedicamentos() {
     try {
       const consulta = document.getElementById("med-consulta")?.value || "";
       const uf = document.getElementById("med-uf")?.value || "SP";
-      await ensureMedsShardsForQuery(consulta, 10);
+      await ensureMedsShardsForQuery(runtime, consulta, 10);
       const res = consultarMedicamentoUnificado(
         { consulta, uf, limite: 10 },
         runtime.paramsBundle,
@@ -592,7 +554,7 @@ function wireMedicamentos() {
       const consulta = document.getElementById("cmed-consulta")?.value || "";
       const tetoRaw = parseBrDecimal(document.getElementById("cmed-teto")?.value || "");
       if (!tetoRaw) {
-        await ensureMedsShardsForQuery(consulta, 1);
+        await ensureMedsShardsForQuery(runtime, consulta, 1);
       }
       const payload = {
         consulta,
@@ -645,7 +607,7 @@ function wireCnes() {
       if (busca_nome) payload.busca_nome = busca_nome;
 
       let shard = runtime.cnesShards[uf] || null;
-      if (!shard && runtime.cnesManifest) {
+      if (!shard && runtime.cnesManifest?.ufs?.[uf]) {
         shard = await loadCnesUf(uf, runtime.cnesManifest, { baseUrl: runtime.cnesBaseUrl });
         runtime.cnesShards[uf] = shard;
       }
