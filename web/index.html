@@ -66,7 +66,7 @@
           "Reembolso (30 dias/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (RN 585)",
           "Direitos do paciente: prazos de Oncologia (30/60 dias) e direito a acompanhante",
           "Validador administrativo de receitas comuns, antimicrobianos e controlados (Portaria 344 / RDC 471 / ICP-Brasil)",
-          "Avaliador de elegibilidade ao TFD — Tratamento Fora de Domicílio no SUS (> 50 km)",
+          "Avaliador de elegibilidade ao TFD — Tratamento Fora de Domicílio no SUS (>= 50 km)",
           "Acesso ao prontuário médico (Lei 13.787 / LGPD) e calendário LME/CEAF com exportação .ics anônima",
           "Direitos da gestante, 5 testes neonatais gratuitos e roteador administrativo RAPS/CAPS",
           "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros"
@@ -186,7 +186,7 @@
             <optgroup label="Rede Pública SUS &amp; Prevenção (3)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
-              <option value="tfd-sus">TFD no SUS (&gt; 50 km)</option>
+              <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
             </optgroup>
             <optgroup label="Planos de Saúde &amp; Direitos (10)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
@@ -242,7 +242,7 @@
           </button>
           <button type="button" class="triage-btn" data-triage-category="sus-prevencao">
             <span class="triage-btn-title">Procuro unidade do SUS, TFD ou vacinas em dia</span>
-            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (&gt; 50 km) e Calendário Nacional PNI 2026</span>
+            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (&gt;= 50 km) e Calendário Nacional PNI 2026</span>
           </button>
           <button type="button" class="triage-btn" data-triage-category="planos-direitos">
             <span class="triage-btn-title">Tenho dúvida sobre plano de saúde ou direito do paciente</span>
@@ -288,9 +288,9 @@
             <span class="hub-card-cta">Ver rota e checklist LME →</span>
           </a>
           <a class="hub-card" href="./validador-receitas/" data-tool="validador-receitas" data-category="medicamentos-acesso">
-            <span class="hub-card-kicker">Portaria 344 · RDC 471 · ICP-Brasil</span>
+            <span class="hub-card-kicker">Portaria 344 · RDC 471 · RDC 58 · ICP-Brasil</span>
             <h4 class="hub-card-title">Validador Administrativo de Receitas e Controlados</h4>
-            <p class="hub-card-desc">Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 13.732/2018) de receitas comuns e controladas.</p>
+            <p class="hub-card-desc">Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 14.063/2020 e PFPB) de receitas comuns e controladas.</p>
             <span class="hub-card-cta">Validar regras da receita →</span>
           </a>
         </div>
@@ -315,9 +315,9 @@
             <span class="hub-card-cta">Consultar calendário →</span>
           </a>
           <a class="hub-card" href="./tfd-sus/" data-tool="tfd-sus" data-category="sus-prevencao">
-            <span class="hub-card-kicker">Portaria SAS/MS nº 55/1999</span>
+            <span class="hub-card-kicker">PRC SAES/MS 1/2022 · Port. 55/1999</span>
             <h4 class="hub-card-title">TFD — Tratamento Fora de Domicílio (SUS)</h4>
-            <p class="hub-card-desc">Verifica critérios de distância (&gt; 50 km), transporte, ajuda de custo (alimentação/pernoite) e acompanhante para tratamento em outro município.</p>
+            <p class="hub-card-desc">Verifica critérios de distância (&gt;= 50 km fora de região metropolitana), transporte, ajuda de custo, acompanhante e Lei nº 15.390/2026.</p>
             <span class="hub-card-cta">Avaliar elegibilidade TFD →</span>
           </a>
         </div>
@@ -378,9 +378,9 @@
             <span class="hub-card-cta">Consultar prontuário e LME →</span>
           </a>
           <a class="hub-card" href="./gestante-raps/" data-tool="gestante-raps" data-category="planos-direitos">
-            <span class="hub-card-kicker">Leis 11.634 · 14.154 · 10.216</span>
+            <span class="hub-card-kicker">Leis 11.634 · 14.721 · 14.154 · 10.216</span>
             <h4 class="hub-card-title">Gestante, Triagem Neonatal e Roteador RAPS (Saúde Mental)</h4>
-            <p class="hub-card-desc">Reúne direitos da gestante, vinculação à maternidade, 5 testes neonatais gratuitos e roteador administrativo de porta aberta RAPS/CAPS.</p>
+            <p class="hub-card-desc">Reúne direitos da gestante (Rede Alyne), acompanhamento (Lei 14.737/2023), 5 testes neonatais gratuitos e roteador RAPS/CAPS (PRC GM/MS nº 3/2017).</p>
             <span class="hub-card-cta">Consultar gestante e RAPS →</span>
           </a>
           <a class="hub-card" href="./requerimentos/" data-tool="requerimentos" data-category="planos-direitos">
@@ -1297,7 +1297,7 @@
     <!-- 13. Validador Administrativo de Receitas -->
     <section id="panel-validador-receitas" class="panel" hidden aria-label="Validador Administrativo de Receitas e Controlados">
       <h2>Validador Administrativo de Receitas e Controlados</h2>
-      <p class="panel-lead">Confere prazos de validade, retenção de via, assinatura qualificada ICP-Brasil e validade nacional (Lei nº 13.732/2018) de receitas comuns e controladas. Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <p class="panel-lead">Confere prazos de validade, retenção de via, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
 
       <div class="card-subtle">
         <h3>Conferir regras administrativas da receita</h3>
@@ -1329,8 +1329,8 @@
               <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
             </div>
             <div class="field">
-              <label for="rec-dias">Dias corridos desde a emissão</label>
-              <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="0">
+              <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
+              <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
             </div>
           </div>
           <div class="form-grid" style="margin-top:0.5rem;">
@@ -1348,7 +1348,7 @@
     <!-- 14. TFD — Tratamento Fora de Domicílio -->
     <section id="panel-tfd-sus" class="panel" hidden aria-label="TFD — Tratamento Fora de Domicílio no SUS">
       <h2>TFD — Tratamento Fora de Domicílio (SUS)</h2>
-      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD conforme a Portaria SAS/MS nº 55/1999 (distância estritamente superior a 50 km, transporte, alimentação/pernoite e extensão a acompanhante com justificativa médica).</p>
+      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD conforme a PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — distância igual ou superior a 50 km (&gt;= 50 km), vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante e nota sobre a Lei nº 15.390/2026 (vigência 16/04/2027) e a Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021.</p>
 
       <div class="card-subtle">
         <h3>Verificar critérios do TFD</h3>
@@ -1368,6 +1368,7 @@
             </div>
           </div>
           <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
             <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
             <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
             <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
@@ -1386,7 +1387,7 @@
     <!-- 15. Acesso ao Prontuário + Calendário LME/CEAF -->
     <section id="panel-prontuario-lme" class="panel" hidden aria-label="Acesso ao Prontuário e Calendário LME/CEAF">
       <h2>Acesso ao Prontuário Médico (LGPD / 20 anos) e Calendário LME/CEAF</h2>
-      <p class="panel-lead">Confere direitos de guarda mínima e entrega de cópia de prontuário (Lei nº 13.787/2018 e LGPD art. 19) e calcula prazos administrativos do LME no CEAF com exportação de lembrete <code>.ics</code> anônimo.</p>
+      <p class="panel-lead">Confere direitos de guarda mínima e entrega de cópia de prontuário (Lei nº 13.787/2018, art. 6º; LGPD — Lei nº 13.709/2018, art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; e Recomendação CFM nº 3/2014) e calcula prazos administrativos do LME no CEAF com exportação de lembrete <code>.ics</code> anônimo.</p>
 
       <div class="subgrid">
         <div class="card-subtle">
@@ -1461,7 +1462,7 @@
     <!-- 16. Direitos da Gestante/Neonatal + Roteador RAPS -->
     <section id="panel-gestante-raps" class="panel" hidden aria-label="Direitos da Gestante, Triagem Neonatal e Roteador RAPS">
       <h2>Gestante, Parto, Triagem Neonatal e Roteador RAPS (Saúde Mental)</h2>
-      <p class="panel-lead">Reúne garantias legais do pré-natal ao pós-parto, os 5 testes neonatais gratuitos no SUS e o roteador administrativo de porta aberta da RAPS/CAPS (sem triagem clínica). Em crise emocional, ligue <strong>CVV 188</strong> (24h, gratuito e sigiloso).</p>
+      <p class="panel-lead">Reúne garantias legais do pré-natal ao pós-parto (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023 e Lei nº 14.737/2023), os 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e o roteador administrativo de porta aberta da RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; sem triagem clínica). Em crise emocional, ligue <strong>CVV 188</strong> (24h, gratuito e sigiloso).</p>
 
       <div class="subgrid">
         <div class="card-subtle">
@@ -1545,7 +1546,7 @@
                 <option value="nip_ans">Roteiro de NIP na ANS (0800 701 9656)</option>
                 <option value="copia_prontuario_lgpd">Cópia de prontuário médico (Lei 13.787 / LGPD)</option>
                 <option value="falta_medicamento_sus">Falta de medicamento no SUS (OuvSUS 136)</option>
-                <option value="solicitacao_tfd">Solicitação de TFD (Portaria SAS/MS nº 55/1999)</option>
+                <option value="solicitacao_tfd">Solicitação de TFD (PRC SAES/MS nº 1/2022 / Port. 55/1999)</option>
                 <option value="manutencao_plano_arts_30_31">Manutenção no plano (Arts. 30–31 / RN 488)</option>
               </select>
             </div>
@@ -1582,7 +1583,7 @@
             <ul class="tool-directory-list">
               <li><a href="./unidades-sus/" data-tool="unidades-sus">Unidades SUS (CNES offline)</a></li>
               <li><a href="./vacinas/" data-tool="vacinas">Calendário Vacinal PNI 2026</a></li>
-              <li><a href="./tfd-sus/" data-tool="tfd-sus">TFD no SUS (&gt; 50 km)</a></li>
+              <li><a href="./tfd-sus/" data-tool="tfd-sus">TFD no SUS (&gt;= 50 km)</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">

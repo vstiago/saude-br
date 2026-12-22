@@ -104,9 +104,9 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         category="Medicamentos & Acesso",
         description=(
             "Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional "
-            "(Lei 13.732/2018) de receitas comuns e controladas."
+            "(RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB) de receitas."
         ),
-        pills=("Portaria 344/98", "RDC 471/2021", "ICP-Brasil"),
+        pills=("Portaria 344/98", "RDC 471 / 58", "ICP-Brasil"),
     ),
     ModulePageSpec(
         slug="plano-saude",
@@ -187,14 +187,15 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="tfd-sus",
-        title="TFD — Tratamento Fora de Domicílio no SUS (> 50 km) — saude-br",
+        title="TFD — Tratamento Fora de Domicílio no SUS (>= 50 km) — saude-br",
         short_title="TFD no SUS",
         category="Rede SUS & Prevenção",
         description=(
-            "Verifique critérios administrativos de distância (> 50 km), transporte, ajuda de "
-            "custo (alimentação e pernoite) e acompanhante pela Portaria SAS/MS nº 55/1999."
+            "Verifique critérios administrativos de distância (>= 50 km fora de região "
+            "metropolitana), transporte, ajuda de custo e acompanhante (PRC SAES/MS nº 1/2022, "
+            "art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999; Lei nº 15.390/2026)."
         ),
-        pills=("Portaria 55/1999", "> 50 km", "Acompanhante"),
+        pills=("PRC SAES/MS 1/2022", ">= 50 km", "Acompanhante"),
     ),
     ModulePageSpec(
         slug="direitos-paciente",
@@ -213,8 +214,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Prontuário & LME",
         category="Planos & Direitos",
         description=(
-            "Consulte guarda mínima (20 anos — Lei 13.787/2018), prazo LGPD (15 dias) e "
-            "calcule datas de protocolo e renovação do LME/CEAF com exportação .ics anônima."
+            "Consulte guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo LGPD (15 dias), "
+            "CFM 1.821/2007, CEM 2.217/2018, Recomendação CFM nº 3/2014 e calendário LME/CEAF."
         ),
         pills=("Lei 13.787/2018", "LGPD 15 dias", "Exporta .ics LME"),
     ),
@@ -224,10 +225,10 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Gestante & RAPS",
         category="Planos & Direitos",
         description=(
-            "Direitos da gestante, vinculação à maternidade, 5 testes neonatais gratuitos no "
-            "SUS e roteador administrativo de porta aberta RAPS/CAPS (Lei 10.216/2001)."
+            "Direitos da gestante (Leis 11.634/2007, 14.721/2023 e 14.737/2023, Rede Alyne), "
+            "5 testes neonatais gratuitos (Lei 14.154/2021) e RAPS (PRC GM/MS nº 3/2017)."
         ),
-        pills=("Lei 11.634/2007", "5 testes neonatais", "RAPS / CVV 188"),
+        pills=("Lei 11.634 / Rede Alyne", "5 testes neonatais", "RAPS / CVV 188"),
     ),
     ModulePageSpec(
         slug="requerimentos",

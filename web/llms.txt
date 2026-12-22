@@ -13,8 +13,8 @@
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
 - `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
-- `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (Portaria 344/98, RDC 471/2021, ICP-Brasil e Lei 13.732/2018).
-- `/tfd-sus/` — Elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (> 50 km, transporte, alimentação/pernoite e acompanhante).
+- `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB).
+- `/tfd-sus/` — Elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º, origem: Portaria SAS/MS nº 55/1999: >= 50 km, vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante, Lei nº 15.390/2026 com vigência em 16/04/2027 e Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
 - `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027) e auditoria completa de faixas etárias (RN 563 / CONSU 6 / Tema 1.016 STJ / 60+).
 - `/prazos-rol-ans/` — Prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) e consulta offline ao Rol ANS (TUSS/DUT).
 - `/carencias-portabilidade-ans/` — Tetos legais de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 / RN 585).
@@ -23,8 +23,8 @@
 - `/reembolso-rede-ans/` — Reembolso (30 dias / integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
 - `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
 - `/direitos-paciente/` — Prazos da Oncologia (30/60 dias) e Direito a Acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
-- `/prontuario-lme/` — Acesso ao prontuário médico (Lei 13.787/2018 20 anos / LGPD 15 dias) e calendário LME/CEAF com exportação `.ics` anônima.
-- `/gestante-raps/` — Direitos da gestante, 5 testes neonatais gratuitos no SUS e roteador administrativo de porta aberta RAPS/CAPS (Lei 10.216/2001).
+- `/prontuario-lme/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014) e calendário LME/CEAF com exportação `.ics` anônima.
+- `/gestante-raps/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V).
 - `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com placeholders neutros (sem coleta de dados pessoais).
 
 ## CLI e Servidor MCP

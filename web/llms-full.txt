@@ -32,11 +32,11 @@
 15. `avaliar_reembolso_descredenciamento_ans`: audita reembolso (30 dias / integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
 16. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
 17. `avaliar_direitos_paciente`: calcula prazos da Oncologia (30d diagnóstico / 60d tratamento) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
-18. `avaliar_tfd_sus`: avalia elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (Portaria SAS/MS nº 55/1999: distância > 50 km, ajuda de custo e acompanhante).
-19. `validar_receita_administrativa`: valida prazos administrativos, retenção de via, assinatura ICP-Brasil e validade nacional (Lei 13.732/2018) de receitas comuns e controladas.
+18. `avaliar_tfd_sus`: avalia elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º, origem: Portaria SAS/MS nº 55/1999: distância >= 50 km, vedação em região metropolitana, ajuda de custo e acompanhante; Lei nº 15.390/2026 com vigência em 16/04/2027; Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
+19. `validar_receita_administrativa`: valida prazos administrativos, retenção de via, assinatura ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB) de receitas comuns e controladas.
 20. `calcular_calendario_lme_ceaf`: calcula datas de protocolo (90d), janela de renovação e fim de vigência (6 meses) do LME/CEAF e gera `.ics` anônimo opcional.
-21. `avaliar_acesso_prontuario`: avalia guarda mínima (20 anos — Lei 13.787/2018), prazo LGPD (15 dias), sigilo e vedação de retenção por inadimplência.
-22. `avaliar_gestante_e_raps`: reúne direitos da gestante, 5 testes neonatais gratuitos no SUS e roteador administrativo de porta aberta RAPS/CAPS (zero triagem clínica).
+21. `avaliar_acesso_prontuario`: avalia guarda mínima (20 anos — Lei nº 13.787/2018, art. 6º), prazo LGPD (15 dias — Lei nº 13.709/2018, art. 19, I e II), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89), Recomendação CFM nº 3/2014, sigilo e vedação de retenção por inadimplência.
+22. `avaliar_gestante_e_raps`: reúne direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).
 23. `gerar_requerimento_administrativo`: gera localmente 6 modelos de requerimento administrativo com placeholders neutros (sem coleta ou preenchimento de PII).
 
 ## Resources MCP (5)
