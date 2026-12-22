@@ -376,6 +376,9 @@ def _validate_strict_lme_date(value: Any, field_name: str) -> date | None:
     return parsed
 
 
+_LME_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 class CalendarioLmeCeafInput(StrictZeroPIIModel):
     data_emissao_lme: date | None = None
     data_inicio_vigencia: date | None = None
@@ -386,6 +389,19 @@ class CalendarioLmeCeafInput(StrictZeroPIIModel):
     @classmethod
     def _validate_strict_dates(cls, value: Any, info: ValidationInfo) -> date | None:
         return _validate_strict_lme_date(value, info.field_name or "data")
+
+    @field_validator("pcdt_slug", mode="before")
+    @classmethod
+    def _validate_strict_pcdt_slug(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("pcdt_slug deve ser string ou nulo.")
+        if _LME_CONTROL_CHARS_RE.search(value):
+            raise ValueError("pcdt_slug não aceita caracteres de controle.")
+        if len(value) > 80:
+            raise ValueError("pcdt_slug excede o limite de 80 caracteres.")
+        return value
 
 
 class CalendarioLmeCeafResult(_OutModel):

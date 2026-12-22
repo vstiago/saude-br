@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from saude_br.core.citations import ActionStep, LegalCitation, StatutoryDeadline
 from saude_br.core.params import load_params, load_pcdt_lme_checklists
@@ -27,7 +27,7 @@ _URL_OUVSUS = (
 def _validate_reference_date(reference_date: date | None) -> None:
     if reference_date is None:
         return
-    if isinstance(reference_date, datetime) or not isinstance(reference_date, date):
+    if type(reference_date) is not date:
         raise ValueError("reference_date deve ser date exato (não datetime).")
     if reference_date.year < _MIN_SAFE_YEAR or reference_date.year > _MAX_SAFE_YEAR:
         raise ValueError(
@@ -39,9 +39,19 @@ def _format_meses(n: int) -> str:
     return "1 mês" if n == 1 else f"{n} meses"
 
 
+def _format_meses_ascii(n: int) -> str:
+    return "1 mes" if n == 1 else f"{n} meses"
+
+
+def _format_antecedencia(n: int) -> str:
+    if n == 0:
+        return "no próprio mês do fim da vigência"
+    return f"{_format_meses(n)} antes do fim da vigência"
+
+
 def add_months_clamped(d: date, months: int) -> date:
     """Soma meses a uma data ajustando o dia para o último dia válido do mês destino."""
-    if isinstance(d, datetime) or not isinstance(d, date):
+    if type(d) is not date:
         raise ValueError("d deve ser date exato (não datetime).")
     if isinstance(months, bool) or not isinstance(months, int):
         raise ValueError("months deve ser inteiro exato.")
@@ -119,6 +129,14 @@ def build_lme_zero_pii_ics(
         or vigencia_meses <= 0
     ):
         raise ValueError("vigencia_meses deve ser inteiro > 0.")
+    for field_label, dt_val in (
+        ("data_limite_protocolo", data_limite_protocolo),
+        ("data_inicio_renovacao", data_inicio_renovacao),
+        ("data_protocolo_renovacao", data_protocolo_renovacao),
+        ("data_fim_vigencia", data_fim_vigencia),
+    ):
+        if dt_val is not None and type(dt_val) is not date:
+            raise ValueError(f"{field_label} deve ser date exato (não datetime).")
     events: list[tuple[str, date, str, str]] = []
     if data_limite_protocolo is not None:
         events.append(
@@ -164,7 +182,7 @@ def build_lme_zero_pii_ics(
             (
                 "fim_vigencia_lme",
                 data_fim_vigencia,
-                f"Fim da vigencia da autorizacao LME ({vigencia_meses} meses)",
+                f"Fim da vigencia da autorizacao LME ({_format_meses_ascii(vigencia_meses)})",
                 (
                     "Lembrete administrativo anonimo: encerramento previsto da vigencia da "
                     "autorizacao do LME no CEAF (Portaria GM/MS n 13/2020). Confirme situacao "
@@ -291,8 +309,7 @@ def calcular_calendario_lme_ceaf(
                     unidade="meses",
                     data_limite=data_inicio_renovacao,
                     base_legal=(
-                        "Orientação administrativa "
-                        f"({_format_meses(antecedencia_inicio_meses)} antes do fim da vigência)"
+                        f"Orientação administrativa ({_format_antecedencia(antecedencia_inicio_meses)})"
                     ),
                 ),
                 StatutoryDeadline(
@@ -302,7 +319,7 @@ def calcular_calendario_lme_ceaf(
                     data_limite=data_protocolo_renovacao,
                     base_legal=(
                         "Orientação administrativa "
-                        f"({_format_meses(antecedencia_protocolo_meses)} antes do fim da vigência)"
+                        f"({_format_antecedencia(antecedencia_protocolo_meses)})"
                     ),
                 ),
                 StatutoryDeadline(
@@ -366,8 +383,8 @@ def calcular_calendario_lme_ceaf(
             canal="Serviço de saúde prescritor e rede de exames",
             acao=(
                 f"Planejar consulta e exames periódicos com antecedência (sugestão: "
-                f"{inicio_renovacao_meses} meses após início da vigência) para protocolar a "
-                f"renovação antes do término ({vigencia_meses} meses)."
+                f"{_format_meses(inicio_renovacao_meses)} após início da vigência) para "
+                f"protocolar a renovação antes do término ({_format_meses(vigencia_meses)})."
             ),
             documentos_sugeridos=[
                 f"Novo LME dentro do prazo de {validade_protocolo_dias} dias",
@@ -398,7 +415,7 @@ def calcular_calendario_lme_ceaf(
             url_oficial=_URL_PORTARIA_13,
             resumo=(
                 f"Define validade de {validade_protocolo_dias} dias corridos para protocolo do LME "
-                f"e vigência de {vigencia_meses} meses da autorização no CEAF."
+                f"e vigência de {_format_meses(vigencia_meses)} da autorização no CEAF."
             ),
         ),
         LegalCitation(
@@ -429,7 +446,7 @@ def calcular_calendario_lme_ceaf(
         partes_resumo.append(
             f"Renovação sugerida: agendar consulta/exames em {data_inicio_renovacao.isoformat()}, "
             f"protocolar em {data_protocolo_renovacao.isoformat()} e fim da vigência em "
-            f"{data_fim_vigencia.isoformat()} ({vigencia_meses} meses)."
+            f"{data_fim_vigencia.isoformat()} ({_format_meses(vigencia_meses)})."
         )
     if not partes_resumo:
         partes_resumo.append(
