@@ -41,7 +41,10 @@ def test_demitido_sem_justa_causa_boundary_months(meses: int, esperado_meses: in
     assert res.pendencias == []
     assert "NÃO é ferramenta médica" in res.aviso_legal
     assert res.canais_emergencia
-    assert any("direitos-br" in p.canal for p in res.passos_praticos)
+    direitos_step = next(p for p in res.passos_praticos if "direitos-br" in p.canal)
+    assert direitos_step.url_oficial == "https://vstiago.github.io/direitos-br/"
+    opcao_deadline = res.prazos_legais[0]
+    assert opcao_deadline.base_legal == "Lei nº 9.656/1998, arts. 30 e 31; RN ANS nº 488/2022"
     normas = " | ".join(c.norma for c in res.citacoes)
     assert "9.656/1998" in normas
     assert "488/2022" in normas
@@ -121,7 +124,7 @@ def test_tema_989_coparticipacao_bloqueia_elegibilidade() -> None:
     assert res.status == "nao_aplicavel"
     assert res.elegivel_ou_regular is False
     assert res.tempo_permanencia_meses is None
-    assert any("Tema 989" in a for a in res.alertas)
+    assert any("Tema 989" in a and "art. 30, § 6º" in a for a in res.alertas)
     assert any("Tema 989" in p for p in res.pendencias)
 
 
@@ -170,7 +173,7 @@ def test_novo_emprego_e_pagamento_integral() -> None:
     assert extinto.status == "nao_aplicavel"
     assert extinto.elegivel_ou_regular is False
     assert extinto.tempo_permanencia_meses is None
-    assert any("EXTINÇÃO" in a for a in extinto.alertas)
+    assert any("EXTINÇÃO" in a and "art. 30, § 5º" in a for a in extinto.alertas)
 
     sem_integral = avaliar_manutencao_rescisao_ans(
         AvaliarManutencaoRescisaoAnsInput(

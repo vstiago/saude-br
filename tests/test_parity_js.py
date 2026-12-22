@@ -1829,12 +1829,25 @@ for (const [name, payload] of Object.entries(input.scenarios)) {
 }
 const badInputs = [
   { modo: "invalido" },
+  { modo: ["cancelamento_pedido"] },
+  { modo: null },
   { tipo_desligamento: "invalido" },
   { tipo_contrato_rescisao: "invalido" },
   { canal_solicitacao: "invalido" },
   { meses_contribuicao_titular: -1 },
   { meses_contribuicao_titular: 721 },
   { dias_inadimplencia_ultimos_12m: 366 },
+  { assume_pagamento_integral: "false" },
+  { assume_pagamento_integral: null },
+  { contribuicao_apenas_coparticipacao_ou_franquia: "false" },
+  { contribuicao_apenas_coparticipacao_ou_franquia: 1 },
+  { houve_comunicacao_inequivoca: "true" },
+  { admitido_novo_emprego_com_plano: [] },
+  { notificacao_previa_valida: {} },
+  { notificacao_ate_50_dia: null },
+  { em_internacao_ou_tratamento_doenca_grave: "false" },
+  { operadora_emitiu_comprovante: "false" },
+  { operadora_condicionou_a_quitacao: null },
   { cpf: "123.456.789-01" },
 ];
 const allBadThrew = badInputs.every((bad) => {
