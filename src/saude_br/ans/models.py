@@ -282,13 +282,86 @@ class AuditarFaixasEtariasAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+AnsManutencaoModo = Literal[
+    "demitido_aposentado",
+    "inadimplencia_rescisao",
+    "cancelamento_pedido",
+]
+
+AnsTipoDesligamento = Literal[
+    "demissao_sem_justa_causa",
+    "demissao_justa_causa",
+    "pedido_demissao",
+    "aposentadoria",
+]
+
+AnsTipoContratoRescisao = Literal[
+    "individual_familiar",
+    "coletivo_adesao",
+    "coletivo_empresarial",
+]
+
+AnsCanalCancelamento = Literal["digital", "telefone", "presencial"]
+
+
+class AvaliarManutencaoRescisaoAnsInput(StrictZeroPIIModel):
+    modo: AnsManutencaoModo = "demitido_aposentado"
+    # Demitido / aposentado (Lei 9.656/98 arts. 30 e 31; RN ANS nº 488/2022)
+    tipo_desligamento: AnsTipoDesligamento = "demissao_sem_justa_causa"
+    meses_contribuicao_titular: int = Field(default=0, ge=0, le=720)
+    contribuicao_apenas_coparticipacao_ou_franquia: bool = False
+    assume_pagamento_integral: bool = True
+    dias_desde_comunicacao_empregador: int = Field(default=0, ge=0, le=3650)
+    houve_comunicacao_inequivoca: bool = True
+    admitido_novo_emprego_com_plano: bool = False
+    # Inadimplência / rescisão (Lei 9.656/98 art. 13 p.u. II; RN 593/2023; STJ Tema 1.082)
+    tipo_contrato_rescisao: AnsTipoContratoRescisao = "individual_familiar"
+    dias_inadimplencia_ultimos_12m: int = Field(default=0, ge=0, le=365)
+    notificacao_previa_valida: bool = False
+    notificacao_ate_50_dia: bool = False
+    em_internacao_ou_tratamento_doenca_grave: bool = False
+    # Cancelamento a pedido (RN ANS nº 561/2022)
+    canal_solicitacao: AnsCanalCancelamento = "digital"
+    operadora_emitiu_comprovante: bool = True
+    operadora_condicionou_a_quitacao: bool = False
+
+
+class AvaliarManutencaoRescisaoAnsResult(_OutModel):
+    status: AnsStatus
+    modo: str
+    elegivel_ou_regular: bool
+    tempo_permanencia_meses: int | None = None
+    permanencia_vitalicia: bool = False
+    prazo_opcao_dias: int | None = None
+    dias_restantes_opcao: int | None = None
+    alertas: list[str]
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
+    "AnsCanalCancelamento",
     "AnsCategoriaAtendimento",
+    "AnsManutencaoModo",
     "AnsRegimeFaixas",
     "AnsSegmentacao",
     "AnsStatus",
+    "AnsTipoContratoRescisao",
+    "AnsTipoDesligamento",
     "AuditarFaixasEtariasAnsInput",
     "AuditarFaixasEtariasAnsResult",
+    "AvaliarManutencaoRescisaoAnsInput",
+    "AvaliarManutencaoRescisaoAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
     "ConsultarRolAnsInput",
