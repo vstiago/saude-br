@@ -52,11 +52,13 @@ from saude_br.medicamentos.engine import (
 from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    AvaliarTfdSusInput,
     BuscarFarmaciasPfpbInput,
     ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    avaliar_tfd_sus,
     buscar_farmacias_credenciadas_pfpb,
     consultar_checklist_lme_pcdt,
 )
@@ -2357,6 +2359,148 @@ console.log(JSON.stringify({ results, badNotThrown }));
         py_res = avaliar_reembolso_descredenciamento_ans(
             AvaliarReembolsoDescredenciamentoAnsInput.model_validate(payload)
         )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_tfd_sus() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "zero": {"distancia_km": "0"},
+        "abaixo_49_99": {"distancia_km": "49.99"},
+        "exato_50_00": {"distancia_km": "50.00"},
+        "subcent_50_001": {"distancia_km": "50.001"},
+        "acima_50_01": {"distancia_km": "50.01"},
+        "acima_50_1": {"distancia_km": "50.1"},
+        "acima_51": {"distancia_km": "51"},
+        "limite_10000": {"distancia_km": "10000"},
+        "nao_sus": {
+            "distancia_km": "120",
+            "atendimento_em_unidade_sus_ou_conveniada": False,
+        },
+        "meios_nao_esgotados": {
+            "distancia_km": "120",
+            "meios_tratamento_esgotados_municipio_origem": False,
+        },
+        "sem_agendamento": {
+            "distancia_km": "85.5",
+            "possui_agendamento_ou_referencia_sus": False,
+        },
+        "pernoite_acomp_ok": {
+            "distancia_km": "250",
+            "necessita_pernoite": True,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": True,
+            "modal_transporte_indicado": "fluvial",
+        },
+        "aereo_acomp_sem_just": {
+            "distancia_km": "600",
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": False,
+            "modal_transporte_indicado": "aereo",
+        },
+        "just_sem_flag_acomp": {
+            "distancia_km": "90",
+            "necessita_acompanhante": False,
+            "possui_justificativa_medica_acompanhante": True,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarTfdSus } from "./web/js/sus.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarTfdSus(payload, params);
+}
+const res2027 = avaliarTfdSus({ distancia_km: "75" }, params, "2027-01");
+const resComma = avaliarTfdSus({ distancia_km: "50,001" }, params);
+
+const badInputs = [
+  null,
+  [],
+  {},
+  { distancia_km: null },
+  { distancia_km: "" },
+  { distancia_km: "   " },
+  { distancia_km: "-0.01" },
+  { distancia_km: "10000.01" },
+  { distancia_km: 10001 },
+  { distancia_km: 50.01 },
+  { distancia_km: Number.NaN },
+  { distancia_km: Number.POSITIVE_INFINITY },
+  { distancia_km: Number.NEGATIVE_INFINITY },
+  { distancia_km: true },
+  { distancia_km: false },
+  { distancia_km: [50] },
+  { distancia_km: {} },
+  { distancia_km: "50abc" },
+  { distancia_km: "50." },
+  { distancia_km: "50," },
+  { distancia_km: "1.2.3" },
+  { distancia_km: "1,234.56" },
+  { distancia_km: "1e2" },
+  { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: "false" },
+  { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: null },
+  { distancia_km: "80", atendimento_em_unidade_sus_ou_conveniada: "true" },
+  { distancia_km: "80", possui_agendamento_ou_referencia_sus: 0 },
+  { distancia_km: "80", necessita_pernoite: "false" },
+  { distancia_km: "80", necessita_acompanhante: null },
+  { distancia_km: "80", possui_justificativa_medica_acompanhante: [true] },
+  { distancia_km: "80", modal_transporte_indicado: "trem" },
+  { distancia_km: "80", modal_transporte_indicado: null },
+  { distancia_km: "80", modal_transporte_indicado: 123 },
+  { distancia_km: "80", endereco: "Rua A, 10" },
+  { distancia_km: "80", cns: "700123456789012" },
+  { distancia_km: "80", cpf: "123.456.789-01" },
+  { distancia_km: "80", cid10: "C50.9" },
+  { distancia_km: "80", nome: "Maria Silva" },
+  { distancia_km: "80", data_nascimento: "1990-01-01" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarTfdSus(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, res2027, resComma, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["res2027"]["versao_parametros"] == "2027-01"
+    assert js["res2027"]["provisional"] is True
+    assert js["resComma"]["distancia_km"] == "50.001"
+    assert js["resComma"]["distancia_atendida"] is True
+    assert js["resComma"]["elegivel"] is True
+
+    compare_keys = (
+        "status",
+        "elegivel",
+        "distancia_km",
+        "distancia_minima_km",
+        "distancia_atendida",
+        "acompanhante_elegivel",
+        "beneficios_previstos",
+        "documentos_exigidos",
+        "criterios_atendidos",
+        "pendencias",
+        "alertas",
+        "resumo",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_tfd_sus(AvaliarTfdSusInput.model_validate(payload))
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
         for key in compare_keys:
