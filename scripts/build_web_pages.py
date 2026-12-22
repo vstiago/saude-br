@@ -236,7 +236,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         category="Planos & Direitos",
         description=(
             "Gere modelos administrativos prontos com campos neutros para negativa escrita "
-            "(RN 623), NIP ANS, cópia de prontuário, falta no SUS, TFD e arts. 30–31."
+            "(RN 623), NIP ANS, cópia de prontuário, falta no SUS, TFD e arts. 30-31."
         ),
         pills=("6 modelos", "Campos neutros", "Copiar / Imprimir"),
     ),

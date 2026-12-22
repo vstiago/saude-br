@@ -1837,7 +1837,7 @@ const REQUERIMENTO_TEMPLATES = {
       "[DATA]",
     ],
     resumo:
-      "Modelo local gerado para manutenção de ex-empregado/aposentado no plano coletivo (arts. 30–31 / RN ANS nº 488/2022), com placeholders neutros.",
+      "Modelo local gerado para manutenção de ex-empregado/aposentado no plano coletivo (arts. 30-31 / RN ANS nº 488/2022), com placeholders neutros.",
     citacoes: [CIT_REQ_LEI_9656_30_31, CIT_REQ_RN_488],
   },
 };

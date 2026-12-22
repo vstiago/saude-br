@@ -277,7 +277,14 @@ def test_cli_v05_new_commands_smoke() -> None:
 
     gest = runner.invoke(
         main,
-        ["gestante-raps", "--modo", "saude_mental_raps", "--publico-raps", "adulto_geral", "--json"],
+        [
+            "gestante-raps",
+            "--modo",
+            "saude_mental_raps",
+            "--publico-raps",
+            "adulto_geral",
+            "--json",
+        ],
     )
     assert gest.exit_code == 0
     assert json.loads(gest.output)["exige_encaminhamento_previo"] is False

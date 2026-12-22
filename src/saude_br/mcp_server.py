@@ -553,7 +553,8 @@ def create_mcp_server() -> MCPServer:
             "1. Em caso de urgência/emergência, destaque imediatamente SAMU 192 / Bombeiros 193; "
             "em sofrimento psíquico agudo, CVV 188.\n"
             "2. Peça apenas UF e município (nunca endereço residencial exato).\n"
-            "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário de funcionamento.\n"
+            "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário "
+            "de funcionamento.\n"
             "4. Para deslocamento > 50 km, use `avaliar_tfd_sus`; para saúde mental/gestante, "
             "use `avaliar_gestante_e_raps` (sem triagem clínica)."
         )

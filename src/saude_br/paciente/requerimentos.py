@@ -88,7 +88,8 @@ _CIT_LEI_9656_30_31 = LegalCitation(
     url_oficial="https://www.planalto.gov.br/ccivil_03/leis/l9656.htm",
     resumo=(
         "Assegura ao ex-empregado demitido sem justa causa ou aposentado que contribuiu para "
-        "o plano coletivo o direito de manutenção nas mesmas condições, assumindo pagamento integral."
+        "o plano coletivo o direito de manutenção nas mesmas condições, assumindo "
+        "pagamento integral."
     ),
 )
 
@@ -152,7 +153,8 @@ _TEMPLATES: dict[TipoModeloRequerimento, _RequerimentoSpec] = {
         orientacao_envio=(
             "Preencha os campos entre colchetes somente fora deste aplicativo (em seu computador "
             "ou impresso). Envie pelo canal oficial da operadora/Ouvidoria, guarde o número de "
-            "protocolo e, se não houver resposta adequada, registre NIP no Disque ANS 0800 701 9656."
+            "protocolo e, se não houver resposta adequada, registre NIP no Disque ANS "
+            "0800 701 9656."
         ),
         placeholders_utilizados=(
             "[OPERADORA OU UNIDADE DE SAÚDE]",
@@ -419,7 +421,7 @@ _TEMPLATES: dict[TipoModeloRequerimento, _RequerimentoSpec] = {
         ),
         resumo=(
             "Modelo local gerado para manutenção de ex-empregado/aposentado no plano coletivo "
-            "(arts. 30–31 / RN ANS nº 488/2022), com placeholders neutros."
+            "(arts. 30-31 / RN ANS nº 488/2022), com placeholders neutros."
         ),
         citacoes=(_CIT_LEI_9656_30_31, _CIT_RN_488),
     ),
