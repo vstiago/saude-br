@@ -159,15 +159,15 @@ class AvaliarGestanteRapsInput(StrictZeroPIIModel):
 
     # Direitos da gestante, parto e triagem neonatal no SUS
     etapa_gestacao: EtapaGestacao = "vinculacao_maternidade"
-    maternidade_vinculada_informada: bool = True
-    houve_recusa_vaga_ou_acompanhante: bool = False
+    maternidade_vinculada_informada: StrictBool = True
+    houve_recusa_vaga_ou_acompanhante: StrictBool = False
 
     # Roteador administrativo de saúde mental RAPS (zero triagem clínica)
     publico_raps: PublicoRaps = "adulto_geral"
     modalidade_internacao: ModalidadeInternacaoRaps = "nenhuma_ambulatorial"
-    horas_desde_internacao_involuntaria: int = Field(default=0, ge=0, le=8760)
-    comunicacao_mp_realizada: bool = False
-    unidade_exigiu_encaminhamento_caps: bool = False
+    horas_desde_internacao_involuntaria: StrictInt = Field(default=0, ge=0, le=8760)
+    comunicacao_mp_realizada: StrictBool = False
+    unidade_exigiu_encaminhamento_caps: StrictBool = False
 
 
 class AvaliarGestanteRapsResult(_OutModel):
@@ -185,6 +185,8 @@ class AvaliarGestanteRapsResult(_OutModel):
     passos_praticos: list[str]
     resumo: str
     citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
     canais_emergencia: list[EmergencyChannel] = Field(
         default_factory=lambda: list(CANAIS_EMERGENCIA)
     )
