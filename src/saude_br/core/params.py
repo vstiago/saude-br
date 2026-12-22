@@ -186,6 +186,7 @@ class ReceitasParams(_FrozenStrictModel):
     max_dias_tratamento_lista_a: int
     max_dias_tratamento_retinoide_c2: int
     max_dias_tratamento_lista_b: int
+    max_dias_tratamento_lista_b2: int
     max_dias_tratamento_c1: int
     max_dias_tratamento_anticonvulsivante_c1: int
     max_dias_tratamento_antimicrobiano_continuo: int

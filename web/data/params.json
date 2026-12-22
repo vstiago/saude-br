@@ -1068,12 +1068,13 @@
         "version": "2026-10"
       },
       "receitas": {
-        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
+        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022); RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
         "max_dias_tratamento_anticonvulsivante_c1": 180,
         "max_dias_tratamento_antimicrobiano_continuo": 90,
         "max_dias_tratamento_c1": 60,
         "max_dias_tratamento_lista_a": 30,
         "max_dias_tratamento_lista_b": 60,
+        "max_dias_tratamento_lista_b2": 30,
         "max_dias_tratamento_retinoide_c2": 30,
         "validade_antimicrobiano_dias": 10,
         "validade_controle_especial_c1_dias": 30,
@@ -1259,12 +1260,13 @@
         "version": "2027-01"
       },
       "receitas": {
-        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
+        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022); RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
         "max_dias_tratamento_anticonvulsivante_c1": 180,
         "max_dias_tratamento_antimicrobiano_continuo": 90,
         "max_dias_tratamento_c1": 60,
         "max_dias_tratamento_lista_a": 30,
         "max_dias_tratamento_lista_b": 60,
+        "max_dias_tratamento_lista_b2": 30,
         "max_dias_tratamento_retinoide_c2": 30,
         "validade_antimicrobiano_dias": 10,
         "validade_controle_especial_c1_dias": 30,
