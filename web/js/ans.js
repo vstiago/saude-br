@@ -8,6 +8,7 @@ import {
   computeSha256Hex,
   decompressGzipJson,
   divHalfUpBigInt,
+  formatBrlFromCents,
   fromCents,
   resolveParams,
   toCents,
@@ -625,5 +626,193 @@ function verifyRolAns(termo, segmentacaoPlano, rolData, paramsBundle) {
         ? principal.segmentacoes.includes(segmentacaoPlano)
         : null,
     encaminhamento_extra_rol: null,
+  };
+}
+
+function parseOptionalBoundedInt(value, fieldName, min, max) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean" || (typeof value === "string" && value.trim() === "")) {
+    throw new Error(`'${fieldName}' inválido: '${value}'.`);
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`'${fieldName}' deve estar entre ${min} e ${max} (recebido: ${value}).`);
+  }
+  return n;
+}
+
+export function auditarFaixasEtariasAns(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para auditarFaixasEtariasAns.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const ans = params.ans;
+
+  const regime = rawInput.regime ?? "rn563_10_faixas";
+  if (regime !== "rn563_10_faixas" && regime !== "consu6_7_faixas") {
+    throw new Error(`Regime inválido: '${regime}'. Use 'rn563_10_faixas' ou 'consu6_7_faixas'.`);
+  }
+  const isRn563 = regime === "rn563_10_faixas";
+  const expected = isRn563 ? 10 : 7;
+  const labels = isRn563 ? ans.rn563_faixas : ans.consu6_faixas;
+  const maxRazaoRaw = isRn563 ? ans.rn563_max_razao_10a_1a : ans.consu6_max_razao_7a_1a;
+  const maxRazaoCents = toCents(maxRazaoRaw);
+  const limiteRazaoStr = fromCents(maxRazaoCents);
+
+  if (!Array.isArray(rawInput.valores_faixas) || rawInput.valores_faixas.length !== expected) {
+    const got = Array.isArray(rawInput.valores_faixas) ? rawInput.valores_faixas.length : "não-lista";
+    throw new Error(
+      `O regime '${regime}' exige exatamente ${expected} valores em 'valores_faixas' (recebido: ${got}).`,
+    );
+  }
+  const valoresCents = rawInput.valores_faixas.map((v, idx) => {
+    const c = toCents(v);
+    if (c <= 0n) {
+      throw new Error(
+        `Valor da ${idx + 1}ª faixa deve ser estritamente maior que R$ 0,00 (recebido: ${v}).`,
+      );
+    }
+    return c;
+  });
+
+  const faixaAtualIndice = parseOptionalBoundedInt(
+    rawInput.faixa_atual_indice,
+    "faixa_atual_indice",
+    1,
+    expected,
+  );
+  const idadeBeneficiario = parseOptionalBoundedInt(
+    rawInput.idade_beneficiario,
+    "idade_beneficiario",
+    0,
+    120,
+  );
+  const reajIdade = Boolean(rawInput.reajuste_por_idade_aplicado);
+  const anosPre2004 = parseOptionalBoundedInt(
+    rawInput.anos_no_plano_pre2004,
+    "anos_no_plano_pre2004",
+    0,
+    80,
+  );
+
+  const nFaixas = valoresCents.length;
+  const v1 = valoresCents[0];
+  const vLast = valoresCents[nFaixas - 1];
+  const violacoes = [];
+
+  // 1. Regra da razão máxima (6x) — comparação exata sem viés de arredondamento.
+  const razaoUltimaStr = fromCents(divRatioToScale2(vLast, v1));
+  if (vLast * 100n > v1 * maxRazaoCents) {
+    if (isRn563) {
+      violacoes.push(
+        `RN 563/2022 (art. 3º, I): 10ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x.`,
+      );
+    } else {
+      violacoes.push(
+        `CONSU nº 6/1998: 7ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x.`,
+      );
+    }
+  }
+
+  // 2. Regra geométrica RN 563 (art. 3º, II) + STJ Tema 1.016: v10 * v1 > v7 * v7.
+  let var17Str = null;
+  let var710Str = null;
+  const teto6xCents = divHalfUpBigInt(v1 * maxRazaoCents, 100n);
+  let tetoUltimaCents;
+  if (isRn563) {
+    const v7 = valoresCents[6];
+    var17Str = fromCents(divPctChangeToScale2(v7, v1));
+    var710Str = fromCents(divPctChangeToScale2(vLast, v7));
+    if (vLast * v1 > v7 * v7) {
+      violacoes.push(
+        `RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica 7ª→10ª (${var710Str}%) excede a variação 1ª→7ª (${var17Str}%).`,
+      );
+    }
+    const tetoGeomCents = divHalfUpBigInt(v7 * v7, v1);
+    tetoUltimaCents = teto6xCents < tetoGeomCents ? teto6xCents : tetoGeomCents;
+  } else {
+    tetoUltimaCents = teto6xCents;
+  }
+
+  // 3. Verificação de monotonicidade (nenhuma faixa inferior à anterior).
+  for (let i = 1; i < nFaixas; i += 1) {
+    if (valoresCents[i] < valoresCents[i - 1]) {
+      violacoes.push(
+        `Inconsistência na tabela: ${i + 1}ª faixa (${labels[i]}: ${formatBrlFromCents(valoresCents[i])}) é inferior à ${i}ª faixa (${labels[i - 1]}: ${formatBrlFromCents(valoresCents[i - 1])}).`,
+      );
+    }
+  }
+
+  // 4. Vedação de reajuste por mudança de faixa etária para pessoa idosa (60+).
+  if (reajIdade && idadeBeneficiario !== null) {
+    if (idadeBeneficiario >= ans.estatuto_idoso_idade_vedacao) {
+      violacoes.push(
+        `VEDAÇÃO LEGAL: reajuste por mudança de faixa etária a partir de ${ans.estatuto_idoso_idade_vedacao} anos é proibido pelo Estatuto da Pessoa Idosa (Lei nº 10.741/2003, art. 15, § 3º / STF Tema 381).`,
+      );
+    }
+    if (
+      !isRn563 &&
+      idadeBeneficiario >= ans.consu6_idade_vedacao_apos_10_anos &&
+      anosPre2004 !== null &&
+      anosPre2004 > 10
+    ) {
+      violacoes.push(
+        `VEDAÇÃO ESPECÍFICA (CONSU nº 6/1998): beneficiário com ${ans.consu6_idade_vedacao_apos_10_anos} anos ou mais e mais de 10 anos de participação no plano não pode sofrer reajuste por faixa etária (Lei nº 9.656/1998, art. 15, parágrafo único).`,
+      );
+    }
+  }
+
+  // 5. Excesso estimado na última faixa e conforme faixa_atual_indice declarada.
+  const excessoUltimaCents = vLast > tetoUltimaCents ? vLast - tetoUltimaCents : 0n;
+  const excessoMensalCents =
+    faixaAtualIndice === null || faixaAtualIndice === nFaixas ? excessoUltimaCents : 0n;
+  const excessoAnualCents = excessoMensalCents * 12n;
+
+  const tetoUltimaBrl = formatBrlFromCents(tetoUltimaCents);
+  const excessoUltimaBrl = formatBrlFromCents(excessoUltimaCents);
+
+  const tabelaFaixas = valoresCents.map((valCents, idx) => {
+    const isLast = idx === nFaixas - 1;
+    const varAnt = idx > 0 ? fromCents(divPctChangeToScale2(valCents, valoresCents[idx - 1])) : null;
+    return {
+      indice: idx + 1,
+      rotulo: labels[idx],
+      valor_informado_brl: formatBrlFromCents(valCents),
+      variacao_anterior_pct: varAnt,
+      razao_sobre_primeira: fromCents(divRatioToScale2(valCents, v1)),
+      teto_legal_referencia_brl: isLast ? tetoUltimaBrl : null,
+      excesso_mensal_brl: isLast ? excessoUltimaBrl : null,
+    };
+  });
+
+  const regimeLabel = isRn563 ? "RN 563/2022 (10 faixas)" : "CONSU nº 6/1998 (7 faixas)";
+  const resumo =
+    violacoes.length > 0
+      ? `${violacoes.length} alerta(s) identificado(s) na auditoria das faixas etárias (${regimeLabel}).`
+      : `Tabela de faixas etárias (${regimeLabel}) regular: razão última/1ª de ${razaoUltimaStr}x (limite ${limiteRazaoStr}x).`;
+
+  return {
+    status: violacoes.length > 0 ? "atencao_ou_indicio_abusividade" : "regular",
+    regime,
+    razao_ultima_primeira: razaoUltimaStr,
+    limite_razao_ultima_primeira: limiteRazaoStr,
+    variacao_1a_7a_pct: var17Str,
+    variacao_7a_10a_pct: var710Str,
+    teto_ultima_faixa_brl: tetoUltimaBrl,
+    excesso_mensal_estimado_brl: formatBrlFromCents(excessoMensalCents),
+    excesso_anual_estimado_brl: formatBrlFromCents(excessoAnualCents),
+    tabela_faixas: tabelaFaixas,
+    violacoes_detectadas: violacoes,
+    resumo,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
