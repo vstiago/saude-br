@@ -866,7 +866,14 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
       throw new Error(`Campo desconhecido em avaliarTfdSus: '${key}'.`);
     }
   }
-  if (!paramsBundle || typeof paramsBundle !== "object" || Array.isArray(paramsBundle)) {
+  if (
+    !paramsBundle ||
+    typeof paramsBundle !== "object" ||
+    Array.isArray(paramsBundle) ||
+    !paramsBundle.parametros ||
+    typeof paramsBundle.parametros !== "object" ||
+    Array.isArray(paramsBundle.parametros)
+  ) {
     throw new TypeError("Pacote de parâmetros normativos inválido em avaliarTfdSus.");
   }
   const { params } = resolveParams(paramsBundle, competencia, refDateIso);
