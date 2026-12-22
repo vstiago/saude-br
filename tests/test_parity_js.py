@@ -4464,10 +4464,46 @@ const yy = String(now.getFullYear());
 const mm = String(now.getMonth() + 1).padStart(2, "0");
 const dd = String(now.getDate()).padStart(2, "0");
 const todayIso = `${yy}-${mm}-${dd}`;
+const hasRecRefProp = Boolean(recTool.inputSchema.properties.data_referencia);
 const recTodayExec = await recTool.execute({
   tipo_receita: "antimicrobiano",
   data_emissao: todayIso,
 });
+const recRefExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: "2026-10-01",
+  dias_desde_emissao: 5,
+  data_referencia: "2026-10-06",
+});
+const recFutureExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: "2030-01-01",
+  dias_desde_emissao: 0,
+});
+const recMismatchExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: todayIso,
+  dias_desde_emissao: 5,
+});
+const recBadRefExec = await recTool.execute({
+  tipo_receita: "simples",
+  data_referencia: "01/10/2026",
+});
+const recEmptyRefExec = await recTool.execute({
+  tipo_receita: "simples",
+  data_referencia: "",
+});
+const recRefWithSym = { tipo_receita: "simples", data_referencia: "2026-10-06", [symKey]: true };
+const recSymExec = await recTool.execute(recRefWithSym);
+
+const cloneCheckParams = clone();
+const beforeNumero = cloneCheckParams.canais_emergencia[0].numero;
+const cloneRes = gerarRequerimentoAdministrativo({ tipo_modelo: "nip_ans" }, cloneCheckParams);
+cloneRes.canais_emergencia[0].numero = "000";
+cloneRes.canais_emergencia.push({ servico: "x", numero: "y", descricao: "z", url_oficial: "w" });
+const canaisClonedOk =
+  cloneCheckParams.canais_emergencia[0].numero === beforeNumero &&
+  cloneCheckParams.canais_emergencia.length === params.canais_emergencia.length;
 
 console.log(JSON.stringify({
   results,
@@ -4475,8 +4511,16 @@ console.log(JSON.stringify({
   badBundleNotThrown,
   dynamicRes,
   hasMetroProp,
+  hasRecRefProp,
   tfdMetroExec,
   recTodayExec,
+  recRefExec,
+  recFutureExec,
+  recMismatchExec,
+  recBadRefExec,
+  recEmptyRefExec,
+  recSymExec,
+  canaisClonedOk,
 }));
 """
     js = _run_node(script, {"scenarios": scenarios})
@@ -4485,10 +4529,20 @@ console.log(JSON.stringify({
         f"JS aceitou bundle inválido: {js['badBundleNotThrown']!r}"
     )
     assert js["hasMetroProp"] is True
+    assert js["hasRecRefProp"] is True
     assert js["tfdMetroExec"]["ok"] is True
     assert js["tfdMetroExec"]["resultado"]["elegivel"] is False
     assert js["recTodayExec"]["ok"] is True
     assert js["recTodayExec"]["resultado"]["receita_valida"] is True
+    assert js["recRefExec"]["ok"] is True
+    assert js["recRefExec"]["resultado"]["receita_valida"] is True
+    assert js["recRefExec"]["resultado"]["data_limite_iso"] == "2026-10-11"
+    assert js["recFutureExec"]["ok"] is False
+    assert js["recMismatchExec"]["ok"] is False
+    assert js["recBadRefExec"]["ok"] is False
+    assert js["recEmptyRefExec"]["ok"] is False
+    assert js["recSymExec"]["ok"] is False
+    assert js["canaisClonedOk"] is True
 
     compare_keys = (
         "tipo_modelo",
@@ -4549,6 +4603,14 @@ console.log(JSON.stringify({
     assert 'type="date"' not in index_html
     assert 'id="tfd-regiao-metropolitana"' in index_html
     assert 'id="rec-dias"' in index_html and 'value=""' in index_html
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "validity?.badInput" in app_js
+    assert 'readOptionalNonNegIntInput("rec-dias"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "pront-anos"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "pront-dias"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "raps-horas"' in app_js
+    assert "const refDateIso = payload.data_emissao ? todayIsoLocal() : null;" in app_js
+    assert 'p.unidade === "dias_corridos" ? "dias corridos" : p.unidade' in app_js
     for rel_path in (
         "web/index.html",
         "web/llms.txt",

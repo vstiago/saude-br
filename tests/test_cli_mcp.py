@@ -239,6 +239,8 @@ def test_cli_v05_new_commands_smoke() -> None:
             "2026-10-01",
             "--dias",
             "5",
+            "--data-referencia",
+            "2026-10-06",
             "--formato",
             "digital_icp_brasil",
             "--json",
@@ -250,6 +252,60 @@ def test_cli_v05_new_commands_smoke() -> None:
     assert rec_data["data_limite_iso"] == "2026-10-11"
 
     from datetime import date as _date
+
+    rec_future = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            "2030-01-01",
+            "--dias",
+            "0",
+            "--json",
+        ],
+    )
+    assert rec_future.exit_code != 0
+
+    rec_mismatch = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            _date.today().isoformat(),
+            "--dias",
+            "5",
+            "--json",
+        ],
+    )
+    assert rec_mismatch.exit_code != 0
+
+    rec_mismatch_ref = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            "2026-10-01",
+            "--dias",
+            "99",
+            "--data-referencia",
+            "2026-10-06",
+            "--json",
+        ],
+    )
+    assert rec_mismatch_ref.exit_code != 0
+
+    for bad_ref in ("01/10/2026", "2026-02-31", "1800-01-01"):
+        rec_bad_ref = runner.invoke(
+            main,
+            ["receitas", "--tipo", "simples", "--data-referencia", bad_ref, "--json"],
+        )
+        assert rec_bad_ref.exit_code != 0
 
     rec_today = runner.invoke(
         main,
@@ -399,6 +455,56 @@ def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
         assert isinstance(rec_res, CallToolResult)
         assert rec_res.structured_content is not None
         assert rec_res.structured_content["receita_valida"] is True
+
+        # Chamada receitas com data_referencia determinística
+        rec_ref_res = await server.call_tool(
+            "validar_receita_administrativa",
+            {
+                "entrada": {
+                    "tipo_receita": "antimicrobiano",
+                    "data_emissao": "2026-10-01",
+                    "dias_desde_emissao": 5,
+                },
+                "data_referencia": "2026-10-06",
+            },
+        )
+        assert isinstance(rec_ref_res, CallToolResult)
+        assert rec_ref_res.structured_content is not None
+        assert rec_ref_res.structured_content["receita_valida"] is True
+        assert rec_ref_res.structured_content["data_limite_iso"] == "2026-10-11"
+
+        # Chamada receitas futura e contraditória devem falhar com ToolError
+        with pytest.raises(ToolError, match="futura"):
+            await server.call_tool(
+                "validar_receita_administrativa",
+                {
+                    "entrada": {
+                        "tipo_receita": "antimicrobiano",
+                        "data_emissao": "2030-01-01",
+                        "dias_desde_emissao": 0,
+                    }
+                },
+            )
+        with pytest.raises(ToolError, match="Inconsistência"):
+            await server.call_tool(
+                "validar_receita_administrativa",
+                {
+                    "entrada": {
+                        "tipo_receita": "antimicrobiano",
+                        "data_emissao": _date.today().isoformat(),
+                        "dias_desde_emissao": 5,
+                    }
+                },
+            )
+        for bad_ref in ("01/10/2026", "2026-02-31", "1800-01-01"):
+            with pytest.raises(ToolError):
+                await server.call_tool(
+                    "validar_receita_administrativa",
+                    {
+                        "entrada": {"tipo_receita": "simples"},
+                        "data_referencia": bad_ref,
+                    },
+                )
 
         # Chamada com PII deve falhar com ToolError
         with pytest.raises(ToolError, match="Zero-PII"):
