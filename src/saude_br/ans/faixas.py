@@ -64,34 +64,47 @@ def auditar_faixas_etarias_ans(
     violacoes: list[str] = []
 
     # 1. Regra da razão máxima (6x) — comparação exata sem viés de arredondamento.
+    teto_6x_cents = (v1 * max_razao_cents) // 100
     razao_ultima_str = _ratio_scale2(v_last, v1)
     if v_last * 100 > v1 * max_razao_cents:
+        detalhe_exato = (
+            f" (comparação exata em centavos: {format_brl_from_cents(v_last)} > "
+            f"teto de {format_brl_from_cents(teto_6x_cents)})"
+            if razao_ultima_str == limite_razao_str
+            else ""
+        )
         if is_rn563:
             violacoes.append(
                 f"RN 563/2022 (art. 3º, I): 10ª faixa ({labels[-1]}) equivale a "
                 f"{razao_ultima_str}x a 1ª faixa ({labels[0]}), acima do limite legal de "
-                f"{max_razao_dec}x."
+                f"{max_razao_dec}x{detalhe_exato}."
             )
         else:
             violacoes.append(
                 f"CONSU nº 6/1998: 7ª faixa ({labels[-1]}) equivale a {razao_ultima_str}x "
-                f"a 1ª faixa ({labels[0]}), acima do limite legal de {max_razao_dec}x."
+                f"a 1ª faixa ({labels[0]}), acima do limite legal de "
+                f"{max_razao_dec}x{detalhe_exato}."
             )
 
     # 2. Regra geométrica RN 563 (art. 3º, II) + STJ Tema 1.016: v10 * v1 > v7 * v7.
     var_1_7_str: str | None = None
     var_7_10_str: str | None = None
-    teto_6x_cents = _div_half_up_int(v1 * max_razao_cents, 100)
     if is_rn563:
         v7 = valores_cents[6]
+        teto_geom_cents = (v7 * v7) // v1
         var_1_7_str = _pct_change_scale2(v7, v1)
         var_7_10_str = _pct_change_scale2(v_last, v7)
         if v_last * v1 > v7 * v7:
+            detalhe_geom = (
+                f" (comparação exata em centavos: {format_brl_from_cents(v_last)} > "
+                f"teto de {format_brl_from_cents(teto_geom_cents)})"
+                if var_7_10_str == var_1_7_str
+                else ""
+            )
             violacoes.append(
                 f"RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica "
-                f"7ª→10ª ({var_7_10_str}%) excede a variação 1ª→7ª ({var_1_7_str}%)."
+                f"7ª→10ª ({var_7_10_str}%) excede a variação 1ª→7ª ({var_1_7_str}%){detalhe_geom}."
             )
-        teto_geom_cents = _div_half_up_int(v7 * v7, v1)
         teto_ultima_cents = min(teto_6x_cents, teto_geom_cents)
     else:
         teto_ultima_cents = teto_6x_cents
@@ -115,13 +128,13 @@ def auditar_faixas_etarias_ans(
             )
         if (
             not is_rn563
-            and inp.idade_beneficiario >= ans.consu6_idade_vedacao_apos_10_anos
+            and inp.idade_beneficiario > ans.consu6_idade_vedacao_apos_10_anos
             and inp.anos_no_plano_pre2004 is not None
             and inp.anos_no_plano_pre2004 > 10
         ):
             violacoes.append(
-                f"VEDAÇÃO ESPECÍFICA (CONSU nº 6/1998): beneficiário com "
-                f"{ans.consu6_idade_vedacao_apos_10_anos} anos ou mais e mais de 10 anos de "
+                f"VEDAÇÃO ESPECÍFICA (CONSU nº 6/1998): beneficiário com mais de "
+                f"{ans.consu6_idade_vedacao_apos_10_anos} anos e mais de 10 anos de "
                 "participação no plano não pode sofrer reajuste por faixa etária "
                 "(Lei nº 9.656/1998, art. 15, parágrafo único)."
             )
