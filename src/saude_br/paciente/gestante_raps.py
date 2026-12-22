@@ -141,7 +141,9 @@ _CIT_LEI_13002 = LegalCitation(
 
 _CIT_PRC_RAPS = LegalCitation(
     norma="Portaria de Consolidação GM/MS nº 3/2017",
-    dispositivo="Anexo V — Rede de Atenção Psicossocial (RAPS; origem: Portaria GM/MS nº 3.088/2011)",
+    dispositivo=(
+        "Anexo V — Rede de Atenção Psicossocial (RAPS; origem: Portaria GM/MS nº 3.088/2011)"
+    ),
     url_oficial="https://www.gov.br/saude/pt-br/composicao/saes/desmad/raps",
     resumo=(
         "Institui a RAPS (origem: Portaria GM/MS nº 3.088/2011) e estabelece o funcionamento "
