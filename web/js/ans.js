@@ -1799,3 +1799,495 @@ export function avaliarRnEUrgenciaCarenciaAns(
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+const REEMBOLSO_REDE_MODOS = new Set([
+  "reembolso",
+  "coparticipacao_franquia",
+  "descredenciamento_hospitalar",
+]);
+const MOTIVOS_REEMBOLSO = new Set([
+  "livre_escolha_contratual",
+  "indisponibilidade_rede_rn566",
+  "urgencia_emergencia_sem_rede",
+]);
+
+const STRICT_US_DEC_RE = /^([+-])?(?:(\d+)(?:\.(\d+))?|\.(\d+))$/;
+const STRICT_BR_THOUSANDS_RE = /^([+-])?(\d{1,3}(?:\.\d{3})+)(?:,(\d+))?$/;
+const STRICT_BR_COMMA_RE = /^([+-])?(?:(\d+)(?:,(\d+))?|,(\d+))$/;
+
+function parseStrictOptionalDecimal(value, fieldName, allowZero = false) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean" || typeof value === "object") {
+    throw new Error(`'${fieldName}' deve ser decimal válido.`);
+  }
+  let rawStr;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || !Number.isSafeInteger(value)) {
+      throw new Error(
+        `'${fieldName}' deve ser string decimal ou inteiro seguro (recebido: ${value}).`,
+      );
+    }
+    rawStr = String(value);
+  } else if (typeof value === "string") {
+    rawStr = value.trim();
+    if (!rawStr) {
+      throw new Error(`'${fieldName}' decimal não pode ser vazio.`);
+    }
+  } else {
+    throw new Error(`'${fieldName}' deve ser decimal válido (recebido: ${typeof value}).`);
+  }
+
+  let normalized;
+  if (rawStr.includes(",") && rawStr.includes(".")) {
+    const brMatch = STRICT_BR_THOUSANDS_RE.exec(rawStr);
+    if (!brMatch) {
+      throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    }
+    const sign = brMatch[1] ?? "";
+    const intPart = brMatch[2].replace(/\./g, "");
+    const fracPart = brMatch[3] ?? "";
+    normalized = fracPart ? `${sign}${intPart}.${fracPart}` : `${sign}${intPart}`;
+  } else if (rawStr.includes(",")) {
+    const commaMatch = STRICT_BR_COMMA_RE.exec(rawStr);
+    if (!commaMatch) {
+      throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    }
+    const sign = commaMatch[1] ?? "";
+    const intPart = commaMatch[2] ?? "0";
+    const fracPart = commaMatch[3] ?? commaMatch[4] ?? "";
+    normalized = fracPart ? `${sign}${intPart}.${fracPart}` : `${sign}${intPart}`;
+  } else {
+    const usMatch = STRICT_US_DEC_RE.exec(rawStr);
+    if (!usMatch) {
+      throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    }
+    const sign = usMatch[1] ?? "";
+    const intPart = usMatch[2] ?? "0";
+    const fracPart = usMatch[3] ?? usMatch[4] ?? "";
+    normalized = fracPart ? `${sign}${intPart}.${fracPart}` : `${sign}${intPart}`;
+  }
+
+  const m = STRICT_US_DEC_RE.exec(normalized);
+  if (!m) {
+    throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+  }
+  const signVal = m[1] === "-" ? -1n : 1n;
+  const intDigits = m[2] ?? "0";
+  const fracDigits = m[3] ?? m[4] ?? "";
+  const combined = (intDigits + fracDigits).replace(/^0+(?=\d)/, "") || "0";
+  const intVal = signVal * BigInt(combined);
+  const scale = fracDigits.length;
+
+  if (intVal < 0n || (!allowZero && intVal === 0n)) {
+    const op = allowZero ? ">= 0" : "> 0";
+    throw new Error(`'${fieldName}' deve ser ${op} (recebido: ${value}).`);
+  }
+  return { intVal, scale };
+}
+
+function mulParts(a, b) {
+  return { intVal: a.intVal * b.intVal, scale: a.scale + b.scale };
+}
+
+function cmpParts(a, b) {
+  const maxScale = Math.max(a.scale, b.scale);
+  const va = a.intVal * 10n ** BigInt(maxScale - a.scale);
+  const vb = b.intVal * 10n ** BigInt(maxScale - b.scale);
+  if (va < vb) return -1;
+  if (va > vb) return 1;
+  return 0;
+}
+
+function scaledPartsToCents(parts) {
+  if (parts.scale === 2) return parts.intVal;
+  if (parts.scale < 2) return parts.intVal * 10n ** BigInt(2 - parts.scale);
+  return divHalfUpBigInt(parts.intVal, 10n ** BigInt(parts.scale - 2));
+}
+
+function formatPartsBrl(parts) {
+  return formatBrlFromCents(scaledPartsToCents(parts));
+}
+
+function pctPartsToScale2(numParts, denParts) {
+  const num = numParts.intVal * 10n ** BigInt(4 + denParts.scale);
+  const den = denParts.intVal * 10n ** BigInt(numParts.scale);
+  return divHalfUpBigInt(num, den);
+}
+
+export function avaliarReembolsoEDescredenciamentoAns(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para avaliarReembolsoEDescredenciamentoAns.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const cfg = params.ans.reembolso_rede;
+
+  const modo = parseStrictEnum(rawInput.modo, "modo", REEMBOLSO_REDE_MODOS, "reembolso");
+  const motivoReembolso = parseStrictEnum(
+    rawInput.motivo_reembolso,
+    "motivo_reembolso",
+    MOTIVOS_REEMBOLSO,
+    "livre_escolha_contratual",
+  );
+  const valorPago = parseStrictOptionalDecimal(rawInput.valor_pago_brl, "valor_pago_brl", false);
+  const valorUs = parseStrictOptionalDecimal(
+    rawInput.valor_unidade_servico_brl,
+    "valor_unidade_servico_brl",
+    false,
+  );
+  const multiploReemb = parseStrictOptionalDecimal(
+    rawInput.multiplo_reembolso,
+    "multiplo_reembolso",
+    false,
+  );
+  const qtdUs = parseStrictOptionalDecimal(rawInput.quantidade_us, "quantidade_us", false);
+  const diasProtocolo = parseStrictBoundedInt(
+    rawInput.dias_corridos_desde_protocolo,
+    "dias_corridos_desde_protocolo",
+    0,
+    3650,
+    0,
+  );
+
+  const valorProc = parseStrictOptionalDecimal(
+    rawInput.valor_procedimento_brl,
+    "valor_procedimento_brl",
+    false,
+  );
+  const valorCopart = parseStrictOptionalDecimal(
+    rawInput.valor_coparticipacao_cobrado_brl,
+    "valor_coparticipacao_cobrado_brl",
+    true,
+  );
+  const possuiTetoClaro = parseStrictBool(
+    rawInput.possui_teto_contratual_claro,
+    "possui_teto_contratual_claro",
+    true,
+  );
+  const internacaoPct = parseStrictBool(
+    rawInput.internacao_cobranca_percentual,
+    "internacao_cobranca_percentual",
+    false,
+  );
+
+  const diasAviso = parseStrictBoundedInt(
+    rawInput.dias_aviso_previo_operadora,
+    "dias_aviso_previo_operadora",
+    0,
+    3650,
+    30,
+  );
+  const substEquivalente = parseStrictBool(
+    rawInput.substituto_equivalente_informado,
+    "substituto_equivalente_informado",
+    true,
+  );
+  const substLimitrofe = parseStrictBool(
+    rawInput.substituto_mesmo_municipio_ou_limitrofe,
+    "substituto_mesmo_municipio_ou_limitrofe",
+    true,
+  );
+  const beneficiarioInternado = parseStrictBool(
+    rawInput.beneficiario_internado_no_hospital,
+    "beneficiario_internado_no_hospital",
+    false,
+  );
+  const diasDesdeDescred = parseStrictBoundedInt(
+    rawInput.dias_desde_descredenciamento,
+    "dias_desde_descredenciamento",
+    0,
+    3650,
+    0,
+  );
+
+  let status;
+  let regular;
+  let reembolsoBrl = null;
+  let diferencaBrl = null;
+  let pctCopart = null;
+  let prazoExcedido = null;
+  let portDisponivel = null;
+  let diasRestantesPort = null;
+  const criterios = [];
+  const alertas = [];
+  const pendencias = [];
+  const prazos = [];
+  let resumo;
+
+  if (modo === "reembolso") {
+    const prazoDias = cfg.reembolso_prazo_dias_corridos;
+    prazoExcedido = diasProtocolo > prazoDias;
+    prazos.push({
+      descricao: "Prazo máximo para pagamento do reembolso",
+      prazo_quantidade: prazoDias,
+      unidade: "dias_corridos",
+      data_limite: null,
+      base_legal: "Lei nº 9.656/1998, art. 12, VI; RN ANS nº 566/2022",
+    });
+
+    if (prazoExcedido) {
+      const excesso = diasProtocolo - prazoDias;
+      alertas.push(
+        `Prazo legal de ${prazoDias} dias corridos para pagamento do reembolso excedido em ${excesso} dia(s).`,
+      );
+    } else {
+      const restantes = prazoDias - diasProtocolo;
+      criterios.push(
+        `Prazo legal de reembolso em curso/cumprido (${diasProtocolo}/${prazoDias} dias corridos; ${restantes} dia(s) restante(s)).`,
+      );
+    }
+
+    if (
+      motivoReembolso === "indisponibilidade_rede_rn566" ||
+      motivoReembolso === "urgencia_emergencia_sem_rede"
+    ) {
+      const motivoLabel =
+        motivoReembolso === "indisponibilidade_rede_rn566"
+          ? "indisponibilidade de rede (RN ANS nº 566/2022)"
+          : "urgência ou emergência sem rede disponível (Lei nº 9.656/1998, art. 12, VI)";
+      criterios.push(
+        `Direito a reembolso integral obrigatório por ${motivoLabel}, sem aplicação de tabela contratual.`,
+      );
+      if (valorPago !== null) {
+        const pagoCents = scaledPartsToCents(valorPago);
+        reembolsoBrl = formatBrlFromCents(pagoCents);
+        diferencaBrl = formatBrlFromCents(0n);
+        criterios.push(
+          `Valor integral estimado para reembolso: ${reembolsoBrl} (diferença não reembolsada: ${diferencaBrl}).`,
+        );
+      } else {
+        pendencias.push(
+          "Informe o valor efetivamente pago ('valor_pago_brl') para calcular o reembolso integral em reais.",
+        );
+      }
+
+      if (prazoExcedido) {
+        status = "atencao_ou_indicio_abusividade";
+        regular = false;
+        resumo = `Indício de irregularidade: reembolso integral obrigatório (${motivoLabel}) com prazo de ${prazoDias} dias corridos excedido.`;
+      } else {
+        status = "direito_configurado";
+        regular = true;
+        resumo =
+          reembolsoBrl !== null
+            ? `Reembolso integral obrigatório configurado por ${motivoLabel}: ${reembolsoBrl}.`
+            : `Reembolso integral obrigatório configurado por ${motivoLabel}.`;
+      }
+    } else {
+      if (valorUs !== null && multiploReemb !== null && qtdUs !== null) {
+        const tabelaParts = mulParts(mulParts(valorUs, multiploReemb), qtdUs);
+        const tabelaCents = scaledPartsToCents(tabelaParts);
+        const tabelaBrl = formatBrlFromCents(tabelaCents);
+        criterios.push(
+          `Cálculo pela tabela contratual (US x múltiplo x quantidade): ${tabelaBrl}.`,
+        );
+        if (valorPago !== null) {
+          const pagoCents = scaledPartsToCents(valorPago);
+          const reembCents = pagoCents < tabelaCents ? pagoCents : tabelaCents;
+          const diffCents = pagoCents - reembCents;
+          reembolsoBrl = formatBrlFromCents(reembCents);
+          diferencaBrl = formatBrlFromCents(diffCents);
+          if (pagoCents > tabelaCents) {
+            alertas.push(
+              `Na livre escolha contratual, o reembolso é limitado à tabela do contrato (${reembolsoBrl}); diferença não reembolsada estimada em ${diferencaBrl}.`,
+            );
+          } else {
+            criterios.push(
+              `Valor pago (${formatBrlFromCents(pagoCents)}) está dentro do teto da tabela contratual (${tabelaBrl}).`,
+            );
+          }
+        } else {
+          reembolsoBrl = tabelaBrl;
+          pendencias.push(
+            "Informe 'valor_pago_brl' para apurar eventual diferença não reembolsada em relação ao teto da tabela.",
+          );
+        }
+      } else {
+        pendencias.push(
+          "Para calcular o reembolso de livre escolha pela tabela contratual, informe 'valor_unidade_servico_brl', 'multiplo_reembolso' e 'quantidade_us'.",
+        );
+      }
+
+      if (prazoExcedido) {
+        status = "atencao_ou_indicio_abusividade";
+        regular = false;
+        resumo = `Indício de irregularidade: prazo de ${prazoDias} dias corridos para reembolso contratual excedido.`;
+      } else if (pendencias.length > 0) {
+        status = "elegivel_com_ressalvas";
+        regular = true;
+        resumo =
+          "Reembolso por livre escolha contratual dentro do prazo, com dados pendentes para fechamento do cálculo.";
+      } else {
+        status = "regular";
+        regular = true;
+        resumo = `Reembolso por livre escolha contratual estimado em ${reembolsoBrl} (dentro do prazo de ${prazoDias} dias corridos).`;
+      }
+    }
+  } else if (modo === "coparticipacao_franquia") {
+    if (valorProc !== null && valorCopart !== null) {
+      pctCopart = fromCents(pctPartsToScale2(valorCopart, valorProc));
+      if (cmpParts(valorCopart, valorProc) >= 0) {
+        alertas.push(
+          `INDÍCIO DE ABUSIVIDADE (Resolução CONSU nº 8/1998, art. 2º, VII): coparticipação/franquia (${formatPartsBrl(valorCopart)}) igual ou superior ao valor do procedimento (${formatPartsBrl(valorProc)} — ${pctCopart}%), caracterizando financiamento integral vedado.`,
+        );
+      } else {
+        criterios.push(
+          `Coparticipação/franquia (${formatPartsBrl(valorCopart)}) representa ${pctCopart}% do valor do procedimento (${formatPartsBrl(valorProc)}), abaixo do financiamento integral.`,
+        );
+      }
+    } else {
+      pendencias.push(
+        "Informe 'valor_procedimento_brl' e 'valor_coparticipacao_cobrado_brl' para auditar o percentual efetivo cobrado.",
+      );
+    }
+
+    if (internacaoPct) {
+      alertas.push(
+        "INDÍCIO DE ABUSIVIDADE (Resolução CONSU nº 8/1998, art. 2º, VI): é vedada a cobrança de fator moderador em percentual nas internações, salvo em internação psiquiátrica após o 30º dia.",
+      );
+    } else {
+      criterios.push(
+        "Sem cobrança de fator moderador em percentual em internação (Resolução CONSU nº 8/1998, art. 2º, VI).",
+      );
+    }
+
+    if (!possuiTetoClaro) {
+      alertas.push(
+        "Falta de clareza ou de teto financeiro contratual expõe o beneficiário a cobrança imprevisível e pode configurar prática abusiva (CDC, art. 6º, III; Resolução CONSU nº 8/1998).",
+      );
+    } else {
+      criterios.push("Contrato prevê teto financeiro ou regra clara de coparticipação/franquia.");
+    }
+
+    if (alertas.length > 0) {
+      status = "atencao_ou_indicio_abusividade";
+      regular = false;
+      resumo = `${alertas.length} alerta(s) identificado(s) na auditoria de coparticipação/franquia (Resolução CONSU nº 8/1998).`;
+    } else if (pendencias.length > 0) {
+      status = "elegivel_com_ressalvas";
+      regular = true;
+      resumo =
+        "Sem alerta contratual informado; informe valores do procedimento e da coparticipação para calcular o percentual exato.";
+    } else {
+      status = "regular";
+      regular = true;
+      resumo = `Coparticipação/franquia regular segundo os parâmetros informados (${pctCopart}% do procedimento).`;
+    }
+  } else {
+    const avisoDias = cfg.descredenciamento_aviso_previo_dias;
+    const portDias = cfg.descredenciamento_portabilidade_especial_dias;
+    prazos.push(
+      {
+        descricao: "Aviso prévio mínimo da operadora para descredenciamento hospitalar",
+        prazo_quantidade: avisoDias,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "Lei nº 9.656/1998, art. 17, § 1º; RN ANS nº 585/2023",
+      },
+      {
+        descricao: "Prazo para portabilidade especial por descredenciamento hospitalar",
+        prazo_quantidade: portDias,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "RN ANS nº 585/2023",
+      },
+    );
+
+    if (diasAviso >= avisoDias) {
+      criterios.push(
+        `Aviso prévio da operadora cumprido (${diasAviso} >= ${avisoDias} dias — Lei nº 9.656/1998, art. 17, § 1º).`,
+      );
+    } else {
+      alertas.push(
+        `Aviso prévio insuficiente: operadora comunicou com ${diasAviso} dia(s), abaixo do mínimo legal de ${avisoDias} dias (Lei nº 9.656/1998, art. 17, § 1º).`,
+      );
+    }
+
+    if (substEquivalente) {
+      criterios.push(
+        "Operadora informou hospital substituto equivalente (Lei nº 9.656/1998, art. 17; RN ANS nº 585/2023).",
+      );
+    } else {
+      alertas.push(
+        "Ausência de indicação de hospital substituto equivalente pela operadora (Lei nº 9.656/1998, art. 17; RN ANS nº 585/2023).",
+      );
+    }
+
+    if (substLimitrofe) {
+      criterios.push(
+        "Prestador substituto localizado no mesmo município ou município limítrofe (RN ANS nº 585/2023).",
+      );
+    } else {
+      alertas.push(
+        "Prestador substituto fora do mesmo município ou limítrofe em desacordo com a regra de equivalência geográfica (RN ANS nº 585/2023).",
+      );
+    }
+
+    if (beneficiarioInternado) {
+      criterios.push(
+        "OBRIGAÇÃO DE MANUTENÇÃO DA INTERNAÇÃO ATÉ A ALTA MÉDICA sob responsabilidade integral da operadora (Lei nº 9.656/1998, art. 17, § 2º).",
+      );
+      alertas.push(
+        "Beneficiário internado no hospital descredenciado: a operadora NÃO pode interromper a internação nem cobrar diferença até a alta médica definitiva (art. 17, § 2º).",
+      );
+    }
+
+    diasRestantesPort = portDias - diasDesdeDescred;
+    portDisponivel = diasDesdeDescred <= portDias;
+    if (portDisponivel) {
+      criterios.push(
+        `Portabilidade especial (RN ANS nº 585/2023) disponível por mais ${diasRestantesPort} dia(s), sem exigência de faixa de preço compatível (consulte avaliar_carencias_e_portabilidade_ans).`,
+      );
+    } else {
+      const excessoPort = diasDesdeDescred - portDias;
+      pendencias.push(
+        `Prazo de ${portDias} dias para portabilidade especial por descredenciamento hospitalar (RN ANS nº 585/2023) expirado há ${excessoPort} dia(s).`,
+      );
+    }
+
+    const irregularRede = diasAviso < avisoDias || !substEquivalente || !substLimitrofe;
+    if (irregularRede) {
+      status = "atencao_ou_indicio_abusividade";
+      regular = false;
+      resumo =
+        "Indício de irregularidade no descredenciamento hospitalar (Lei nº 9.656/1998, art. 17; RN ANS nº 585/2023).";
+    } else if (beneficiarioInternado) {
+      status = "direito_configurado";
+      regular = true;
+      resumo =
+        "Direito à manutenção da internação até a alta médica sob responsabilidade integral da operadora (Lei nº 9.656/1998, art. 17, § 2º).";
+    } else {
+      status = "regular";
+      regular = true;
+      resumo = portDisponivel
+        ? `Requisitos formais do descredenciamento hospitalar atendidos; portabilidade especial RN 585/2023 disponível (${diasRestantesPort} dia(s) restante(s)).`
+        : "Requisitos formais do descredenciamento hospitalar atendidos.";
+    }
+  }
+
+  return {
+    status,
+    modo,
+    regular,
+    valor_reembolso_estimado_brl: reembolsoBrl,
+    diferenca_nao_reembolsada_brl: diferencaBrl,
+    percentual_coparticipacao: pctCopart,
+    prazo_reembolso_excedido: prazoExcedido,
+    portabilidade_especial_rn585_disponivel: portDisponivel,
+    dias_restantes_portabilidade_rn585: diasRestantesPort,
+    criterios_atendidos: criterios,
+    alertas,
+    pendencias,
+    resumo,
+    prazos_legais: prazos,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
