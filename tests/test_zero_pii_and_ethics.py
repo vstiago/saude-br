@@ -1,4 +1,4 @@
-"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 17 tools MCP."""
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 23 tools MCP."""
 
 from __future__ import annotations
 
@@ -55,6 +55,12 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
     },
     "consultar_calendario_vacinal_pni": {"grupo": "adulto"},
     "avaliar_direitos_paciente": {"modo": "oncologia_30_60", "dias_corridos_espera": 10},
+    "avaliar_tfd_sus": {"distancia_km": "80"},
+    "validar_receita_administrativa": {"tipo_receita": "antimicrobiano", "dias_desde_emissao": 2},
+    "calcular_calendario_lme_ceaf": {"data_emissao_lme": "2026-10-01", "gerar_ics": False},
+    "avaliar_acesso_prontuario": {"perfil_solicitante": "proprio_paciente"},
+    "avaliar_gestante_e_raps": {"modo": "gestante_parto_neonatal"},
+    "gerar_requerimento_administrativo": {"tipo_modelo": "negativa_escrita_rn623"},
 }
 
 FORBIDDEN_PII_FIELDS: tuple[tuple[str, str], ...] = (
@@ -130,5 +136,69 @@ def test_mcp_text_fields_reject_inline_pii_patterns(pii_text: str) -> None:
                 "buscar_unidades_sus_cnes",
                 {"entrada": {"uf": "SP", "busca_nome": pii_text}},
             )
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "bad_payload"),
+    [
+        ("avaliar_tfd_sus", {"distancia_km": "80", "deslocamento_regiao_metropolitana": "true"}),
+        ("avaliar_tfd_sus", {"distancia_km": "80", "deslocamento_regiao_metropolitana": 1}),
+        ("avaliar_tfd_sus", {"distancia_km": 80.5}),
+        ("validar_receita_administrativa", {"data_emissao": "01/10/2026"}),
+        ("validar_receita_administrativa", {"data_emissao": "2026-10-01T00:00:00"}),
+        ("validar_receita_administrativa", {"uso_em_outra_uf": 1}),
+        ("calcular_calendario_lme_ceaf", {"data_emissao_lme": "01/10/2026"}),
+        ("calcular_calendario_lme_ceaf", {"gerar_ics": "true"}),
+        ("calcular_calendario_lme_ceaf", {"pcdt_slug": "CID-10: E11.9"}),
+        ("avaliar_acesso_prontuario", {"anos_desde_ultimo_registro": "5"}),
+        ("avaliar_acesso_prontuario", {"retencao_por_inadimplencia": 1}),
+        ("avaliar_gestante_e_raps", {"maternidade_vinculada_informada": "true"}),
+        ("avaliar_gestante_e_raps", {"horas_desde_internacao_involuntaria": "72"}),
+        (
+            "gerar_requerimento_administrativo",
+            {"tipo_modelo": "nip_ans", "incluir_checklist_anexos": 1},
+        ),
+        (
+            "gerar_requerimento_administrativo",
+            {"tipo_modelo": "nip_ans", "incluir_checklist_anexos": "false"},
+        ),
+    ],
+)
+def test_mcp_v05_tools_reject_strict_type_and_pii_violations(
+    tool_name: str, bad_payload: dict[str, Any]
+) -> None:
+    server = create_mcp_server()
+
+    async def _run() -> None:
+        with pytest.raises(ToolError):
+            await server.call_tool(tool_name, {"entrada": bad_payload})
+
+    asyncio.run(_run())
+
+
+def test_mcp_v05_tools_normative_guardrails() -> None:
+    server = create_mcp_server()
+    v05_tools = (
+        "avaliar_tfd_sus",
+        "validar_receita_administrativa",
+        "calcular_calendario_lme_ceaf",
+        "avaliar_acesso_prontuario",
+        "avaliar_gestante_e_raps",
+        "gerar_requerimento_administrativo",
+    )
+
+    async def _run() -> None:
+        for tool_name in v05_tools:
+            result = await server.call_tool(tool_name, {"entrada": VALID_PAYLOADS[tool_name]})
+            assert isinstance(result, CallToolResult)
+            assert result.structured_content is not None
+            blob = str(result.structured_content)
+            assert "Parecer CFM nº 3/2014" not in blob
+            assert "supera 50 km" not in blob
+            assert "> 50 km" not in blob
+            assert "null dias" not in blob
+            assert "None dias" not in blob
 
     asyncio.run(_run())

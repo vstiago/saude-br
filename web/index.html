@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="12 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.">
+  <meta name="description" content="17 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas), rede SUS (CNES/TFD), planos de saúde (ANS), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
   <link rel="canonical" href="https://vstiago.github.io/saude-br/">
@@ -40,7 +40,7 @@
         "@type": "WebApplication",
         "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
         "url": "https://vstiago.github.io/saude-br/",
-        "description": "12 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.",
+        "description": "17 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas), rede SUS (CNES/TFD), planos de saúde (ANS), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
@@ -64,7 +64,12 @@
           "Manutenção de demitidos/aposentados (arts. 30–31), inadimplência (RN 593 / Tema 1.082) e cancelamento (RN 561)",
           "Inclusão de recém-nascido e filho adotivo (30 dias) e urgência/emergência em carência ou CPT (CONSU 13)",
           "Reembolso (30 dias/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (RN 585)",
-          "Direitos do paciente: prazos de Oncologia (30/60 dias) e direito a acompanhante"
+          "Direitos do paciente: prazos de Oncologia (30/60 dias) e direito a acompanhante",
+          "Validador administrativo de receitas comuns, antimicrobianos e controlados (Portaria 344 / RDC 471 / ICP-Brasil)",
+          "Avaliador de elegibilidade ao TFD — Tratamento Fora de Domicílio no SUS (>= 50 km)",
+          "Acesso ao prontuário médico (Lei 13.787 / LGPD) e calendário LME/CEAF com exportação .ics anônima",
+          "Direitos da gestante, 5 testes neonatais gratuitos e roteador administrativo RAPS/CAPS",
+          "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros"
         ]
       },
       {
@@ -172,16 +177,18 @@
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
-            <optgroup label="Medicamentos &amp; Acesso (3)">
+            <optgroup label="Medicamentos &amp; Acesso (4)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
               <option value="falta-sus">RENAME, Falta SUS e LME</option>
+              <option value="validador-receitas">Validador de Receitas</option>
             </optgroup>
-            <optgroup label="Rede Pública SUS &amp; Prevenção (2)">
+            <optgroup label="Rede Pública SUS &amp; Prevenção (3)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
+              <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (7)">
+            <optgroup label="Planos de Saúde &amp; Direitos (10)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
@@ -189,6 +196,9 @@
               <option value="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</option>
               <option value="reembolso-rede-ans">Reembolso &amp; Rede ANS</option>
               <option value="direitos-paciente">Direitos do Paciente (30/60d)</option>
+              <option value="prontuario-lme">Prontuário &amp; Calendário LME</option>
+              <option value="gestante-raps">Gestante &amp; RAPS</option>
+              <option value="requerimentos">Modelos de Requerimento</option>
             </optgroup>
           </select>
         </label>
@@ -211,12 +221,12 @@
           <h2>Escolha a ferramenta de saúde</h2>
           <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 12 de 12 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 17 de 17 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
         <label for="hub-search" class="sr-only">Buscar ferramenta, medicamento, plano ANS ou direito</label>
-        <input id="hub-search" type="search" autocomplete="off" placeholder="Buscar por CMED, Farmácia Popular, CNES, LME, vacina, reajuste ANS, Rol TUSS, carência, oncologia…">
+        <input id="hub-search" type="search" autocomplete="off" placeholder="Buscar por CMED, receita, TFD, CNES, LME, prontuário, gestante, RAPS, requerimento, ANS…">
         <button type="button" id="btn-clear-search" class="btn-secondary btn-sm" hidden>Limpar</button>
       </div>
 
@@ -228,24 +238,24 @@
         <div class="triage-grid">
           <button type="button" class="triage-btn" data-triage-category="medicamentos-acesso">
             <span class="triage-btn-title">Preciso de medicamento ou conferir preço cobrado</span>
-            <span class="triage-sub">Teto CMED/ANVISA, 41 itens gratuitos da Farmácia Popular, falta no SUS e checklist LME</span>
+            <span class="triage-sub">Teto CMED/ANVISA, 41 itens gratuitos da Farmácia Popular, falta no SUS, checklist LME e validador de receitas</span>
           </button>
           <button type="button" class="triage-btn" data-triage-category="sus-prevencao">
-            <span class="triage-btn-title">Procuro unidade do SUS ou vacinas em dia</span>
-            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline) e Calendário Nacional PNI 2026</span>
+            <span class="triage-btn-title">Procuro unidade do SUS, TFD ou vacinas em dia</span>
+            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (&gt;= 50 km) e Calendário Nacional PNI 2026</span>
           </button>
           <button type="button" class="triage-btn" data-triage-category="planos-direitos">
             <span class="triage-btn-title">Tenho dúvida sobre plano de saúde ou direito do paciente</span>
-            <span class="triage-sub">Reajuste, faixas, prazos, Rol TUSS, carências, rescisão, RN/urgência, reembolso/rede, oncologia e acompanhante</span>
+            <span class="triage-sub">Auditoria ANS, oncologia, acompanhante, prontuário/LME, gestante/RAPS e modelos de requerimento</span>
           </button>
         </div>
       </details>
 
       <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
-        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (12)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (3)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (2)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (7)</button>
+        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (17)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (4)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (3)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (10)</button>
       </div>
 
       <div id="hub-empty" class="hub-empty" hidden>
@@ -277,6 +287,12 @@
             <p class="hub-card-desc">Roteia medicamentos entre Atenção Básica, Estratégico e Alto Custo (LME/PCDT), Súmulas Vinculantes 60/61 do STF e OuvSUS 136.</p>
             <span class="hub-card-cta">Ver rota e checklist LME →</span>
           </a>
+          <a class="hub-card" href="./validador-receitas/" data-tool="validador-receitas" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">Portaria 344 · RDC 471 · RDC 58 · ICP-Brasil</span>
+            <h4 class="hub-card-title">Validador Administrativo de Receitas e Controlados</h4>
+            <p class="hub-card-desc">Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 14.063/2020 e PFPB) de receitas comuns e controladas.</p>
+            <span class="hub-card-cta">Validar regras da receita →</span>
+          </a>
         </div>
       </div>
 
@@ -297,6 +313,12 @@
             <h4 class="hub-card-title">Calendário Vacinal PNI 2026</h4>
             <p class="hub-card-desc">Consulta vacinas oficiais do PNI 2026 por público (criança, adolescente, adulto, idoso, gestante e indígena) com exportação .ics.</p>
             <span class="hub-card-cta">Consultar calendário →</span>
+          </a>
+          <a class="hub-card" href="./tfd-sus/" data-tool="tfd-sus" data-category="sus-prevencao">
+            <span class="hub-card-kicker">PRC SAES/MS 1/2022 · Port. 55/1999</span>
+            <h4 class="hub-card-title">TFD — Tratamento Fora de Domicílio (SUS)</h4>
+            <p class="hub-card-desc">Verifica critérios de distância (&gt;= 50 km fora de região metropolitana), transporte, ajuda de custo, acompanhante e Lei nº 15.390/2026.</p>
+            <span class="hub-card-cta">Avaliar elegibilidade TFD →</span>
           </a>
         </div>
       </div>
@@ -348,6 +370,24 @@
             <h4 class="hub-card-title">Direitos do Paciente (Oncologia e Acompanhante)</h4>
             <p class="hub-card-desc">Calcula prazos legais de Oncologia (30 dias diagnóstico / 60 dias tratamento) e verifica direito a acompanhante no SUS e rede privada.</p>
             <span class="hub-card-cta">Consultar direitos →</span>
+          </a>
+          <a class="hub-card" href="./prontuario-lme/" data-tool="prontuario-lme" data-category="planos-direitos">
+            <span class="hub-card-kicker">Lei 13.787 · LGPD · .ics LME</span>
+            <h4 class="hub-card-title">Prontuário Médico (LGPD/20 anos) e Calendário LME/CEAF</h4>
+            <p class="hub-card-desc">Confere direito de acesso ao prontuário (20 anos e prazo de 15 dias) e calcula datas de protocolo/renovação do LME/CEAF com exportação .ics anônima.</p>
+            <span class="hub-card-cta">Consultar prontuário e LME →</span>
+          </a>
+          <a class="hub-card" href="./gestante-raps/" data-tool="gestante-raps" data-category="planos-direitos">
+            <span class="hub-card-kicker">Leis 11.634 · 14.721 · 14.154 · 10.216</span>
+            <h4 class="hub-card-title">Gestante, Triagem Neonatal e Roteador RAPS (Saúde Mental)</h4>
+            <p class="hub-card-desc">Reúne direitos da gestante (Rede Alyne), acompanhamento (Lei 14.737/2023), 5 testes neonatais gratuitos e roteador RAPS/CAPS (PRC GM/MS nº 3/2017).</p>
+            <span class="hub-card-cta">Consultar gestante e RAPS →</span>
+          </a>
+          <a class="hub-card" href="./requerimentos/" data-tool="requerimentos" data-category="planos-direitos">
+            <span class="hub-card-kicker">6 modelos · Placeholders neutros</span>
+            <h4 class="hub-card-title">Gerador Local de Requerimentos Administrativos</h4>
+            <p class="hub-card-desc">Gera textos prontos para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e arts. 30–31 sem coletar dados.</p>
+            <span class="hub-card-cta">Gerar modelo administrativo →</span>
           </a>
         </div>
       </div>
@@ -1254,30 +1294,300 @@
       </aside>
     </section>
 
+    <!-- 13. Validador Administrativo de Receitas -->
+    <section id="panel-validador-receitas" class="panel" hidden aria-label="Validador Administrativo de Receitas e Controlados">
+      <h2>Validador Administrativo de Receitas e Controlados</h2>
+      <p class="panel-lead">Confere prazos de validade, retenção de via, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
+
+      <div class="card-subtle">
+        <h3>Conferir regras administrativas da receita</h3>
+        <form id="form-receitas">
+          <div class="form-grid">
+            <div class="field">
+              <label for="rec-tipo">Tipo de receita</label>
+              <select id="rec-tipo" name="tipo_receita">
+                <option value="simples">Receita simples</option>
+                <option value="antimicrobiano">Antimicrobiano (RDC 471/2021 — 10 dias)</option>
+                <option value="controle_especial_c1">Controle especial Lista C1 (30 dias)</option>
+                <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
+                <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
+                <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
+                <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
+                <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rec-formato">Formato da receita</label>
+              <select id="rec-formato" name="formato_receita">
+                <option value="fisica">Física (papel)</option>
+                <option value="digital_icp_brasil">Digital com assinatura ICP-Brasil</option>
+                <option value="digital_sem_icp_brasil">Digital sem assinatura ICP-Brasil</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rec-data">Data de emissão (opcional, dd/mm/aaaa)</label>
+              <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
+              <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="rec-outra-uf" type="checkbox"> Uso em UF diferente da emissão (Lei nº 13.732/2018)</label>
+            <label class="field-check"><input id="rec-prolongado" type="checkbox"> Uso prolongado (antimicrobiano) ou anticonvulsivante (Lista C1)</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Validar regras da receita</button>
+          </div>
+        </form>
+        <div id="result-receitas" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 14. TFD — Tratamento Fora de Domicílio -->
+    <section id="panel-tfd-sus" class="panel" hidden aria-label="TFD — Tratamento Fora de Domicílio no SUS">
+      <h2>TFD — Tratamento Fora de Domicílio (SUS)</h2>
+      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD conforme a PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — distância igual ou superior a 50 km (&gt;= 50 km), vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante e nota sobre a Lei nº 15.390/2026 (vigência 16/04/2027) e a Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021.</p>
+
+      <div class="card-subtle">
+        <h3>Verificar critérios do TFD</h3>
+        <form id="form-tfd">
+          <div class="form-grid">
+            <div class="field">
+              <label for="tfd-distancia">Distância até o município de destino (km)</label>
+              <input id="tfd-distancia" name="distancia_km" type="text" inputmode="decimal" required placeholder="Ex.: 120,5" value="80">
+            </div>
+            <div class="field">
+              <label for="tfd-modal">Modal de transporte indicado</label>
+              <select id="tfd-modal" name="modal_transporte_indicado">
+                <option value="terrestre">Terrestre</option>
+                <option value="fluvial">Fluvial</option>
+                <option value="aereo">Aéreo (exige autorização prévia)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
+            <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
+            <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
+            <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
+            <label class="field-check"><input id="tfd-pernoite" type="checkbox"> Necessita pernoite fora do município</label>
+            <label class="field-check"><input id="tfd-acomp" type="checkbox"> Necessita acompanhante</label>
+            <label class="field-check"><input id="tfd-just-acomp" type="checkbox"> Possui justificativa médica para acompanhante</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Avaliar elegibilidade TFD</button>
+          </div>
+        </form>
+        <div id="result-tfd" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 15. Acesso ao Prontuário + Calendário LME/CEAF -->
+    <section id="panel-prontuario-lme" class="panel" hidden aria-label="Acesso ao Prontuário e Calendário LME/CEAF">
+      <h2>Acesso ao Prontuário Médico (LGPD / 20 anos) e Calendário LME/CEAF</h2>
+      <p class="panel-lead">Confere direitos de guarda mínima e entrega de cópia de prontuário (Lei nº 13.787/2018, art. 6º; LGPD — Lei nº 13.709/2018, art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; e Recomendação CFM nº 3/2014) e calcula prazos administrativos do LME no CEAF com exportação de lembrete <code>.ics</code> anônimo.</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Acesso ao prontuário (Lei 13.787 e LGPD)</h3>
+          <form id="form-prontuario">
+            <div class="form-grid">
+              <div class="field">
+                <label for="pront-perfil">Quem solicita o acesso</label>
+                <select id="pront-perfil" name="perfil_solicitante">
+                  <option value="proprio_paciente">Próprio paciente (titular)</option>
+                  <option value="representante_legal">Representante legal / procurador</option>
+                  <option value="familiar_paciente_falecido">Familiar/sucessor de paciente falecido</option>
+                  <option value="terceiro_sem_procuracao">Terceiro sem procuração</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pront-servico">Tipo de estabelecimento</label>
+                <select id="pront-servico" name="tipo_servico">
+                  <option value="sus_publico">Público (SUS)</option>
+                  <option value="privado_clinica_hospital">Privado (clínica ou hospital)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pront-anos">Anos desde o último registro</label>
+                <input id="pront-anos" name="anos_desde_ultimo_registro" type="number" min="0" max="100" value="0">
+              </div>
+              <div class="field">
+                <label for="pront-dias">Dias corridos desde o pedido formal</label>
+                <input id="pront-dias" name="dias_corridos_desde_pedido" type="number" min="0" max="3650" value="0">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="pront-recusa" type="checkbox"> Houve recusa injustificada ou cobrança abusiva</label>
+              <label class="field-check"><input id="pront-retencao" type="checkbox"> Houve retenção por inadimplência / dívida</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Avaliar direito de acesso</button>
+            </div>
+          </form>
+          <div id="result-prontuario" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Calendário administrativo LME / CEAF (.ics anônimo)</h3>
+          <form id="form-lme-calendario">
+            <div class="form-grid">
+              <div class="field">
+                <label for="lme-data-emissao">Data de emissão do LME (opcional, dd/mm/aaaa)</label>
+                <input id="lme-data-emissao" name="data_emissao_lme" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="lme-data-vigencia">Início da vigência CEAF (opcional, dd/mm/aaaa)</label>
+                <input id="lme-data-vigencia" name="data_inicio_vigencia" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="lme-pcdt-slug">Protocolo PCDT (opcional)</label>
+                <select id="lme-pcdt-slug" name="pcdt_slug">
+                  <option value="">— Não informar protocolo —</option>
+                </select>
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Calcular prazos LME</button>
+              <button type="button" id="btn-download-lme-ics" class="btn-secondary">Baixar lembrete (.ics)</button>
+            </div>
+          </form>
+          <div id="result-lme-calendario" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 16. Direitos da Gestante/Neonatal + Roteador RAPS -->
+    <section id="panel-gestante-raps" class="panel" hidden aria-label="Direitos da Gestante, Triagem Neonatal e Roteador RAPS">
+      <h2>Gestante, Parto, Triagem Neonatal e Roteador RAPS (Saúde Mental)</h2>
+      <p class="panel-lead">Reúne garantias legais do pré-natal ao pós-parto (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023 e Lei nº 14.737/2023), os 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e o roteador administrativo de porta aberta da RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; sem triagem clínica). Em crise emocional, ligue <strong>CVV 188</strong> (24h, gratuito e sigiloso).</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Gestante, parto e triagem neonatal (SUS)</h3>
+          <form id="form-gestante">
+            <div class="form-grid">
+              <div class="field">
+                <label for="gest-etapa">Etapa</label>
+                <select id="gest-etapa" name="etapa_gestacao">
+                  <option value="pre_natal">Pré-natal</option>
+                  <option value="vinculacao_maternidade" selected>Vinculação à maternidade</option>
+                  <option value="parto_pos_parto">Parto e pós-parto imediato</option>
+                  <option value="triagem_neonatal">Triagem neonatal (5 testes gratuitos)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="gest-maternidade" type="checkbox" checked> Maternidade de referência informada no pré-natal</label>
+              <label class="field-check"><input id="gest-recusa" type="checkbox"> Houve recusa de vaga ou de acompanhante legal</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Consultar direitos</button>
+            </div>
+          </form>
+          <div id="result-gestante" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Roteador administrativo RAPS (saúde mental)</h3>
+          <form id="form-raps">
+            <div class="form-grid">
+              <div class="field">
+                <label for="raps-publico">Público / contexto administrativo</label>
+                <select id="raps-publico" name="publico_raps">
+                  <option value="adulto_geral">Adulto geral (UBS / CAPS I, II, III)</option>
+                  <option value="crianca_adolescente">Criança / adolescente (CAPS i)</option>
+                  <option value="alcool_outras_drogas">Álcool e outras drogas (CAPS AD)</option>
+                  <option value="urgencia_crise">Urgência / crise imediata (UPA / SAMU / CVV 188)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="raps-modalidade">Modalidade de internação (Lei 10.216/2001)</label>
+                <select id="raps-modalidade" name="modalidade_internacao">
+                  <option value="nenhuma_ambulatorial">Nenhuma / atendimento ambulatorial</option>
+                  <option value="voluntaria">Voluntária</option>
+                  <option value="involuntaria">Involuntária (prazo de 72h ao MP)</option>
+                  <option value="compulsoria">Compulsória (judicial)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="raps-horas">Horas desde internação involuntária</label>
+                <input id="raps-horas" name="horas_desde_internacao_involuntaria" type="number" min="0" max="8760" value="0">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="raps-mp-comunicado" type="checkbox"> Comunicação ao Ministério Público já realizada</label>
+              <label class="field-check"><input id="raps-exigiu-encam" type="checkbox"> Unidade exigiu encaminhamento prévio para CAPS</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Consultar porta de entrada</button>
+            </div>
+          </form>
+          <div id="result-raps" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 17. Gerador Local de Requerimentos -->
+    <section id="panel-requerimentos" class="panel" hidden aria-label="Gerador Local de Requerimentos Administrativos">
+      <h2>Gerador Local de Requerimentos Administrativos (Placeholders Neutros)</h2>
+      <p class="panel-lead">Gera minutas prontas com campos entre colchetes (como <code>[SEU NOME COMPLETO]</code> e <code>[SEU CPF]</code>) para você preencher somente fora do navegador, copiar ou imprimir. Nenhum dado pessoal é solicitado ou enviado.</p>
+
+      <div class="card-subtle">
+        <h3>Escolher modelo de requerimento</h3>
+        <form id="form-requerimentos">
+          <div class="form-grid">
+            <div class="field">
+              <label for="req-modelo">Tipo de modelo</label>
+              <select id="req-modelo" name="tipo_modelo">
+                <option value="negativa_escrita_rn623">Negativa de cobertura por escrito (RN ANS nº 623/2024)</option>
+                <option value="nip_ans">Roteiro de NIP na ANS (0800 701 9656)</option>
+                <option value="copia_prontuario_lgpd">Cópia de prontuário médico (Lei 13.787 / LGPD)</option>
+                <option value="falta_medicamento_sus">Falta de medicamento no SUS (OuvSUS 136)</option>
+                <option value="solicitacao_tfd">Solicitação de TFD (PRC SAES/MS nº 1/2022 / Port. 55/1999)</option>
+                <option value="manutencao_plano_arts_30_31">Manutenção no plano (Arts. 30–31 / RN 488)</option>
+              </select>
+            </div>
+          </div>
+          <label class="field-check" style="margin-top:0.5rem;">
+            <input id="req-checklist" type="checkbox" checked> Incluir checklist sugerido de anexos
+          </label>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Gerar modelo</button>
+          </div>
+        </form>
+        <div id="result-requerimentos" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
     <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>
   </main>
 
   <footer class="site-footer eco-footer no-print">
     <div class="container">
-      <nav class="tool-directory" aria-label="Mapa das 12 ferramentas">
+      <nav class="tool-directory" aria-label="Mapa das 17 ferramentas">
         <div class="tool-directory-grid">
           <div class="tool-directory-group">
-            <h3>Medicamentos &amp; Acesso (3)</h3>
+            <h3>Medicamentos &amp; Acesso (4)</h3>
             <ul class="tool-directory-list">
               <li><a href="./medicamentos/" data-tool="medicamentos">Medicamentos e Teto CMED</a></li>
               <li><a href="./farmacia-popular/" data-tool="farmacia-popular">Farmácia Popular (41 itens)</a></li>
               <li><a href="./falta-sus/" data-tool="falta-sus">RENAME, Falta SUS e LME</a></li>
+              <li><a href="./validador-receitas/" data-tool="validador-receitas">Validador de Receitas</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Rede SUS &amp; Prevenção (2)</h3>
+            <h3>Rede SUS &amp; Prevenção (3)</h3>
             <ul class="tool-directory-list">
               <li><a href="./unidades-sus/" data-tool="unidades-sus">Unidades SUS (CNES offline)</a></li>
               <li><a href="./vacinas/" data-tool="vacinas">Calendário Vacinal PNI 2026</a></li>
+              <li><a href="./tfd-sus/" data-tool="tfd-sus">TFD no SUS (&gt;= 50 km)</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Planos &amp; Direitos (7)</h3>
+            <h3>Planos &amp; Direitos (10)</h3>
             <ul class="tool-directory-list">
               <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
               <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
@@ -1286,6 +1596,9 @@
               <li><a href="./dependentes-urgencia-ans/" data-tool="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</a></li>
               <li><a href="./reembolso-rede-ans/" data-tool="reembolso-rede-ans">Reembolso &amp; Rede ANS</a></li>
               <li><a href="./direitos-paciente/" data-tool="direitos-paciente">Direitos do Paciente (30/60d)</a></li>
+              <li><a href="./prontuario-lme/" data-tool="prontuario-lme">Prontuário &amp; Calendário LME</a></li>
+              <li><a href="./gestante-raps/" data-tool="gestante-raps">Gestante &amp; RAPS</a></li>
+              <li><a href="./requerimentos/" data-tool="requerimentos">Modelos de Requerimento</a></li>
             </ul>
           </div>
         </div>

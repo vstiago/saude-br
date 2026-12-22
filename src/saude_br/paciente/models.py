@@ -193,6 +193,42 @@ class AvaliarGestanteRapsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+TipoModeloRequerimento = Literal[
+    "negativa_escrita_rn623",
+    "nip_ans",
+    "copia_prontuario_lgpd",
+    "falta_medicamento_sus",
+    "solicitacao_tfd",
+    "manutencao_plano_arts_30_31",
+]
+
+
+class GerarRequerimentoInput(StrictZeroPIIModel):
+    """Entrada estritamente anônima para geração local de modelos de requerimento."""
+
+    tipo_modelo: TipoModeloRequerimento
+    incluir_checklist_anexos: StrictBool = True
+
+
+class GerarRequerimentoResult(_OutModel):
+    """Modelo administrativo com placeholders neutros (sem coleta ou preenchimento de PII)."""
+
+    tipo_modelo: TipoModeloRequerimento
+    titulo: str
+    destinatario_sugerido: str
+    base_legal: str
+    texto_modelo: str
+    checklist_anexos: list[str]
+    orientacao_envio: str
+    placeholders_utilizados: list[str]
+    resumo: str
+    citacoes: list[LegalCitation]
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoProntuarioInput",
     "AcessoProntuarioResult",
@@ -202,6 +238,8 @@ __all__ = [
     "DireitosPacienteResult",
     "EtapaGestacao",
     "EtapaOncologia",
+    "GerarRequerimentoInput",
+    "GerarRequerimentoResult",
     "ModalidadeInternacaoRaps",
     "ModoDireitosPaciente",
     "ModoGestanteRaps",
@@ -212,6 +250,7 @@ __all__ = [
     "StatusAcessoProntuario",
     "StatusDireitosPaciente",
     "StatusGestanteRaps",
+    "TipoModeloRequerimento",
     "TipoServicoAcompanhante",
     "TipoServicoProntuario",
 ]

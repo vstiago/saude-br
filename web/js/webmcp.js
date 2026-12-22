@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 17 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 23 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -26,12 +26,20 @@ import {
   auditarPrecoCmed,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
+  validarReceitaAdministrativa,
 } from "./medicamentos.js";
-import { avaliarDireitosPaciente } from "./paciente.js";
+import {
+  avaliarAcessoProntuario,
+  avaliarDireitosPaciente,
+  avaliarGestanteERaps,
+  gerarRequerimentoAdministrativo,
+} from "./paciente.js";
 import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
+  avaliarTfdSus,
   buscarFarmaciasCredenciadasPfpb,
+  calcularCalendarioLmeCeaf,
   consultarChecklistLmePcdt,
   loadPfpbShard,
 } from "./sus.js";
@@ -70,6 +78,14 @@ function wrapToolExecute(fn) {
     }
     return safeExec(input, ctx);
   };
+}
+
+function todayIsoLocal() {
+  const now = new Date();
+  const y = String(now.getFullYear());
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export function buildWebMcpTools(runtime) {
@@ -541,6 +557,174 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => avaliarDireitosPaciente(input, getParams())),
+    },
+    {
+      name: "avaliar_tfd_sus",
+      description:
+        "Avalia elegibilidade administrativa ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999: distância >= 50 km, vedação em região metropolitana, ajuda de custo, acompanhante e Lei nº 15.390/2026).",
+      inputSchema: {
+        type: "object",
+        required: ["distancia_km"],
+        properties: {
+          distancia_km: { type: ["string", "number"] },
+          deslocamento_regiao_metropolitana: { type: "boolean" },
+          meios_tratamento_esgotados_municipio_origem: { type: "boolean" },
+          atendimento_em_unidade_sus_ou_conveniada: { type: "boolean" },
+          possui_agendamento_ou_referencia_sus: { type: "boolean" },
+          necessita_pernoite: { type: "boolean" },
+          necessita_acompanhante: { type: "boolean" },
+          possui_justificativa_medica_acompanhante: { type: "boolean" },
+          modal_transporte_indicado: { type: "string", enum: ["terrestre", "fluvial", "aereo"] },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarTfdSus(input, getParams())),
+    },
+    {
+      name: "validar_receita_administrativa",
+      description:
+        "Valida prazos administrativos, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998; RDC nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020 e PFPB), sem orientação posológica.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          tipo_receita: {
+            type: "string",
+            enum: [
+              "simples",
+              "antimicrobiano",
+              "controle_especial_c1",
+              "notificacao_b1_b2_azul",
+              "notificacao_a_amarela",
+              "retinoide_c2",
+              "farmacia_popular_geral",
+              "farmacia_popular_anticoncepcional",
+            ],
+          },
+          data_emissao: { type: "string" },
+          data_referencia: { type: "string" },
+          dias_desde_emissao: { type: "integer", minimum: 0, maximum: 3650 },
+          formato_receita: {
+            type: "string",
+            enum: ["fisica", "digital_icp_brasil", "digital_sem_icp_brasil"],
+          },
+          uso_em_outra_uf: { type: "boolean" },
+          uso_prolongado_ou_anticonvulsivante: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => {
+        const hasDate = input.data_emissao !== undefined && input.data_emissao !== null;
+        let refDateIso = hasDate ? todayIsoLocal() : null;
+        let cleanInput = input;
+        if (input && typeof input === "object" && Object.hasOwn(input, "data_referencia")) {
+          const rawRef = input.data_referencia;
+          if (rawRef !== undefined && rawRef !== null) {
+            refDateIso = rawRef;
+          }
+          cleanInput = Object.create(Object.getPrototypeOf(input));
+          for (const key of Reflect.ownKeys(input)) {
+            if (key !== "data_referencia") {
+              Object.defineProperty(
+                cleanInput,
+                key,
+                Object.getOwnPropertyDescriptor(input, key),
+              );
+            }
+          }
+        }
+        return validarReceitaAdministrativa(cleanInput, getParams(), null, refDateIso);
+      }),
+    },
+    {
+      name: "calcular_calendario_lme_ceaf",
+      description:
+        "Calcula prazos administrativos do LME/CEAF (90 dias para protocolo, janela de renovação e fim de vigência em 6 meses) e gera arquivo .ics anônimo opcional.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          data_emissao_lme: { type: "string" },
+          data_inicio_vigencia: { type: "string" },
+          pcdt_slug: { type: "string" },
+          gerar_ics: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => calcularCalendarioLmeCeaf(input, getParams())),
+    },
+    {
+      name: "avaliar_acesso_prontuario",
+      description:
+        "Avalia direitos de guarda mínima (20 anos — Lei nº 13.787/2018, art. 6º), acesso ao prontuário (15 dias — LGPD art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; CEM — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014), sigilo e vedação de retenção por dívida.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          perfil_solicitante: {
+            type: "string",
+            enum: [
+              "proprio_paciente",
+              "representante_legal",
+              "familiar_paciente_falecido",
+              "terceiro_sem_procuracao",
+            ],
+          },
+          tipo_servico: { type: "string", enum: ["sus_publico", "privado_clinica_hospital"] },
+          anos_desde_ultimo_registro: { type: "integer", minimum: 0, maximum: 100 },
+          dias_corridos_desde_pedido: { type: "integer", minimum: 0, maximum: 3650 },
+          houve_recusa_ou_cobranca_abusiva: { type: "boolean" },
+          retencao_por_inadimplencia: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarAcessoProntuario(input, getParams())),
+    },
+    {
+      name: "avaliar_gestante_e_raps",
+      description:
+        "Informa direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021, Portaria SCTIE/MS nº 20/2014) e roteador administrativo RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          modo: { type: "string", enum: ["gestante_parto_neonatal", "saude_mental_raps"] },
+          etapa_gestacao: {
+            type: "string",
+            enum: ["pre_natal", "vinculacao_maternidade", "parto_pos_parto", "triagem_neonatal"],
+          },
+          maternidade_vinculada_informada: { type: "boolean" },
+          houve_recusa_vaga_ou_acompanhante: { type: "boolean" },
+          publico_raps: {
+            type: "string",
+            enum: ["adulto_geral", "crianca_adolescente", "alcool_outras_drogas", "urgencia_crise"],
+          },
+          modalidade_internacao: {
+            type: "string",
+            enum: ["nenhuma_ambulatorial", "voluntaria", "involuntaria", "compulsoria"],
+          },
+          horas_desde_internacao_involuntaria: { type: "integer", minimum: 0, maximum: 8760 },
+          comunicacao_mp_realizada: { type: "boolean" },
+          unidade_exigiu_encaminhamento_caps: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarGestanteERaps(input, getParams())),
+    },
+    {
+      name: "gerar_requerimento_administrativo",
+      description:
+        "Gera localmente 6 modelos de requerimento administrativo com placeholders neutros (negativa RN 623, NIP ANS, prontuário LGPD, falta de medicamento SUS, TFD e manutenção arts. 30–31), sem coletar dados pessoais.",
+      inputSchema: {
+        type: "object",
+        required: ["tipo_modelo"],
+        properties: {
+          tipo_modelo: {
+            type: "string",
+            enum: [
+              "negativa_escrita_rn623",
+              "nip_ans",
+              "copia_prontuario_lgpd",
+              "falta_medicamento_sus",
+              "solicitacao_tfd",
+              "manutencao_plano_arts_30_31",
+            ],
+          },
+          incluir_checklist_anexos: { type: "boolean" },
+        },
+      },
+      execute: wrapToolExecute((input) => gerarRequerimentoAdministrativo(input, getParams())),
     },
   ];
 

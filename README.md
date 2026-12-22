@@ -23,21 +23,26 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Funcionalidades (`v0.4.0` — 12 módulos PWA offline)
+## Funcionalidades (`v0.5.0` — 17 módulos PWA offline)
 
 1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos).
 2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas e Hospitais) com busca aproximada Zero-PII (`0,01°`).
 3. **Farmácia Popular & Farmácias Credenciadas (PFPB)** — elegibilidade dos 41 itens, fraldas, Dignidade Menstrual, regras de receita/procuração e camada de farmácias credenciadas por UF.
 4. **RENAME/CEAF, Falta no SUS & Checklists LME/PCDT** — roteamento CBAF/CESAF/CEAF, STF SVs 60/61 e 12 checklists documentais burocráticos de LME e exames por PCDT (portarias MS/CONITEC verificadas em 2026).
-5. **Auditoria Completa de Planos de Saúde (ANS) & Rol TUSS/DUT** — teto anual individual (`5,11%` 2026/2027), tabela completa de faixas etárias (RN 563/2022 10 faixas / CONSU 6 7 faixas + Tema 1.016/STJ + 60+), prazos/negativas (RN 566/2022, RN 623/2024, ADI 7.265), índice offline do Rol ANS (TUSS/DUT), carências e portabilidade (RN 438/2018 + RN 585/2023), manutenção/inadimplência/cancelamento (arts. 30–31 / RN 488, RN 593 / Tema 1.082 STJ, RN 561), inclusão de RN/adotivo (30d) e urgência em carência/CPT (CONSU 13 / Súmula 597 STJ), reembolso (30d/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
-6. **Calendário Nacional de Vacinação (PNI/MS 2026)** — consulta por faixa etária/grupo com exportação `.ics` Zero-PII.
-7. **Direitos do Paciente** — prazos da Oncologia (30/60 dias — Leis 13.896/2019 e 12.732/2012, com entrada e exibição `dd/mm/aaaa`) e direito a acompanhante (Lei 14.737/2023, Parto, ECA, Estatuto da Pessoa Idosa e LBI).
+5. **Validador Administrativo de Receitas e Controlados** — validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB), sem posologia.
+6. **TFD — Tratamento Fora de Domicílio no SUS** — critérios administrativos de distância (`>= 50 km`), vedação em região metropolitana, ajuda de custo (alimentação/pernoite), modais e acompanhante (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999; Lei nº 15.390/2026 com vigência em 16/04/2027; Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
+7. **Auditoria Completa de Planos de Saúde (ANS) & Rol TUSS/DUT** — teto anual individual (`5,11%` 2026/2027), tabela completa de faixas etárias (RN 563/2022 10 faixas / CONSU 6 7 faixas + Tema 1.016/STJ + 60+), prazos/negativas (RN 566/2022, RN 623/2024, ADI 7.265), índice offline do Rol ANS (TUSS/DUT), carências e portabilidade (RN 438/2018 + RN 585/2023), manutenção/inadimplência/cancelamento (arts. 30–31 / RN 488, RN 593 / Tema 1.082 STJ, RN 561), inclusão de RN/adotivo (30d) e urgência em carência/CPT (CONSU 13 / Súmula 597 STJ), reembolso (30d/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
+8. **Calendário Nacional de Vacinação (PNI/MS 2026)** — consulta por faixa etária/grupo com exportação `.ics` Zero-PII.
+9. **Direitos do Paciente** — prazos da Oncologia (30/60 dias — Leis 13.896/2019 e 12.732/2012, com entrada e exibição `dd/mm/aaaa`) e direito a acompanhante (Lei 14.737/2023, Parto, ECA, Estatuto da Pessoa Idosa e LBI).
+10. **Acesso ao Prontuário Médico (LGPD / 20 anos) & Calendário LME/CEAF** — guarda mínima (Lei nº 13.787/2018, art. 6º), prazo LGPD (Lei nº 13.709/2018, art. 19, I e II — 15 dias), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89), Recomendação CFM nº 3/2014, vedação de retenção por inadimplência e calendário administrativo LME/CEAF com exportação `.ics` anônima.
+11. **Direitos da Gestante, Triagem Neonatal & Roteador RAPS** — vinculação à maternidade (Lei nº 11.634/2007 e Rede Alyne / Portaria GM/MS nº 5.350/2024), acompanhante (Lei nº 11.108/2005 e Lei nº 14.737/2023), assistência psicológica (Lei nº 14.721/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).
+12. **Gerador Local de Requerimentos Administrativos (Placeholders)** — 6 minutas prontas com campos neutros (`[SEU NOME COMPLETO]`, `[SEU CPF]`, `[Nº PROTOCOLO]`, etc.) para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e manutenção arts. 30–31, com cópia e impressão local.
 
 ## Arquitetura
 
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
 - **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial que geram `saude.sqlite.gz` (CLI/MCP) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo Rol ANS/TUSS/DUT.
-- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 17 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
+- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 23 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
 - **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR

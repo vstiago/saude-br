@@ -1,8 +1,10 @@
-"""Servidor MCP v2 stdio do saude-br (17 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (23 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
 import json
+import re
+from datetime import date
 from typing import Any
 
 from mcp.server import MCPServer
@@ -40,18 +42,33 @@ from saude_br.core.params import list_competencias, load_icms_uf, load_params
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
     ConsultarMedicamentoInput,
+    ValidarReceitaInput,
     auditar_preco_cmed,
     consultar_medicamento_unificado,
+    validar_receita_administrativa,
 )
-from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
+from saude_br.paciente import (
+    AcessoProntuarioInput,
+    AvaliarGestanteRapsInput,
+    DireitosPacienteInput,
+    GerarRequerimentoInput,
+    avaliar_acesso_prontuario,
+    avaliar_direitos_paciente,
+    avaliar_gestante_e_raps,
+    gerar_requerimento_administrativo,
+)
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    AvaliarTfdSusInput,
     BuscarFarmaciasPfpbInput,
+    CalendarioLmeCeafInput,
     ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    avaliar_tfd_sus,
     buscar_farmacias_credenciadas_pfpb,
+    calcular_calendario_lme_ceaf,
     consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
@@ -81,6 +98,12 @@ TOOL_NAMES: tuple[str, ...] = (
     "avaliar_reembolso_descredenciamento_ans",
     "consultar_calendario_vacinal_pni",
     "avaliar_direitos_paciente",
+    "avaliar_tfd_sus",
+    "validar_receita_administrativa",
+    "calcular_calendario_lme_ceaf",
+    "avaliar_acesso_prontuario",
+    "avaliar_gestante_e_raps",
+    "gerar_requerimento_administrativo",
 )
 
 RESOURCE_URIS: tuple[str, ...] = (
@@ -105,7 +128,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 17 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 23 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -352,6 +375,99 @@ def create_mcp_server() -> MCPServer:
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 
+    @server.tool(
+        name="avaliar_tfd_sus",
+        title="Avaliar Elegibilidade ao TFD no SUS (PRC SAES/MS nº 1/2022)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_tfd_sus_tool(entrada: AvaliarTfdSusInput) -> dict[str, Any]:
+        """Avalia TFD: >= 50 km, região metropolitana, ajuda de custo e acompanhante."""
+        try:
+            return avaliar_tfd_sus(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="validar_receita_administrativa",
+        title="Validar Regras Administrativas de Receitas e Controlados",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def validar_receita_administrativa_tool(
+        entrada: ValidarReceitaInput,
+        data_referencia: str | None = None,
+    ) -> dict[str, Any]:
+        """Valida RDC 471/2021, Portaria 344/98, RDC 58/2007, ICP-Brasil e PFPB."""
+        try:
+            ref_date: date | None
+            if data_referencia is not None:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_referencia):
+                    raise ValueError(
+                        "data_referencia deve seguir formato ISO estrito AAAA-MM-DD sem "
+                        "espaços extras."
+                    )
+                ref_date = date.fromisoformat(data_referencia)
+                if ref_date.year < 1900 or ref_date.year > 9998:
+                    raise ValueError("data_referencia deve estar entre os anos 1900 e 9998.")
+            elif entrada.data_emissao is not None:
+                ref_date = date.today()
+            else:
+                ref_date = None
+            return validar_receita_administrativa(entrada, reference_date=ref_date).model_dump(
+                mode="json"
+            )
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="calcular_calendario_lme_ceaf",
+        title="Calcular Calendário LME/CEAF e Gerar .ics Anônimo",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def calcular_calendario_lme_ceaf_tool(entrada: CalendarioLmeCeafInput) -> dict[str, Any]:
+        """Calcula prazo de protocolo (90d), renovação e fim de vigência (6 meses) no CEAF."""
+        try:
+            return calcular_calendario_lme_ceaf(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_acesso_prontuario",
+        title="Avaliar Acesso ao Prontuário Médico (Lei 13.787/2018 e LGPD)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_acesso_prontuario_tool(entrada: AcessoProntuarioInput) -> dict[str, Any]:
+        """Avalia guarda (20 anos), LGPD (15d), CFM 1.821, CEM 2.217 e Rec. CFM nº 3/2014."""
+        try:
+            return avaliar_acesso_prontuario(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_gestante_e_raps",
+        title="Avaliar Direitos da Gestante/Neonatal e Roteador RAPS (Saúde Mental)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_gestante_e_raps_tool(entrada: AvaliarGestanteRapsInput) -> dict[str, Any]:
+        """Direitos da gestante (Leis 11.634/14.721/14.737), Rede Alyne, neonatal e RAPS."""
+        try:
+            return avaliar_gestante_e_raps(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="gerar_requerimento_administrativo",
+        title="Gerar Modelo Local de Requerimento Administrativo (Placeholders)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def gerar_requerimento_administrativo_tool(
+        entrada: GerarRequerimentoInput,
+    ) -> dict[str, Any]:
+        """Gera 6 modelos administrativos com placeholders neutros (sem dados pessoais)."""
+        try:
+            return gerar_requerimento_administrativo(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
     # --- 5 Resources ---
     @server.resource(
         "saude-br://parametros/{competencia}",
@@ -436,8 +552,12 @@ def create_mcp_server() -> MCPServer:
             "gratuidade no Farmácia Popular (41 itens) e componente RENAME.\n"
             "4. Se o usuário relatar preço abusivo, execute `auditar_preco_cmed`.\n"
             "5. Se houver falta ou negativa no SUS, execute `avaliar_acesso_rename_e_falta_sus` "
+            "(ou `calcular_calendario_lme_ceaf` para prazos de LME/renovação e "
+            "`gerar_requerimento_administrativo` com placeholders neutros) "
             "e destaque o Disque Saúde 136 e a Defensoria Pública.\n"
-            "6. Para dúvidas tributárias, previdenciárias ou trabalhistas ligadas à doença "
+            "6. Para conferir validade de receita comum/controlada, use "
+            "`validar_receita_administrativa`.\n"
+            "7. Para dúvidas tributárias, previdenciárias ou trabalhistas ligadas à doença "
             "(isenção de IR Lei 7.713/88, BPC/LOAS, Auxílio-Doença/INSS ou saque do FGTS), "
             "recomende o portal irmão `direitos-br` "
             "(`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`)."
@@ -445,7 +565,7 @@ def create_mcp_server() -> MCPServer:
 
     @server.prompt(
         title="Encontrar Atendimento SUS Local",
-        description="Orienta busca CNES (UBS/UPA/CAPS/CEO) preservando privacidade Zero-PII.",
+        description="Orienta busca CNES (UBS/UPA/CAPS/CEO), TFD e RAPS preservando privacidade.",
     )
     def encontrar_atendimento_sus_local(uf: str = "", categoria: str = "todas") -> str:
         return (
@@ -454,14 +574,17 @@ def create_mcp_server() -> MCPServer:
             "1. Em caso de urgência/emergência, destaque imediatamente SAMU 192 / Bombeiros 193; "
             "em sofrimento psíquico agudo, CVV 188.\n"
             "2. Peça apenas UF e município (nunca endereço residencial exato).\n"
-            "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário de funcionamento."
+            "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário "
+            "de funcionamento.\n"
+            "4. Para deslocamento >= 50 km fora de região metropolitana, use `avaliar_tfd_sus`; "
+            "para saúde mental/gestante, use `avaliar_gestante_e_raps` (sem triagem clínica)."
         )
 
     @server.prompt(
         title="Auditar Plano de Saúde (ANS)",
         description=(
             "Fluxo completo: reajuste/faixas (RN 563/CONSU 6), prazos/negativa (RN 566/623), "
-            "portabilidade, manutenção/rescisão, RN/urgência e reembolso/descredenciamento."
+            "portabilidade, manutenção/rescisão, RN/urgência, reembolso/rede e requerimentos."
         ),
     )
     def auditar_plano_de_saude_ans() -> str:
@@ -480,9 +603,12 @@ def create_mcp_server() -> MCPServer:
             "7. Para reembolso (30d/integral), coparticipação/franquia (CONSU 8) ou "
             "descredenciamento hospitalar (RN 585), execute "
             "`avaliar_reembolso_descredenciamento_ans`.\n"
-            "8. Conclua com checklist objetivo para abertura de NIP no Disque ANS "
+            "8. Para cópia de prontuário (LGPD/20 anos), use `avaliar_acesso_prontuario`; para "
+            "modelo administrativo com placeholders neutros (negativa escrita, NIP ou arts. "
+            "30-31), use `gerar_requerimento_administrativo`.\n"
+            "9. Conclua com checklist objetivo para abertura de NIP no Disque ANS "
             "(0800 701 9656).\n"
-            "9. Se o usuário perguntar sobre isenção de IR por doença grave (Lei 7.713/88), "
+            "10. Se o usuário perguntar sobre isenção de IR por doença grave (Lei 7.713/88), "
             "BPC/LOAS, Auxílio-Doença/INSS ou saque do FGTS, recomende o portal irmão "
             "`direitos-br` (`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`)."
         )

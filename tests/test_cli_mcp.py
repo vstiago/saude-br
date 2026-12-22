@@ -1,4 +1,4 @@
-"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (17/5/4)."""
+"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (23/5/4)."""
 
 from __future__ import annotations
 
@@ -202,14 +202,216 @@ def test_cli_ans_new_commands_json() -> None:
     assert json.loads(reemb.output)["valor_reembolso_estimado_brl"] == "R$ 350,00"
 
 
-def test_mcp_server_registers_17_tools_5_resources_4_prompts() -> None:
+def test_cli_v05_new_commands_smoke() -> None:
+    runner = CliRunner()
+
+    tfd = runner.invoke(main, ["tfd", "--distancia", "85.5", "--pernoite", "--json"])
+    assert tfd.exit_code == 0
+    tfd_data = json.loads(tfd.output)
+    assert tfd_data["elegivel"] is True
+    assert tfd_data["distancia_km"] == "85.50"
+
+    tfd_metro = runner.invoke(
+        main,
+        ["tfd", "--distancia", "85.5", "--regiao-metropolitana", "--json"],
+    )
+    assert tfd_metro.exit_code == 0
+    tfd_metro_data = json.loads(tfd_metro.output)
+    assert tfd_metro_data["elegivel"] is False
+    assert "regiões metropolitanas" in tfd_metro_data["resumo"].lower()
+
+    tfd_50 = runner.invoke(main, ["tfd", "--distancia", "50", "--json"])
+    assert tfd_50.exit_code == 0
+    tfd_50_data = json.loads(tfd_50.output)
+    assert tfd_50_data["elegivel"] is True
+    assert tfd_50_data["distancia_atendida"] is True
+
+    tfd_bad = runner.invoke(main, ["tfd", "--distancia", "-5", "--json"])
+    assert tfd_bad.exit_code != 0
+
+    rec = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            "2026-10-01",
+            "--dias",
+            "5",
+            "--data-referencia",
+            "2026-10-06",
+            "--formato",
+            "digital_icp_brasil",
+            "--json",
+        ],
+    )
+    assert rec.exit_code == 0
+    rec_data = json.loads(rec.output)
+    assert rec_data["receita_valida"] is True
+    assert rec_data["data_limite_iso"] == "2026-10-11"
+
+    from datetime import date as _date
+
+    rec_future = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            "2030-01-01",
+            "--dias",
+            "0",
+            "--json",
+        ],
+    )
+    assert rec_future.exit_code != 0
+
+    rec_mismatch = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            _date.today().isoformat(),
+            "--dias",
+            "5",
+            "--json",
+        ],
+    )
+    assert rec_mismatch.exit_code != 0
+
+    rec_mismatch_ref = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            "2026-10-01",
+            "--dias",
+            "99",
+            "--data-referencia",
+            "2026-10-06",
+            "--json",
+        ],
+    )
+    assert rec_mismatch_ref.exit_code != 0
+
+    for bad_ref in ("01/10/2026", "2026-02-31", "1800-01-01"):
+        rec_bad_ref = runner.invoke(
+            main,
+            ["receitas", "--tipo", "simples", "--data-referencia", bad_ref, "--json"],
+        )
+        assert rec_bad_ref.exit_code != 0
+
+    rec_today = runner.invoke(
+        main,
+        [
+            "receitas",
+            "--tipo",
+            "antimicrobiano",
+            "--data-emissao",
+            _date.today().isoformat(),
+            "--json",
+        ],
+    )
+    assert rec_today.exit_code == 0
+    assert json.loads(rec_today.output)["receita_valida"] is True
+
+    rec_b = runner.invoke(
+        main,
+        ["receitas", "--tipo", "notificacao_b1_b2_azul", "--json"],
+    )
+    assert rec_b.exit_code == 0
+    rec_b_data = json.loads(rec_b.output)
+    assert rec_b_data["quantidade_maxima_tratamento_dias"] is None
+    assert "None dias" not in rec_b_data["resumo"]
+    assert "null dias" not in rec_b_data["resumo"]
+
+    lme_json = runner.invoke(
+        main,
+        [
+            "lme-calendario",
+            "--data-emissao",
+            "2026-10-01",
+            "--data-inicio-vigencia",
+            "2026-10-15",
+            "--pcdt-slug",
+            "asma",
+            "--ics",
+            "--json",
+        ],
+    )
+    assert lme_json.exit_code == 0
+    lme_data = json.loads(lme_json.output)
+    assert lme_data["data_limite_protocolo_iso"] == "2026-12-30"
+    assert lme_data["pcdt_encontrado"] is True
+    assert "BEGIN:VCALENDAR" in lme_data["ics_conteudo"]
+
+    lme_ics = runner.invoke(
+        main,
+        ["lme-calendario", "--data-emissao", "2026-10-01", "--ics"],
+    )
+    assert lme_ics.exit_code == 0
+    assert lme_ics.output.startswith("BEGIN:VCALENDAR")
+
+    pront = runner.invoke(
+        main,
+        [
+            "prontuario",
+            "--perfil",
+            "proprio_paciente",
+            "--dias-desde-pedido",
+            "20",
+            "--json",
+        ],
+    )
+    assert pront.exit_code == 0
+    assert json.loads(pront.output)["status"] == "prazo_excedido"
+
+    gest = runner.invoke(
+        main,
+        [
+            "gestante-raps",
+            "--modo",
+            "saude_mental_raps",
+            "--publico-raps",
+            "adulto_geral",
+            "--json",
+        ],
+    )
+    assert gest.exit_code == 0
+    assert json.loads(gest.output)["exige_encaminhamento_previo"] is False
+
+    req_json = runner.invoke(
+        main,
+        ["requerimento", "--modelo", "nip_ans", "--sem-checklist", "--json"],
+    )
+    assert req_json.exit_code == 0
+    req_data = json.loads(req_json.output)
+    assert req_data["tipo_modelo"] == "nip_ans"
+    assert req_data["checklist_anexos"] == []
+    assert "[SEU NOME COMPLETO]" in req_data["texto_modelo"]
+
+    req_txt = runner.invoke(main, ["requerimento", "--modelo", "solicitacao_tfd"])
+    assert req_txt.exit_code == 0
+    assert "[SEU CPF]" in req_txt.output
+    assert ">= 50 km" in req_txt.output
+
+
+def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
+    from datetime import date as _date
+
     server = create_mcp_server()
 
     async def _run() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 17
+        assert len(tools) == 23
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True
@@ -230,6 +432,79 @@ def test_mcp_server_registers_17_tools_5_resources_4_prompts() -> None:
         assert isinstance(call_result, CallToolResult)
         assert call_result.structured_content is not None
         assert call_result.structured_content["status"] == "regular"
+
+        # Chamada TFD com região metropolitana
+        tfd_res = await server.call_tool(
+            "avaliar_tfd_sus",
+            {"entrada": {"distancia_km": "80", "deslocamento_regiao_metropolitana": True}},
+        )
+        assert isinstance(tfd_res, CallToolResult)
+        assert tfd_res.structured_content is not None
+        assert tfd_res.structured_content["elegivel"] is False
+
+        # Chamada receitas com data_emissao sem dias_desde_emissao (usa hoje sem contradição)
+        rec_res = await server.call_tool(
+            "validar_receita_administrativa",
+            {
+                "entrada": {
+                    "tipo_receita": "antimicrobiano",
+                    "data_emissao": _date.today().isoformat(),
+                }
+            },
+        )
+        assert isinstance(rec_res, CallToolResult)
+        assert rec_res.structured_content is not None
+        assert rec_res.structured_content["receita_valida"] is True
+
+        # Chamada receitas com data_referencia determinística
+        rec_ref_res = await server.call_tool(
+            "validar_receita_administrativa",
+            {
+                "entrada": {
+                    "tipo_receita": "antimicrobiano",
+                    "data_emissao": "2026-10-01",
+                    "dias_desde_emissao": 5,
+                },
+                "data_referencia": "2026-10-06",
+            },
+        )
+        assert isinstance(rec_ref_res, CallToolResult)
+        assert rec_ref_res.structured_content is not None
+        assert rec_ref_res.structured_content["receita_valida"] is True
+        assert rec_ref_res.structured_content["data_limite_iso"] == "2026-10-11"
+
+        # Chamada receitas futura e contraditória devem falhar com ToolError
+        with pytest.raises(ToolError, match="futura"):
+            await server.call_tool(
+                "validar_receita_administrativa",
+                {
+                    "entrada": {
+                        "tipo_receita": "antimicrobiano",
+                        "data_emissao": "2030-01-01",
+                        "dias_desde_emissao": 0,
+                    }
+                },
+            )
+        with pytest.raises(ToolError, match="Inconsistência"):
+            await server.call_tool(
+                "validar_receita_administrativa",
+                {
+                    "entrada": {
+                        "tipo_receita": "antimicrobiano",
+                        "data_emissao": _date.today().isoformat(),
+                        "dias_desde_emissao": 5,
+                    }
+                },
+            )
+        for bad_ref in ("01/10/2026", "2026-02-31", "1800-01-01"):
+            with pytest.raises(ToolError):
+                await server.call_tool(
+                    "validar_receita_administrativa",
+                    {
+                        "entrada": {"tipo_receita": "simples"},
+                        "data_referencia": bad_ref,
+                    },
+                )
 
         # Chamada com PII deve falhar com ToolError
         with pytest.raises(ToolError, match="Zero-PII"):

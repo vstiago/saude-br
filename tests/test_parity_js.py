@@ -56,9 +56,11 @@ from saude_br.paciente import (
     AcessoProntuarioInput,
     AvaliarGestanteRapsInput,
     DireitosPacienteInput,
+    GerarRequerimentoInput,
     avaliar_acesso_prontuario,
     avaliar_direitos_paciente,
     avaliar_gestante_e_raps,
+    gerar_requerimento_administrativo,
 )
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
@@ -1031,9 +1033,9 @@ process.stdout.write(JSON.stringify({
     assert js["rolVerifOut"]["ressalvas"]
     assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
 
-    # 14. WebMCP registra exatamente as 17 tools canônicas e rejeita PII variada
+    # 14. WebMCP registra exatamente as 23 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 17
+    assert js["registeredCount"] == 23
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert js["brDateHelpersOk"] is True
@@ -1085,6 +1087,15 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         ("pac-rede", DireitosPacienteInput, "rede_atendimento", {}),
         ("pac-perfil", DireitosPacienteInput, "perfil_acompanhante", {}),
         ("pac-servico", DireitosPacienteInput, "tipo_servico", {}),
+        ("rec-tipo", ValidarReceitaInput, "tipo_receita", {}),
+        ("rec-formato", ValidarReceitaInput, "formato_receita", {}),
+        ("tfd-modal", AvaliarTfdSusInput, "modal_transporte_indicado", {"distancia_km": "80"}),
+        ("pront-perfil", AcessoProntuarioInput, "perfil_solicitante", {}),
+        ("pront-servico", AcessoProntuarioInput, "tipo_servico", {}),
+        ("gest-etapa", AvaliarGestanteRapsInput, "etapa_gestacao", {}),
+        ("raps-publico", AvaliarGestanteRapsInput, "publico_raps", {}),
+        ("raps-modalidade", AvaliarGestanteRapsInput, "modalidade_internacao", {}),
+        ("req-modelo", GerarRequerimentoInput, "tipo_modelo", {}),
     ]
     for select_id, model_cls, field_name, base in checks:
         vals = parser.options.get(select_id, [])
@@ -4289,3 +4300,331 @@ console.log(JSON.stringify({ results, badNotThrown, badBundleNotThrown, dynamicR
     )
     assert "48" in dyn_blob and "999" in dyn_blob
     assert "72h" not in dyn_blob and "136" not in dyn_blob
+
+
+def test_python_js_parity_requerimentos(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    modelos = (
+        "negativa_escrita_rn623",
+        "nip_ans",
+        "copia_prontuario_lgpd",
+        "falta_medicamento_sus",
+        "solicitacao_tfd",
+        "manutencao_plano_arts_30_31",
+    )
+    scenarios: dict[str, dict[str, Any]] = {}
+    for modelo in modelos:
+        scenarios[f"{modelo}_com_checklist"] = {
+            "tipo_modelo": modelo,
+            "incluir_checklist_anexos": True,
+        }
+        scenarios[f"{modelo}_sem_checklist"] = {
+            "tipo_modelo": modelo,
+            "incluir_checklist_anexos": False,
+        }
+
+    script = r"""
+import fs from "node:fs";
+import { gerarRequerimentoAdministrativo } from "./web/js/paciente.js";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = gerarRequerimentoAdministrativo(payload, params);
+}
+
+class CustomInput {
+  constructor() {
+    this.tipo_modelo = "nip_ans";
+  }
+}
+const nullProto = Object.create(null);
+nullProto.tipo_modelo = "nip_ans";
+const symKey = Symbol("extra");
+const withSym = { tipo_modelo: "nip_ans", [symKey]: true };
+const withNonEnum = { tipo_modelo: "nip_ans" };
+Object.defineProperty(withNonEnum, "extra_oculto", { value: 1, enumerable: false });
+
+const badInputs = [
+  null,
+  undefined,
+  [],
+  {},
+  nullProto,
+  new CustomInput(),
+  withSym,
+  withNonEnum,
+  { tipo_modelo: "inexistente" },
+  { tipo_modelo: 123 },
+  { tipo_modelo: null },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: "false" },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: 0 },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: 1 },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: null },
+  { tipo_modelo: "nip_ans", extra: true },
+  { tipo_modelo: "nip_ans", cpf: "123.456.789-01" },
+  { tipo_modelo: "nip_ans", nome: "Maria" },
+  { tipo_modelo: "copia_prontuario_lgpd", prontuario: "PR-123" },
+  { tipo_modelo: "solicitacao_tfd", data_nascimento: "1990-01-01" },
+  { tipo_modelo: "nip_ans", numero_protocolo: "999" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    gerarRequerimentoAdministrativo(bad, params);
+    badNotThrown.push(String(bad));
+  } catch {
+    // esperado
+  }
+}
+
+const clone = () => JSON.parse(JSON.stringify(params));
+const nullProtoBundle = Object.create(null);
+Object.assign(nullProtoBundle, clone());
+const noParametros = clone();
+delete noParametros.parametros;
+const emptyParametros = clone();
+emptyParametros.parametros = {};
+const badDefComp = clone();
+badDefComp.default_competencia = "2099-01";
+const badMetaVer = clone();
+badMetaVer.parametros["2026-10"].meta.version = "   ";
+const badMetaProv = clone();
+badMetaProv.parametros["2026-10"].meta.provisional = "false";
+const badMetaEff = clone();
+badMetaEff.parametros["2026-10"].meta.effective_from = "01/10/2026";
+const noFaltaSus = clone();
+delete noFaltaSus.parametros["2026-10"].falta_sus;
+const badOuvTel = clone();
+badOuvTel.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "   ";
+const noCanais = clone();
+delete noCanais.canais_emergencia;
+const emptyCanais = clone();
+emptyCanais.canais_emergencia = [];
+const badAviso = clone();
+badAviso.aviso_legal = "";
+
+const baseReq = { tipo_modelo: "nip_ans" };
+const badBundleCalls = [
+  ["missing_bundle", () => gerarRequerimentoAdministrativo(baseReq)],
+  ["null_bundle", () => gerarRequerimentoAdministrativo(baseReq, null)],
+  ["null_proto_bundle", () => gerarRequerimentoAdministrativo(baseReq, nullProtoBundle)],
+  ["no_parametros", () => gerarRequerimentoAdministrativo(baseReq, noParametros)],
+  ["empty_parametros", () => gerarRequerimentoAdministrativo(baseReq, emptyParametros)],
+  ["bad_def_comp", () => gerarRequerimentoAdministrativo(baseReq, badDefComp)],
+  ["bad_comp", () => gerarRequerimentoAdministrativo(baseReq, clone(), "2099-01")],
+  ["bad_ref_date", () => gerarRequerimentoAdministrativo(baseReq, clone(), null, "2026-02-31")],
+  ["bad_meta_ver", () => gerarRequerimentoAdministrativo(baseReq, badMetaVer)],
+  ["bad_meta_prov", () => gerarRequerimentoAdministrativo(baseReq, badMetaProv)],
+  ["bad_meta_eff", () => gerarRequerimentoAdministrativo(baseReq, badMetaEff)],
+  ["no_falta_sus", () => gerarRequerimentoAdministrativo(baseReq, noFaltaSus)],
+  ["bad_ouv_tel", () => gerarRequerimentoAdministrativo(baseReq, badOuvTel)],
+  ["no_canais", () => gerarRequerimentoAdministrativo(baseReq, noCanais)],
+  ["empty_canais", () => gerarRequerimentoAdministrativo(baseReq, emptyCanais)],
+  ["bad_aviso", () => gerarRequerimentoAdministrativo(baseReq, badAviso)],
+];
+const badBundleNotThrown = [];
+for (const [label, fn] of badBundleCalls) {
+  try {
+    fn();
+    badBundleNotThrown.push(label);
+  } catch {
+    // esperado
+  }
+}
+
+const dynParams = clone();
+dynParams.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "999";
+const dynamicRes = gerarRequerimentoAdministrativo(
+  { tipo_modelo: "falta_medicamento_sus" },
+  dynParams,
+  "2026-10",
+);
+
+const tools = buildWebMcpTools({
+  paramsBundle: params,
+  medsIndex: [],
+  medsShards: {},
+  cnesShards: {},
+  pfpbShards: {},
+});
+const tfdTool = tools.find((t) => t.name === "avaliar_tfd_sus");
+const recTool = tools.find((t) => t.name === "validar_receita_administrativa");
+const hasMetroProp = Boolean(tfdTool.inputSchema.properties.deslocamento_regiao_metropolitana);
+const tfdMetroExec = await tfdTool.execute({
+  distancia_km: "80",
+  deslocamento_regiao_metropolitana: true,
+});
+const now = new Date();
+const yy = String(now.getFullYear());
+const mm = String(now.getMonth() + 1).padStart(2, "0");
+const dd = String(now.getDate()).padStart(2, "0");
+const todayIso = `${yy}-${mm}-${dd}`;
+const hasRecRefProp = Boolean(recTool.inputSchema.properties.data_referencia);
+const recTodayExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: todayIso,
+});
+const recRefExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: "2026-10-01",
+  dias_desde_emissao: 5,
+  data_referencia: "2026-10-06",
+});
+const recFutureExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: "2030-01-01",
+  dias_desde_emissao: 0,
+});
+const recMismatchExec = await recTool.execute({
+  tipo_receita: "antimicrobiano",
+  data_emissao: todayIso,
+  dias_desde_emissao: 5,
+});
+const recBadRefExec = await recTool.execute({
+  tipo_receita: "simples",
+  data_referencia: "01/10/2026",
+});
+const recEmptyRefExec = await recTool.execute({
+  tipo_receita: "simples",
+  data_referencia: "",
+});
+const recRefWithSym = { tipo_receita: "simples", data_referencia: "2026-10-06", [symKey]: true };
+const recSymExec = await recTool.execute(recRefWithSym);
+
+const cloneCheckParams = clone();
+const beforeNumero = cloneCheckParams.canais_emergencia[0].numero;
+const cloneRes = gerarRequerimentoAdministrativo({ tipo_modelo: "nip_ans" }, cloneCheckParams);
+cloneRes.canais_emergencia[0].numero = "000";
+cloneRes.canais_emergencia.push({ servico: "x", numero: "y", descricao: "z", url_oficial: "w" });
+const canaisClonedOk =
+  cloneCheckParams.canais_emergencia[0].numero === beforeNumero &&
+  cloneCheckParams.canais_emergencia.length === params.canais_emergencia.length;
+
+console.log(JSON.stringify({
+  results,
+  badNotThrown,
+  badBundleNotThrown,
+  dynamicRes,
+  hasMetroProp,
+  hasRecRefProp,
+  tfdMetroExec,
+  recTodayExec,
+  recRefExec,
+  recFutureExec,
+  recMismatchExec,
+  recBadRefExec,
+  recEmptyRefExec,
+  recSymExec,
+  canaisClonedOk,
+}));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badBundleNotThrown"] == [], (
+        f"JS aceitou bundle inválido: {js['badBundleNotThrown']!r}"
+    )
+    assert js["hasMetroProp"] is True
+    assert js["hasRecRefProp"] is True
+    assert js["tfdMetroExec"]["ok"] is True
+    assert js["tfdMetroExec"]["resultado"]["elegivel"] is False
+    assert js["recTodayExec"]["ok"] is True
+    assert js["recTodayExec"]["resultado"]["receita_valida"] is True
+    assert js["recRefExec"]["ok"] is True
+    assert js["recRefExec"]["resultado"]["receita_valida"] is True
+    assert js["recRefExec"]["resultado"]["data_limite_iso"] == "2026-10-11"
+    assert js["recFutureExec"]["ok"] is False
+    assert js["recMismatchExec"]["ok"] is False
+    assert js["recBadRefExec"]["ok"] is False
+    assert js["recEmptyRefExec"]["ok"] is False
+    assert js["recSymExec"]["ok"] is False
+    assert js["canaisClonedOk"] is True
+
+    compare_keys = (
+        "tipo_modelo",
+        "titulo",
+        "destinatario_sugerido",
+        "base_legal",
+        "texto_modelo",
+        "checklist_anexos",
+        "orientacao_envio",
+        "placeholders_utilizados",
+        "resumo",
+        "citacoes",
+        "canais_emergencia",
+        "aviso_legal",
+    )
+    for name, payload in scenarios.items():
+        py_res = gerar_requerimento_administrativo(GerarRequerimentoInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+    base = load_params("2026-10")
+    custom = base.model_copy(
+        update={
+            "falta_sus": base.falta_sus.model_copy(update={"ouvidoria_sus_telefone": "999"}),
+        }
+    )
+    monkeypatch.setattr(
+        "saude_br.paciente.requerimentos.load_params",
+        lambda competencia=None, reference_date=None: custom,
+    )
+    py_dyn = gerar_requerimento_administrativo(
+        GerarRequerimentoInput(tipo_modelo="falta_medicamento_sus")
+    ).model_dump(mode="json")
+    for key in compare_keys:
+        assert js["dynamicRes"][key] == py_dyn[key], (
+            f"dynamic.{key}: js={js['dynamicRes'][key]!r} py={py_dyn[key]!r}"
+        )
+    dyn_blob = " | ".join(
+        [
+            js["dynamicRes"]["titulo"],
+            js["dynamicRes"]["destinatario_sugerido"],
+            js["dynamicRes"]["base_legal"],
+            js["dynamicRes"]["orientacao_envio"],
+            js["dynamicRes"]["resumo"],
+            *(f"{c['dispositivo']} {c['resumo']}" for c in js["dynamicRes"]["citacoes"]),
+        ]
+    )
+    assert "999" in dyn_blob
+    assert "136" not in dyn_blob
+
+    # Guardrails normativos e Zero-PII em UI / docs
+    root = Path(__file__).resolve().parent.parent
+    index_html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'type="date"' not in index_html
+    assert 'id="tfd-regiao-metropolitana"' in index_html
+    assert 'id="rec-dias"' in index_html and 'value=""' in index_html
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "validity?.badInput" in app_js
+    assert 'readOptionalNonNegIntInput("rec-dias"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "pront-anos"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "pront-dias"' in app_js
+    assert 'readOptionalNonNegIntInput(\n            "raps-horas"' in app_js
+    assert "const refDateIso = payload.data_emissao ? todayIsoLocal() : null;" in app_js
+    assert 'p.unidade === "dias_corridos" ? "dias corridos" : p.unidade' in app_js
+    for rel_path in (
+        "web/index.html",
+        "web/llms.txt",
+        "web/llms-full.txt",
+        "README.md",
+        "web/js/paciente.js",
+        "web/js/app.js",
+        "web/js/catalog.js",
+        "web/js/webmcp.js",
+    ):
+        text = (root / rel_path).read_text(encoding="utf-8")
+        assert "Parecer CFM nº 3/2014" not in text, rel_path
+        assert "null dias" not in text, rel_path
+        assert "None dias" not in text, rel_path
+        assert "> 50 km" not in text, rel_path
+        assert "&gt; 50 km" not in text, rel_path
+        assert "supera 50 km" not in text, rel_path

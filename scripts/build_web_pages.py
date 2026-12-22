@@ -98,6 +98,17 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("CBAF / CEAF", "Oncologia 30/60d", "OuvSUS 136"),
     ),
     ModulePageSpec(
+        slug="validador-receitas",
+        title="Validador Administrativo de Receitas e Controlados — saude-br",
+        short_title="Validador de Receitas",
+        category="Medicamentos & Acesso",
+        description=(
+            "Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional "
+            "(RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB) de receitas."
+        ),
+        pills=("Portaria 344/98", "RDC 471 / 58", "ICP-Brasil"),
+    ),
+    ModulePageSpec(
         slug="plano-saude",
         title="Reajuste e Faixa Etária em Planos de Saúde (ANS) — saude-br",
         short_title="Reajuste ANS",
@@ -175,6 +186,18 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("PNI 2026", "6 grupos", "Exporta .ics"),
     ),
     ModulePageSpec(
+        slug="tfd-sus",
+        title="TFD — Tratamento Fora de Domicílio no SUS (>= 50 km) — saude-br",
+        short_title="TFD no SUS",
+        category="Rede SUS & Prevenção",
+        description=(
+            "Verifique critérios administrativos de distância (>= 50 km fora de região "
+            "metropolitana), transporte, ajuda de custo e acompanhante (PRC SAES/MS nº 1/2022, "
+            "art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999; Lei nº 15.390/2026)."
+        ),
+        pills=("PRC SAES/MS 1/2022", ">= 50 km", "Acompanhante"),
+    ),
+    ModulePageSpec(
         slug="direitos-paciente",
         title="Direitos do Paciente: Oncologia 30/60d e Acompanhante — saude-br",
         short_title="Direitos do Paciente",
@@ -184,6 +207,39 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
             "acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI)."
         ),
         pills=("30/60 dias", "Lei 14.737/2023", "Parto / ECA / LBI"),
+    ),
+    ModulePageSpec(
+        slug="prontuario-lme",
+        title="Acesso ao Prontuário (LGPD/20 anos) e Calendário LME/CEAF — saude-br",
+        short_title="Prontuário & LME",
+        category="Planos & Direitos",
+        description=(
+            "Consulte guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo LGPD (15 dias), "
+            "CFM 1.821/2007, CEM 2.217/2018, Recomendação CFM nº 3/2014 e calendário LME/CEAF."
+        ),
+        pills=("Lei 13.787/2018", "LGPD 15 dias", "Exporta .ics LME"),
+    ),
+    ModulePageSpec(
+        slug="gestante-raps",
+        title="Direitos da Gestante, Triagem Neonatal e Roteador RAPS — saude-br",
+        short_title="Gestante & RAPS",
+        category="Planos & Direitos",
+        description=(
+            "Direitos da gestante (Leis 11.634/2007, 14.721/2023 e 14.737/2023, Rede Alyne), "
+            "5 testes neonatais gratuitos (Lei 14.154/2021) e RAPS (PRC GM/MS nº 3/2017)."
+        ),
+        pills=("Lei 11.634 / Rede Alyne", "5 testes neonatais", "RAPS / CVV 188"),
+    ),
+    ModulePageSpec(
+        slug="requerimentos",
+        title="Gerador Local de Requerimentos Administrativos — saude-br",
+        short_title="Modelos de Requerimento",
+        category="Planos & Direitos",
+        description=(
+            "Gere modelos administrativos prontos com campos neutros para negativa escrita "
+            "(RN 623), NIP ANS, cópia de prontuário, falta no SUS, TFD e arts. 30-31."
+        ),
+        pills=("6 modelos", "Campos neutros", "Copiar / Imprimir"),
     ),
 )
 
