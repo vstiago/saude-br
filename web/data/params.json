@@ -928,6 +928,13 @@
         ],
         "consu6_idade_vedacao_apos_10_anos": 60,
         "consu6_max_razao_7a_1a": "6.0",
+        "dependentes_urgencia": {
+          "cobertura_rn_pos_parto_dias": 30,
+          "inclusao_adotivo_idade_max_anos": 12,
+          "inclusao_adotivo_prazo_dias": 30,
+          "inclusao_rn_prazo_dias": 30,
+          "urgencia_limite_ambulatorial_horas": 12
+        },
         "estatuto_idoso_idade_vedacao": 60,
         "historico_tetos": {
           "2022-2023": "15.50",
@@ -937,6 +944,17 @@
           "2026-2027": "5.11"
         },
         "legal_basis": "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016",
+        "manutencao_rescisao": {
+          "aposentado_vitalicio_min_anos": 10,
+          "demitido_fracao_denominador": 3,
+          "demitido_fracao_numerador": 1,
+          "demitido_max_meses": 24,
+          "demitido_min_meses": 6,
+          "inadimplencia_janela_meses": 12,
+          "inadimplencia_limite_dias": 60,
+          "inadimplencia_notificacao_ate_dia": 50,
+          "prazo_opcao_beneficiario_dias": 30
+        },
         "portabilidade": {
           "cancelamento_plano_origem_dias": 5,
           "descredenciamento_hospitalar_rn585_dias": 180,
@@ -1075,6 +1093,13 @@
         ],
         "consu6_idade_vedacao_apos_10_anos": 60,
         "consu6_max_razao_7a_1a": "6.0",
+        "dependentes_urgencia": {
+          "cobertura_rn_pos_parto_dias": 30,
+          "inclusao_adotivo_idade_max_anos": 12,
+          "inclusao_adotivo_prazo_dias": 30,
+          "inclusao_rn_prazo_dias": 30,
+          "urgencia_limite_ambulatorial_horas": 12
+        },
         "estatuto_idoso_idade_vedacao": 60,
         "historico_tetos": {
           "2022-2023": "15.50",
@@ -1084,6 +1109,17 @@
           "2026-2027": "5.11"
         },
         "legal_basis": "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016",
+        "manutencao_rescisao": {
+          "aposentado_vitalicio_min_anos": 10,
+          "demitido_fracao_denominador": 3,
+          "demitido_fracao_numerador": 1,
+          "demitido_max_meses": 24,
+          "demitido_min_meses": 6,
+          "inadimplencia_janela_meses": 12,
+          "inadimplencia_limite_dias": 60,
+          "inadimplencia_notificacao_ate_dia": 50,
+          "prazo_opcao_beneficiario_dias": 30
+        },
         "portabilidade": {
           "cancelamento_plano_origem_dias": 5,
           "descredenciamento_hospitalar_rn585_dias": 180,

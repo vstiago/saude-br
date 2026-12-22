@@ -1,5 +1,6 @@
 """Domínio ANS: auditoria de reajuste, faixas etárias (RN 563), prazos/cobertura e portabilidade."""
 
+from saude_br.ans.dependentes_urgencia import avaliar_rn_e_urgencia_carencia_ans
 from saude_br.ans.engine import (
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
@@ -7,10 +8,21 @@ from saude_br.ans.engine import (
     consultar_rol_ans_tuss,
 )
 from saude_br.ans.faixas import auditar_faixas_etarias_ans
+from saude_br.ans.manutencao import avaliar_manutencao_rescisao_ans
 from saude_br.ans.models import (
+    AnsCanalCancelamento,
+    AnsDependentesUrgenciaModo,
+    AnsManutencaoModo,
+    AnsMotivoUrgencia,
     AnsRegimeFaixas,
+    AnsTipoContratoRescisao,
+    AnsTipoDesligamento,
     AuditarFaixasEtariasAnsInput,
     AuditarFaixasEtariasAnsResult,
+    AvaliarManutencaoRescisaoAnsInput,
+    AvaliarManutencaoRescisaoAnsResult,
+    AvaliarRnUrgenciaCarenciaAnsInput,
+    AvaliarRnUrgenciaCarenciaAnsResult,
     CarenciasPortabilidadeAnsInput,
     CarenciasPortabilidadeAnsResult,
     ConsultarRolAnsInput,
@@ -25,9 +37,19 @@ from saude_br.ans.models import (
 )
 
 __all__ = [
+    "AnsCanalCancelamento",
+    "AnsDependentesUrgenciaModo",
+    "AnsManutencaoModo",
+    "AnsMotivoUrgencia",
     "AnsRegimeFaixas",
+    "AnsTipoContratoRescisao",
+    "AnsTipoDesligamento",
     "AuditarFaixasEtariasAnsInput",
     "AuditarFaixasEtariasAnsResult",
+    "AvaliarManutencaoRescisaoAnsInput",
+    "AvaliarManutencaoRescisaoAnsResult",
+    "AvaliarRnUrgenciaCarenciaAnsInput",
+    "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
     "ConsultarRolAnsInput",
@@ -42,6 +64,8 @@ __all__ = [
     "auditar_faixas_etarias_ans",
     "auditar_reajuste_plano_saude",
     "avaliar_carencias_e_portabilidade_ans",
+    "avaliar_manutencao_rescisao_ans",
     "avaliar_prazos_e_cobertura_ans",
+    "avaliar_rn_e_urgencia_carencia_ans",
     "consultar_rol_ans_tuss",
 ]

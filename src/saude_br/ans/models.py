@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -282,13 +283,145 @@ class AuditarFaixasEtariasAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+AnsManutencaoModo = Literal[
+    "demitido_aposentado",
+    "inadimplencia_rescisao",
+    "cancelamento_pedido",
+]
+
+AnsTipoDesligamento = Literal[
+    "demissao_sem_justa_causa",
+    "demissao_justa_causa",
+    "pedido_demissao",
+    "aposentadoria",
+]
+
+AnsTipoContratoRescisao = Literal[
+    "individual_familiar",
+    "coletivo_adesao",
+    "coletivo_empresarial",
+]
+
+AnsCanalCancelamento = Literal["digital", "telefone", "presencial"]
+
+
+class AvaliarManutencaoRescisaoAnsInput(StrictZeroPIIModel):
+    modo: AnsManutencaoModo = "demitido_aposentado"
+    # Demitido / aposentado (Lei 9.656/98 arts. 30 e 31; RN ANS nº 488/2022)
+    tipo_desligamento: AnsTipoDesligamento = "demissao_sem_justa_causa"
+    meses_contribuicao_titular: int = Field(default=0, ge=0, le=720)
+    contribuicao_apenas_coparticipacao_ou_franquia: bool = False
+    assume_pagamento_integral: bool = True
+    dias_desde_comunicacao_empregador: int = Field(default=0, ge=0, le=3650)
+    houve_comunicacao_inequivoca: bool = True
+    admitido_novo_emprego_com_plano: bool = False
+    # Inadimplência / rescisão (Lei 9.656/98 art. 13 p.u. II; RN 593/2023; STJ Tema 1.082)
+    tipo_contrato_rescisao: AnsTipoContratoRescisao = "individual_familiar"
+    dias_inadimplencia_ultimos_12m: int = Field(default=0, ge=0, le=365)
+    notificacao_previa_valida: bool = False
+    notificacao_ate_50_dia: bool = False
+    em_internacao_ou_tratamento_doenca_grave: bool = False
+    # Cancelamento a pedido (RN ANS nº 561/2022)
+    canal_solicitacao: AnsCanalCancelamento = "digital"
+    operadora_emitiu_comprovante: bool = True
+    operadora_condicionou_a_quitacao: bool = False
+
+
+class AvaliarManutencaoRescisaoAnsResult(_OutModel):
+    status: AnsStatus
+    modo: str
+    elegivel_ou_regular: bool
+    tempo_permanencia_meses: int | None = None
+    permanencia_vitalicia: bool = False
+    prazo_opcao_dias: int | None = None
+    dias_restantes_opcao: int | None = None
+    alertas: list[str]
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+AnsDependentesUrgenciaModo = Literal[
+    "inclusao_recem_nascido",
+    "inclusao_filho_adotivo",
+    "urgencia_em_carencia_cpt",
+]
+
+AnsMotivoUrgencia = Literal[
+    "acidente_pessoal",
+    "complicacao_gestacional",
+    "urgencia_emergencia_geral",
+]
+
+
+class AvaliarRnUrgenciaCarenciaAnsInput(StrictZeroPIIModel):
+    modo: AnsDependentesUrgenciaModo = "inclusao_recem_nascido"
+    # Inclusão RN / Filho adotivo (Lei 9.656/98, art. 12, III, "a"/"b" e VII)
+    data_evento_parto_ou_adocao: date | None = None
+    dias_desde_evento: int = Field(default=0, ge=0, le=3650)
+    possui_segmentacao_hospitalar_obstetricia: bool = True
+    carencia_parto_titular_cumprida: bool = True
+    idade_filho_adotivo_anos: int | None = Field(default=None, ge=0, le=17)
+    # Urgência / emergência em carência ou CPT (Lei 9.656/98, art. 35-C; CONSU 13; Súmula 597 STJ)
+    horas_desde_contratacao: int = Field(default=0, ge=0, le=20000)
+    dias_desde_contratacao: int = Field(default=0, ge=0, le=36500)
+    em_carencia_geral_ou_cpt: bool = True
+    motivo_urgencia: AnsMotivoUrgencia = "urgencia_emergencia_geral"
+    possui_segmentacao_hospitalar: bool = True
+    operadora_limitou_12h_ou_negou: bool = False
+
+
+class AvaliarRnUrgenciaCarenciaAnsResult(_OutModel):
+    status: AnsStatus
+    modo: str
+    direito_configurado: bool
+    prazo_limite_dias: int | None = None
+    dias_restantes_ou_excedidos: int | None = None
+    data_limite_iso: str | None = None
+    cobertura_integral_obrigatoria: bool | None = None
+    limite_ambulatorial_horas: int | None = None
+    obrigacao_remocao_segura_sus: bool = False
+    criterios_atendidos: list[str]
+    alertas: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
+    "AnsCanalCancelamento",
     "AnsCategoriaAtendimento",
+    "AnsDependentesUrgenciaModo",
+    "AnsManutencaoModo",
+    "AnsMotivoUrgencia",
     "AnsRegimeFaixas",
     "AnsSegmentacao",
     "AnsStatus",
+    "AnsTipoContratoRescisao",
+    "AnsTipoDesligamento",
     "AuditarFaixasEtariasAnsInput",
     "AuditarFaixasEtariasAnsResult",
+    "AvaliarManutencaoRescisaoAnsInput",
+    "AvaliarManutencaoRescisaoAnsResult",
+    "AvaliarRnUrgenciaCarenciaAnsInput",
+    "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
     "ConsultarRolAnsInput",
