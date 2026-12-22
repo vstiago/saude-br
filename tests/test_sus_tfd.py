@@ -1,4 +1,4 @@
-"""Testes unitários de elegibilidade ao TFD no SUS (Portaria SAS/MS nº 55/1999)."""
+"""Testes unitários de elegibilidade ao TFD no SUS (PRC SAES/MS nº 1/2022)."""
 
 from __future__ import annotations
 
@@ -18,18 +18,23 @@ from saude_br.sus import (
 @pytest.mark.parametrize(
     ("distancia", "dist_fmt", "atendida", "status", "elegivel"),
     [
+        (Decimal("-0"), "0.00", False, "fora_do_elenco_ou_criterio", False),
+        (Decimal("-0.00"), "0.00", False, "fora_do_elenco_ou_criterio", False),
         (Decimal("0"), "0.00", False, "fora_do_elenco_ou_criterio", False),
         (Decimal("49.99"), "49.99", False, "fora_do_elenco_ou_criterio", False),
-        (Decimal("50"), "50.00", False, "fora_do_elenco_ou_criterio", False),
-        (Decimal("50.00"), "50.00", False, "fora_do_elenco_ou_criterio", False),
+        (Decimal("49.999"), "49.999", False, "fora_do_elenco_ou_criterio", False),
+        (Decimal("50"), "50.00", True, "direito_configurado", True),
+        (Decimal("50.00"), "50.00", True, "direito_configurado", True),
+        (Decimal("50.000"), "50.00", True, "direito_configurado", True),
         (Decimal("50.001"), "50.001", True, "direito_configurado", True),
         (Decimal("50.01"), "50.01", True, "direito_configurado", True),
         (Decimal("50.1"), "50.10", True, "direito_configurado", True),
+        (Decimal("50.1000"), "50.10", True, "direito_configurado", True),
         (Decimal("51"), "51.00", True, "direito_configurado", True),
         (Decimal("10000"), "10000.00", True, "direito_configurado", True),
     ],
 )
-def test_tfd_distancia_limiar_estrito_50km(
+def test_tfd_distancia_limiar_50km_inclusivo(
     distancia: Decimal,
     dist_fmt: str,
     atendida: bool,
@@ -48,9 +53,18 @@ def test_tfd_distancia_limiar_estrito_50km(
     assert {"192", "193", "188", "136", "0800 701 9656"}.issubset(
         {c.numero for c in res.canais_emergencia}
     )
+    assert any("15.390/2026" in a for a in res.alertas)
     if not atendida:
         assert res.beneficios_previstos == []
         assert any("exceç" in a.lower() for a in res.alertas)
+        assert any("art. 135, § 5º" in p for p in res.pendencias)
+        assert "art. 1º, § 1º" not in res.resumo
+        assert "art. 135, § 5º" in res.resumo
+    else:
+        assert any("art. 135, § 5º" in c for c in res.criterios_atendidos)
+        assert "art. 1º, § 1º" not in " ".join(
+            c for c in res.criterios_atendidos if "Distância" in c
+        )
 
 
 @pytest.mark.parametrize(
@@ -74,6 +88,37 @@ def test_tfd_rejeita_distancias_invalidas(bad_dist: Any) -> None:
         AvaliarTfdSusInput.model_validate({"distancia_km": bad_dist})
 
 
+def test_tfd_regiao_metropolitana_vedada() -> None:
+    res = avaliar_tfd_sus(
+        AvaliarTfdSusInput(
+            distancia_km=Decimal("200"),
+            deslocamento_regiao_metropolitana=True,
+            necessita_acompanhante=True,
+            possui_justificativa_medica_acompanhante=True,
+        )
+    )
+    assert res.status == "fora_do_elenco_ou_criterio"
+    assert res.elegivel is False
+    assert res.distancia_atendida is True
+    assert res.acompanhante_elegivel is False
+    assert res.beneficios_previstos == []
+    assert any("metropolitana" in p.lower() for p in res.pendencias)
+    assert any("art. 135, § 5º" in p for p in res.pendencias)
+    assert any("cit nº 13/2017" in a.lower() for a in res.alertas)
+    assert not any("acompanhante elegível" in c.lower() for c in res.criterios_atendidos)
+    assert "regiões metropolitanas" in res.resumo
+
+    fora_rm = avaliar_tfd_sus(
+        AvaliarTfdSusInput(
+            distancia_km=Decimal("200"),
+            deslocamento_regiao_metropolitana=False,
+        )
+    )
+    assert fora_rm.status == "direito_configurado"
+    assert fora_rm.elegivel is True
+    assert any("fora de região metropolitana" in c.lower() for c in fora_rm.criterios_atendidos)
+
+
 def test_tfd_atendimento_particular_nao_sus() -> None:
     res = avaliar_tfd_sus(
         AvaliarTfdSusInput(
@@ -85,6 +130,7 @@ def test_tfd_atendimento_particular_nao_sus() -> None:
     assert res.elegivel is False
     assert res.beneficios_previstos == []
     assert any("particular" in p.lower() for p in res.pendencias)
+    assert any("art. 135, § 2º" in p for p in res.pendencias)
 
 
 def test_tfd_meios_nao_esgotados_municipio_origem() -> None:
@@ -98,6 +144,7 @@ def test_tfd_meios_nao_esgotados_municipio_origem() -> None:
     assert res.elegivel is False
     assert res.beneficios_previstos == []
     assert any("esgotamento" in p.lower() for p in res.pendencias)
+    assert any("art. 135, § 1º" in p for p in res.pendencias)
 
 
 def test_tfd_sem_agendamento_ou_referencia_sus() -> None:
@@ -119,6 +166,7 @@ def test_tfd_bate_volta_vs_pernoite() -> None:
         AvaliarTfdSusInput(distancia_km=Decimal("90"), necessita_pernoite=False)
     )
     assert any("bate-volta" in b.lower() for b in bate_volta.beneficios_previstos)
+    assert any("art. 142" in b for b in bate_volta.beneficios_previstos)
     assert not any("pernoite/hospedagem" in b.lower() for b in bate_volta.beneficios_previstos)
 
     com_pernoite = avaliar_tfd_sus(
@@ -126,6 +174,7 @@ def test_tfd_bate_volta_vs_pernoite() -> None:
     )
     assert any("com pernoite" in b.lower() for b in com_pernoite.beneficios_previstos)
     assert any("pernoite/hospedagem" in b.lower() for b in com_pernoite.beneficios_previstos)
+    assert any("art. 135, § 4º" in b for b in com_pernoite.beneficios_previstos)
 
 
 def test_tfd_modal_fluvial_e_aereo() -> None:
@@ -141,6 +190,7 @@ def test_tfd_modal_fluvial_e_aereo() -> None:
     assert aereo.status == "direito_configurado"
     assert aereo.elegivel is True
     assert any("aéreo" in b.lower() for b in aereo.beneficios_previstos)
+    assert any("art. 138" in b for b in aereo.beneficios_previstos)
     assert any("aéreo" in a.lower() for a in aereo.alertas)
     assert any("aéreo" in d.lower() for d in aereo.documentos_exigidos)
 
@@ -198,8 +248,10 @@ def test_tfd_competencia_2027_provisoria_e_citacoes() -> None:
     assert "136" in canais
     assert "Defensoria" in canais
     normas = " | ".join(c.norma for c in res.citacoes)
+    assert "1/2022" in normas
     assert "55/1999" in normas
     assert "8.080/1990" in normas
+    assert "15.390/2026" in normas
     assert "13.460/2017" in normas
 
 

@@ -2369,14 +2369,30 @@ console.log(JSON.stringify({ results, badNotThrown }));
 
 def test_python_js_parity_tfd_sus() -> None:
     scenarios: dict[str, dict[str, Any]] = {
+        "neg_zero": {"distancia_km": "-0"},
+        "neg_zero_dec": {"distancia_km": "-0.00"},
         "zero": {"distancia_km": "0"},
         "abaixo_49_99": {"distancia_km": "49.99"},
+        "abaixo_49_999": {"distancia_km": "49.999"},
+        "exato_50": {"distancia_km": "50"},
         "exato_50_00": {"distancia_km": "50.00"},
+        "exato_50_000": {"distancia_km": "50.000"},
         "subcent_50_001": {"distancia_km": "50.001"},
         "acima_50_01": {"distancia_km": "50.01"},
         "acima_50_1": {"distancia_km": "50.1"},
+        "acima_50_1000": {"distancia_km": "50.1000"},
         "acima_51": {"distancia_km": "51"},
         "limite_10000": {"distancia_km": "10000"},
+        "regiao_metropolitana_200km": {
+            "distancia_km": "200",
+            "deslocamento_regiao_metropolitana": True,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": True,
+        },
+        "fora_regiao_metropolitana": {
+            "distancia_km": "200",
+            "deslocamento_regiao_metropolitana": False,
+        },
         "nao_sus": {
             "distancia_km": "120",
             "atendimento_em_unidade_sus_ou_conveniada": False,
@@ -2421,7 +2437,8 @@ for (const [name, payload] of Object.entries(input.scenarios)) {
   results[name] = avaliarTfdSus(payload, params);
 }
 const res2027 = avaliarTfdSus({ distancia_km: "75" }, params, "2027-01");
-const resComma = avaliarTfdSus({ distancia_km: "50,001" }, params);
+const resComma = avaliarTfdSus({ distancia_km: "50,000" }, params);
+const resNegZeroComma = avaliarTfdSus({ distancia_km: "-0,00" }, params);
 
 const badInputs = [
   null,
@@ -2447,6 +2464,13 @@ const badInputs = [
   { distancia_km: "1.2.3" },
   { distancia_km: "1,234.56" },
   { distancia_km: "1e2" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "false" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "true" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: null },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: [] },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: 0 },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: 1 },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: {} },
   { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: "false" },
   { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: null },
   { distancia_km: "80", atendimento_em_unidade_sus_ou_conveniada: "true" },
@@ -2473,15 +2497,18 @@ for (const bad of badInputs) {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, res2027, resComma, badNotThrown }));
+console.log(JSON.stringify({ results, res2027, resComma, resNegZeroComma, badNotThrown }));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
     assert js["res2027"]["versao_parametros"] == "2027-01"
     assert js["res2027"]["provisional"] is True
-    assert js["resComma"]["distancia_km"] == "50.001"
+    assert js["resComma"]["distancia_km"] == "50.00"
     assert js["resComma"]["distancia_atendida"] is True
     assert js["resComma"]["elegivel"] is True
+    assert js["resNegZeroComma"]["distancia_km"] == "0.00"
+    assert js["resNegZeroComma"]["distancia_atendida"] is False
+    assert js["resNegZeroComma"]["elegivel"] is False
 
     compare_keys = (
         "status",
