@@ -28,8 +28,14 @@ import {
   auditarPrecoCmed,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
+  validarReceitaAdministrativa,
 } from "./medicamentos.js";
-import { avaliarDireitosPaciente } from "./paciente.js";
+import {
+  avaliarAcessoProntuario,
+  avaliarDireitosPaciente,
+  avaliarGestanteERaps,
+  gerarRequerimentoAdministrativo,
+} from "./paciente.js";
 import {
   createReportController,
   hydratePanelFields,
@@ -38,7 +44,9 @@ import {
 import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
+  avaliarTfdSus,
   buscarFarmaciasCredenciadasPfpb,
+  calcularCalendarioLmeCeaf,
   consultarChecklistLmePcdt,
   loadPfpbShard,
 } from "./sus.js";
@@ -423,7 +431,7 @@ function populatePcdtSelects(params) {
   const pcdts = params?.pcdt_lme_checklists?.pcdts;
   if (!Array.isArray(pcdts)) return;
   const sorted = [...pcdts].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
-  for (const id of ["sus-pcdt-slug", "pcdt-slug"]) {
+  for (const id of ["sus-pcdt-slug", "pcdt-slug", "lme-pcdt-slug"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     while (sel.options.length > 1) sel.remove(1);
@@ -1612,6 +1620,343 @@ function wirePaciente() {
   });
 }
 
+function wireReceitas() {
+  const form = document.getElementById("form-receitas");
+  const out = document.getElementById("result-receitas");
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      const dataVal = (document.getElementById("rec-data")?.value || "").trim();
+      const payload = {
+        tipo_receita: document.getElementById("rec-tipo")?.value || "simples",
+        formato_receita: document.getElementById("rec-formato")?.value || "fisica",
+        dias_desde_emissao: Number(document.getElementById("rec-dias")?.value || 0),
+        uso_em_outra_uf: Boolean(document.getElementById("rec-outra-uf")?.checked),
+        uso_prolongado_ou_anticonvulsivante: Boolean(
+          document.getElementById("rec-prolongado")?.checked,
+        ),
+      };
+      if (dataVal) payload.data_emissao = parseBrDateToIso(dataVal);
+      const res = validarReceitaAdministrativa(payload, runtime.paramsBundle);
+      const tone =
+        res.status === "valida"
+          ? "ok"
+          : res.status === "regular_com_ressalvas"
+            ? "warn"
+            : "alert";
+      clearAndShow(out, tone);
+      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      const metaParts = [
+        `Validade: ${res.validade_dias !== null ? `${res.validade_dias} dias` : "sem prazo fixo federal"}`,
+        `Retenção de via: ${res.retencao_via_obrigatoria ? "sim" : "não"}`,
+        `Exige ICP-Brasil (digital): ${res.exige_assinatura_icp_brasil ? "sim" : "não"}`,
+      ];
+      if (res.data_limite_iso) {
+        metaParts.push(`Data-limite: ${formatIsoToBrDate(res.data_limite_iso)}`);
+      }
+      if (res.quantidade_maxima_tratamento_dias !== null) {
+        metaParts.push(`Limite de tratamento: até ${res.quantidade_maxima_tratamento_dias} dias`);
+      }
+      out.appendChild(el("p", { class: "status-note" }, metaParts.join(" · ")));
+      appendList(out, "Critérios atendidos", res.criterios_atendidos);
+      appendList(out, "Alertas administrativos", res.alertas);
+      appendList(out, "Pendências", res.pendencias);
+      appendCitations(out, res.citacoes);
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
+
+function wireTfd() {
+  const form = document.getElementById("form-tfd");
+  const out = document.getElementById("result-tfd");
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      const distRaw = parseBrDecimal(document.getElementById("tfd-distancia")?.value || "");
+      const res = avaliarTfdSus(
+        {
+          distancia_km: distRaw,
+          modal_transporte_indicado: document.getElementById("tfd-modal")?.value || "terrestre",
+          meios_tratamento_esgotados_municipio_origem: Boolean(
+            document.getElementById("tfd-meios-esgotados")?.checked,
+          ),
+          atendimento_em_unidade_sus_ou_conveniada: Boolean(
+            document.getElementById("tfd-rede-sus")?.checked,
+          ),
+          possui_agendamento_ou_referencia_sus: Boolean(
+            document.getElementById("tfd-agendamento")?.checked,
+          ),
+          necessita_pernoite: Boolean(document.getElementById("tfd-pernoite")?.checked),
+          necessita_acompanhante: Boolean(document.getElementById("tfd-acomp")?.checked),
+          possui_justificativa_medica_acompanhante: Boolean(
+            document.getElementById("tfd-just-acomp")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      const tone = res.elegivel
+        ? "ok"
+        : res.status === "requer_documentacao"
+          ? "warn"
+          : "alert";
+      clearAndShow(out, tone);
+      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      appendList(out, "Benefícios previstos", res.beneficios_previstos);
+      appendList(out, "Critérios atendidos", res.criterios_atendidos);
+      appendList(out, "Pendências", res.pendencias);
+      appendList(out, "Alertas", res.alertas);
+      appendList(out, "Documentos exigidos", res.documentos_exigidos);
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
+
+function wireProntuarioLme() {
+  const formPront = document.getElementById("form-prontuario");
+  const outPront = document.getElementById("result-prontuario");
+  formPront?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outPront) return;
+    try {
+      const res = avaliarAcessoProntuario(
+        {
+          perfil_solicitante:
+            document.getElementById("pront-perfil")?.value || "proprio_paciente",
+          tipo_servico: document.getElementById("pront-servico")?.value || "sus_publico",
+          anos_desde_ultimo_registro: Number(document.getElementById("pront-anos")?.value || 0),
+          dias_corridos_desde_pedido: Number(document.getElementById("pront-dias")?.value || 0),
+          houve_recusa_ou_cobranca_abusiva: Boolean(
+            document.getElementById("pront-recusa")?.checked,
+          ),
+          retencao_por_inadimplencia: Boolean(document.getElementById("pront-retencao")?.checked),
+        },
+        runtime.paramsBundle,
+      );
+      const tone =
+        res.status === "direito_assegurado"
+          ? "ok"
+          : res.status === "fora_prazo_guarda"
+            ? "warn"
+            : "alert";
+      clearAndShow(outPront, tone);
+      outPront.appendChild(el("p", { class: "result-title" }, res.resumo));
+      outPront.appendChild(
+        el(
+          "p",
+          { class: "status-note" },
+          `Guarda mínima: ${res.guarda_minima_anos} anos · Prazo LGPD (declaração completa): ${res.lgpd_prazo_dias} dias`,
+        ),
+      );
+      appendList(outPront, "Critérios atendidos", res.criterios_atendidos);
+      appendList(outPront, "Alertas", res.alertas);
+      appendList(outPront, "Passos práticos", res.passos_praticos);
+      appendCitations(outPront, res.citacoes);
+    } catch (err) {
+      renderError(outPront, err);
+    }
+  });
+
+  const formLme = document.getElementById("form-lme-calendario");
+  const outLme = document.getElementById("result-lme-calendario");
+  const btnIcs = document.getElementById("btn-download-lme-ics");
+
+  const runLme = (withIcs = false) => {
+    if (!outLme) return null;
+    try {
+      const emissaoVal = (document.getElementById("lme-data-emissao")?.value || "").trim();
+      const vigenciaVal = (document.getElementById("lme-data-vigencia")?.value || "").trim();
+      const slugVal = (document.getElementById("lme-pcdt-slug")?.value || "").trim();
+      const payload = { gerar_ics: withIcs };
+      if (emissaoVal) payload.data_emissao_lme = parseBrDateToIso(emissaoVal);
+      if (vigenciaVal) payload.data_inicio_vigencia = parseBrDateToIso(vigenciaVal);
+      if (slugVal) payload.pcdt_slug = slugVal;
+      const res = calcularCalendarioLmeCeaf(payload, runtime.paramsBundle);
+      clearAndShow(outLme, res.prazos_legais?.length ? "ok" : "warn");
+      outLme.appendChild(el("p", { class: "result-title" }, res.resumo));
+      const prazosFmt = (res.prazos_legais || []).map((p) => {
+        const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
+        return `${p.descricao}: ${p.prazo_quantidade} ${p.unidade}${dt}`;
+      });
+      appendList(outLme, "Datas e prazos administrativos", prazosFmt);
+      appendCitations(outLme, res.citacoes);
+      return res;
+    } catch (err) {
+      renderError(outLme, err);
+      return null;
+    }
+  };
+
+  formLme?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    runLme(false);
+  });
+
+  btnIcs?.addEventListener("click", () => {
+    const res = runLme(true);
+    if (!res?.ics_conteudo) return;
+    const blob = new Blob([res.ics_conteudo], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "calendario-lme-ceaf-anonimo.ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
+function wireGestanteRaps() {
+  const formGest = document.getElementById("form-gestante");
+  const outGest = document.getElementById("result-gestante");
+  formGest?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outGest) return;
+    try {
+      const res = avaliarGestanteERaps(
+        {
+          modo: "gestante_parto_neonatal",
+          etapa_gestacao:
+            document.getElementById("gest-etapa")?.value || "vinculacao_maternidade",
+          maternidade_vinculada_informada: Boolean(
+            document.getElementById("gest-maternidade")?.checked,
+          ),
+          houve_recusa_vaga_ou_acompanhante: Boolean(
+            document.getElementById("gest-recusa")?.checked,
+          ),
+        },
+        runtime.paramsBundle || {},
+      );
+      clearAndShow(outGest, res.status === "direito_assegurado" ? "ok" : "alert");
+      outGest.appendChild(el("p", { class: "result-title" }, res.resumo));
+      appendList(outGest, "Direitos garantidos", res.direitos_garantidos);
+      appendList(outGest, "Testes neonatais gratuitos no SUS", res.testes_neonatais_gratuitos);
+      appendList(outGest, "Alertas", res.alertas);
+      appendList(outGest, "Passos práticos", res.passos_praticos);
+      appendCitations(outGest, res.citacoes);
+    } catch (err) {
+      renderError(outGest, err);
+    }
+  });
+
+  const formRaps = document.getElementById("form-raps");
+  const outRaps = document.getElementById("result-raps");
+  formRaps?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outRaps) return;
+    try {
+      const res = avaliarGestanteERaps(
+        {
+          modo: "saude_mental_raps",
+          publico_raps: document.getElementById("raps-publico")?.value || "adulto_geral",
+          modalidade_internacao:
+            document.getElementById("raps-modalidade")?.value || "nenhuma_ambulatorial",
+          horas_desde_internacao_involuntaria: Number(
+            document.getElementById("raps-horas")?.value || 0,
+          ),
+          comunicacao_mp_realizada: Boolean(
+            document.getElementById("raps-mp-comunicado")?.checked,
+          ),
+          unidade_exigiu_encaminhamento_caps: Boolean(
+            document.getElementById("raps-exigiu-encam")?.checked,
+          ),
+        },
+        runtime.paramsBundle || {},
+      );
+      clearAndShow(
+        outRaps,
+        res.status === "direito_assegurado"
+          ? "ok"
+          : res.status === "atencao_ou_irregularidade"
+            ? "warn"
+            : "alert",
+      );
+      outRaps.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.porta_entrada_recomendada) {
+        outRaps.appendChild(
+          el("p", { class: "status-note" }, `Porta de entrada: ${res.porta_entrada_recomendada}`),
+        );
+      }
+      appendList(outRaps, "Direitos garantidos", res.direitos_garantidos);
+      appendList(outRaps, "Alertas", res.alertas);
+      appendList(outRaps, "Passos práticos", res.passos_praticos);
+      appendCitations(outRaps, res.citacoes);
+    } catch (err) {
+      renderError(outRaps, err);
+    }
+  });
+}
+
+function wireRequerimentos() {
+  const form = document.getElementById("form-requerimentos");
+  const out = document.getElementById("result-requerimentos");
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      const res = gerarRequerimentoAdministrativo(
+        {
+          tipo_modelo: document.getElementById("req-modelo")?.value || "negativa_escrita_rn623",
+          incluir_checklist_anexos: Boolean(document.getElementById("req-checklist")?.checked),
+        },
+        runtime.paramsBundle || {},
+      );
+      clearAndShow(out, "ok");
+      out.appendChild(el("p", { class: "result-title" }, res.titulo));
+      out.appendChild(
+        el(
+          "p",
+          { class: "status-note" },
+          `Destinatário sugerido: ${res.destinatario_sugerido} · Base legal: ${res.base_legal}`,
+        ),
+      );
+      const pre = el(
+        "pre",
+        {
+          class: "req-template-text",
+          style:
+            "white-space:pre-wrap;font-family:inherit;background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:var(--radius-sm);padding:1rem;margin:0.75rem 0;line-height:1.5;",
+        },
+        res.texto_modelo,
+      );
+      out.appendChild(pre);
+      const btnRow = el("div", { class: "actions-row no-print" });
+      const copyBtn = el("button", { type: "button", class: "btn-primary" }, "Copiar texto");
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(res.texto_modelo);
+          copyBtn.textContent = "Copiado!";
+          setTimeout(() => {
+            copyBtn.textContent = "Copiar texto";
+          }, 2500);
+        } catch {
+          copyBtn.textContent = "Falha ao copiar";
+        }
+      });
+      const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir modelo");
+      printBtn.addEventListener("click", () => {
+        window.print();
+      });
+      btnRow.appendChild(copyBtn);
+      btnRow.appendChild(printBtn);
+      out.appendChild(btnRow);
+      appendList(out, "Checklist sugerido de anexos", res.checklist_anexos);
+      out.appendChild(
+        el("p", { class: "status-note", style: "margin-top:0.65rem;" }, res.orientacao_envio),
+      );
+      appendList(out, "Campos para preencher fora do navegador", res.placeholders_utilizados);
+      appendCitations(out, res.citacoes);
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
+
 function registerSw() {
   if (!("serviceWorker" in navigator)) return;
   window.addEventListener("load", () => {
@@ -1697,6 +2042,11 @@ document.addEventListener("DOMContentLoaded", () => {
   wireAns();
   wireVacinas();
   wirePaciente();
+  wireReceitas();
+  wireTfd();
+  wireProntuarioLme();
+  wireGestanteRaps();
+  wireRequerimentos();
   loadInitialData();
   registerSw();
 });
