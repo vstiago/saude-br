@@ -253,13 +253,30 @@ const PRONTUARIO_MIN_SAFE_YEAR = 1900;
 const PRONTUARIO_MAX_SAFE_YEAR = 9998;
 const PRONTUARIO_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const CIT_CFM = {
-  norma: "Resolução CFM nº 1.821/2007 e Parecer CFM nº 3/2014",
-  dispositivo: "Guarda, sigilo e acesso por sucessores/familiares",
-  url_oficial: "https://portal.cfm.org.br/",
+const CIT_CEM_2217 = {
+  norma: "Código de Ética Médica — Resolução CFM nº 2.217/2018",
+  dispositivo: "Arts. 88 e 89",
+  url_oficial: "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2018/2217_2018.pdf",
   resumo:
-    "Regulamenta a guarda de prontuários, o dever de sigilo médico e a liberação de cópias ao paciente, representante legal ou, após óbito, a sucessores/parentes até o 4º grau na ordem de vocação hereditária.",
+    "Veda negar ao paciente acesso a seu prontuário ou deixar de lhe fornecer cópia (art. 88) e protege o sigilo do prontuário fora das hipóteses legais ou éticas de liberação (art. 89).",
 };
+
+const CIT_RECOMENDACAO_CFM_3_2014 = {
+  norma: "Recomendação CFM nº 3/2014",
+  dispositivo: "Acesso ao prontuário de paciente falecido (28/03/2014)",
+  url_oficial: "https://sistemas.cfm.org.br/normas/visualizar/recomendacoes/BR/2014/3",
+  resumo:
+    "Orienta a disponibilização do prontuário de paciente falecido ao cônjuge/companheiro sobrevivente e sucessores legítimos em linha reta ou colateral até o 4º grau na ordem de vocação hereditária, salvo objeção expressa anterior do paciente.",
+};
+
+function buildCitCfm1821(guardaAnos) {
+  return {
+    norma: "Resolução CFM nº 1.821/2007",
+    dispositivo: "Art. 8º",
+    url_oficial: "https://sistemas.cfm.org.br/normas/visualizar/resolucoes/BR/2007/1821",
+    resumo: `Fixa o prazo mínimo de ${guardaAnos} anos, a partir do último registro, para guarda de prontuários em papel ou digitalizados (sem prejuízo da guarda permanente de prontuários microfilmados ou eletrônicos certificados).`,
+  };
+}
 
 function buildCitLei13787(guardaAnos) {
   return {
@@ -508,11 +525,43 @@ function validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso
     throw new TypeError("'params.falta_sus.ouvidoria_sus_telefone' deve ser string não vazia.");
   }
 
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError(
+      "'paramsBundle.canais_emergencia' deve ser array não vazio de canais oficiais.",
+    );
+  }
+  const canaisEmergencia = paramsBundle.canais_emergencia;
+  for (const ch of canaisEmergencia) {
+    if (!isPlainObjectProntuario(ch)) {
+      throw new TypeError("Cada item em 'paramsBundle.canais_emergencia' deve ser objeto válido.");
+    }
+    for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
+      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+        throw new TypeError(
+          `Campo '${key}' inválido ou ausente em 'paramsBundle.canais_emergencia'.`,
+        );
+      }
+    }
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+
   return {
     meta,
     guardaAnos,
     lgpdDias,
     ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+    canaisEmergencia,
+    avisoLegal: paramsBundle.aviso_legal,
   };
 }
 
@@ -537,11 +586,8 @@ export function avaliarAcessoProntuario(
     }
   }
 
-  const { meta, guardaAnos, lgpdDias, ouvidoriaTel } = validateProntuarioBundleAndParams(
-    paramsBundle,
-    competencia,
-    refDateIso,
-  );
+  const { meta, guardaAnos, lgpdDias, ouvidoriaTel, canaisEmergencia, avisoLegal } =
+    validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso);
 
   const perfil = parseStrictEnumProntuario(
     rawInput.perfil_solicitante,
@@ -581,7 +627,6 @@ export function avaliarAcessoProntuario(
   );
 
   const dentroPrazoGuarda = anosRegistro < guardaAnos;
-  const prazoLgpdExcedido = diasPedido > lgpdDias;
 
   const criterios = [];
   const alertas = [];
@@ -601,7 +646,7 @@ export function avaliarAcessoProntuario(
   } else if (perfil === "familiar_paciente_falecido") {
     acessoGarantido = true;
     criterios.push(
-      "Familiar/sucessor de paciente falecido: acesso assegurado aos sucessores e parentes até o 4º grau na ordem de vocação hereditária (Parecer CFM nº 3/2014 e proteção de sigilo e interesse legítimo).",
+      "Familiar/sucessor de paciente falecido: acesso orientado ao cônjuge/companheiro sobrevivente e sucessores legítimos em linha reta ou colateral até o 4º grau na ordem de vocação hereditária (Recomendação CFM nº 3/2014, salvo objeção expressa anterior do paciente).",
     );
     alertas.push(
       "A unidade pode exigir comprovação de óbito e vínculo sucessório/parentesco (apresentar exclusivamente no atendimento presencial ou canal seguro da instituição).",
@@ -613,10 +658,18 @@ export function avaliarAcessoProntuario(
     );
   }
 
+  const prazoLgpdExcedido = acessoGarantido && diasPedido > lgpdDias;
+
   if (dentroPrazoGuarda) {
-    criterios.push(
-      `Dentro do prazo mínimo obrigatório de guarda (${anosRegistro} de ${guardaAnos} anos — Lei nº 13.787/2018, art. 6º).`,
-    );
+    if (acessoGarantido) {
+      criterios.push(
+        `Dentro do prazo mínimo obrigatório de guarda (${anosRegistro} de ${guardaAnos} anos — Lei nº 13.787/2018, art. 6º).`,
+      );
+    } else {
+      criterios.push(
+        `Dentro do prazo mínimo obrigatório de guarda (${anosRegistro} de ${guardaAnos} anos — Lei nº 13.787/2018, art. 6º), o que não confere direito de acesso a terceiro sem procuração ou vínculo legal.`,
+      );
+    }
   } else {
     alertas.push(
       `Prazo mínimo legal de guarda cumprido (${anosRegistro} anos >= ${guardaAnos} anos — Lei nº 13.787/2018, art. 6º). O descarte/eliminação pode ter ocorrido regularmente; contudo, se o arquivo ainda existir, o acesso ao titular ou autorizado permanece assegurado.`,
@@ -677,6 +730,10 @@ export function avaliarAcessoProntuario(
       resumo = `Direito de acesso ao prontuário assegurado (guarda mínima de ${guardaAnos} anos pela Lei nº 13.787/2018; resposta completa em até ${lgpdDias} dias pela LGPD, art. 19, II).`;
     }
 
+    if (!dentroPrazoGuarda && (status === "recusa_irregular" || status === "prazo_excedido")) {
+      resumo += ` Ressalva: o prazo mínimo legal de guarda de ${guardaAnos} anos já foi cumprido (Lei nº 13.787/2018, art. 6º); eventual eliminação pode ter ocorrido regularmente, mas se o registro ainda existir o acesso permanece assegurado.`;
+    }
+
     passos.push(
       "Formalize o pedido por escrito ao setor de prontuários/SAME ou ao Encarregado de Dados (DPO) da unidade, guardando o número de protocolo e a data da solicitação.",
       tipoServico === "sus_publico"
@@ -690,10 +747,14 @@ export function avaliarAcessoProntuario(
 
   const citacoes = [
     buildCitLei13787(guardaAnos),
+    buildCitCfm1821(guardaAnos),
     buildCitLgpd(lgpdDias, acessoGarantido),
-    CIT_CFM,
+    CIT_CEM_2217,
   ];
-  if (tipoServico === "sus_publico") {
+  if (perfil === "familiar_paciente_falecido") {
+    citacoes.push(CIT_RECOMENDACAO_CFM_3_2014);
+  }
+  if (acessoGarantido && tipoServico === "sus_publico") {
     citacoes.push({
       norma: "Lei nº 13.460/2017",
       dispositivo: `Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel})`,
@@ -717,7 +778,7 @@ export function avaliarAcessoProntuario(
     citacoes,
     versao_parametros: meta.version,
     provisional: Boolean(meta.provisional),
-    canais_emergencia: paramsBundle.canais_emergencia || [],
-    aviso_legal: paramsBundle.aviso_legal || "",
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
   };
 }
