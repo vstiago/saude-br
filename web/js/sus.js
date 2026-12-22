@@ -703,3 +703,348 @@ export function buscarFarmaciasCredenciadasPfpb(rawInput = {}, shardData = null,
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+const TFD_MODAIS = new Set(["terrestre", "fluvial", "aereo"]);
+const TFD_STRICT_US_DEC_RE = /^([+-])?(?:(\d+)(?:\.(\d+))?|\.(\d+))$/;
+const TFD_STRICT_BR_THOUSANDS_RE = /^([+-])?(\d{1,3}(?:\.\d{3})+)(?:,(\d+))?$/;
+const TFD_STRICT_BR_COMMA_RE = /^([+-])?(?:(\d+),(\d+)|,(\d+))$/;
+const TFD_MIN_DIST_PARTS = { intVal: 0n, scale: 0 };
+const TFD_MAX_DIST_PARTS = { intVal: 10000n, scale: 0 };
+
+function parseStrictBoolTfd(value, fieldName, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new Error(`'${fieldName}' deve ser booleano (recebido: ${value === null ? "null" : typeof value}).`);
+  }
+  return value;
+}
+
+function parseStrictEnumTfd(value, fieldName, allowed, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") {
+    throw new Error(`'${fieldName}' deve ser string (recebido: ${value === null ? "null" : typeof value}).`);
+  }
+  if (!allowed.has(value)) {
+    throw new Error(`'${fieldName}' inválido: '${value}'.`);
+  }
+  return value;
+}
+
+function parseStrictDecimalPartsTfd(value, fieldName) {
+  if (value === undefined || value === null) {
+    throw new Error(`'${fieldName}' é obrigatório e não pode ser nulo.`);
+  }
+  if (typeof value === "boolean" || typeof value === "object") {
+    throw new Error(`'${fieldName}' deve ser decimal válido.`);
+  }
+  let rawStr;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || !Number.isSafeInteger(value)) {
+      throw new Error(`'${fieldName}' deve ser string decimal ou inteiro seguro (recebido: ${value}).`);
+    }
+    rawStr = String(value);
+  } else if (typeof value === "string") {
+    rawStr = value.trim();
+    if (!rawStr) {
+      throw new Error(`'${fieldName}' decimal não pode ser vazio.`);
+    }
+  } else {
+    throw new Error(`'${fieldName}' deve ser decimal válido (recebido: ${typeof value}).`);
+  }
+
+  let sign = 1n;
+  let intPart;
+  let fracPart = "";
+  if (rawStr.includes(",") && rawStr.includes(".")) {
+    const m = TFD_STRICT_BR_THOUSANDS_RE.exec(rawStr);
+    if (!m) throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    if (m[1] === "-") sign = -1n;
+    intPart = m[2].replace(/\./g, "");
+    fracPart = m[3] ?? "";
+  } else if (rawStr.includes(",")) {
+    const m = TFD_STRICT_BR_COMMA_RE.exec(rawStr);
+    if (!m) throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    if (m[1] === "-") sign = -1n;
+    intPart = m[2] ?? "0";
+    fracPart = m[3] ?? m[4] ?? "";
+  } else {
+    const m = TFD_STRICT_US_DEC_RE.exec(rawStr);
+    if (!m) throw new Error(`'${fieldName}' decimal inválido: '${value}'.`);
+    if (m[1] === "-") sign = -1n;
+    intPart = m[2] ?? "0";
+    fracPart = m[3] ?? m[4] ?? "";
+  }
+
+  const combined = (intPart + fracPart).replace(/^0+(?=\d)/, "") || "0";
+  return {
+    intVal: sign * BigInt(combined),
+    scale: fracPart.length,
+  };
+}
+
+function compareDecimalPartsTfd(a, b) {
+  const maxScale = Math.max(a.scale, b.scale);
+  const va = a.intVal * 10n ** BigInt(maxScale - a.scale);
+  const vb = b.intVal * 10n ** BigInt(maxScale - b.scale);
+  if (va < vb) return -1;
+  if (va > vb) return 1;
+  return 0;
+}
+
+function formatDecimalMin2Tfd(intVal, scale) {
+  if (intVal === 0n) return "0.00";
+  const neg = intVal < 0n;
+  const absStr = (neg ? -intVal : intVal).toString();
+  let intPart;
+  let fracPart;
+  if (scale <= 0) {
+    intPart = absStr + "0".repeat(-scale);
+    fracPart = "";
+  } else if (absStr.length <= scale) {
+    intPart = "0";
+    fracPart = "0".repeat(scale - absStr.length) + absStr;
+  } else {
+    intPart = absStr.slice(0, absStr.length - scale);
+    fracPart = absStr.slice(absStr.length - scale);
+  }
+  fracPart = fracPart.replace(/0+$/, "");
+  if (fracPart.length < 2) {
+    fracPart = fracPart.padEnd(2, "0");
+  }
+  intPart = intPart.replace(/^0+(?=\d)/, "") || "0";
+  return `${neg ? "-" : ""}${intPart}.${fracPart}`;
+}
+
+export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDateIso = null) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para avaliarTfdSus.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const tfd = params.tfd;
+  const distMinKm = Number(tfd.distancia_minima_km);
+
+  const distParts = parseStrictDecimalPartsTfd(rawInput.distancia_km, "distancia_km");
+  if (
+    compareDecimalPartsTfd(distParts, TFD_MIN_DIST_PARTS) < 0 ||
+    compareDecimalPartsTfd(distParts, TFD_MAX_DIST_PARTS) > 0
+  ) {
+    throw new Error(`'distancia_km' deve estar entre 0 e 10000 (recebido: ${rawInput.distancia_km}).`);
+  }
+
+  const meiosEsgotados = parseStrictBoolTfd(
+    rawInput.meios_tratamento_esgotados_municipio_origem,
+    "meios_tratamento_esgotados_municipio_origem",
+    true,
+  );
+  const redeSus = parseStrictBoolTfd(
+    rawInput.atendimento_em_unidade_sus_ou_conveniada,
+    "atendimento_em_unidade_sus_ou_conveniada",
+    true,
+  );
+  const possuiAgendamento = parseStrictBoolTfd(
+    rawInput.possui_agendamento_ou_referencia_sus,
+    "possui_agendamento_ou_referencia_sus",
+    true,
+  );
+  const necessitaPernoite = parseStrictBoolTfd(
+    rawInput.necessita_pernoite,
+    "necessita_pernoite",
+    false,
+  );
+  const necessitaAcompanhante = parseStrictBoolTfd(
+    rawInput.necessita_acompanhante,
+    "necessita_acompanhante",
+    false,
+  );
+  const justificativaAcomp = parseStrictBoolTfd(
+    rawInput.possui_justificativa_medica_acompanhante,
+    "possui_justificativa_medica_acompanhante",
+    false,
+  );
+  const modal = parseStrictEnumTfd(
+    rawInput.modal_transporte_indicado,
+    "modal_transporte_indicado",
+    TFD_MODAIS,
+    "terrestre",
+  );
+
+  const distStr = formatDecimalMin2Tfd(distParts.intVal, distParts.scale);
+  const distanciaAtendida =
+    compareDecimalPartsTfd(distParts, { intVal: BigInt(distMinKm), scale: 0 }) > 0;
+
+  const criterios = [];
+  const pendencias = [];
+  const alertas = [];
+
+  if (distanciaAtendida) {
+    criterios.push(
+      `Distância informada (${distStr} km) superior ao mínimo legal de ${distMinKm} km (Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`,
+    );
+  } else {
+    pendencias.push(
+      `Distância informada (${distStr} km) não supera o mínimo legal de ${distMinKm} km (exige-se estritamente > ${distMinKm} km pela Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`,
+    );
+    alertas.push(
+      "Exceções para distâncias iguais ou inferiores a 50 km podem existir em normas municipais/estaduais, pactuação regional ou via Defensoria Pública (DPE/MP).",
+    );
+  }
+
+  if (redeSus) {
+    criterios.push(
+      "Atendimento previsto em unidade da rede pública SUS ou conveniada/contratada (Portaria SAS/MS nº 55/1999).",
+    );
+  } else {
+    pendencias.push(
+      "Atendimento particular fora da rede SUS/conveniada não é coberto pelo TFD (Portaria SAS/MS nº 55/1999, art. 1º).",
+    );
+  }
+
+  if (meiosEsgotados) {
+    criterios.push(
+      "Meios de tratamento esgotados no município de origem (Portaria SAS/MS nº 55/1999, art. 1º).",
+    );
+  } else {
+    pendencias.push(
+      "TFD exige esgotamento prévio de todos os meios de tratamento na rede do município de origem (Portaria SAS/MS nº 55/1999, art. 1º).",
+    );
+  }
+
+  if (possuiAgendamento) {
+    criterios.push("Agendamento ou referência formal em unidade SUS de destino confirmado.");
+  } else {
+    pendencias.push(
+      "Apresentar comprovante de agendamento ou encaminhamento/referência formal da rede SUS na unidade de destino.",
+    );
+  }
+
+  const acompanhanteElegivel = necessitaAcompanhante && justificativaAcomp;
+  if (necessitaAcompanhante) {
+    if (justificativaAcomp) {
+      criterios.push(
+        "Acompanhante elegível: necessidade informada com justificativa médica da impossibilidade de deslocamento desacompanhado (Portaria SAS/MS nº 55/1999, art. 7º).",
+      );
+    } else {
+      pendencias.push(
+        "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999 (art. 7º) exige indicação médica da impossibilidade de viagem desacompanhada.",
+      );
+      alertas.push(
+        "Atenção: crianças/adolescentes (ECA), pessoas idosas (60+ anos) e pessoas com deficiência possuem proteção legal reforçada para acompanhante; solicite o registro expresso no laudo TFD.",
+      );
+    }
+  } else if (justificativaAcomp) {
+    alertas.push(
+      "Justificativa médica para acompanhante informada, mas a indicação de necessidade de acompanhante está desmarcada.",
+    );
+  }
+
+  if (modal === "aereo") {
+    alertas.push(
+      "Modal aéreo no TFD exige justificativa médica estrita e autorização prévia da comissão/gestor estadual (Portaria SAS/MS nº 55/1999).",
+    );
+  }
+
+  const criteriosMateriaisOk = redeSus && distanciaAtendida && meiosEsgotados;
+  const beneficios = [];
+  if (criteriosMateriaisOk) {
+    if (modal === "terrestre") {
+      beneficios.push(
+        "Transporte de ida e volta (modal terrestre — passagens ou veículo sanitário pactuado).",
+      );
+    } else if (modal === "fluvial") {
+      beneficios.push(
+        "Transporte de ida e volta (modal fluvial — passagens ou embarcação pactuada).",
+      );
+    } else {
+      beneficios.push(
+        "Transporte de ida e volta (modal aéreo — sujeito a justificativa médica estrita e autorização prévia estadual/comissão).",
+      );
+    }
+    if (necessitaPernoite) {
+      beneficios.push(
+        "Ajuda de custo para alimentação (regime com pernoite, conforme tabela municipal/estadual pactuada).",
+      );
+      beneficios.push(
+        "Ajuda de custo para pernoite/hospedagem (conforme tabela municipal/estadual pactuada).",
+      );
+    } else {
+      beneficios.push(
+        "Ajuda de custo para alimentação (regime bate-volta, sem pernoite, conforme tabela municipal/estadual pactuada).",
+      );
+    }
+    if (acompanhanteElegivel) {
+      const extPernoite = necessitaPernoite ? " e pernoite" : "";
+      beneficios.push(
+        `Extensão dos benefícios de transporte, alimentação${extPernoite} para 1 acompanhante (Portaria SAS/MS nº 55/1999, art. 7º).`,
+      );
+    }
+  }
+
+  const documentos = [
+    "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
+    "Comprovante de agendamento ou referência formal na unidade SUS de destino",
+    "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde (apresentar apenas presencialmente na SMS/SES)",
+    "Comprovante de residência no município de origem (apresentar apenas presencialmente na SMS/SES)",
+  ];
+  if (necessitaAcompanhante) {
+    documentos.push(
+      "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante (Portaria SAS/MS nº 55/1999, art. 7º)",
+    );
+  }
+  if (modal === "aereo") {
+    documentos.push(
+      "Autorização prévia da comissão/gestor estadual e justificativa médica específica para modal aéreo",
+    );
+  }
+
+  let status;
+  let elegivel;
+  let resumo;
+  if (!redeSus) {
+    status = "fora_do_elenco_ou_criterio";
+    elegivel = false;
+    resumo =
+      "Solicitação fora dos critérios do TFD: o programa cobre apenas atendimento em unidade da rede pública SUS ou conveniada (Portaria SAS/MS nº 55/1999).";
+  } else if (!distanciaAtendida) {
+    status = "fora_do_elenco_ou_criterio";
+    elegivel = false;
+    resumo = `Solicitação fora do critério geral de distância do TFD (${distStr} km; exige-se estritamente > ${distMinKm} km pela Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`;
+  } else if (!meiosEsgotados) {
+    status = "fora_do_elenco_ou_criterio";
+    elegivel = false;
+    resumo =
+      "Solicitação fora dos critérios do TFD: é necessário esgotar os meios de tratamento disponíveis no município de origem (Portaria SAS/MS nº 55/1999, art. 1º).";
+  } else if (!possuiAgendamento) {
+    status = "requer_documentacao";
+    elegivel = false;
+    resumo = `Requisitos materiais do TFD atendidos (${distStr} km > ${distMinKm} km), mas há pendência documental: apresente agendamento ou referência formal da rede SUS.`;
+  } else if (necessitaAcompanhante && !justificativaAcomp) {
+    status = "direito_configurado";
+    elegivel = true;
+    resumo = `Paciente elegível ao TFD (${distStr} km > ${distMinKm} km; modal ${modal}), porém a extensão ao acompanhante depende de justificativa médica (art. 7º).`;
+  } else {
+    status = "direito_configurado";
+    elegivel = true;
+    const compTxt = acompanhanteElegivel ? " com acompanhante elegível" : "";
+    resumo = `Elegível ao TFD no SUS (${distStr} km > ${distMinKm} km; modal ${modal}${compTxt}).`;
+  }
+
+  return {
+    status,
+    elegivel,
+    distancia_km: distStr,
+    distancia_minima_km: distMinKm,
+    distancia_atendida: distanciaAtendida,
+    acompanhante_elegivel: acompanhanteElegivel,
+    beneficios_previstos: beneficios,
+    documentos_exigidos: documentos,
+    criterios_atendidos: criterios,
+    pendencias,
+    alertas,
+    resumo,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
