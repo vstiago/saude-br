@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -15,6 +15,7 @@ from saude_br.core.citations import (
     LegalCitation,
     StatutoryDeadline,
 )
+from saude_br.core.money import to_cents
 from saude_br.core.zero_pii import StrictZeroPIIModel
 
 
@@ -215,14 +216,84 @@ class CarenciasPortabilidadeAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+AnsRegimeFaixas = Literal["rn563_10_faixas", "consu6_7_faixas"]
+
+
+class AuditarFaixasEtariasAnsInput(StrictZeroPIIModel):
+    regime: AnsRegimeFaixas = "rn563_10_faixas"
+    valores_faixas: list[Decimal]
+    faixa_atual_indice: int | None = None
+    idade_beneficiario: int | None = Field(default=None, ge=0, le=120)
+    reajuste_por_idade_aplicado: bool = False
+    anos_no_plano_pre2004: int | None = Field(default=None, ge=0, le=80)
+
+    @model_validator(mode="after")
+    def _validate_faixas(self) -> AuditarFaixasEtariasAnsInput:
+        expected = 10 if self.regime == "rn563_10_faixas" else 7
+        if len(self.valores_faixas) != expected:
+            raise ValueError(
+                f"O regime '{self.regime}' exige exatamente {expected} valores em "
+                f"'valores_faixas' (recebido: {len(self.valores_faixas)})."
+            )
+        for idx, val in enumerate(self.valores_faixas, start=1):
+            if not val.is_finite() or val <= 0 or to_cents(val) <= 0:
+                raise ValueError(
+                    f"Valor da {idx}ª faixa deve ser estritamente maior que R$ 0,00 "
+                    f"(recebido: {val})."
+                )
+        if self.faixa_atual_indice is not None and not (1 <= self.faixa_atual_indice <= expected):
+            raise ValueError(
+                f"'faixa_atual_indice' deve estar entre 1 e {expected} para o regime "
+                f"'{self.regime}' (recebido: {self.faixa_atual_indice})."
+            )
+        return self
+
+
+class FaixaEtariaAuditoriaItem(_OutModel):
+    indice: int
+    rotulo: str
+    valor_informado_brl: str
+    variacao_anterior_pct: str | None = None
+    razao_sobre_primeira: str
+    teto_legal_referencia_brl: str | None = None
+    excesso_mensal_brl: str | None = None
+
+
+class AuditarFaixasEtariasAnsResult(_OutModel):
+    status: AnsStatus
+    regime: str
+    razao_ultima_primeira: str
+    limite_razao_ultima_primeira: str
+    variacao_1a_7a_pct: str | None = None
+    variacao_7a_10a_pct: str | None = None
+    teto_ultima_faixa_brl: str
+    excesso_mensal_estimado_brl: str
+    excesso_anual_estimado_brl: str
+    tabela_faixas: list[FaixaEtariaAuditoriaItem]
+    violacoes_detectadas: list[str]
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AnsCategoriaAtendimento",
+    "AnsRegimeFaixas",
     "AnsSegmentacao",
     "AnsStatus",
+    "AuditarFaixasEtariasAnsInput",
+    "AuditarFaixasEtariasAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
     "ConsultarRolAnsInput",
     "ConsultarRolAnsResult",
+    "FaixaEtariaAuditoriaItem",
     "PrazosCoberturaAnsInput",
     "PrazosCoberturaAnsResult",
     "ReajustePlanoSaudeInput",
