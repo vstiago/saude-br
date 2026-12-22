@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+    ValidationInfo,
+    field_validator,
+)
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -340,6 +349,83 @@ class AvaliarTfdSusResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+_LME_STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_LME_MIN_SAFE_YEAR = 1900
+_LME_MAX_SAFE_YEAR = 9998
+
+
+def _validate_strict_lme_date(value: Any, field_name: str) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        raise ValueError(f"{field_name} não aceita datetime; use date ou string ISO AAAA-MM-DD.")
+    if isinstance(value, date):
+        parsed = value
+    elif isinstance(value, str):
+        if not _LME_STRICT_ISO_DATE_RE.fullmatch(value):
+            raise ValueError(
+                f"{field_name} deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras."
+            )
+        parsed = date.fromisoformat(value)
+    else:
+        raise ValueError(f"{field_name} deve ser date ou string ISO AAAA-MM-DD.")
+    if parsed.year < _LME_MIN_SAFE_YEAR or parsed.year > _LME_MAX_SAFE_YEAR:
+        raise ValueError(
+            f"{field_name} deve estar entre os anos {_LME_MIN_SAFE_YEAR} e {_LME_MAX_SAFE_YEAR}."
+        )
+    return parsed
+
+
+_LME_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class CalendarioLmeCeafInput(StrictZeroPIIModel):
+    data_emissao_lme: date | None = None
+    data_inicio_vigencia: date | None = None
+    pcdt_slug: StrictStr | None = Field(default=None, max_length=80)
+    gerar_ics: StrictBool = False
+
+    @field_validator("data_emissao_lme", "data_inicio_vigencia", mode="before")
+    @classmethod
+    def _validate_strict_dates(cls, value: Any, info: ValidationInfo) -> date | None:
+        return _validate_strict_lme_date(value, info.field_name or "data")
+
+    @field_validator("pcdt_slug", mode="before")
+    @classmethod
+    def _validate_strict_pcdt_slug(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("pcdt_slug deve ser string ou nulo.")
+        if _LME_CONTROL_CHARS_RE.search(value):
+            raise ValueError("pcdt_slug não aceita caracteres de controle.")
+        if len(value) > 80:
+            raise ValueError("pcdt_slug excede o limite de 80 caracteres.")
+        return value
+
+
+class CalendarioLmeCeafResult(_OutModel):
+    data_emissao_lme_iso: str | None = None
+    data_limite_protocolo_iso: str | None = None
+    data_inicio_vigencia_iso: str | None = None
+    data_inicio_renovacao_sugerida_iso: str | None = None
+    data_protocolo_renovacao_sugerida_iso: str | None = None
+    data_fim_vigencia_iso: str | None = None
+    validade_exames_pcdt_meses: int | None = None
+    pcdt_encontrado: bool = False
+    ics_conteudo: str | None = None
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
@@ -347,6 +433,8 @@ __all__ = [
     "AvaliarTfdSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
+    "CalendarioLmeCeafInput",
+    "CalendarioLmeCeafResult",
     "ConsultarChecklistPcdtInput",
     "ConsultarChecklistPcdtResult",
     "FarmaciaCredenciadaItem",

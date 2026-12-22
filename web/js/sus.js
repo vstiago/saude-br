@@ -1161,3 +1161,705 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+const LME_MIN_SAFE_YEAR = 1900;
+const LME_MAX_SAFE_YEAR = 9998;
+const LME_MAX_RESULT_YEAR = 9999;
+const LME_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const LME_ALLOWED_KEYS = new Set([
+  "data_emissao_lme",
+  "data_inicio_vigencia",
+  "pcdt_slug",
+  "gerar_ics",
+]);
+const _lmeUtf8Encoder = new TextEncoder();
+
+const LME_URL_PORTARIA_13 =
+  "https://bvsms.saude.gov.br/bvs/saudelegis/gm/2020/prt0013_06_01_2020.html";
+const LME_URL_PRC_2 = "https://bvsms.saude.gov.br/bvs/saudelegis/gm/2017/prc0002_03_10_2017.html";
+const LME_URL_CONITEC_PCDT =
+  "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/protocolos-clinicos-e-diretrizes-terapeuticas";
+const LME_URL_OUVSUS =
+  "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus";
+
+function isPlainObjectLme(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function formatValueForErrorLme(value) {
+  if (value === null) return "null";
+  if (typeof value === "symbol") return "symbol";
+  if (typeof value === "object") return "object";
+  if (typeof value === "bigint") return `${value}n`;
+  return String(value);
+}
+
+const LME_CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+
+function formatMesesLme(n) {
+  return n === 1 ? "1 mês" : `${n} meses`;
+}
+
+function formatMesesAsciiLme(n) {
+  return n === 1 ? "1 mes" : `${n} meses`;
+}
+
+function formatAntecedenciaLme(n) {
+  if (n === 0) return "no próprio mês do fim da vigência";
+  return `${formatMesesLme(n)} antes do fim da vigência`;
+}
+
+function validateStringArrayLme(arr, label) {
+  if (!Array.isArray(arr)) {
+    throw new TypeError(`'${label}' deve ser array de strings não vazias.`);
+  }
+  for (const item of arr) {
+    if (typeof item !== "string" || !item.trim()) {
+      throw new TypeError(`Todos os itens de '${label}' devem ser strings não vazias.`);
+    }
+  }
+  return arr;
+}
+
+function parseStrictIsoDateLme(value, fieldName) {
+  if (typeof value !== "string") {
+    throw new TypeError(
+      `'${fieldName}' deve ser string ISO AAAA-MM-DD (recebido: ${formatValueForErrorLme(value)}).`,
+    );
+  }
+  const m = LME_STRICT_ISO_DATE_RE.exec(value);
+  if (!m) {
+    throw new RangeError(
+      `'${fieldName}' deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras (recebido: '${value}').`,
+    );
+  }
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < LME_MIN_SAFE_YEAR || y > LME_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `'${fieldName}' deve estar entre os anos ${LME_MIN_SAFE_YEAR} e ${LME_MAX_SAFE_YEAR} (recebido: '${value}').`,
+    );
+  }
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${value}'.`);
+  }
+  return value;
+}
+
+function parseStrictOptionalIsoDateLme(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  return parseStrictIsoDateLme(value, fieldName);
+}
+
+function parseStrictPosSafeIntLme(obj, fieldName, label) {
+  if (!Object.hasOwn(obj, fieldName)) {
+    throw new RangeError(`'${label}.${fieldName}' ausente (inteiro seguro > 0 obrigatório).`);
+  }
+  const val = obj[fieldName];
+  if (
+    typeof val !== "number" ||
+    Object.is(val, -0) ||
+    !Number.isFinite(val) ||
+    !Number.isSafeInteger(val) ||
+    val <= 0
+  ) {
+    throw new RangeError(
+      `'${label}.${fieldName}' deve ser inteiro seguro > 0 (recebido: ${formatValueForErrorLme(val)}).`,
+    );
+  }
+  return val;
+}
+
+function validateLmeBundleAndParams(paramsBundle, competencia, refDateIso) {
+  if (!isPlainObjectLme(paramsBundle)) {
+    throw new TypeError("Pacote de parâmetros normativos inválido em calcularCalendarioLmeCeaf.");
+  }
+  if (!Object.hasOwn(paramsBundle, "parametros") || !isPlainObjectLme(paramsBundle.parametros)) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido: 'parametros' ausente ou inválido.",
+    );
+  }
+  const paramMap = paramsBundle.parametros;
+  if (Object.keys(paramMap).length === 0) {
+    throw new TypeError("Pacote de parâmetros normativos vazio em calcularCalendarioLmeCeaf.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "meta") &&
+    paramsBundle.meta !== undefined &&
+    !isPlainObjectLme(paramsBundle.meta)
+  ) {
+    throw new TypeError("Metadados inválidos em 'paramsBundle.meta'.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "default_competencia") &&
+    paramsBundle.default_competencia !== undefined &&
+    paramsBundle.default_competencia !== null
+  ) {
+    if (
+      typeof paramsBundle.default_competencia !== "string" ||
+      !paramsBundle.default_competencia.length
+    ) {
+      throw new TypeError("'paramsBundle.default_competencia' deve ser string não vazia.");
+    }
+    if (!Object.hasOwn(paramMap, paramsBundle.default_competencia)) {
+      throw new RangeError(
+        `Competência padrão desconhecida em 'paramsBundle.default_competencia': '${paramsBundle.default_competencia}'.`,
+      );
+    }
+  }
+
+  let compArg = null;
+  if (competencia !== undefined && competencia !== null) {
+    if (typeof competencia !== "string" || !competencia.length) {
+      throw new TypeError(
+        `'competencia' deve ser string não vazia (recebido: ${formatValueForErrorLme(competencia)}).`,
+      );
+    }
+    if (!Object.hasOwn(paramMap, competencia)) {
+      throw new RangeError(`Competência normativa desconhecida: '${competencia}'.`);
+    }
+    compArg = competencia;
+  }
+
+  let refDateArg = null;
+  if (refDateIso !== undefined && refDateIso !== null) {
+    refDateArg = parseStrictIsoDateLme(refDateIso, "refDateIso");
+  }
+
+  const { params } = resolveParams(paramsBundle, compArg, refDateArg);
+  if (!isPlainObjectLme(params)) {
+    throw new TypeError(
+      "Parâmetros inválidos em calcularCalendarioLmeCeaf: objeto 'params' ausente.",
+    );
+  }
+  if (!Object.hasOwn(params, "meta") || !isPlainObjectLme(params.meta)) {
+    throw new TypeError("Metadados ausentes ou inválidos em 'params.meta'.");
+  }
+  const meta = params.meta;
+  if (!Object.hasOwn(meta, "version") || typeof meta.version !== "string" || !meta.version.trim()) {
+    throw new TypeError("'params.meta.version' deve ser string não vazia.");
+  }
+  if (!Object.hasOwn(meta, "provisional") || typeof meta.provisional !== "boolean") {
+    throw new TypeError("'params.meta.provisional' deve ser booleano.");
+  }
+  if (!Object.hasOwn(meta, "effective_from")) {
+    throw new TypeError("'params.meta.effective_from' ausente.");
+  }
+  parseStrictIsoDateLme(meta.effective_from, "params.meta.effective_from");
+
+  if (!Object.hasOwn(params, "rename") || !isPlainObjectLme(params.rename)) {
+    throw new TypeError("Parâmetros RENAME/CEAF ausentes ou inválidos em 'params.rename'.");
+  }
+  const validadeProtocoloDias = parseStrictPosSafeIntLme(
+    params.rename,
+    "lme_validade_protocolo_dias",
+    "params.rename",
+  );
+  const vigenciaMeses = parseStrictPosSafeIntLme(
+    params.rename,
+    "lme_vigencia_autorizacao_meses",
+    "params.rename",
+  );
+
+  if (!Object.hasOwn(params, "falta_sus") || !isPlainObjectLme(params.falta_sus)) {
+    throw new TypeError("Parâmetros 'params.falta_sus' ausentes ou inválidos.");
+  }
+  const fsRaw = params.falta_sus;
+  if (
+    !Object.hasOwn(fsRaw, "ouvidoria_sus_telefone") ||
+    typeof fsRaw.ouvidoria_sus_telefone !== "string" ||
+    !fsRaw.ouvidoria_sus_telefone.trim()
+  ) {
+    throw new TypeError("'params.falta_sus.ouvidoria_sus_telefone' deve ser string não vazia.");
+  }
+
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError(
+      "'paramsBundle.canais_emergencia' deve ser array não vazio de canais oficiais.",
+    );
+  }
+  const canaisEmergencia = paramsBundle.canais_emergencia;
+  for (const ch of canaisEmergencia) {
+    if (!isPlainObjectLme(ch)) {
+      throw new TypeError("Cada item em 'paramsBundle.canais_emergencia' deve ser objeto válido.");
+    }
+    for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
+      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+        throw new TypeError(
+          `Campo '${key}' inválido ou ausente em 'paramsBundle.canais_emergencia'.`,
+        );
+      }
+    }
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+
+  let pcdtCatalog = null;
+  if (Object.hasOwn(paramsBundle, "pcdt_lme_checklists")) {
+    const cat = paramsBundle.pcdt_lme_checklists;
+    if (!isPlainObjectLme(cat)) {
+      throw new TypeError("'paramsBundle.pcdt_lme_checklists' deve ser objeto válido.");
+    }
+    if (!Object.hasOwn(cat, "meta") || !isPlainObjectLme(cat.meta)) {
+      throw new TypeError("'paramsBundle.pcdt_lme_checklists.meta' ausente ou inválido.");
+    }
+    if (!Object.hasOwn(cat.meta, "documentos_base_ceaf")) {
+      throw new TypeError(
+        "'paramsBundle.pcdt_lme_checklists.meta.documentos_base_ceaf' ausente.",
+      );
+    }
+    validateStringArrayLme(
+      cat.meta.documentos_base_ceaf,
+      "paramsBundle.pcdt_lme_checklists.meta.documentos_base_ceaf",
+    );
+    if (!Object.hasOwn(cat, "pcdts") || !Array.isArray(cat.pcdts)) {
+      throw new TypeError("'paramsBundle.pcdt_lme_checklists.pcdts' ausente ou inválido.");
+    }
+    for (const entry of cat.pcdts) {
+      if (!isPlainObjectLme(entry)) {
+        throw new TypeError("Cada item em 'pcdt_lme_checklists.pcdts' deve ser objeto válido.");
+      }
+      if (!Object.hasOwn(entry, "slug") || typeof entry.slug !== "string" || !entry.slug.trim()) {
+        throw new TypeError("Campo 'slug' inválido em 'pcdt_lme_checklists.pcdts'.");
+      }
+    }
+    pcdtCatalog = cat;
+  }
+
+  return {
+    meta,
+    validadeProtocoloDias,
+    vigenciaMeses,
+    ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+    refDateArg,
+    canaisEmergencia,
+    avisoLegal: paramsBundle.aviso_legal,
+    pcdtCatalog,
+  };
+}
+
+function addDaysBoundedIso(isoDate, deltaDays, label) {
+  const result = addDaysIso(isoDate, deltaDays);
+  const year = Number(result.slice(0, 4));
+  if (year < LME_MIN_SAFE_YEAR || year > LME_MAX_RESULT_YEAR) {
+    throw new RangeError(`${label} excede a faixa segura do calendário.`);
+  }
+  return result;
+}
+
+function addMonthsClampedIso(isoDate, months) {
+  const match = LME_STRICT_ISO_DATE_RE.exec(isoDate);
+  if (!match) {
+    throw new RangeError(`Data ISO inválida: '${isoDate}'.`);
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (((total % 12) + 12) % 12) + 1;
+  if (ny < LME_MIN_SAFE_YEAR || ny > LME_MAX_RESULT_YEAR) {
+    throw new RangeError(
+      `Data resultante fora da faixa segura (${LME_MIN_SAFE_YEAR}..${LME_MAX_RESULT_YEAR}).`,
+    );
+  }
+  const lastDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  const nd = Math.min(d, lastDay);
+  return `${String(ny).padStart(4, "0")}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
+}
+
+function escapeIcsLme(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n/g, " ")
+    .replace(/\n/g, " ")
+    .replace(/\r/g, " ");
+}
+
+function foldIcsLineLme(line, maxOctets = 75) {
+  const chunks = [];
+  let current = "";
+  let currentBytes = 0;
+  let limit = maxOctets;
+  for (const ch of line) {
+    const chBytes = _lmeUtf8Encoder.encode(ch).length;
+    if (current && currentBytes + chBytes > limit) {
+      chunks.push(current);
+      current = ch;
+      currentBytes = chBytes;
+      limit = maxOctets - 1;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.join("\r\n ");
+}
+
+function fnv1aHexLme(str) {
+  let hash = 0x811c9dc5;
+  for (const ch of str) {
+    hash ^= ch.codePointAt(0);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function buildLmeZeroPiiIcs({
+  dataLimiteProtocoloIso,
+  dataInicioRenovacaoIso,
+  dataProtocoloRenovacaoIso,
+  dataFimVigenciaIso,
+  validadeProtocoloDias,
+  vigenciaMeses,
+}) {
+  const events = [];
+  if (dataLimiteProtocoloIso !== null) {
+    events.push([
+      "limite_protocolo_lme",
+      dataLimiteProtocoloIso,
+      "Prazo administrativo: protocolar LME na Farmacia Estadual (CEAF)",
+      `Lembrete administrativo anonimo: prazo de ${validadeProtocoloDias} dias corridos da emissao do LME para protocolo no CEAF (Portaria GM/MS n 13/2020). Confirme documentos localmente. Sem dados pessoais, CID ou medicamento.`,
+    ]);
+  }
+  if (dataInicioRenovacaoIso !== null) {
+    events.push([
+      "inicio_renovacao_ceaf",
+      dataInicioRenovacaoIso,
+      "Agendar consulta/exames para renovacao CEAF",
+      "Lembrete administrativo anonimo: inicio da janela sugerida para agendar consulta e exames exigidos na renovacao do LME/CEAF. Sem dados pessoais, CID ou medicamento.",
+    ]);
+  }
+  if (dataProtocoloRenovacaoIso !== null) {
+    events.push([
+      "protocolo_renovacao_lme",
+      dataProtocoloRenovacaoIso,
+      "Protocolar renovacao LME no CEAF",
+      "Lembrete administrativo anonimo: janela sugerida para protocolar novo LME na Farmacia Estadual (CEAF) antes do vencimento. Sem dados pessoais, CID ou medicamento.",
+    ]);
+  }
+  if (dataFimVigenciaIso !== null) {
+    events.push([
+      "fim_vigencia_lme",
+      dataFimVigenciaIso,
+      `Fim da vigencia da autorizacao LME (${formatMesesAsciiLme(vigenciaMeses)})`,
+      "Lembrete administrativo anonimo: encerramento previsto da vigencia da autorizacao do LME no CEAF (Portaria GM/MS n 13/2020). Confirme situacao na farmacia estadual. Sem dados pessoais, CID ou medicamento.",
+    ]);
+  }
+  if (events.length === 0) return null;
+
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//vstiago//saude-br LME CEAF//PT-BR",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+  ];
+  for (const [eventKey, eventIso, summary, description] of events) {
+    const dtStart = eventIso.replaceAll("-", "");
+    const dtEndIso = addDaysBoundedIso(
+      eventIso,
+      1,
+      `Data do evento '${eventKey}' (${eventIso})`,
+    );
+    const dtEnd = dtEndIso.replaceAll("-", "");
+    const uidHash = fnv1aHexLme(`saude-br|lme-ceaf|${eventKey}|${eventIso}`);
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:lme-${uidHash}@saude-br.invalid`,
+      `DTSTAMP:${dtStart}T090000Z`,
+      `DTSTART;VALUE=DATE:${dtStart}`,
+      `DTEND;VALUE=DATE:${dtEnd}`,
+      `SUMMARY:${escapeIcsLme(summary)}`,
+      `DESCRIPTION:${escapeIcsLme(description)}`,
+      "END:VEVENT",
+    );
+  }
+  lines.push("END:VCALENDAR");
+  return `${lines.map((line) => foldIcsLineLme(line)).join("\r\n")}\r\n`;
+}
+
+export function calcularCalendarioLmeCeaf(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  if (!isPlainObjectLme(rawInput)) {
+    throw new TypeError("Entrada inválida para calcularCalendarioLmeCeaf.");
+  }
+  assertZeroPii(rawInput);
+  for (const key of Reflect.ownKeys(rawInput)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(
+        `Campo Symbol não permitido em calcularCalendarioLmeCeaf: ${String(key)}.`,
+      );
+    }
+    if (!LME_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Campo desconhecido em calcularCalendarioLmeCeaf: '${key}'.`);
+    }
+  }
+
+  const {
+    meta,
+    validadeProtocoloDias,
+    vigenciaMeses,
+    ouvidoriaTel,
+    refDateArg,
+    canaisEmergencia,
+    avisoLegal,
+    pcdtCatalog,
+  } = validateLmeBundleAndParams(paramsBundle, competencia, refDateIso);
+
+  const dataEmissaoIso = parseStrictOptionalIsoDateLme(
+    rawInput.data_emissao_lme,
+    "data_emissao_lme",
+  );
+  const dataInicioVigIso = parseStrictOptionalIsoDateLme(
+    rawInput.data_inicio_vigencia,
+    "data_inicio_vigencia",
+  );
+  const gerarIcs = parseStrictBoolTfd(rawInput.gerar_ics, "gerar_ics", false);
+
+  let pcdtSlugRaw = null;
+  if (rawInput.pcdt_slug !== undefined && rawInput.pcdt_slug !== null) {
+    if (typeof rawInput.pcdt_slug !== "string") {
+      throw new TypeError(
+        `'pcdt_slug' deve ser string (recebido: ${formatValueForErrorLme(rawInput.pcdt_slug)}).`,
+      );
+    }
+    if (LME_CONTROL_CHARS_RE.test(rawInput.pcdt_slug)) {
+      throw new RangeError("'pcdt_slug' não aceita caracteres de controle.");
+    }
+    if (rawInput.pcdt_slug.length > 80) {
+      throw new RangeError("'pcdt_slug' excede o limite de 80 caracteres.");
+    }
+    pcdtSlugRaw = rawInput.pcdt_slug.trim();
+  }
+
+  if (refDateArg !== null && dataEmissaoIso !== null && dataEmissaoIso > refDateArg) {
+    throw new RangeError(
+      `data_emissao_lme (${dataEmissaoIso}) não pode ser futura em relação à data de referência (${refDateArg}).`,
+    );
+  }
+
+  const inicioRenovacaoMeses = Math.max(1, vigenciaMeses - 2);
+  const protocoloRenovacaoMeses = Math.max(1, vigenciaMeses - 1);
+  const antecedenciaInicioMeses = Math.max(0, vigenciaMeses - inicioRenovacaoMeses);
+  const antecedenciaProtocoloMeses = Math.max(0, vigenciaMeses - protocoloRenovacaoMeses);
+
+  let dataLimiteProtocoloIso = null;
+  let dataInicioRenovacaoIso = null;
+  let dataProtocoloRenovacaoIso = null;
+  let dataFimVigenciaIso = null;
+  const prazos = [];
+
+  if (dataEmissaoIso !== null) {
+    dataLimiteProtocoloIso = addDaysBoundedIso(
+      dataEmissaoIso,
+      validadeProtocoloDias,
+      "data_limite_protocolo",
+    );
+    prazos.push({
+      descricao: "Validade do LME para protocolar no CEAF",
+      prazo_quantidade: validadeProtocoloDias,
+      unidade: "dias_corridos",
+      data_limite: dataLimiteProtocoloIso,
+      base_legal: "Portaria GM/MS nº 13/2020 (altera PRC GM/MS nº 2/2017, Anexo XXVIII)",
+    });
+  }
+
+  if (dataInicioVigIso !== null) {
+    dataInicioRenovacaoIso = addMonthsClampedIso(dataInicioVigIso, inicioRenovacaoMeses);
+    dataProtocoloRenovacaoIso = addMonthsClampedIso(dataInicioVigIso, protocoloRenovacaoMeses);
+    dataFimVigenciaIso = addMonthsClampedIso(dataInicioVigIso, vigenciaMeses);
+    prazos.push(
+      {
+        descricao: "Início sugerido para agendar consulta/exames de renovação CEAF",
+        prazo_quantidade: inicioRenovacaoMeses,
+        unidade: "meses",
+        data_limite: dataInicioRenovacaoIso,
+        base_legal: `Orientação administrativa (${formatAntecedenciaLme(antecedenciaInicioMeses)})`,
+      },
+      {
+        descricao: "Prazo sugerido para protocolar renovação do LME no CEAF",
+        prazo_quantidade: protocoloRenovacaoMeses,
+        unidade: "meses",
+        data_limite: dataProtocoloRenovacaoIso,
+        base_legal: `Orientação administrativa (${formatAntecedenciaLme(antecedenciaProtocoloMeses)})`,
+      },
+      {
+        descricao: "Fim da vigência da autorização LME",
+        prazo_quantidade: vigenciaMeses,
+        unidade: "meses",
+        data_limite: dataFimVigenciaIso,
+        base_legal: "Portaria GM/MS nº 13/2020 (altera PRC GM/MS nº 2/2017, Anexo XXVIII)",
+      },
+    );
+  }
+
+  let validadeExamesPcdtMeses = null;
+  let pcdtEncontrado = false;
+  let qtdDocsRenovacao = 0;
+  if (pcdtSlugRaw !== null && pcdtSlugRaw !== "" && pcdtCatalog !== null) {
+    const slugNorm = pcdtSlugRaw.toLowerCase();
+    const entry = pcdtCatalog.pcdts.find((p) => p.slug === slugNorm);
+    if (entry) {
+      pcdtEncontrado = true;
+      validadeExamesPcdtMeses = parseStrictPosSafeIntLme(
+        entry,
+        "validade_exames_meses",
+        "pcdt_lme_checklists.entry",
+      );
+      if (!Object.hasOwn(entry, "documentos_renovacao")) {
+        throw new TypeError("'documentos_renovacao' ausente em entrada de pcdt_lme_checklists.");
+      }
+      validateStringArrayLme(
+        entry.documentos_renovacao,
+        "pcdt_lme_checklists.entry.documentos_renovacao",
+      );
+      qtdDocsRenovacao =
+        pcdtCatalog.meta.documentos_base_ceaf.length + entry.documentos_renovacao.length;
+    }
+  }
+
+  const icsConteudo = gerarIcs
+    ? buildLmeZeroPiiIcs({
+        dataLimiteProtocoloIso,
+        dataInicioRenovacaoIso,
+        dataProtocoloRenovacaoIso,
+        dataFimVigenciaIso,
+        validadeProtocoloDias,
+        vigenciaMeses,
+      })
+    : null;
+
+  const passos = [
+    {
+      ordem: 1,
+      canal: "Farmácia Estadual de Alto Custo (CEAF)",
+      acao: `Protocolar o LME em até ${validadeProtocoloDias} dias corridos da emissão e guardar o comprovante com data e número de atendimento.`,
+      documentos_sugeridos: [
+        "LME preenchido e assinado",
+        "Prescrição por princípio ativo (DCB)",
+        "Documentos pessoais apenas presencialmente na farmácia",
+      ],
+      url_oficial: LME_URL_PORTARIA_13,
+    },
+    {
+      ordem: 2,
+      canal: "Serviço de saúde prescritor e rede de exames",
+      acao: `Planejar consulta e exames periódicos com antecedência (sugestão: ${formatMesesLme(inicioRenovacaoMeses)} após início da vigência) para protocolar a renovação antes do término (${formatMesesLme(vigenciaMeses)}).`,
+      documentos_sugeridos: [
+        `Novo LME dentro do prazo de ${validadeProtocoloDias} dias`,
+        "Nova prescrição em 2 vias (DCB)",
+        "Laudos periódicos previstos na portaria aplicável",
+      ],
+      url_oficial: LME_URL_CONITEC_PCDT,
+    },
+    {
+      ordem: 3,
+      canal: `Ouvidoria-Geral do SUS — Disque ${ouvidoriaTel}`,
+      acao: "Em caso de atraso na avaliação, desabastecimento ou recusa sem justificativa escrita, registrar manifestação formal com protocolo.",
+      documentos_sugeridos: ["Comprovante de protocolo no CEAF", "Negativa escrita, se houver"],
+      url_oficial: LME_URL_OUVSUS,
+    },
+  ];
+
+  const citacoes = [
+    {
+      norma: "Portaria GM/MS nº 13/2020",
+      dispositivo: "Altera a PRC GM/MS nº 2/2017 (Anexo XXVIII — CEAF)",
+      url_oficial: LME_URL_PORTARIA_13,
+      resumo: `Define validade de ${validadeProtocoloDias} dias corridos para protocolo do LME e vigência de ${formatMesesLme(vigenciaMeses)} da autorização no CEAF.`,
+    },
+    {
+      norma: "Portaria de Consolidação GM/MS nº 2/2017",
+      dispositivo: "Anexo XXVIII — Componente Especializado da Assistência Farmacêutica",
+      url_oficial: LME_URL_PRC_2,
+      resumo: "Disciplina critérios administrativos de solicitação, avaliação e renovação.",
+    },
+    {
+      norma: "Protocolos Clínicos e Diretrizes Terapêuticas (PCDT/CONITEC)",
+      dispositivo: "Referências administrativas de exames e documentos",
+      url_oficial: LME_URL_CONITEC_PCDT,
+      resumo: "Confirme localmente a validade exigida para laudos e exames pela SES.",
+    },
+  ];
+
+  const partesResumo = [];
+  if (dataLimiteProtocoloIso !== null) {
+    partesResumo.push(
+      `Protocolo inicial do LME até ${dataLimiteProtocoloIso} (${validadeProtocoloDias} dias corridos da emissão).`,
+    );
+  }
+  if (
+    dataInicioRenovacaoIso !== null &&
+    dataProtocoloRenovacaoIso !== null &&
+    dataFimVigenciaIso !== null
+  ) {
+    partesResumo.push(
+      `Renovação sugerida: agendar consulta/exames em ${dataInicioRenovacaoIso}, protocolar em ${dataProtocoloRenovacaoIso} e fim da vigência em ${dataFimVigenciaIso} (${formatMesesLme(vigenciaMeses)}).`,
+    );
+  }
+  if (partesResumo.length === 0) {
+    partesResumo.push(
+      "Informe data_emissao_lme e/ou data_inicio_vigencia para calcular os prazos administrativos e gerar eventos anônimos em arquivo .ics.",
+    );
+  }
+  if (pcdtEncontrado && validadeExamesPcdtMeses !== null) {
+    partesResumo.push(
+      `Referência administrativa do protocolo localizado: validade orientativa de exames de ${validadeExamesPcdtMeses} meses e ${qtdDocsRenovacao} item(ns) no checklist combinado de renovação (confirmar regra estadual).`,
+    );
+  } else if (pcdtSlugRaw !== null && pcdtSlugRaw !== "") {
+    partesResumo.push(
+      "Identificador de protocolo não localizado no catálogo local; mantidos prazos gerais do CEAF.",
+    );
+  }
+  if (gerarIcs && icsConteudo === null) {
+    partesResumo.push("Arquivo .ics não gerado porque nenhuma data de referência foi informada.");
+  } else if (icsConteudo !== null) {
+    partesResumo.push(
+      "Arquivo .ics anônimo gerado (sem dados pessoais, CID, doença ou nome de medicamento).",
+    );
+  }
+
+  return {
+    data_emissao_lme_iso: dataEmissaoIso,
+    data_limite_protocolo_iso: dataLimiteProtocoloIso,
+    data_inicio_vigencia_iso: dataInicioVigIso,
+    data_inicio_renovacao_sugerida_iso: dataInicioRenovacaoIso,
+    data_protocolo_renovacao_sugerida_iso: dataProtocoloRenovacaoIso,
+    data_fim_vigencia_iso: dataFimVigenciaIso,
+    validade_exames_pcdt_meses: validadeExamesPcdtMeses,
+    pcdt_encontrado: pcdtEncontrado,
+    ics_conteudo: icsConteudo,
+    resumo: partesResumo.join(" "),
+    prazos_legais: prazos,
+    passos_praticos: passos,
+    citacoes,
+    versao_parametros: meta.version,
+    provisional: Boolean(meta.provisional),
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
+  };
+}
