@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -349,10 +350,67 @@ class AvaliarManutencaoRescisaoAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+AnsDependentesUrgenciaModo = Literal[
+    "inclusao_recem_nascido",
+    "inclusao_filho_adotivo",
+    "urgencia_em_carencia_cpt",
+]
+
+AnsMotivoUrgencia = Literal[
+    "acidente_pessoal",
+    "complicacao_gestacional",
+    "urgencia_emergencia_geral",
+]
+
+
+class AvaliarRnUrgenciaCarenciaAnsInput(StrictZeroPIIModel):
+    modo: AnsDependentesUrgenciaModo = "inclusao_recem_nascido"
+    # Inclusão RN / Filho adotivo (Lei 9.656/98, art. 12, III, "a"/"b" e VII)
+    data_evento_parto_ou_adocao: date | None = None
+    dias_desde_evento: int = Field(default=0, ge=0, le=3650)
+    possui_segmentacao_hospitalar_obstetricia: bool = True
+    carencia_parto_titular_cumprida: bool = True
+    idade_filho_adotivo_anos: int | None = Field(default=None, ge=0, le=17)
+    # Urgência / emergência em carência ou CPT (Lei 9.656/98, art. 35-C; CONSU 13; Súmula 597 STJ)
+    horas_desde_contratacao: int = Field(default=0, ge=0, le=20000)
+    dias_desde_contratacao: int = Field(default=0, ge=0, le=36500)
+    em_carencia_geral_ou_cpt: bool = True
+    motivo_urgencia: AnsMotivoUrgencia = "urgencia_emergencia_geral"
+    possui_segmentacao_hospitalar: bool = True
+    operadora_limitou_12h_ou_negou: bool = False
+
+
+class AvaliarRnUrgenciaCarenciaAnsResult(_OutModel):
+    status: AnsStatus
+    modo: str
+    direito_configurado: bool
+    prazo_limite_dias: int | None = None
+    dias_restantes_ou_excedidos: int | None = None
+    data_limite_iso: str | None = None
+    cobertura_integral_obrigatoria: bool | None = None
+    limite_ambulatorial_horas: int | None = None
+    obrigacao_remocao_segura_sus: bool = False
+    criterios_atendidos: list[str]
+    alertas: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AnsCanalCancelamento",
     "AnsCategoriaAtendimento",
+    "AnsDependentesUrgenciaModo",
     "AnsManutencaoModo",
+    "AnsMotivoUrgencia",
     "AnsRegimeFaixas",
     "AnsSegmentacao",
     "AnsStatus",
@@ -362,6 +420,8 @@ __all__ = [
     "AuditarFaixasEtariasAnsResult",
     "AvaliarManutencaoRescisaoAnsInput",
     "AvaliarManutencaoRescisaoAnsResult",
+    "AvaliarRnUrgenciaCarenciaAnsInput",
+    "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
     "ConsultarRolAnsInput",
