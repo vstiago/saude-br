@@ -36,6 +36,7 @@ from saude_br.ans import (
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
+from saude_br.core.params import load_params
 from saude_br.mcp_server import TOOL_NAMES
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
@@ -3889,12 +3890,23 @@ console.log(JSON.stringify({
             )
 
 
-def test_python_js_parity_gestante_raps() -> None:
+def test_python_js_parity_gestante_raps(monkeypatch: pytest.MonkeyPatch) -> None:
     scenarios: dict[str, dict[str, Any]] = {
         "defaults": {},
         "pre_natal": {
             "modo": "gestante_parto_neonatal",
             "etapa_gestacao": "pre_natal",
+        },
+        "pre_natal_sem_maternidade": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "pre_natal",
+            "maternidade_vinculada_informada": False,
+        },
+        "pre_natal_recusa": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "pre_natal",
+            "maternidade_vinculada_informada": False,
+            "houve_recusa_vaga_ou_acompanhante": True,
         },
         "vinculacao_ok": {
             "modo": "gestante_parto_neonatal",
@@ -3906,6 +3918,17 @@ def test_python_js_parity_gestante_raps() -> None:
             "etapa_gestacao": "vinculacao_maternidade",
             "maternidade_vinculada_informada": False,
         },
+        "vinculacao_ausente_recusa": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "vinculacao_maternidade",
+            "maternidade_vinculada_informada": False,
+            "houve_recusa_vaga_ou_acompanhante": True,
+        },
+        "parto_sem_maternidade": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "parto_pos_parto",
+            "maternidade_vinculada_informada": False,
+        },
         "parto_recusa": {
             "modo": "gestante_parto_neonatal",
             "etapa_gestacao": "parto_pos_parto",
@@ -3914,6 +3937,11 @@ def test_python_js_parity_gestante_raps() -> None:
         "triagem_neonatal": {
             "modo": "gestante_parto_neonatal",
             "etapa_gestacao": "triagem_neonatal",
+        },
+        "triagem_sem_maternidade": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "triagem_neonatal",
+            "maternidade_vinculada_informada": False,
         },
         "triagem_neonatal_recusa": {
             "modo": "gestante_parto_neonatal",
@@ -3944,6 +3972,17 @@ def test_python_js_parity_gestante_raps() -> None:
         "raps_voluntaria": {
             "modo": "saude_mental_raps",
             "modalidade_internacao": "voluntaria",
+        },
+        "raps_voluntaria_horas_100": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "voluntaria",
+            "horas_desde_internacao_involuntaria": 100,
+            "comunicacao_mp_realizada": False,
+        },
+        "raps_ambulatorial_comunicacao_mp": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "nenhuma_ambulatorial",
+            "comunicacao_mp_realizada": True,
         },
         "raps_involuntaria_71h": {
             "modo": "saude_mental_raps",
@@ -3976,9 +4015,21 @@ def test_python_js_parity_gestante_raps() -> None:
             "comunicacao_mp_realizada": False,
             "unidade_exigiu_encaminhamento_caps": True,
         },
+        "raps_urgencia_involuntaria_73h": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "urgencia_crise",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 73,
+            "comunicacao_mp_realizada": False,
+        },
         "raps_compulsoria": {
             "modo": "saude_mental_raps",
             "modalidade_internacao": "compulsoria",
+        },
+        "raps_compulsoria_horas_100": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "compulsoria",
+            "horas_desde_internacao_involuntaria": 100,
         },
     }
 
@@ -3994,23 +4045,38 @@ for (const [name, payload] of Object.entries(input.scenarios)) {
   results[name] = avaliarGestanteERaps(payload, params);
 }
 
+const nullProtoExtra = Object.assign(Object.create(null), { campo_extra: 1 });
+const nullProtoPii = Object.assign(Object.create(null), { cpf: "123.456.789-01" });
+const symKey = Symbol("extra");
+const withSymbol = { [symKey]: 1 };
+
 const badInputs = [
+  undefined,
   null,
   [],
   "gestante_parto_neonatal",
   123,
   new Date(),
+  Object.create(null),
+  nullProtoExtra,
+  nullProtoPii,
+  withSymbol,
   { campo_extra: 1 },
+  { constructor: "x" },
+  { toString: "x" },
   { modo: null },
   { modo: 123 },
+  { modo: new String("saude_mental_raps") },
   { modo: "invalido" },
   { etapa_gestacao: null },
   { etapa_gestacao: [] },
   { etapa_gestacao: "puerperio" },
   { maternidade_vinculada_informada: "false" },
+  { maternidade_vinculada_informada: new Boolean(true) },
   { maternidade_vinculada_informada: null },
   { maternidade_vinculada_informada: 0 },
   { houve_recusa_vaga_ou_acompanhante: "true" },
+  { houve_recusa_vaga_ou_acompanhante: new Boolean(false) },
   { houve_recusa_vaga_ou_acompanhante: null },
   { houve_recusa_vaga_ou_acompanhante: {} },
   { publico_raps: null },
@@ -4024,7 +4090,16 @@ const badInputs = [
   { horas_desde_internacao_involuntaria: true },
   { horas_desde_internacao_involuntaria: null },
   { horas_desde_internacao_involuntaria: -1 },
+  { horas_desde_internacao_involuntaria: -0 },
   { horas_desde_internacao_involuntaria: 8761 },
+  { horas_desde_internacao_involuntaria: 2 ** 53 },
+  { horas_desde_internacao_involuntaria: NaN },
+  { horas_desde_internacao_involuntaria: Infinity },
+  { horas_desde_internacao_involuntaria: -Infinity },
+  { horas_desde_internacao_involuntaria: 72n },
+  { horas_desde_internacao_involuntaria: [72] },
+  { horas_desde_internacao_involuntaria: new Number(72) },
+  { horas_desde_internacao_involuntaria: { valueOf() { return 72; } } },
   { comunicacao_mp_realizada: "false" },
   { comunicacao_mp_realizada: null },
   { comunicacao_mp_realizada: 1 },
@@ -4041,18 +4116,108 @@ const badInputs = [
   { prontuario: "PR-123" },
 ];
 const badNotThrown = [];
-for (const bad of badInputs) {
+for (let i = 0; i < badInputs.length; i += 1) {
   try {
-    avaliarGestanteERaps(bad, params);
-    badNotThrown.push(bad);
+    avaliarGestanteERaps(badInputs[i], params);
+    badNotThrown.push(i);
   } catch {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, badNotThrown }));
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const missingSection = clone(params);
+delete missingSection.parametros["2026-10"].gestante_raps;
+const badPrazoZero = clone(params);
+badPrazoZero.parametros["2026-10"].gestante_raps.prazo_comunicacao_mp_horas = 0;
+const badPrazoStr = clone(params);
+badPrazoStr.parametros["2026-10"].gestante_raps.prazo_comunicacao_mp_horas = "72";
+const badPrazoFloat = clone(params);
+badPrazoFloat.parametros["2026-10"].gestante_raps.prazo_comunicacao_mp_horas = 72.5;
+const badPrazoBool = clone(params);
+badPrazoBool.parametros["2026-10"].gestante_raps.prazo_comunicacao_mp_horas = true;
+const badTel = clone(params);
+badTel.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "";
+const badTelMissing = clone(params);
+delete badTelMissing.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone;
+const badBundleMeta = clone(params);
+badBundleMeta.meta = "invalid";
+const badDefaultComp = clone(params);
+badDefaultComp.default_competencia = "toString";
+const badParamsMeta = clone(params);
+delete badParamsMeta.parametros["2026-10"].meta;
+const badCanaisEmpty = clone(params);
+badCanaisEmpty.canais_emergencia = [];
+const badCanaisItem = clone(params);
+badCanaisItem.canais_emergencia = [{ servico: "SAMU" }];
+const badAvisoEmpty = clone(params);
+badAvisoEmpty.aviso_legal = "   ";
+
+const badBundleCalls = [
+  () => avaliarGestanteERaps({ modo: "saude_mental_raps", publico_raps: "urgencia_crise" }),
+  () => avaliarGestanteERaps({ modo: "saude_mental_raps", publico_raps: "urgencia_crise" }, null),
+  () => avaliarGestanteERaps({ modo: "saude_mental_raps", publico_raps: "urgencia_crise" }, {}),
+  () =>
+    avaliarGestanteERaps(
+      { modo: "saude_mental_raps", publico_raps: "urgencia_crise" },
+      { aviso_legal: "x" },
+    ),
+  () =>
+    avaliarGestanteERaps(
+      { modo: "saude_mental_raps", publico_raps: "urgencia_crise" },
+      { canais_emergencia: "not-array", aviso_legal: 123 },
+    ),
+  () => avaliarGestanteERaps({}, { parametros: {} }),
+  () => avaliarGestanteERaps({}, missingSection),
+  () => avaliarGestanteERaps({}, badPrazoZero),
+  () => avaliarGestanteERaps({}, badPrazoStr),
+  () => avaliarGestanteERaps({}, badPrazoFloat),
+  () => avaliarGestanteERaps({}, badPrazoBool),
+  () => avaliarGestanteERaps({}, badTel),
+  () => avaliarGestanteERaps({}, badTelMissing),
+  () => avaliarGestanteERaps({}, badBundleMeta),
+  () => avaliarGestanteERaps({}, badDefaultComp),
+  () => avaliarGestanteERaps({}, badParamsMeta),
+  () => avaliarGestanteERaps({}, badCanaisEmpty),
+  () => avaliarGestanteERaps({}, badCanaisItem),
+  () => avaliarGestanteERaps({}, badAvisoEmpty),
+  () => avaliarGestanteERaps({}, params, "toString"),
+  () => avaliarGestanteERaps({}, params, null, "2026-13-01"),
+];
+const badBundleNotThrown = [];
+for (let i = 0; i < badBundleCalls.length; i += 1) {
+  try {
+    badBundleCalls[i]();
+    badBundleNotThrown.push(i);
+  } catch {
+    // esperado
+  }
+}
+
+const customParams = clone(params);
+customParams.parametros["2026-10"].gestante_raps.prazo_comunicacao_mp_horas = 48;
+customParams.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "999";
+const dynamicRes = avaliarGestanteERaps(
+  {
+    modo: "saude_mental_raps",
+    modalidade_internacao: "involuntaria",
+    horas_desde_internacao_involuntaria: 49,
+    comunicacao_mp_realizada: false,
+  },
+  customParams,
+);
+
+const provRes = avaliarGestanteERaps({}, params, null, "2027-02-01");
+
+console.log(JSON.stringify({ results, badNotThrown, badBundleNotThrown, dynamicRes, provRes }));
 """
     js = _run_node(script, {"scenarios": scenarios})
-    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badNotThrown"] == [], (
+        f"JS aceitou entrada inválida (índices): {js['badNotThrown']!r}"
+    )
+    assert js["badBundleNotThrown"] == [], (
+        f"JS aceitou paramsBundle inválido (índices): {js['badBundleNotThrown']!r}"
+    )
 
     compare_keys = (
         "modo",
@@ -4067,6 +4232,8 @@ console.log(JSON.stringify({ results, badNotThrown }));
         "passos_praticos",
         "resumo",
         "citacoes",
+        "versao_parametros",
+        "provisional",
         "canais_emergencia",
         "aviso_legal",
     )
@@ -4078,3 +4245,47 @@ console.log(JSON.stringify({ results, badNotThrown }));
             assert js_res[key] == py_dump[key], (
                 f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
             )
+
+    py_prov = avaliar_gestante_e_raps(
+        AvaliarGestanteRapsInput(),
+        reference_date=date(2027, 2, 1),
+    )
+    assert js["provRes"]["versao_parametros"] == py_prov.versao_parametros == "2027-01"
+    assert js["provRes"]["provisional"] is py_prov.provisional is True
+
+    base = load_params("2026-10")
+    custom = base.model_copy(
+        update={
+            "gestante_raps": base.gestante_raps.model_copy(
+                update={"prazo_comunicacao_mp_horas": 48}
+            ),
+            "falta_sus": base.falta_sus.model_copy(update={"ouvidoria_sus_telefone": "999"}),
+        }
+    )
+    monkeypatch.setattr(
+        "saude_br.paciente.gestante_raps.load_params",
+        lambda competencia=None, reference_date=None: custom,
+    )
+    py_dyn = avaliar_gestante_e_raps(
+        AvaliarGestanteRapsInput(
+            modo="saude_mental_raps",
+            modalidade_internacao="involuntaria",
+            horas_desde_internacao_involuntaria=49,
+            comunicacao_mp_realizada=False,
+        )
+    )
+    py_dyn_dump = py_dyn.model_dump(mode="json")
+    for key in compare_keys:
+        assert js["dynamicRes"][key] == py_dyn_dump[key], (
+            f"dynamic.{key}: js={js['dynamicRes'][key]!r} py={py_dyn_dump[key]!r}"
+        )
+    dyn_blob = " | ".join(
+        [
+            js["dynamicRes"]["resumo"],
+            *js["dynamicRes"]["alertas"],
+            *js["dynamicRes"]["passos_praticos"],
+            *(f"{c['dispositivo']} {c['resumo']}" for c in js["dynamicRes"]["citacoes"]),
+        ]
+    )
+    assert "48" in dyn_blob and "999" in dyn_blob
+    assert "72h" not in dyn_blob and "136" not in dyn_blob
