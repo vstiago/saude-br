@@ -154,3 +154,10 @@ prazo_opcao_beneficiario_dias = 30
 inadimplencia_limite_dias = 60
 inadimplencia_janela_meses = 12
 inadimplencia_notificacao_ate_dia = 50
+
+[ans.dependentes_urgencia]
+inclusao_rn_prazo_dias = 30
+cobertura_rn_pos_parto_dias = 30
+inclusao_adotivo_prazo_dias = 30
+inclusao_adotivo_idade_max_anos = 12
+urgencia_limite_ambulatorial_horas = 12

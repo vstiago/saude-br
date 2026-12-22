@@ -131,6 +131,14 @@ class AnsManutencaoRescisao(_FrozenStrictModel):
     inadimplencia_notificacao_ate_dia: int
 
 
+class AnsDependentesUrgencia(_FrozenStrictModel):
+    inclusao_rn_prazo_dias: int
+    cobertura_rn_pos_parto_dias: int
+    inclusao_adotivo_prazo_dias: int
+    inclusao_adotivo_idade_max_anos: int
+    urgencia_limite_ambulatorial_horas: int
+
+
 class AnsParams(_FrozenStrictModel):
     teto_reajuste_individual_pct: Decimal
     teto_reajuste_periodo: str
@@ -149,6 +157,7 @@ class AnsParams(_FrozenStrictModel):
     carencias: AnsCarencias
     portabilidade: AnsPortabilidade
     manutencao_rescisao: AnsManutencaoRescisao
+    dependentes_urgencia: AnsDependentesUrgencia
 
 
 class SaudeParams(_FrozenStrictModel):
@@ -340,6 +349,7 @@ def load_pcdt_lme_checklists() -> PcdtLmeCatalog:
 __all__ = [
     "DEFAULT_COMPETENCIA",
     "AnsCarencias",
+    "AnsDependentesUrgencia",
     "AnsManutencaoRescisao",
     "AnsParams",
     "AnsPortabilidade",

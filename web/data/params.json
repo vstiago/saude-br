@@ -928,6 +928,13 @@
         ],
         "consu6_idade_vedacao_apos_10_anos": 60,
         "consu6_max_razao_7a_1a": "6.0",
+        "dependentes_urgencia": {
+          "cobertura_rn_pos_parto_dias": 30,
+          "inclusao_adotivo_idade_max_anos": 12,
+          "inclusao_adotivo_prazo_dias": 30,
+          "inclusao_rn_prazo_dias": 30,
+          "urgencia_limite_ambulatorial_horas": 12
+        },
         "estatuto_idoso_idade_vedacao": 60,
         "historico_tetos": {
           "2022-2023": "15.50",
@@ -1086,6 +1093,13 @@
         ],
         "consu6_idade_vedacao_apos_10_anos": 60,
         "consu6_max_razao_7a_1a": "6.0",
+        "dependentes_urgencia": {
+          "cobertura_rn_pos_parto_dias": 30,
+          "inclusao_adotivo_idade_max_anos": 12,
+          "inclusao_adotivo_prazo_dias": 30,
+          "inclusao_rn_prazo_dias": 30,
+          "urgencia_limite_ambulatorial_horas": 12
+        },
         "estatuto_idoso_idade_vedacao": 60,
         "historico_tetos": {
           "2022-2023": "15.50",
