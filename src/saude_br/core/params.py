@@ -193,6 +193,12 @@ class ReceitasParams(_FrozenStrictModel):
     legal_basis: str
 
 
+class ProntuarioParams(_FrozenStrictModel):
+    guarda_minima_anos: int
+    lgpd_prazo_declaracao_completa_dias: int
+    legal_basis: str
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -202,6 +208,7 @@ class SaudeParams(_FrozenStrictModel):
     ans: AnsParams
     tfd: TfdParams
     receitas: ReceitasParams
+    prontuario: ProntuarioParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -407,6 +414,7 @@ __all__ = [
     "PniGrupo",
     "PniMeta",
     "PniVacina",
+    "ProntuarioParams",
     "ReceitasParams",
     "RenameParams",
     "SalarioMinimoParams",
