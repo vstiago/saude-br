@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from pydantic import ValidationError
 
+from saude_br.core.params import load_params
 from saude_br.paciente import AcessoProntuarioInput, avaliar_acesso_prontuario
 
 
@@ -29,7 +30,9 @@ def test_prontuario_proprio_paciente_regular() -> None:
     assert any("CRM" in p for p in res.passos_praticos)
     assert any("ANPD" in p for p in res.passos_praticos)
     assert any("Defensoria" in p for p in res.passos_praticos)
-    assert any("13.460/2017" in c.norma for c in res.citacoes)
+    cit_13460 = [c for c in res.citacoes if "13.460/2017" in c.norma]
+    assert len(cit_13460) == 1
+    assert cit_13460[0].dispositivo == "Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque 136)"
     assert "NÃO é ferramenta médica" in res.aviso_legal
     assert {c.numero for c in res.canais_emergencia} >= {
         "192",
@@ -76,6 +79,13 @@ def test_prontuario_terceiro_sem_procuracao_negado_sigilo() -> None:
     assert res.status == "negado_sigilo"
     assert res.acesso_garantido is False
     assert any("Sigilo médico" in a for a in res.alertas)
+    assert any("não afastam o impedimento de sigilo" in a for a in res.alertas)
+    assert all("RECUSA GRAVE" not in a for a in res.alertas)
+    assert all("custo razoável" not in a for a in res.alertas)
+    assert all("Prazo legal da LGPD excedido" not in a for a in res.alertas)
+    cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]
+    assert len(cit_lgpd) == 1
+    assert "não confere prazo ou acesso a terceiro sem autorização" in cit_lgpd[0].resumo
 
 
 @pytest.mark.parametrize(
@@ -135,6 +145,50 @@ def test_prontuario_retencao_inadimplencia_e_cobranca_abusiva() -> None:
     assert any("custo razoável" in a for a in res_cob.alertas)
 
 
+def test_prontuario_dynamic_params_no_hardcoded_136_or_deadlines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = load_params("2026-10")
+    custom = base.model_copy(
+        update={
+            "prontuario": base.prontuario.model_copy(
+                update={"guarda_minima_anos": 25, "lgpd_prazo_declaracao_completa_dias": 30}
+            ),
+            "falta_sus": base.falta_sus.model_copy(update={"ouvidoria_sus_telefone": "999"}),
+        }
+    )
+    monkeypatch.setattr(
+        "saude_br.paciente.prontuario.load_params",
+        lambda competencia=None, reference_date=None: custom,
+    )
+    res = avaliar_acesso_prontuario(
+        AcessoProntuarioInput(
+            perfil_solicitante="proprio_paciente",
+            tipo_servico="sus_publico",
+            anos_desde_ultimo_registro=22,
+            dias_corridos_desde_pedido=20,
+        )
+    )
+    assert res.guarda_minima_anos == 25
+    assert res.dentro_prazo_guarda is True
+    assert res.lgpd_prazo_dias == 30
+    assert res.prazo_lgpd_excedido is False
+    assert "25 anos" in res.resumo
+    assert "30 dias" in res.resumo
+    assert all("136" not in p for p in res.passos_praticos)
+    assert any("999" in p for p in res.passos_praticos)
+    cit_13460 = [c for c in res.citacoes if "13.460/2017" in c.norma]
+    assert len(cit_13460) == 1
+    assert cit_13460[0].dispositivo == "Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque 999)"
+    assert all("136" not in c.dispositivo for c in res.citacoes)
+    cit_13787 = [c for c in res.citacoes if "13.787/2018" in c.norma]
+    assert "25 anos" in cit_13787[0].resumo
+    assert "20 anos" not in cit_13787[0].resumo
+    cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]
+    assert "30 dias" in cit_lgpd[0].resumo
+    assert "15 dias" not in cit_lgpd[0].resumo
+
+
 def test_prontuario_competencia_2027_provisional() -> None:
     res = avaliar_acesso_prontuario(
         AcessoProntuarioInput(),
@@ -142,6 +196,47 @@ def test_prontuario_competencia_2027_provisional() -> None:
     )
     assert res.versao_parametros == "2027-01"
     assert res.provisional is True
+
+
+@pytest.mark.parametrize(
+    ("payload"),
+    [
+        {"anos_desde_ultimo_registro": "20"},
+        {"anos_desde_ultimo_registro": 10.5},
+        {"anos_desde_ultimo_registro": True},
+        {"anos_desde_ultimo_registro": False},
+        {"anos_desde_ultimo_registro": None},
+        {"dias_corridos_desde_pedido": "15"},
+        {"dias_corridos_desde_pedido": 15.2},
+        {"dias_corridos_desde_pedido": True},
+        {"dias_corridos_desde_pedido": False},
+        {"dias_corridos_desde_pedido": None},
+        {"houve_recusa_ou_cobranca_abusiva": 1},
+        {"houve_recusa_ou_cobranca_abusiva": 0},
+        {"houve_recusa_ou_cobranca_abusiva": "true"},
+        {"houve_recusa_ou_cobranca_abusiva": "false"},
+        {"houve_recusa_ou_cobranca_abusiva": None},
+        {"retencao_por_inadimplencia": 1},
+        {"retencao_por_inadimplencia": 0},
+        {"retencao_por_inadimplencia": "true"},
+        {"retencao_por_inadimplencia": "false"},
+        {"retencao_por_inadimplencia": None},
+        {"campo_extra": 1},
+    ],
+)
+def test_prontuario_strict_types_and_extra_keys(payload: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        AcessoProntuarioInput.model_validate(payload)
+
+
+def test_prontuario_reference_date_strict() -> None:
+    inp = AcessoProntuarioInput()
+    with pytest.raises(ValueError, match="datetime"):
+        avaliar_acesso_prontuario(inp, reference_date=datetime(2026, 10, 1, 12, 0))
+    with pytest.raises(ValueError, match="1900"):
+        avaliar_acesso_prontuario(inp, reference_date=date(1899, 12, 31))
+    with pytest.raises(ValueError, match="9998"):
+        avaliar_acesso_prontuario(inp, reference_date=date(9999, 1, 1))
 
 
 @pytest.mark.parametrize(

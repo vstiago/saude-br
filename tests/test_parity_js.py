@@ -3323,22 +3323,39 @@ const resRef2027 = calcularCalendarioLmeCeaf(
   "2027-02-01",
 );
 
+const symInput = { gerar_ics: true, [Symbol("s")]: 1 };
+const nullProtoInput = Object.create(null);
+nullProtoInput.gerar_ics = true;
 const badInputs = [
   null,
   [],
   "2026-10-01",
   123,
+  symInput,
+  nullProtoInput,
+  { extra_key: true },
   { data_emissao_lme: "2026-02-30" },
   { data_emissao_lme: "2026-02-29" },
+  { data_emissao_lme: " 2026-10-01 " },
+  { data_emissao_lme: "2026-10-01\n" },
+  { data_emissao_lme: "1899-12-31" },
+  { data_emissao_lme: "9999-01-01" },
   { data_emissao_lme: "01/10/2026" },
   { data_emissao_lme: "" },
   { data_emissao_lme: 20261001 },
+  { data_emissao_lme: 10n },
+  { data_emissao_lme: { valueOf: () => "2026-10-01" } },
   { data_emissao_lme: [] },
   { data_inicio_vigencia: "2026-13-01" },
+  { data_inicio_vigencia: " 2026-10-01 " },
+  { data_inicio_vigencia: "1899-12-31" },
+  { data_inicio_vigencia: "9999-01-01" },
   { data_inicio_vigencia: {} },
   { gerar_ics: "false" },
+  { gerar_ics: "true" },
   { gerar_ics: null },
   { gerar_ics: 1 },
+  { gerar_ics: 0 },
   { gerar_ics: [] },
   { pcdt_slug: 123 },
   { pcdt_slug: ["asma"] },
@@ -3354,19 +3371,151 @@ const badNotThrown = [];
 for (const bad of badInputs) {
   try {
     calcularCalendarioLmeCeaf(bad, params);
-    badNotThrown.push(bad);
+    badNotThrown.push(bad === symInput ? "symbol" : bad === nullProtoInput ? "nullProto" : bad);
   } catch {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
+
+const badCompRef = [
+  ["comp_2099", "2099-01", null],
+  ["comp_toString", "toString", null],
+  ["comp_constructor", "constructor", null],
+  ["comp_empty", "", null],
+  ["ref_bad_cal", null, "2026-02-30"],
+  ["ref_ws", null, " 2026-10-01 "],
+  ["ref_1899", null, "1899-12-31"],
+  ["ref_9999", null, "9999-01-01"],
+  ["ref_num", null, 20261001],
+];
+const badCompRefNotThrown = [];
+for (const [label, comp, ref] of badCompRef) {
+  try {
+    calcularCalendarioLmeCeaf({}, params, comp, ref);
+    badCompRefNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badCompRefNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+try {
+  calcularCalendarioLmeCeaf({ data_emissao_lme: "2026-10-15" }, params, null, "2026-10-01");
+  badCompRefNotThrown.push("future_emissao");
+} catch (err) {
+  if (!(err instanceof RangeError)) {
+    badCompRefNotThrown.push(`future_emissao:wrong_type:${err?.name}`);
+  }
+}
+
+const customParams = structuredClone(params);
+customParams.parametros["2026-10"].rename.lme_validade_protocolo_dias = 120;
+customParams.parametros["2026-10"].rename.lme_vigencia_autorizacao_meses = 9;
+customParams.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "999";
+const resCustom = calcularCalendarioLmeCeaf(
+  { data_emissao_lme: "2026-08-01", data_inicio_vigencia: "2026-08-31", gerar_ics: true },
+  customParams,
+);
+
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["null_proto_bundle", Object.create(null)],
+  ["missing_parametros", { parametros: null }],
+  ["empty_parametros", { parametros: {} }],
+];
+for (const [label, mut] of [
+  ["bad_bundle_meta", (b) => { b.meta = null; }],
+  ["bad_default_comp", (b) => { b.default_competencia = "2099-01"; }],
+  ["proto_default_comp", (b) => { b.default_competencia = "toString"; }],
+  ["missing_params_meta", (b) => { delete b.parametros["2026-10"].meta; }],
+  ["bad_params_meta_ver", (b) => { b.parametros["2026-10"].meta.version = ""; }],
+  ["missing_rename", (b) => { delete b.parametros["2026-10"].rename; }],
+  ["proto_rename", (b) => {
+    const proto = { lme_validade_protocolo_dias: 90 };
+    const inh = Object.create(proto);
+    Object.assign(inh, b.parametros["2026-10"].rename);
+    delete inh.lme_validade_protocolo_dias;
+    b.parametros["2026-10"].rename = inh;
+  }],
+  ["missing_falta_sus", (b) => { delete b.parametros["2026-10"].falta_sus; }],
+  ["empty_ouvidoria", (b) => { b.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "  "; }],
+]) {
+  const b = structuredClone(params);
+  mut(b);
+  badBundles.push([label, b]);
+}
+for (const field of ["lme_validade_protocolo_dias", "lme_vigencia_autorizacao_meses"]) {
+  for (const [vLabel, v] of [
+    ["null", null],
+    ["zero", 0],
+    ["neg", -1],
+    ["negzero", -0],
+    ["bool", false],
+    ["float", 10.5],
+    ["str", "90"],
+    ["nan", Number.NaN],
+    ["inf", Number.POSITIVE_INFINITY],
+    ["unsafe", 2 ** 53],
+    ["bigint", 90n],
+  ]) {
+    const b = structuredClone(params);
+    b.parametros["2026-10"].rename[field] = v;
+    badBundles.push([`${field}_${vLabel}`, b]);
+  }
+}
+const badBundlesNotThrown = [];
+for (const [label, b] of badBundles) {
+  try {
+    calcularCalendarioLmeCeaf({}, b);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resRef2027,
+  resCustom,
+  badNotThrown,
+  badCompRefNotThrown,
+  badBundlesNotThrown,
+}));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badCompRefNotThrown"] == [], (
+        f"JS aceitou comp/ref inválido: {js['badCompRefNotThrown']!r}"
+    )
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou bundle inválido: {js['badBundlesNotThrown']!r}"
+    )
     assert js["res2027"]["versao_parametros"] == "2027-01"
     assert js["res2027"]["provisional"] is True
     assert js["resRef2027"]["versao_parametros"] == "2027-01"
     assert js["resRef2027"]["provisional"] is True
+    assert js["resCustom"]["data_limite_protocolo_iso"] == "2026-11-29"
+    assert js["resCustom"]["data_fim_vigencia_iso"] == "2027-05-31"
+    assert "120 dias" in js["resCustom"]["resumo"]
+    assert "90 dias" not in js["resCustom"]["resumo"]
+    assert any("999" in p["canal"] for p in js["resCustom"]["passos_praticos"])
+    assert all("136" not in p["canal"] for p in js["resCustom"]["passos_praticos"])
+    assert any(
+        "120 dias" in doc
+        for p in js["resCustom"]["passos_praticos"]
+        for doc in p["documentos_sugeridos"]
+    )
+    assert all(
+        "90 dias" not in doc
+        for p in js["resCustom"]["passos_praticos"]
+        for doc in p["documentos_sugeridos"]
+    )
+    for raw_line in js["resCustom"]["ics_conteudo"].split("\r\n")[:-1]:
+        assert len(raw_line.encode("utf-8")) <= 75
 
     compare_keys = (
         "data_emissao_lme_iso",
@@ -3393,6 +3542,9 @@ console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
             assert js_res[key] == py_dump[key], (
                 f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
             )
+        if py_dump["ics_conteudo"] is not None:
+            for raw_line in py_dump["ics_conteudo"].split("\r\n")[:-1]:
+                assert len(raw_line.encode("utf-8")) <= 75
 
 
 def test_python_js_parity_acesso_prontuario() -> None:
@@ -3447,11 +3599,17 @@ for (const [name, payload] of Object.entries(input.scenarios)) {
 const res2027 = avaliarAcessoProntuario({}, params, "2027-01");
 const resRef2027 = avaliarAcessoProntuario({}, params, null, "2027-02-01");
 
+const symInput = { [Symbol("s")]: 1 };
+const nullProtoInput = Object.create(null);
+nullProtoInput.anos_desde_ultimo_registro = 5;
 const badInputs = [
   null,
   [],
   "proprio_paciente",
   123,
+  symInput,
+  nullProtoInput,
+  { extra_key: true },
   { perfil_solicitante: null },
   { perfil_solicitante: 123 },
   { perfil_solicitante: "amigo" },
@@ -3462,19 +3620,31 @@ const badInputs = [
   { anos_desde_ultimo_registro: 10.5 },
   { anos_desde_ultimo_registro: true },
   { anos_desde_ultimo_registro: null },
+  { anos_desde_ultimo_registro: -0 },
   { anos_desde_ultimo_registro: -1 },
   { anos_desde_ultimo_registro: 101 },
+  { anos_desde_ultimo_registro: Number.NaN },
+  { anos_desde_ultimo_registro: Number.POSITIVE_INFINITY },
+  { anos_desde_ultimo_registro: 2 ** 53 },
+  { anos_desde_ultimo_registro: 5n },
+  { anos_desde_ultimo_registro: { valueOf: () => 5 } },
   { dias_corridos_desde_pedido: "15" },
   { dias_corridos_desde_pedido: 15.2 },
   { dias_corridos_desde_pedido: false },
   { dias_corridos_desde_pedido: null },
+  { dias_corridos_desde_pedido: -0 },
   { dias_corridos_desde_pedido: -1 },
   { dias_corridos_desde_pedido: 3651 },
+  { dias_corridos_desde_pedido: 2 ** 53 },
+  { dias_corridos_desde_pedido: 10n },
   { houve_recusa_ou_cobranca_abusiva: "false" },
   { houve_recusa_ou_cobranca_abusiva: null },
   { houve_recusa_ou_cobranca_abusiva: 0 },
+  { houve_recusa_ou_cobranca_abusiva: 1 },
   { retencao_por_inadimplencia: "true" },
   { retencao_por_inadimplencia: null },
+  { retencao_por_inadimplencia: 0 },
+  { retencao_por_inadimplencia: 1 },
   { retencao_por_inadimplencia: {} },
   { prontuario: "PR-999" },
   { prontuario_numero: "123" },
@@ -3488,19 +3658,137 @@ const badNotThrown = [];
 for (const bad of badInputs) {
   try {
     avaliarAcessoProntuario(bad, params);
-    badNotThrown.push(bad);
+    badNotThrown.push(bad === symInput ? "symbol" : bad === nullProtoInput ? "nullProto" : bad);
   } catch {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
+
+const badCompRef = [
+  ["comp_2099", "2099-01", null],
+  ["comp_toString", "toString", null],
+  ["comp_constructor", "constructor", null],
+  ["comp_empty", "", null],
+  ["ref_bad_cal", null, "2026-02-30"],
+  ["ref_ws", null, " 2026-10-01 "],
+  ["ref_1899", null, "1899-12-31"],
+  ["ref_9999", null, "9999-01-01"],
+  ["ref_num", null, 20261001],
+];
+const badCompRefNotThrown = [];
+for (const [label, comp, ref] of badCompRef) {
+  try {
+    avaliarAcessoProntuario({}, params, comp, ref);
+    badCompRefNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badCompRefNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+const customParams = structuredClone(params);
+customParams.parametros["2026-10"].prontuario.guarda_minima_anos = 25;
+customParams.parametros["2026-10"].prontuario.lgpd_prazo_declaracao_completa_dias = 30;
+customParams.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = "999";
+const resCustom = avaliarAcessoProntuario(
+  { anos_desde_ultimo_registro: 22, dias_corridos_desde_pedido: 20, tipo_servico: "sus_publico" },
+  customParams,
+);
+
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["null_proto_bundle", Object.create(null)],
+  ["missing_parametros", { parametros: null }],
+  ["empty_parametros", { parametros: {} }],
+];
+for (const [label, mut] of [
+  ["bad_bundle_meta", (b) => { b.meta = null; }],
+  ["bad_default_comp", (b) => { b.default_competencia = "2099-01"; }],
+  ["proto_default_comp", (b) => { b.default_competencia = "toString"; }],
+  ["missing_params_meta", (b) => { delete b.parametros["2026-10"].meta; }],
+  ["bad_params_meta_prov", (b) => { b.parametros["2026-10"].meta.provisional = "false"; }],
+  ["missing_prontuario", (b) => { delete b.parametros["2026-10"].prontuario; }],
+  ["proto_prontuario", (b) => {
+    const proto = { guarda_minima_anos: 20 };
+    const inh = Object.create(proto);
+    Object.assign(inh, b.parametros["2026-10"].prontuario);
+    delete inh.guarda_minima_anos;
+    b.parametros["2026-10"].prontuario = inh;
+  }],
+  ["missing_falta_sus", (b) => { delete b.parametros["2026-10"].falta_sus; }],
+  ["empty_ouvidoria", (b) => { b.parametros["2026-10"].falta_sus.ouvidoria_sus_telefone = ""; }],
+]) {
+  const b = structuredClone(params);
+  mut(b);
+  badBundles.push([label, b]);
+}
+for (const field of ["guarda_minima_anos", "lgpd_prazo_declaracao_completa_dias"]) {
+  for (const [vLabel, v] of [
+    ["null", null],
+    ["zero", 0],
+    ["neg", -1],
+    ["negzero", -0],
+    ["bool", false],
+    ["float", 10.5],
+    ["str", "20"],
+    ["nan", Number.NaN],
+    ["inf", Number.POSITIVE_INFINITY],
+    ["unsafe", 2 ** 53],
+    ["bigint", 20n],
+  ]) {
+    const b = structuredClone(params);
+    b.parametros["2026-10"].prontuario[field] = v;
+    badBundles.push([`${field}_${vLabel}`, b]);
+  }
+}
+const badBundlesNotThrown = [];
+for (const [label, b] of badBundles) {
+  try {
+    avaliarAcessoProntuario({}, b);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resRef2027,
+  resCustom,
+  badNotThrown,
+  badCompRefNotThrown,
+  badBundlesNotThrown,
+}));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badCompRefNotThrown"] == [], (
+        f"JS aceitou comp/ref inválido: {js['badCompRefNotThrown']!r}"
+    )
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou bundle inválido: {js['badBundlesNotThrown']!r}"
+    )
     assert js["res2027"]["versao_parametros"] == "2027-01"
     assert js["res2027"]["provisional"] is True
     assert js["resRef2027"]["versao_parametros"] == "2027-01"
     assert js["resRef2027"]["provisional"] is True
+    assert js["resCustom"]["guarda_minima_anos"] == 25
+    assert js["resCustom"]["lgpd_prazo_dias"] == 30
+    assert "25 anos" in js["resCustom"]["resumo"]
+    assert "30 dias" in js["resCustom"]["resumo"]
+    assert all("136" not in p for p in js["resCustom"]["passos_praticos"])
+    assert any("999" in p for p in js["resCustom"]["passos_praticos"])
+    assert all("136" not in c["dispositivo"] for c in js["resCustom"]["citacoes"])
+    assert any("Disque 999" in c["dispositivo"] for c in js["resCustom"]["citacoes"])
+    terceiro_alertas = js["results"]["terceiro_sem_procuracao"]["alertas"]
+    assert any("Sigilo médico" in a for a in terceiro_alertas)
+    assert all("RECUSA GRAVE" not in a for a in terceiro_alertas)
+    assert all("custo razoável" not in a for a in terceiro_alertas)
 
     compare_keys = (
         "status",
