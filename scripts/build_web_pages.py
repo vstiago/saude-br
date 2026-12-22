@@ -35,7 +35,7 @@ from ecobr_kit.web_builder import (
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 BASE_URL: Final[str] = "https://vstiago.github.io/saude-br"
-SITEMAP_LASTMOD: Final[str] = "2026-12-20"
+SITEMAP_LASTMOD: Final[str] = "2026-12-22"
 ACCENT_HEX: Final[str] = "#b4233d"
 ACCENT_SOFT_HEX: Final[str] = "#fdecef"
 ACCENT_INK_HEX: Final[str] = "#6e1022"
@@ -98,14 +98,36 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="plano-saude",
-        title="Auditoria de Planos de Saúde (ANS) — saude-br",
-        short_title="Planos de Saúde ANS",
-        category="Reajuste · RN 563 · RN 566/623 · Portabilidade",
+        title="Reajuste e Faixa Etária em Planos de Saúde (ANS) — saude-br",
+        short_title="Reajuste ANS",
+        category="Planos de Saúde & Direitos",
         description=(
-            "Confira teto anual individual/familiar ANS (5,11% 2026-2027), faixas etárias (RN 563 "
-            "e vedação 60+), prazos máximos (RN 566/623), ADI 7.265 e portabilidade (RN 438/585)."
+            "Confira teto anual individual/familiar ANS (5,11% 2026–2027), regras para planos "
+            "coletivos e faixas etárias (RN 563 e vedação 60+)."
         ),
-        pills=("Teto 5,11%", "RN 563 / 566", "RN 438 / 585"),
+        pills=("Teto 5,11%", "RN 563", "Vedação 60+"),
+    ),
+    ModulePageSpec(
+        slug="prazos-rol-ans",
+        title="Prazos (RN 566/623), Extra-Rol e Rol ANS (TUSS) — saude-br",
+        short_title="Prazos & Rol ANS",
+        category="Planos de Saúde & Direitos",
+        description=(
+            "Avalie prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) "
+            "e consulte procedimentos e Diretrizes de Utilização (DUT) no Rol ANS/TUSS."
+        ),
+        pills=("RN 566 / 623", "ADI 7.265", "Rol TUSS / DUT"),
+    ),
+    ModulePageSpec(
+        slug="carencias-portabilidade-ans",
+        title="Carências (Lei 9.656/98) e Portabilidade ANS — saude-br",
+        short_title="Carências & Portabilidade",
+        category="Planos de Saúde & Direitos",
+        description=(
+            "Confira prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade "
+            "à portabilidade sem nova carência (RN 438 / RN 585)."
+        ),
+        pills=("Lei 9.656/98", "RN 438 / 585", "CPT 24 meses"),
     ),
     ModulePageSpec(
         slug="vacinas",
@@ -222,20 +244,28 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
         count=1,
     )
     html = re.sub(
+        r'data-initial-tool="[^"]*"',
+        f'data-initial-tool="{spec.slug}"',
+        html,
+        count=1,
+    )
+    html = re.sub(
         r'data-active-module="[^"]*"',
         f'data-active-module="{spec.slug}"',
         html,
         count=1,
     )
+    html = set_element_hidden(html, "hub-view", hidden=True, tag="section")
+    html = set_element_hidden(html, "active-calc-bar", hidden=False, tag="div")
+    html = set_element_hidden(html, "active-report-toolbar", hidden=False, tag="div")
+    crumb_text = html_lib.escape(f"{spec.category} › {spec.short_title}")
+    html = html.replace(
+        '<span id="active-calc-breadcrumb" class="active-calc-breadcrumb"></span>',
+        f'<span id="active-calc-breadcrumb" class="active-calc-breadcrumb">{crumb_text}</span>',
+        1,
+    )
     for mod in ALL_SLUGS:
-        selected = "true" if mod == spec.slug else "false"
-        html = re.sub(
-            rf'(id="tab-{re.escape(mod)}"[^>]*aria-selected=")[^"]*(")',
-            rf"\g<1>{selected}\g<2>",
-            html,
-            count=1,
-        )
-        html = set_element_hidden(html, f"panel-{mod}", hidden=(mod != spec.slug))
+        html = set_element_hidden(html, f"panel-{mod}", hidden=(mod != spec.slug), tag="section")
 
     html = rewrite_relative_asset_urls(html, prefix="../")
     # Manter og-image local da rota da ferramenta
