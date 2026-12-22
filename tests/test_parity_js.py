@@ -2387,7 +2387,8 @@ def test_python_js_parity_tfd_sus() -> None:
             "distancia_km": "200",
             "deslocamento_regiao_metropolitana": True,
             "necessita_acompanhante": True,
-            "possui_justificativa_medica_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": False,
+            "modal_transporte_indicado": "aereo",
         },
         "fora_regiao_metropolitana": {
             "distancia_km": "200",
@@ -2396,14 +2397,20 @@ def test_python_js_parity_tfd_sus() -> None:
         "nao_sus": {
             "distancia_km": "120",
             "atendimento_em_unidade_sus_ou_conveniada": False,
+            "necessita_acompanhante": True,
+            "modal_transporte_indicado": "aereo",
         },
         "meios_nao_esgotados": {
             "distancia_km": "120",
             "meios_tratamento_esgotados_municipio_origem": False,
+            "necessita_acompanhante": True,
+            "modal_transporte_indicado": "aereo",
         },
         "sem_agendamento": {
             "distancia_km": "85.5",
             "possui_agendamento_ou_referencia_sus": False,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": True,
         },
         "pernoite_acomp_ok": {
             "distancia_km": "250",
@@ -2440,6 +2447,29 @@ const res2027 = avaliarTfdSus({ distancia_km: "75" }, params, "2027-01");
 const resComma = avaliarTfdSus({ distancia_km: "50,000" }, params);
 const resNegZeroComma = avaliarTfdSus({ distancia_km: "-0,00" }, params);
 
+const cloneParams = (overrides) => {
+  const copy = structuredClone(params);
+  copy.parametros["2026-10"].tfd = { ...copy.parametros["2026-10"].tfd, ...overrides };
+  return copy;
+};
+const resCustom80Flex = avaliarTfdSus(
+  {
+    distancia_km: "80",
+    meios_tratamento_esgotados_municipio_origem: false,
+    atendimento_em_unidade_sus_ou_conveniada: false,
+  },
+  cloneParams({
+    distancia_minima_km: 80,
+    exige_esgotamento_meios_origem: false,
+    exige_atendimento_rede_sus: false,
+    ouvidoria_sus_telefone: "999",
+  }),
+);
+const resCustom79 = avaliarTfdSus(
+  { distancia_km: "79.99" },
+  cloneParams({ distancia_minima_km: 80 }),
+);
+
 const badInputs = [
   null,
   [],
@@ -2461,11 +2491,27 @@ const badInputs = [
   { distancia_km: "50abc" },
   { distancia_km: "50." },
   { distancia_km: "50," },
+  { distancia_km: ".5" },
+  { distancia_km: ",5" },
   { distancia_km: "1.2.3" },
+  { distancia_km: "1.234,56" },
   { distancia_km: "1,234.56" },
+  { distancia_km: "1_000" },
+  { distancia_km: "1_0" },
   { distancia_km: "1e2" },
+  { distancia_km: "5E1" },
+  { distancia_km: "5000e-2" },
+  { distancia_km: "\u0665\u0660" },
+  { distancia_km: "\uff10" },
+  { distancia_km: "80", campo_inexistente: true },
   { distancia_km: "80", deslocamento_regiao_metropolitana: "false" },
   { distancia_km: "80", deslocamento_regiao_metropolitana: "true" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "1" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "0" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "yes" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "no" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "on" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "off" },
   { distancia_km: "80", deslocamento_regiao_metropolitana: null },
   { distancia_km: "80", deslocamento_regiao_metropolitana: [] },
   { distancia_km: "80", deslocamento_regiao_metropolitana: 0 },
@@ -2497,10 +2543,68 @@ for (const bad of badInputs) {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, res2027, resComma, resNegZeroComma, badNotThrown }));
+
+const missingTfd = structuredClone(params);
+delete missingTfd.parametros["2026-10"].tfd;
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["missing_tfd", missingTfd],
+  [
+    "null_tfd",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].tfd = null;
+      return c;
+    })(),
+  ],
+  ["dist_null", cloneParams({ distancia_minima_km: null })],
+  ["dist_false", cloneParams({ distancia_minima_km: false })],
+  ["dist_true", cloneParams({ distancia_minima_km: true })],
+  ["dist_empty", cloneParams({ distancia_minima_km: "" })],
+  ["dist_neg", cloneParams({ distancia_minima_km: -1 })],
+  ["dist_zero", cloneParams({ distancia_minima_km: 0 })],
+  ["dist_obj", cloneParams({ distancia_minima_km: {} })],
+  ["dist_str", cloneParams({ distancia_minima_km: "abc" })],
+  ["dist_float", cloneParams({ distancia_minima_km: 50.5 })],
+  ["dist_nan", cloneParams({ distancia_minima_km: Number.NaN })],
+  ["dist_inf", cloneParams({ distancia_minima_km: Number.POSITIVE_INFINITY })],
+  ["tel_empty", cloneParams({ ouvidoria_sus_telefone: "" })],
+  ["tel_ws", cloneParams({ ouvidoria_sus_telefone: "   " })],
+  ["tel_null", cloneParams({ ouvidoria_sus_telefone: null })],
+  ["tel_num", cloneParams({ ouvidoria_sus_telefone: 136 })],
+  ["esg_str", cloneParams({ exige_esgotamento_meios_origem: "true" })],
+  ["esg_num", cloneParams({ exige_esgotamento_meios_origem: 1 })],
+  ["sus_null", cloneParams({ exige_atendimento_rede_sus: null })],
+];
+const badBundlesNotThrown = [];
+for (const [label, bundle] of badBundles) {
+  try {
+    avaliarTfdSus({ distancia_km: "60" }, bundle);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resComma,
+  resNegZeroComma,
+  resCustom80Flex,
+  resCustom79,
+  badNotThrown,
+  badBundlesNotThrown,
+}));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou paramsBundle inválido: {js['badBundlesNotThrown']!r}"
+    )
     assert js["res2027"]["versao_parametros"] == "2027-01"
     assert js["res2027"]["provisional"] is True
     assert js["resComma"]["distancia_km"] == "50.00"
@@ -2509,6 +2613,10 @@ console.log(JSON.stringify({ results, res2027, resComma, resNegZeroComma, badNot
     assert js["resNegZeroComma"]["distancia_km"] == "0.00"
     assert js["resNegZeroComma"]["distancia_atendida"] is False
     assert js["resNegZeroComma"]["elegivel"] is False
+    assert js["resCustom80Flex"]["elegivel"] is True
+    assert js["resCustom80Flex"]["distancia_minima_km"] == 80
+    assert js["resCustom79"]["elegivel"] is False
+    assert "80 km" in js["resCustom79"]["resumo"]
 
     compare_keys = (
         "status",
