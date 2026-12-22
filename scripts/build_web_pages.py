@@ -131,6 +131,39 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("Lei 9.656/98", "RN 438 / 585", "CPT 24 meses"),
     ),
     ModulePageSpec(
+        slug="manutencao-rescisao-ans",
+        title="Manutenção (Arts. 30-31), Inadimplência e Cancelamento ANS — saude-br",
+        short_title="Manutenção & Rescisão ANS",
+        category="Planos & Direitos",
+        description=(
+            "Avalie manutenção de demitidos e aposentados (RN 488), rescisão por inadimplência "
+            "(RN 593 / Tema 1.082 STJ) e cancelamento imediato a pedido (RN 561)."
+        ),
+        pills=("Arts. 30-31", "RN 593 / Tema 1.082", "RN 561"),
+    ),
+    ModulePageSpec(
+        slug="dependentes-urgencia-ans",
+        title="RN, Filho Adotivo (30d) e Urgência em Carência ANS — saude-br",
+        short_title="RN, Adotivo & Urgência ANS",
+        category="Planos & Direitos",
+        description=(
+            "Calcule prazo de 30 dias para inclusão de recém-nascido ou filho adotivo e regras "
+            "de urgência e emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ)."
+        ),
+        pills=("30 dias", "CONSU 13", "Súmula 597 STJ"),
+    ),
+    ModulePageSpec(
+        slug="reembolso-rede-ans",
+        title="Reembolso, Coparticipação e Rede Hospitalar ANS — saude-br",
+        short_title="Reembolso & Rede ANS",
+        category="Planos & Direitos",
+        description=(
+            "Audite reembolso contratual ou integral (30 dias), coparticipação e franquia "
+            "(CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585)."
+        ),
+        pills=("30d / Integral", "CONSU 8", "RN 585"),
+    ),
+    ModulePageSpec(
         slug="vacinas",
         title="Calendário Nacional de Vacinação PNI/MS 2026 — saude-br",
         short_title="Vacinas PNI 2026",

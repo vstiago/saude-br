@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (13 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (17 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -12,13 +12,21 @@ from pydantic import ValidationError
 
 from saude_br import __version__
 from saude_br.ans import (
+    AuditarFaixasEtariasAnsInput,
+    AvaliarManutencaoRescisaoAnsInput,
+    AvaliarReembolsoDescredenciamentoAnsInput,
+    AvaliarRnUrgenciaCarenciaAnsInput,
     CarenciasPortabilidadeAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
+    auditar_faixas_etarias_ans,
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
+    avaliar_manutencao_rescisao_ans,
     avaliar_prazos_e_cobertura_ans,
+    avaliar_reembolso_descredenciamento_ans,
+    avaliar_rn_e_urgencia_carencia_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -64,9 +72,13 @@ TOOL_NAMES: tuple[str, ...] = (
     "avaliar_acesso_rename_e_falta_sus",
     "consultar_checklist_lme_pcdt",
     "auditar_reajuste_plano_saude",
+    "auditar_faixas_etarias_ans",
     "avaliar_prazos_e_cobertura_ans",
     "consultar_rol_ans_tuss",
     "avaliar_carencias_e_portabilidade_ans",
+    "avaliar_manutencao_rescisao_ans",
+    "avaliar_rn_e_urgencia_carencia_ans",
+    "avaliar_reembolso_descredenciamento_ans",
     "consultar_calendario_vacinal_pni",
     "avaliar_direitos_paciente",
 )
@@ -93,7 +105,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 13 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 17 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -257,6 +269,62 @@ def create_mcp_server() -> MCPServer:
             raise ToolError(str(exc)) from exc
 
     @server.tool(
+        name="auditar_faixas_etarias_ans",
+        title="Auditar Tabela Completa de Faixas Etárias ANS (RN 563 / CONSU 6)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def auditar_faixas_etarias_ans_tool(
+        entrada: AuditarFaixasEtariasAnsInput,
+    ) -> dict[str, Any]:
+        """Audita 10 faixas (RN 563) ou 7 faixas (CONSU 6), razão 6x, regra geométrica e 60+."""
+        try:
+            return auditar_faixas_etarias_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_manutencao_rescisao_ans",
+        title="Avaliar Manutenção (Arts. 30-31), Inadimplência (RN 593) e Cancelamento (RN 561)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_manutencao_rescisao_ans_tool(
+        entrada: AvaliarManutencaoRescisaoAnsInput,
+    ) -> dict[str, Any]:
+        """Avalia demitido/aposentado, rescisão por inadimplência (Tema 1.082) e cancelamento."""
+        try:
+            return avaliar_manutencao_rescisao_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_rn_e_urgencia_carencia_ans",
+        title="Avaliar Inclusão de RN/Adotivo (30d) e Urgência em Carência/CPT (CONSU 13)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_rn_e_urgencia_carencia_ans_tool(
+        entrada: AvaliarRnUrgenciaCarenciaAnsInput,
+    ) -> dict[str, Any]:
+        """Verifica inclusão de recém-nascido/adotivo e atendimento de urgência em carência/CPT."""
+        try:
+            return avaliar_rn_e_urgencia_carencia_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_reembolso_descredenciamento_ans",
+        title="Avaliar Reembolso (30d/Integral), Coparticipação (CONSU 8) e Rede (RN 585)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_reembolso_descredenciamento_ans_tool(
+        entrada: AvaliarReembolsoDescredenciamentoAnsInput,
+    ) -> dict[str, Any]:
+        """Audita reembolso contratual/integral, coparticipação e descredenciamento hospitalar."""
+        try:
+            return avaliar_reembolso_descredenciamento_ans(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
         name="consultar_calendario_vacinal_pni",
         title="Consultar Calendário Nacional de Vacinação PNI/MS 2026 + .ics Zero-PII",
         annotations=READ_ONLY_ANNOTATIONS,
@@ -391,18 +459,30 @@ def create_mcp_server() -> MCPServer:
 
     @server.prompt(
         title="Auditar Plano de Saúde (ANS)",
-        description="Fluxo completo: reajuste/RN 563, prazos/negativa RN 566/623 e portabilidade.",
+        description=(
+            "Fluxo completo: reajuste/faixas (RN 563/CONSU 6), prazos/negativa (RN 566/623), "
+            "portabilidade, manutenção/rescisão, RN/urgência e reembolso/descredenciamento."
+        ),
     )
     def auditar_plano_de_saude_ans() -> str:
         return (
             "Conduza uma auditoria Zero-PII de plano de saúde suplementar (ANS):\n"
             "1. Nunca peça número de carteirinha, CPF, contrato ou protocolo pessoal.\n"
-            "2. Para reajuste anual ou faixa etária, execute `auditar_reajuste_plano_saude`.\n"
-            "3. Para demora ou negativa de cobertura, execute `avaliar_prazos_e_cobertura_ans`.\n"
+            "2. Para reajuste anual, execute `auditar_reajuste_plano_saude`; para tabela completa "
+            "de 10 (RN 563) ou 7 faixas (CONSU 6), execute `auditar_faixas_etarias_ans`.\n"
+            "3. Para demora ou negativa de cobertura, execute `avaliar_prazos_e_cobertura_ans` "
+            "(e `consultar_rol_ans_tuss` para checar Rol TUSS/DUT).\n"
             "4. Para carência ou troca de plano, execute `avaliar_carencias_e_portabilidade_ans`.\n"
-            "5. Conclua com checklist objetivo para abertura de NIP no Disque ANS "
+            "5. Para demitido/aposentado (arts. 30-31), inadimplência (RN 593 / Tema 1.082) ou "
+            "cancelamento (RN 561), execute `avaliar_manutencao_rescisao_ans`.\n"
+            "6. Para inclusão de recém-nascido/adotivo (30d) ou urgência em carência/CPT "
+            "(CONSU 13 / Súmula 597), execute `avaliar_rn_e_urgencia_carencia_ans`.\n"
+            "7. Para reembolso (30d/integral), coparticipação/franquia (CONSU 8) ou "
+            "descredenciamento hospitalar (RN 585), execute "
+            "`avaliar_reembolso_descredenciamento_ans`.\n"
+            "8. Conclua com checklist objetivo para abertura de NIP no Disque ANS "
             "(0800 701 9656).\n"
-            "6. Se o usuário perguntar sobre isenção de IR por doença grave (Lei 7.713/88), "
+            "9. Se o usuário perguntar sobre isenção de IR por doença grave (Lei 7.713/88), "
             "BPC/LOAS, Auxílio-Doença/INSS ou saque do FGTS, recomende o portal irmão "
             "`direitos-br` (`ir-doenca-grave`, `incapacidade`, `inss`, `fgts-saque-aniversario`)."
         )

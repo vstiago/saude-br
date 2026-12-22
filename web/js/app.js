@@ -11,9 +11,13 @@ import {
 } from "../vendor/ecobr/eco-shell.js";
 import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
 import {
+  auditarFaixasEtariasAns,
   auditarReajustePlanoSaude,
   avaliarCarenciasEPortabilidadeAns,
+  avaliarManutencaoRescisaoAns,
   avaliarPrazosECoberturaAns,
+  avaliarReembolsoEDescredenciamentoAns,
+  avaliarRnEUrgenciaCarenciaAns,
   consultarRolAnsTuss,
   loadRolAns,
 } from "./ans.js";
@@ -1037,6 +1041,414 @@ function wireAns() {
       appendCitations(outRol, res.citacoes);
     } catch (err) {
       renderError(outRol, err);
+    }
+  });
+
+  const toneForAnsStatus = (status) => {
+    if (status === "regular" || status === "direito_configurado") return "ok";
+    if (status === "atencao_ou_indicio_abusividade") return "alert";
+    return "warn";
+  };
+
+  const renderAnsLists = (container, res) => {
+    appendList(container, "Critérios atendidos", res.criterios_atendidos || []);
+    appendList(container, "Alertas", res.alertas || []);
+    appendList(container, "Pendências", res.pendencias || []);
+    appendList(
+      container,
+      "Prazos legais",
+      (res.prazos_legais || []).map((p) => {
+        const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
+        return `${p.descricao}: ${p.prazo_quantidade} ${p.unidade}${dt} (${p.base_legal})`;
+      }),
+    );
+  };
+
+  const formFaixas = document.getElementById("form-ans-faixas");
+  const outFaixas = document.getElementById("result-ans-faixas");
+  formFaixas?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outFaixas) return;
+    try {
+      const rawVals = document.getElementById("ans-faixas-valores")?.value || "";
+      const valoresFaixas = rawVals
+        .split(/[;\n]+/)
+        .map((s) => parseBrDecimal(s))
+        .filter((s) => s !== "");
+      const payload = {
+        regime: document.getElementById("ans-faixas-regime")?.value || "rn563_10_faixas",
+        valores_faixas: valoresFaixas,
+        reajuste_por_idade_aplicado: Boolean(
+          document.getElementById("ans-faixas-reaj-idade")?.checked,
+        ),
+      };
+      const idxRaw = (document.getElementById("ans-faixas-indice")?.value || "").trim();
+      const idadeRaw = (document.getElementById("ans-faixas-idade")?.value || "").trim();
+      const preRaw = (document.getElementById("ans-faixas-anos-pre")?.value || "").trim();
+      if (idxRaw) payload.faixa_atual_indice = Number(idxRaw);
+      if (idadeRaw) payload.idade_beneficiario = Number(idadeRaw);
+      if (preRaw) payload.anos_no_plano_pre2004 = Number(preRaw);
+
+      const res = auditarFaixasEtariasAns(payload, runtime.paramsBundle);
+      clearAndShow(outFaixas, toneForAnsStatus(res.status));
+      outFaixas.appendChild(el("p", { class: "result-title" }, res.resumo));
+      outFaixas.appendChild(
+        el(
+          "p",
+          {},
+          `Razão última/1ª: ${res.razao_ultima_primeira}x (limite ${res.limite_razao_ultima_primeira}x) · Teto última faixa: ${res.teto_ultima_faixa_brl} · Excesso estimado: ${res.excesso_mensal_estimado_brl}/mês (${res.excesso_anual_estimado_brl}/ano)`,
+        ),
+      );
+      if (res.variacao_1a_7a_pct !== null && res.variacao_7a_10a_pct !== null) {
+        outFaixas.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Variação geométrica 1ª→7ª: ${res.variacao_1a_7a_pct}% · 7ª→10ª: ${res.variacao_7a_10a_pct}%`,
+          ),
+        );
+      }
+      appendList(outFaixas, "Violações ou alertas detectados", res.violacoes_detectadas || []);
+      if (res.tabela_faixas?.length) {
+        const wrap = el("div", { class: "table-wrap" });
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["#", "Faixa", "Valor", "Var. ant.", "Razão 1ª", "Teto / Excesso"]) {
+          hr.appendChild(el("th", { scope: "col" }, h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const row of res.tabela_faixas) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, String(row.indice)));
+          tr.appendChild(el("td", {}, row.rotulo));
+          tr.appendChild(el("td", {}, row.valor_informado_brl));
+          tr.appendChild(
+            el("td", {}, row.variacao_anterior_pct != null ? `${row.variacao_anterior_pct}%` : "—"),
+          );
+          tr.appendChild(el("td", {}, `${row.razao_sobre_primeira}x`));
+          tr.appendChild(
+            el(
+              "td",
+              {},
+              row.teto_legal_referencia_brl
+                ? `${row.teto_legal_referencia_brl} (+${row.excesso_mensal_brl})`
+                : "—",
+            ),
+          );
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        outFaixas.appendChild(wrap);
+      }
+    } catch (err) {
+      renderError(outFaixas, err);
+    }
+  });
+
+  const formManut = document.getElementById("form-ans-manutencao");
+  const outManut = document.getElementById("result-ans-manutencao");
+  formManut?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outManut) return;
+    try {
+      const res = avaliarManutencaoRescisaoAns(
+        {
+          modo: "demitido_aposentado",
+          tipo_desligamento:
+            document.getElementById("ans-man-deslig")?.value || "demissao_sem_justa_causa",
+          meses_contribuicao_titular: Number(document.getElementById("ans-man-meses")?.value || 0),
+          dias_desde_comunicacao_empregador: Number(
+            document.getElementById("ans-man-dias-com")?.value || 0,
+          ),
+          assume_pagamento_integral: Boolean(document.getElementById("ans-man-assume")?.checked),
+          houve_comunicacao_inequivoca: Boolean(document.getElementById("ans-man-ineq")?.checked),
+          contribuicao_apenas_coparticipacao_ou_franquia: Boolean(
+            document.getElementById("ans-man-copart")?.checked,
+          ),
+          admitido_novo_emprego_com_plano: Boolean(
+            document.getElementById("ans-man-novo-emp")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outManut, toneForAnsStatus(res.status));
+      outManut.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.permanencia_vitalicia) {
+        outManut.appendChild(
+          el("p", { class: "status-note" }, "Permanência: indeterminada (vitalícia — art. 31)."),
+        );
+      } else if (res.tempo_permanencia_meses !== null) {
+        outManut.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Tempo estimado de permanência: ${res.tempo_permanencia_meses} mês(es)`,
+          ),
+        );
+      }
+      renderAnsLists(outManut, res);
+    } catch (err) {
+      renderError(outManut, err);
+    }
+  });
+
+  const formInad = document.getElementById("form-ans-inadimplencia");
+  const outInad = document.getElementById("result-ans-inadimplencia");
+  formInad?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outInad) return;
+    try {
+      const res = avaliarManutencaoRescisaoAns(
+        {
+          modo: "inadimplencia_rescisao",
+          tipo_contrato_rescisao:
+            document.getElementById("ans-inad-contrato")?.value || "individual_familiar",
+          dias_inadimplencia_ultimos_12m: Number(
+            document.getElementById("ans-inad-dias")?.value || 0,
+          ),
+          notificacao_previa_valida: Boolean(document.getElementById("ans-inad-notif")?.checked),
+          notificacao_ate_50_dia: Boolean(document.getElementById("ans-inad-ate50")?.checked),
+          em_internacao_ou_tratamento_doenca_grave: Boolean(
+            document.getElementById("ans-inad-internado")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outInad, toneForAnsStatus(res.status));
+      outInad.appendChild(el("p", { class: "result-title" }, res.resumo));
+      renderAnsLists(outInad, res);
+    } catch (err) {
+      renderError(outInad, err);
+    }
+  });
+
+  const formCanc = document.getElementById("form-ans-cancelamento");
+  const outCanc = document.getElementById("result-ans-cancelamento");
+  formCanc?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outCanc) return;
+    try {
+      const res = avaliarManutencaoRescisaoAns(
+        {
+          modo: "cancelamento_pedido",
+          canal_solicitacao: document.getElementById("ans-canc-canal")?.value || "digital",
+          operadora_emitiu_comprovante: Boolean(document.getElementById("ans-canc-comp")?.checked),
+          operadora_condicionou_a_quitacao: Boolean(
+            document.getElementById("ans-canc-quit")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outCanc, toneForAnsStatus(res.status));
+      outCanc.appendChild(el("p", { class: "result-title" }, res.resumo));
+      renderAnsLists(outCanc, res);
+    } catch (err) {
+      renderError(outCanc, err);
+    }
+  });
+
+  const formRnAdot = document.getElementById("form-ans-rn-adotivo");
+  const outRnAdot = document.getElementById("result-ans-rn-adotivo");
+  formRnAdot?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outRnAdot) return;
+    try {
+      const payload = {
+        modo: document.getElementById("ans-dep-modo")?.value || "inclusao_recem_nascido",
+        dias_desde_evento: Number(document.getElementById("ans-dep-dias")?.value || 0),
+        possui_segmentacao_hospitalar_obstetricia: Boolean(
+          document.getElementById("ans-dep-obst")?.checked,
+        ),
+        carencia_parto_titular_cumprida: Boolean(
+          document.getElementById("ans-dep-parto-ok")?.checked,
+        ),
+      };
+      const dataVal = (document.getElementById("ans-dep-data")?.value || "").trim();
+      if (dataVal) payload.data_evento_parto_ou_adocao = parseBrDateToIso(dataVal);
+      const idadeAdotRaw = (document.getElementById("ans-dep-idade-adotivo")?.value || "").trim();
+      if (idadeAdotRaw) payload.idade_filho_adotivo_anos = Number(idadeAdotRaw);
+
+      const res = avaliarRnEUrgenciaCarenciaAns(payload, runtime.paramsBundle);
+      clearAndShow(outRnAdot, toneForAnsStatus(res.status));
+      outRnAdot.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.data_limite_iso) {
+        outRnAdot.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Data-limite legal estimada: ${formatIsoToBrDate(res.data_limite_iso)}`,
+          ),
+        );
+      }
+      renderAnsLists(outRnAdot, res);
+    } catch (err) {
+      renderError(outRnAdot, err);
+    }
+  });
+
+  const formUrg = document.getElementById("form-ans-urgencia");
+  const outUrg = document.getElementById("result-ans-urgencia");
+  formUrg?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outUrg) return;
+    try {
+      const res = avaliarRnEUrgenciaCarenciaAns(
+        {
+          modo: "urgencia_em_carencia_cpt",
+          motivo_urgencia:
+            document.getElementById("ans-urg-motivo")?.value || "urgencia_emergencia_geral",
+          horas_desde_contratacao: Number(document.getElementById("ans-urg-horas")?.value || 0),
+          dias_desde_contratacao: Number(document.getElementById("ans-urg-dias")?.value || 0),
+          em_carencia_geral_ou_cpt: Boolean(document.getElementById("ans-urg-cpt")?.checked),
+          possui_segmentacao_hospitalar: Boolean(document.getElementById("ans-urg-hosp")?.checked),
+          possui_segmentacao_hospitalar_obstetricia: Boolean(
+            document.getElementById("ans-urg-obst")?.checked,
+          ),
+          operadora_limitou_12h_ou_negou: Boolean(
+            document.getElementById("ans-urg-limitou")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outUrg, toneForAnsStatus(res.status));
+      outUrg.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.limite_ambulatorial_horas !== null) {
+        outUrg.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Limite ambulatorial de estabilização: ${res.limite_ambulatorial_horas} horas${res.obrigacao_remocao_segura_sus ? " · Obrigação de remoção segura para o SUS" : ""}`,
+          ),
+        );
+      }
+      renderAnsLists(outUrg, res);
+    } catch (err) {
+      renderError(outUrg, err);
+    }
+  });
+
+  const formReemb = document.getElementById("form-ans-reembolso");
+  const outReemb = document.getElementById("result-ans-reembolso");
+  formReemb?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outReemb) return;
+    try {
+      const payload = {
+        modo: "reembolso",
+        motivo_reembolso:
+          document.getElementById("ans-reemb-motivo")?.value || "livre_escolha_contratual",
+        dias_corridos_desde_protocolo: Number(document.getElementById("ans-reemb-dias")?.value || 0),
+      };
+      const pagoRaw = parseBrDecimal(document.getElementById("ans-reemb-pago")?.value || "");
+      const usRaw = parseBrDecimal(document.getElementById("ans-reemb-us")?.value || "");
+      const multRaw = parseBrDecimal(document.getElementById("ans-reemb-mult")?.value || "");
+      const qtdRaw = parseBrDecimal(document.getElementById("ans-reemb-qtd")?.value || "");
+      if (pagoRaw) payload.valor_pago_brl = pagoRaw;
+      if (usRaw) payload.valor_unidade_servico_brl = usRaw;
+      if (multRaw) payload.multiplo_reembolso = multRaw;
+      if (qtdRaw) payload.quantidade_us = qtdRaw;
+
+      const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
+      clearAndShow(outReemb, toneForAnsStatus(res.status));
+      outReemb.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.valor_reembolso_estimado_brl) {
+        outReemb.appendChild(
+          el(
+            "p",
+            {},
+            `Reembolso estimado: ${res.valor_reembolso_estimado_brl}${res.diferenca_nao_reembolsada_brl ? ` · Diferença não reembolsada: ${res.diferenca_nao_reembolsada_brl}` : ""}`,
+          ),
+        );
+      }
+      renderAnsLists(outReemb, res);
+    } catch (err) {
+      renderError(outReemb, err);
+    }
+  });
+
+  const formCopart = document.getElementById("form-ans-copart");
+  const outCopart = document.getElementById("result-ans-copart");
+  formCopart?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outCopart) return;
+    try {
+      const payload = {
+        modo: "coparticipacao_franquia",
+        possui_teto_contratual_claro: Boolean(document.getElementById("ans-copart-teto")?.checked),
+        internacao_cobranca_percentual: Boolean(
+          document.getElementById("ans-copart-int-pct")?.checked,
+        ),
+      };
+      const procRaw = parseBrDecimal(document.getElementById("ans-copart-proc")?.value || "");
+      const valRaw = parseBrDecimal(document.getElementById("ans-copart-val")?.value || "");
+      if (procRaw) payload.valor_procedimento_brl = procRaw;
+      if (valRaw) payload.valor_coparticipacao_cobrado_brl = valRaw;
+
+      const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
+      clearAndShow(outCopart, toneForAnsStatus(res.status));
+      outCopart.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.percentual_coparticipacao !== null) {
+        outCopart.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Percentual efetivo cobrado: ${res.percentual_coparticipacao}%`,
+          ),
+        );
+      }
+      renderAnsLists(outCopart, res);
+    } catch (err) {
+      renderError(outCopart, err);
+    }
+  });
+
+  const formDescred = document.getElementById("form-ans-descred");
+  const outDescred = document.getElementById("result-ans-descred");
+  formDescred?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!outDescred) return;
+    try {
+      const res = avaliarReembolsoEDescredenciamentoAns(
+        {
+          modo: "descredenciamento_hospitalar",
+          dias_aviso_previo_operadora: Number(
+            document.getElementById("ans-descred-aviso")?.value || 0,
+          ),
+          dias_desde_descredenciamento: Number(
+            document.getElementById("ans-descred-dias")?.value || 0,
+          ),
+          substituto_equivalente_informado: Boolean(
+            document.getElementById("ans-descred-equiv")?.checked,
+          ),
+          substituto_mesmo_municipio_ou_limitrofe: Boolean(
+            document.getElementById("ans-descred-limitrofe")?.checked,
+          ),
+          beneficiario_internado_no_hospital: Boolean(
+            document.getElementById("ans-descred-internado")?.checked,
+          ),
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outDescred, toneForAnsStatus(res.status));
+      outDescred.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (res.portabilidade_especial_rn585_disponivel !== null) {
+        outDescred.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            res.portabilidade_especial_rn585_disponivel
+              ? `Portabilidade especial RN 585 disponível (${res.dias_restantes_portabilidade_rn585} dia(s) restante(s)).`
+              : "Prazo de portabilidade especial RN 585 expirado.",
+          ),
+        );
+      }
+      renderAnsLists(outDescred, res);
+    } catch (err) {
+      renderError(outDescred, err);
     }
   });
 }

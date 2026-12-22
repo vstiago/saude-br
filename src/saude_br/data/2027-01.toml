@@ -159,3 +159,8 @@ cobertura_rn_pos_parto_dias = 30
 inclusao_adotivo_prazo_dias = 30
 inclusao_adotivo_idade_max_anos = 12
 urgencia_limite_ambulatorial_horas = 12
+
+[ans.reembolso_rede]
+reembolso_prazo_dias_corridos = 30
+descredenciamento_aviso_previo_dias = 30
+descredenciamento_portabilidade_especial_dias = 180

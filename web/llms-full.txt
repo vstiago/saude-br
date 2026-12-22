@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão alvo: `0.3.0`
+- Versão alvo: `0.4.0`
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
 - NÃO substitui atendimento médico, farmacêutico ou jurídico.
@@ -14,7 +14,7 @@
 - **Disque Saúde / OuvSUS:** 136
 - **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
 
-## Ferramentas MCP / WebMCP (13 tools `readOnlyHint=True`)
+## Ferramentas MCP / WebMCP (17 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
 3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
@@ -23,11 +23,15 @@
 6. `avaliar_acesso_rename_e_falta_sus`: roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF Súmulas Vinculantes 60/61 (Temas 1.234, 6 e 500).
 7. `consultar_checklist_lme_pcdt`: gera checklist estritamente administrativo de documentos/exames exigidos no CEAF/LME para 12 PCDTs oficiais do MS/CONITEC.
 8. `auditar_reajuste_plano_saude`: compara reajuste anual individual/familiar com teto ANS (5,11% 2026/2027), RN 563 e vedação após 60 anos.
-9. `avaliar_prazos_e_cobertura_ans`: verifica prazos máximos RN 566, prazos de resposta RN 623 e 5 critérios extra-rol da ADI 7.265.
-10. `consultar_rol_ans_tuss`: pesquisa offline por nome ou código TUSS no Rol de Procedimentos ANS (segmentações e DUT).
-11. `avaliar_carencias_e_portabilidade_ans`: valida tetos de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 e RN 585).
-12. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
-13. `avaliar_direitos_paciente`: calcula prazos da Oncologia (30d diagnóstico / 60d tratamento) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
+9. `auditar_faixas_etarias_ans`: audita tabela completa de 10 faixas (RN 563/2022) ou 7 faixas (CONSU nº 6/1998), razão 6x, variação geométrica (STJ Tema 1.016) e vedação 60+.
+10. `avaliar_prazos_e_cobertura_ans`: verifica prazos máximos RN 566, prazos de resposta RN 623 e 5 critérios extra-rol da ADI 7.265.
+11. `consultar_rol_ans_tuss`: pesquisa offline por nome ou código TUSS no Rol de Procedimentos ANS (segmentações e DUT).
+12. `avaliar_carencias_e_portabilidade_ans`: valida tetos de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 e RN 585).
+13. `avaliar_manutencao_rescisao_ans`: avalia manutenção de demitido/aposentado (Lei 9.656/98 arts. 30–31 / RN 488), rescisão por inadimplência (RN 593 / STJ Tema 1.082) e cancelamento a pedido (RN 561).
+14. `avaliar_rn_e_urgencia_carencia_ans`: verifica prazo de 30 dias para inclusão de recém-nascido/filho adotivo (art. 12, III/VII) e urgência/emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ).
+15. `avaliar_reembolso_descredenciamento_ans`: audita reembolso (30 dias / integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
+16. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
+17. `avaliar_direitos_paciente`: calcula prazos da Oncologia (30d diagnóstico / 60d tratamento) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
 
 ## Resources MCP (5)
 - `saude-br://parametros/{competencia}`
@@ -47,4 +51,4 @@
 - CMED/ANVISA (`TA_PRECO_MEDICAMENTO.csv`)
 - DataSUS/CNES (`cnes_estabelecimentos_csv.zip`)
 - Ministério da Saúde — RENAME, Farmácia Popular (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026) e PNI 2026
-- ANS — Teto anual individual/familiar, RN 438, RN 563, RN 566, RN 585, RN 623
+- ANS — Teto anual individual/familiar, CONSU 6/8/13, RN 438, RN 488, RN 561, RN 563, RN 566, RN 585, RN 593, RN 623

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="9 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.">
+  <meta name="description" content="12 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
   <link rel="canonical" href="https://vstiago.github.io/saude-br/">
@@ -40,7 +40,7 @@
         "@type": "WebApplication",
         "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
         "url": "https://vstiago.github.io/saude-br/",
-        "description": "9 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.",
+        "description": "12 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
@@ -58,9 +58,12 @@
           "RENAME, falta de medicamento no SUS e checklist documental LME/PCDT",
           "Rede pública SUS offline (CNES: UBS, UPA 24h, CAPS, CEO e Farmácia SUS)",
           "Calendário Nacional de Vacinação PNI/MS 2026 com exportação .ics anônima",
-          "Auditoria de reajuste anual e faixa etária de planos de saúde ANS (RN 563)",
+          "Auditoria de reajuste anual e tabela completa de faixas etárias ANS (RN 563 / CONSU 6)",
           "Prazos máximos (RN 566/623), critérios extra-rol (ADI 7.265) e consulta ao Rol ANS/TUSS",
           "Carências (Lei 9.656/98) e portabilidade de planos ANS (RN 438 / RN 585)",
+          "Manutenção de demitidos/aposentados (arts. 30–31), inadimplência (RN 593 / Tema 1.082) e cancelamento (RN 561)",
+          "Inclusão de recém-nascido e filho adotivo (30 dias) e urgência/emergência em carência ou CPT (CONSU 13)",
+          "Reembolso (30 dias/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (RN 585)",
           "Direitos do paciente: prazos de Oncologia (30/60 dias) e direito a acompanhante"
         ]
       },
@@ -178,10 +181,13 @@
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (4)">
+            <optgroup label="Planos de Saúde &amp; Direitos (7)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
+              <option value="manutencao-rescisao-ans">Manutenção &amp; Rescisão ANS</option>
+              <option value="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</option>
+              <option value="reembolso-rede-ans">Reembolso &amp; Rede ANS</option>
               <option value="direitos-paciente">Direitos do Paciente (30/60d)</option>
             </optgroup>
           </select>
@@ -205,7 +211,7 @@
           <h2>Escolha a ferramenta de saúde</h2>
           <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 9 de 9 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 12 de 12 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
@@ -230,16 +236,16 @@
           </button>
           <button type="button" class="triage-btn" data-triage-category="planos-direitos">
             <span class="triage-btn-title">Tenho dúvida sobre plano de saúde ou direito do paciente</span>
-            <span class="triage-sub">Reajuste, prazos, Rol ANS/TUSS, carências/portabilidade, oncologia e acompanhante</span>
+            <span class="triage-sub">Reajuste, faixas, prazos, Rol TUSS, carências, rescisão, RN/urgência, reembolso/rede, oncologia e acompanhante</span>
           </button>
         </div>
       </details>
 
       <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
-        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (9)</button>
+        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (12)</button>
         <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (3)</button>
         <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (2)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (4)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (7)</button>
       </div>
 
       <div id="hub-empty" class="hub-empty" hidden>
@@ -318,6 +324,24 @@
             <h4 class="hub-card-title">Carências e Portabilidade (ANS)</h4>
             <p class="hub-card-desc">Confere prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade à portabilidade sem nova carência.</p>
             <span class="hub-card-cta">Verificar elegibilidade →</span>
+          </a>
+          <a class="hub-card" href="./manutencao-rescisao-ans/" data-tool="manutencao-rescisao-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">Arts. 30–31 · RN 593 · RN 561</span>
+            <h4 class="hub-card-title">Manutenção, Inadimplência e Cancelamento (ANS)</h4>
+            <p class="hub-card-desc">Avalia manutenção de demitidos/aposentados (RN 488), rescisão por inadimplência (Tema 1.082 STJ) e cancelamento a pedido (RN 561).</p>
+            <span class="hub-card-cta">Avaliar manutenção ou rescisão →</span>
+          </a>
+          <a class="hub-card" href="./dependentes-urgencia-ans/" data-tool="dependentes-urgencia-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">30 dias · CONSU 13 · Súmula 597</span>
+            <h4 class="hub-card-title">RN, Filho Adotivo e Urgência em Carência (ANS)</h4>
+            <p class="hub-card-desc">Calcula prazo de 30 dias para inclusão de recém-nascido ou filho adotivo e regras de urgência/emergência em carência ou CPT.</p>
+            <span class="hub-card-cta">Verificar prazo e cobertura →</span>
+          </a>
+          <a class="hub-card" href="./reembolso-rede-ans/" data-tool="reembolso-rede-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">30d / Integral · CONSU 8 · RN 585</span>
+            <h4 class="hub-card-title">Reembolso, Coparticipação e Rede Hospitalar (ANS)</h4>
+            <p class="hub-card-desc">Audita reembolso contratual ou integral (30 dias), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (RN 585).</p>
+            <span class="hub-card-cta">Auditar reembolso ou rede →</span>
           </a>
           <a class="hub-card" href="./direitos-paciente/" data-tool="direitos-paciente" data-category="planos-direitos">
             <span class="hub-card-kicker">Leis 12.732 · 13.896 · 14.737</span>
@@ -713,6 +737,43 @@
           </form>
           <div id="result-ans-reajuste" class="result-box" hidden aria-live="polite"></div>
         </div>
+
+      <div class="card-subtle">
+        <h3>Auditoria completa de faixas etárias (RN 563 / CONSU nº 6)</h3>
+        <p class="panel-lead">Confere a tabela completa de 10 faixas (RN 563/2022, pós-2004) ou 7 faixas (CONSU nº 6/1998, pré-2004): razão máxima de 6x, variação geométrica 7ª→10ª vs 1ª→7ª (STJ Tema 1.016), monotonicidade e vedação 60+.</p>
+        <form id="form-ans-faixas">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-faixas-regime">Regime contratual</label>
+              <select id="ans-faixas-regime" name="regime">
+                <option value="rn563_10_faixas">10 faixas — RN 563/2022 (pós-2004)</option>
+                <option value="consu6_7_faixas">7 faixas — CONSU nº 6/1998 (1999–2003)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ans-faixas-indice">Faixa etária atual (opcional, 1–10 ou 1–7)</label>
+              <input id="ans-faixas-indice" name="faixa_atual_indice" type="number" min="1" max="10" placeholder="Ex.: 10">
+            </div>
+            <div class="field">
+              <label for="ans-faixas-idade">Idade do beneficiário (opcional)</label>
+              <input id="ans-faixas-idade" name="idade_beneficiario" type="number" min="0" max="120" placeholder="Ex.: 62">
+            </div>
+            <div class="field">
+              <label for="ans-faixas-anos-pre">Anos no plano pré-2004 (opcional, CONSU 6)</label>
+              <input id="ans-faixas-anos-pre" name="anos_no_plano_pre2004" type="number" min="0" max="80" placeholder="Ex.: 12">
+            </div>
+          </div>
+          <div class="field" style="margin-top:0.6rem;">
+            <label for="ans-faixas-valores">Valores mensais das faixas em R$ (separe por ponto e vírgula <code>;</code>)</label>
+            <input id="ans-faixas-valores" name="valores_faixas" type="text" required placeholder="Ex.: 200,00; 240,00; 280,00; 330,00; 390,00; 460,00; 540,00; 650,00; 850,00; 1180,00">
+          </div>
+          <label class="field-check"><input id="ans-faixas-reaj-idade" type="checkbox"> Reajuste por mudança de faixa etária aplicado</label>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Auditar tabela de faixas</button>
+          </div>
+        </form>
+        <div id="result-ans-faixas" class="result-box" hidden aria-live="polite"></div>
+      </div>
     </section>
 
     <!-- 7. Prazos, Extra-Rol e Rol ANS (TUSS/DUT) -->
@@ -835,7 +896,277 @@
       </div>
     </section>
 
-    <!-- 9. Direitos do Paciente -->
+    <!-- 9. Manutenção, Inadimplência e Cancelamento (ANS) -->
+    <section id="panel-manutencao-rescisao-ans" class="panel" aria-label="Manutenção, Inadimplência e Cancelamento ANS" hidden>
+      <h2>Manutenção (Arts. 30–31), Inadimplência (RN 593) e Cancelamento (RN 561)</h2>
+      <p class="panel-lead">Analisa direito de permanência para demitidos e aposentados (Lei 9.656/98 arts. 30–31 e RN 488), limites de rescisão por inadimplência (RN 593 e STJ Tema 1.082) e regras de cancelamento imediato a pedido (RN 561).</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Demitidos e aposentados (arts. 30–31 / RN 488)</h3>
+          <form id="form-ans-manutencao">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-man-deslig">Tipo de desligamento</label>
+                <select id="ans-man-deslig" name="tipo_desligamento">
+                  <option value="demissao_sem_justa_causa">Demissão sem justa causa</option>
+                  <option value="aposentadoria">Aposentadoria</option>
+                  <option value="demissao_justa_causa">Demissão por justa causa</option>
+                  <option value="pedido_demissao">Pedido de demissão</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-man-meses">Meses de contribuição do titular</label>
+                <input id="ans-man-meses" name="meses_contribuicao_titular" type="number" min="0" max="720" value="36">
+              </div>
+              <div class="field">
+                <label for="ans-man-dias-com">Dias desde comunicação do empregador</label>
+                <input id="ans-man-dias-com" name="dias_desde_comunicacao_empregador" type="number" min="0" max="3650" value="10">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="ans-man-assume" type="checkbox" checked> Assume pagamento integral da mensalidade</label>
+              <label class="field-check"><input id="ans-man-ineq" type="checkbox" checked> Houve comunicação inequívoca do empregador</label>
+              <label class="field-check"><input id="ans-man-copart" type="checkbox"> Contribuição era apenas coparticipação/franquia</label>
+              <label class="field-check"><input id="ans-man-novo-emp" type="checkbox"> Admitido em novo emprego com plano</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Avaliar manutenção</button>
+            </div>
+          </form>
+          <div id="result-ans-manutencao" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Inadimplência e rescisão unilateral (RN 593 / Tema 1.082)</h3>
+          <form id="form-ans-inadimplencia">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-inad-contrato">Tipo de contrato</label>
+                <select id="ans-inad-contrato" name="tipo_contrato_rescisao">
+                  <option value="individual_familiar">Individual / familiar</option>
+                  <option value="coletivo_adesao">Coletivo por adesão</option>
+                  <option value="coletivo_empresarial">Coletivo empresarial</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-inad-dias">Dias de inadimplência (últimos 12 meses)</label>
+                <input id="ans-inad-dias" name="dias_inadimplencia_ultimos_12m" type="number" min="0" max="365" value="45">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="ans-inad-notif" type="checkbox"> Notificação prévia válida entregue</label>
+              <label class="field-check"><input id="ans-inad-ate50" type="checkbox"> Notificação feita até o 50º dia</label>
+              <label class="field-check"><input id="ans-inad-internado" type="checkbox"> Em internação ou tratamento de doença grave (STJ Tema 1.082)</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Auditar rescisão</button>
+            </div>
+          </form>
+          <div id="result-ans-inadimplencia" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card-subtle">
+        <h3>Cancelamento a pedido (RN 561/2022)</h3>
+        <form id="form-ans-cancelamento">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-canc-canal">Canal da solicitação</label>
+              <select id="ans-canc-canal" name="canal_solicitacao">
+                <option value="digital">Digital (site / app)</option>
+                <option value="telefone">Telefone</option>
+                <option value="presencial">Presencial</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="ans-canc-comp" type="checkbox" checked> Operadora emitiu comprovante/protocolo</label>
+            <label class="field-check"><input id="ans-canc-quit" type="checkbox"> Operadora condicionou à quitação prévia</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Verificar cancelamento</button>
+          </div>
+        </form>
+        <div id="result-ans-cancelamento" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 10. RN, Filho Adotivo e Urgência em Carência (ANS) -->
+    <section id="panel-dependentes-urgencia-ans" class="panel" aria-label="RN, Filho Adotivo e Urgência em Carência ANS" hidden>
+      <h2>Recém-Nascido, Filho Adotivo (30 dias) e Urgência em Carência/CPT</h2>
+      <p class="panel-lead">Calcula prazos legais para inclusão de recém-nascido ou filho adotivo aproveitando carências do titular (Lei 9.656/98 art. 12, III e VII) e regras de urgência e emergência em carência ou CPT (art. 35-C, CONSU 13 e Súmula 597 STJ).</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Inclusão de recém-nascido ou filho adotivo (30 dias)</h3>
+          <form id="form-ans-rn-adotivo">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-dep-modo">Situação</label>
+                <select id="ans-dep-modo" name="modo">
+                  <option value="inclusao_recem_nascido">Recém-nascido (art. 12, III)</option>
+                  <option value="inclusao_filho_adotivo">Filho adotivo (art. 12, VII)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-dep-data">Data do parto ou adoção (opcional, dd/mm/aaaa)</label>
+                <input id="ans-dep-data" name="data_evento_parto_ou_adocao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="ans-dep-dias">Dias desde o parto ou adoção</label>
+                <input id="ans-dep-dias" name="dias_desde_evento" type="number" min="0" max="3650" value="10">
+              </div>
+              <div class="field">
+                <label for="ans-dep-idade-adotivo">Idade do filho adotivo (anos, se adoção)</label>
+                <input id="ans-dep-idade-adotivo" name="idade_filho_adotivo_anos" type="number" min="0" max="17" placeholder="Ex.: 5">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="ans-dep-obst" type="checkbox" checked> Plano hospitalar com obstetrícia</label>
+              <label class="field-check"><input id="ans-dep-parto-ok" type="checkbox" checked> Carência de parto (300d) do titular cumprida</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Calcular prazo de inclusão</button>
+            </div>
+          </form>
+          <div id="result-ans-rn-adotivo" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Urgência e emergência em carência ou CPT (CONSU 13)</h3>
+          <form id="form-ans-urgencia">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-urg-motivo">Motivo da urgência/emergência</label>
+                <select id="ans-urg-motivo" name="motivo_urgencia">
+                  <option value="urgencia_emergencia_geral">Urgência / emergência geral</option>
+                  <option value="acidente_pessoal">Acidente pessoal</option>
+                  <option value="complicacao_gestacional">Complicação gestacional</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-urg-horas">Horas desde a contratação</label>
+                <input id="ans-urg-horas" name="horas_desde_contratacao" type="number" min="0" max="20000" value="48">
+              </div>
+              <div class="field">
+                <label for="ans-urg-dias">Dias desde a contratação</label>
+                <input id="ans-urg-dias" name="dias_desde_contratacao" type="number" min="0" max="36500" value="2">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="ans-urg-cpt" type="checkbox" checked> Ainda em carência geral ou CPT</label>
+              <label class="field-check"><input id="ans-urg-hosp" type="checkbox" checked> Plano possui segmentação hospitalar</label>
+              <label class="field-check"><input id="ans-urg-obst" type="checkbox" checked> Plano possui segmentação obstétrica</label>
+              <label class="field-check"><input id="ans-urg-limitou" type="checkbox"> Operadora limitou a 12h ou negou cobertura</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Avaliar cobertura de urgência</button>
+            </div>
+          </form>
+          <div id="result-ans-urgencia" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. Reembolso, Coparticipação e Rede Hospitalar (ANS) -->
+    <section id="panel-reembolso-rede-ans" class="panel" aria-label="Reembolso, Coparticipação e Rede Hospitalar ANS" hidden>
+      <h2>Reembolso (30d/Integral), Coparticipação (CONSU 8) e Rede (RN 585)</h2>
+      <p class="panel-lead">Confere cálculo e prazo de reembolso (Lei 9.656/98 art. 12, VI / RN 566), possíveis abusividades em coparticipação/franquia (Resolução CONSU nº 8/1998) e regras de descredenciamento hospitalar (art. 17 e RN 585/2023).</p>
+
+      <div class="subgrid">
+        <div class="card-subtle">
+          <h3>Reembolso (30 dias / integral ou tabela)</h3>
+          <form id="form-ans-reembolso">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-reemb-motivo">Motivo do reembolso</label>
+                <select id="ans-reemb-motivo" name="motivo_reembolso">
+                  <option value="livre_escolha_contratual">Livre escolha (tabela do contrato)</option>
+                  <option value="indisponibilidade_rede_rn566">Indisponibilidade de rede (RN 566 — integral)</option>
+                  <option value="urgencia_emergencia_sem_rede">Urgência/emergência sem rede (integral)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ans-reemb-pago">Valor pago (opcional, R$)</label>
+                <input id="ans-reemb-pago" name="valor_pago_brl" type="text" inputmode="decimal" placeholder="Ex.: 450,00">
+              </div>
+              <div class="field">
+                <label for="ans-reemb-us">Valor da US do contrato (opcional, R$)</label>
+                <input id="ans-reemb-us" name="valor_unidade_servico_brl" type="text" inputmode="decimal" placeholder="Ex.: 0,85">
+              </div>
+              <div class="field">
+                <label for="ans-reemb-mult">Múltiplo de reembolso (opcional)</label>
+                <input id="ans-reemb-mult" name="multiplo_reembolso" type="text" inputmode="decimal" placeholder="Ex.: 2">
+              </div>
+              <div class="field">
+                <label for="ans-reemb-qtd">Quantidade de US (opcional)</label>
+                <input id="ans-reemb-qtd" name="quantidade_us" type="text" inputmode="decimal" placeholder="Ex.: 150">
+              </div>
+              <div class="field">
+                <label for="ans-reemb-dias">Dias corridos desde entrega dos docs</label>
+                <input id="ans-reemb-dias" name="dias_corridos_desde_protocolo" type="number" min="0" max="3650" value="15">
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Calcular reembolso</button>
+            </div>
+          </form>
+          <div id="result-ans-reembolso" class="result-box" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="card-subtle">
+          <h3>Coparticipação e franquia (CONSU nº 8/1998)</h3>
+          <form id="form-ans-copart">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ans-copart-proc">Valor do procedimento (opcional, R$)</label>
+                <input id="ans-copart-proc" name="valor_procedimento_brl" type="text" inputmode="decimal" placeholder="Ex.: 300,00">
+              </div>
+              <div class="field">
+                <label for="ans-copart-val">Coparticipação/franquia cobrada (opcional, R$)</label>
+                <input id="ans-copart-val" name="valor_coparticipacao_cobrado_brl" type="text" inputmode="decimal" placeholder="Ex.: 90,00">
+              </div>
+            </div>
+            <div class="form-grid" style="margin-top:0.5rem;">
+              <label class="field-check"><input id="ans-copart-teto" type="checkbox" checked> Contrato prevê teto financeiro claro</label>
+              <label class="field-check"><input id="ans-copart-int-pct" type="checkbox"> Cobrança em percentual durante internação</label>
+            </div>
+            <div class="actions-row">
+              <button type="submit" class="btn-primary">Auditar coparticipação</button>
+            </div>
+          </form>
+          <div id="result-ans-copart" class="result-box" hidden aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card-subtle">
+        <h3>Descredenciamento hospitalar (Lei 9.656/98 art. 17 / RN 585)</h3>
+        <form id="form-ans-descred">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-descred-aviso">Dias de aviso prévio da operadora</label>
+              <input id="ans-descred-aviso" name="dias_aviso_previo_operadora" type="number" min="0" max="3650" value="30">
+            </div>
+            <div class="field">
+              <label for="ans-descred-dias">Dias desde o descredenciamento</label>
+              <input id="ans-descred-dias" name="dias_desde_descredenciamento" type="number" min="0" max="3650" value="20">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="ans-descred-equiv" type="checkbox" checked> Hospital substituto equivalente informado</label>
+            <label class="field-check"><input id="ans-descred-limitrofe" type="checkbox" checked> Substituto no mesmo município ou limítrofe</label>
+            <label class="field-check"><input id="ans-descred-internado" type="checkbox"> Beneficiário internado no hospital descredenciado</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Auditar descredenciamento</button>
+          </div>
+        </form>
+        <div id="result-ans-descred" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 12. Direitos do Paciente -->
     <section id="panel-direitos-paciente" class="panel" hidden aria-label="Direitos do Paciente">
       <h2>Direitos do Paciente (Oncologia 30/60 dias e Acompanhante)</h2>
       <p class="panel-lead">Calcula os prazos legais da Oncologia no SUS (Leis nº 13.896/2019 e nº 12.732/2012) e confere o direito a acompanhante (Lei nº 14.737/2023, parto, ECA, Pessoa Idosa e LBI) sem sair do seu aparelho.</p>
@@ -928,7 +1259,7 @@
 
   <footer class="site-footer eco-footer no-print">
     <div class="container">
-      <nav class="tool-directory" aria-label="Mapa das 9 ferramentas">
+      <nav class="tool-directory" aria-label="Mapa das 12 ferramentas">
         <div class="tool-directory-grid">
           <div class="tool-directory-group">
             <h3>Medicamentos &amp; Acesso (3)</h3>
@@ -946,11 +1277,14 @@
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Planos &amp; Direitos (4)</h3>
+            <h3>Planos &amp; Direitos (7)</h3>
             <ul class="tool-directory-list">
               <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
               <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
               <li><a href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans">Carências e Portabilidade ANS</a></li>
+              <li><a href="./manutencao-rescisao-ans/" data-tool="manutencao-rescisao-ans">Manutenção &amp; Rescisão ANS</a></li>
+              <li><a href="./dependentes-urgencia-ans/" data-tool="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</a></li>
+              <li><a href="./reembolso-rede-ans/" data-tool="reembolso-rede-ans">Reembolso &amp; Rede ANS</a></li>
               <li><a href="./direitos-paciente/" data-tool="direitos-paciente">Direitos do Paciente (30/60d)</a></li>
             </ul>
           </div>

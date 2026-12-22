@@ -405,12 +405,76 @@ class AvaliarRnUrgenciaCarenciaAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+AnsReembolsoRedeModo = Literal[
+    "reembolso",
+    "coparticipacao_franquia",
+    "descredenciamento_hospitalar",
+]
+
+AnsMotivoReembolso = Literal[
+    "livre_escolha_contratual",
+    "indisponibilidade_rede_rn566",
+    "urgencia_emergencia_sem_rede",
+]
+
+
+class AvaliarReembolsoDescredenciamentoAnsInput(StrictZeroPIIModel):
+    modo: AnsReembolsoRedeModo = "reembolso"
+    # Reembolso (Lei 9.656/98 art. 12 VI; RN ANS nº 566/2022)
+    motivo_reembolso: AnsMotivoReembolso = "livre_escolha_contratual"
+    valor_pago_brl: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    valor_unidade_servico_brl: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    multiplo_reembolso: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    quantidade_us: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    dias_corridos_desde_protocolo: int = Field(default=0, ge=0, le=3650)
+    # Coparticipação / franquia (Resolução CONSU nº 8/1998)
+    valor_procedimento_brl: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    valor_coparticipacao_cobrado_brl: Decimal | None = Field(
+        default=None, ge=0, allow_inf_nan=False
+    )
+    possui_teto_contratual_claro: bool = True
+    internacao_cobranca_percentual: bool = False
+    # Descredenciamento hospitalar (Lei 9.656/98 art. 17 §§ 1º-2º; RN ANS nº 585/2023)
+    dias_aviso_previo_operadora: int = Field(default=30, ge=0, le=3650)
+    substituto_equivalente_informado: bool = True
+    substituto_mesmo_municipio_ou_limitrofe: bool = True
+    beneficiario_internado_no_hospital: bool = False
+    dias_desde_descredenciamento: int = Field(default=0, ge=0, le=3650)
+
+
+class AvaliarReembolsoDescredenciamentoAnsResult(_OutModel):
+    status: AnsStatus
+    modo: str
+    regular: bool
+    valor_reembolso_estimado_brl: str | None = None
+    diferenca_nao_reembolsada_brl: str | None = None
+    percentual_coparticipacao: str | None = None
+    prazo_reembolso_excedido: bool | None = None
+    portabilidade_especial_rn585_disponivel: bool | None = None
+    dias_restantes_portabilidade_rn585: int | None = None
+    criterios_atendidos: list[str]
+    alertas: list[str]
+    pendencias: list[str]
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AnsCanalCancelamento",
     "AnsCategoriaAtendimento",
     "AnsDependentesUrgenciaModo",
     "AnsManutencaoModo",
+    "AnsMotivoReembolso",
     "AnsMotivoUrgencia",
+    "AnsReembolsoRedeModo",
     "AnsRegimeFaixas",
     "AnsSegmentacao",
     "AnsStatus",
@@ -420,6 +484,8 @@ __all__ = [
     "AuditarFaixasEtariasAnsResult",
     "AvaliarManutencaoRescisaoAnsInput",
     "AvaliarManutencaoRescisaoAnsResult",
+    "AvaliarReembolsoDescredenciamentoAnsInput",
+    "AvaliarReembolsoDescredenciamentoAnsResult",
     "AvaliarRnUrgenciaCarenciaAnsInput",
     "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",

@@ -13,7 +13,9 @@ from saude_br.ans.models import (
     AnsCanalCancelamento,
     AnsDependentesUrgenciaModo,
     AnsManutencaoModo,
+    AnsMotivoReembolso,
     AnsMotivoUrgencia,
+    AnsReembolsoRedeModo,
     AnsRegimeFaixas,
     AnsTipoContratoRescisao,
     AnsTipoDesligamento,
@@ -21,6 +23,8 @@ from saude_br.ans.models import (
     AuditarFaixasEtariasAnsResult,
     AvaliarManutencaoRescisaoAnsInput,
     AvaliarManutencaoRescisaoAnsResult,
+    AvaliarReembolsoDescredenciamentoAnsInput,
+    AvaliarReembolsoDescredenciamentoAnsResult,
     AvaliarRnUrgenciaCarenciaAnsInput,
     AvaliarRnUrgenciaCarenciaAnsResult,
     CarenciasPortabilidadeAnsInput,
@@ -35,12 +39,15 @@ from saude_br.ans.models import (
     RolAnsProcedimentoItem,
     RolAnsVerificacaoResult,
 )
+from saude_br.ans.reembolso_rede import avaliar_reembolso_descredenciamento_ans
 
 __all__ = [
     "AnsCanalCancelamento",
     "AnsDependentesUrgenciaModo",
     "AnsManutencaoModo",
+    "AnsMotivoReembolso",
     "AnsMotivoUrgencia",
+    "AnsReembolsoRedeModo",
     "AnsRegimeFaixas",
     "AnsTipoContratoRescisao",
     "AnsTipoDesligamento",
@@ -48,6 +55,8 @@ __all__ = [
     "AuditarFaixasEtariasAnsResult",
     "AvaliarManutencaoRescisaoAnsInput",
     "AvaliarManutencaoRescisaoAnsResult",
+    "AvaliarReembolsoDescredenciamentoAnsInput",
+    "AvaliarReembolsoDescredenciamentoAnsResult",
     "AvaliarRnUrgenciaCarenciaAnsInput",
     "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
@@ -66,6 +75,7 @@ __all__ = [
     "avaliar_carencias_e_portabilidade_ans",
     "avaliar_manutencao_rescisao_ans",
     "avaliar_prazos_e_cobertura_ans",
+    "avaliar_reembolso_descredenciamento_ans",
     "avaliar_rn_e_urgencia_carencia_ans",
     "consultar_rol_ans_tuss",
 ]

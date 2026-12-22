@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import click
+from pydantic import ValidationError
 
 from saude_br import __version__
 from saude_br.ans import (
+    AuditarFaixasEtariasAnsInput,
+    AvaliarManutencaoRescisaoAnsInput,
+    AvaliarReembolsoDescredenciamentoAnsInput,
+    AvaliarRnUrgenciaCarenciaAnsInput,
     ConsultarRolAnsInput,
     ReajustePlanoSaudeInput,
+    auditar_faixas_etarias_ans,
     auditar_reajuste_plano_saude,
+    avaliar_manutencao_rescisao_ans,
+    avaliar_reembolso_descredenciamento_ans,
+    avaliar_rn_e_urgencia_carencia_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -334,8 +343,6 @@ def rol_ans_cmd(
     as_json: bool,
 ) -> None:
     """Pesquisa offline no Rol de Procedimentos ANS (TUSS / segmentações / DUT)."""
-    from pydantic import ValidationError
-
     db = get_sqlite_path()
     try:
         inp = ConsultarRolAnsInput.model_validate(
@@ -350,6 +357,260 @@ def rol_ans_cmd(
         raise click.ClickException(str(exc)) from exc
     res = consultar_rol_ans_tuss(inp, sqlite_path=db if db.exists() else None)
     _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("ans-faixas")
+@click.option(
+    "--regime",
+    default="rn563_10_faixas",
+    type=click.Choice(["rn563_10_faixas", "consu6_7_faixas"]),
+    show_default=True,
+)
+@click.option(
+    "--valores",
+    required=True,
+    help="Valores mensais separados por vírgula (10 valores RN 563 ou 7 valores CONSU 6).",
+)
+@click.option(
+    "--faixa-atual",
+    default=None,
+    type=int,
+    help="Índice da faixa atual (1..10 ou 1..7).",
+)
+@click.option("--idade", default=None, type=int, help="Idade do beneficiário (0..120).")
+@click.option("--reajuste-idade", is_flag=True, help="Indica reajuste por mudança de faixa etária.")
+@click.option(
+    "--anos-pre2004",
+    default=None,
+    type=int,
+    help="Anos de participação no plano pré-2004 (CONSU 6).",
+)
+@click.option("--json", "as_json", is_flag=True)
+def ans_faixas_cmd(
+    regime: str,
+    valores: str,
+    faixa_atual: int | None,
+    idade: int | None,
+    reajuste_idade: bool,
+    anos_pre2004: int | None,
+    as_json: bool,
+) -> None:
+    """Audita tabela completa de faixas etárias ANS (RN 563 / CONSU 6)."""
+    parts = [p.strip() for p in valores.split(",") if p.strip()]
+    parsed_valores: list[Decimal] = []
+    for part in parts:
+        try:
+            parsed_valores.append(Decimal(part))
+        except InvalidOperation as exc:
+            raise click.ClickException(f"Valor decimal inválido em --valores: '{part}'.") from exc
+    payload: dict[str, Any] = {
+        "regime": regime,
+        "valores_faixas": parsed_valores,
+        "faixa_atual_indice": faixa_atual,
+        "idade_beneficiario": idade,
+        "reajuste_por_idade_aplicado": reajuste_idade,
+        "anos_no_plano_pre2004": anos_pre2004,
+    }
+    try:
+        inp = AuditarFaixasEtariasAnsInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(auditar_faixas_etarias_ans(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("ans-manutencao")
+@click.option(
+    "--modo",
+    default="demitido_aposentado",
+    type=click.Choice(["demitido_aposentado", "inadimplencia_rescisao", "cancelamento_pedido"]),
+    show_default=True,
+)
+@click.option("--tipo-desligamento", default="demissao_sem_justa_causa", show_default=True)
+@click.option("--meses-contribuicao", default=0, type=int)
+@click.option("--apenas-coparticipacao", is_flag=True)
+@click.option("--nao-assume-integral", is_flag=True)
+@click.option("--dias-comunicacao", default=0, type=int)
+@click.option("--sem-comunicacao-inequivoca", is_flag=True)
+@click.option("--novo-emprego-com-plano", is_flag=True)
+@click.option("--tipo-contrato", default="individual_familiar", show_default=True)
+@click.option("--dias-inadimplencia", default=0, type=int)
+@click.option("--notificacao-valida", is_flag=True)
+@click.option("--notificacao-ate-50", is_flag=True)
+@click.option("--internacao-doenca-grave", is_flag=True)
+@click.option("--canal", default="digital", show_default=True)
+@click.option("--sem-comprovante", is_flag=True)
+@click.option("--condicionou-quitacao", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def ans_manutencao_cmd(
+    modo: str,
+    tipo_desligamento: str,
+    meses_contribuicao: int,
+    apenas_coparticipacao: bool,
+    nao_assume_integral: bool,
+    dias_comunicacao: int,
+    sem_comunicacao_inequivoca: bool,
+    novo_emprego_com_plano: bool,
+    tipo_contrato: str,
+    dias_inadimplencia: int,
+    notificacao_valida: bool,
+    notificacao_ate_50: bool,
+    internacao_doenca_grave: bool,
+    canal: str,
+    sem_comprovante: bool,
+    condicionou_quitacao: bool,
+    as_json: bool,
+) -> None:
+    """Avalia manutenção (arts. 30-31 / RN 488), inadimplência (RN 593) e cancelamento (RN 561)."""
+    payload: dict[str, Any] = {
+        "modo": modo,
+        "tipo_desligamento": tipo_desligamento,
+        "meses_contribuicao_titular": meses_contribuicao,
+        "contribuicao_apenas_coparticipacao_ou_franquia": apenas_coparticipacao,
+        "assume_pagamento_integral": not nao_assume_integral,
+        "dias_desde_comunicacao_empregador": dias_comunicacao,
+        "houve_comunicacao_inequivoca": not sem_comunicacao_inequivoca,
+        "admitido_novo_emprego_com_plano": novo_emprego_com_plano,
+        "tipo_contrato_rescisao": tipo_contrato,
+        "dias_inadimplencia_ultimos_12m": dias_inadimplencia,
+        "notificacao_previa_valida": notificacao_valida,
+        "notificacao_ate_50_dia": notificacao_ate_50,
+        "em_internacao_ou_tratamento_doenca_grave": internacao_doenca_grave,
+        "canal_solicitacao": canal,
+        "operadora_emitiu_comprovante": not sem_comprovante,
+        "operadora_condicionou_a_quitacao": condicionou_quitacao,
+    }
+    try:
+        inp = AvaliarManutencaoRescisaoAnsInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_manutencao_rescisao_ans(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("ans-dependentes-urgencia")
+@click.option(
+    "--modo",
+    default="inclusao_recem_nascido",
+    type=click.Choice(
+        ["inclusao_recem_nascido", "inclusao_filho_adotivo", "urgencia_em_carencia_cpt"]
+    ),
+    show_default=True,
+)
+@click.option("--data-evento", default=None, help="Data ISO (AAAA-MM-DD) do parto ou adoção.")
+@click.option("--dias-desde-evento", default=0, type=int)
+@click.option("--sem-obstetricia", is_flag=True)
+@click.option("--carencia-parto-pendente", is_flag=True)
+@click.option("--idade-adotivo", default=None, type=int)
+@click.option("--horas-contratacao", default=0, type=int)
+@click.option("--dias-contratacao", default=0, type=int)
+@click.option("--sem-carencia-geral-cpt", is_flag=True)
+@click.option("--motivo-urgencia", default="urgencia_emergencia_geral", show_default=True)
+@click.option("--sem-hospitalar", is_flag=True)
+@click.option("--limitou-12h-ou-negou", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def ans_dependentes_urgencia_cmd(
+    modo: str,
+    data_evento: str | None,
+    dias_desde_evento: int,
+    sem_obstetricia: bool,
+    carencia_parto_pendente: bool,
+    idade_adotivo: int | None,
+    horas_contratacao: int,
+    dias_contratacao: int,
+    sem_carencia_geral_cpt: bool,
+    motivo_urgencia: str,
+    sem_hospitalar: bool,
+    limitou_12h_ou_negou: bool,
+    as_json: bool,
+) -> None:
+    """Avalia inclusão de RN/adotivo (30d) e urgência em carência/CPT (CONSU 13 / Súmula 597)."""
+    payload: dict[str, Any] = {
+        "modo": modo,
+        "dias_desde_evento": dias_desde_evento,
+        "possui_segmentacao_hospitalar_obstetricia": not sem_obstetricia,
+        "carencia_parto_titular_cumprida": not carencia_parto_pendente,
+        "idade_filho_adotivo_anos": idade_adotivo,
+        "horas_desde_contratacao": horas_contratacao,
+        "dias_desde_contratacao": dias_contratacao,
+        "em_carencia_geral_ou_cpt": not sem_carencia_geral_cpt,
+        "motivo_urgencia": motivo_urgencia,
+        "possui_segmentacao_hospitalar": not sem_hospitalar,
+        "operadora_limitou_12h_ou_negou": limitou_12h_ou_negou,
+    }
+    if data_evento:
+        payload["data_evento_parto_ou_adocao"] = data_evento
+    try:
+        inp = AvaliarRnUrgenciaCarenciaAnsInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_rn_e_urgencia_carencia_ans(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("ans-reembolso-rede")
+@click.option(
+    "--modo",
+    default="reembolso",
+    type=click.Choice(["reembolso", "coparticipacao_franquia", "descredenciamento_hospitalar"]),
+    show_default=True,
+)
+@click.option("--motivo-reembolso", default="livre_escolha_contratual", show_default=True)
+@click.option("--valor-pago", default=None, type=Decimal)
+@click.option("--valor-us", default=None, type=Decimal)
+@click.option("--multiplo", default=None, type=Decimal)
+@click.option("--qtd-us", default=None, type=Decimal)
+@click.option("--dias-protocolo", default=0, type=int)
+@click.option("--valor-procedimento", default=None, type=Decimal)
+@click.option("--valor-coparticipacao", default=None, type=Decimal)
+@click.option("--sem-teto-claro", is_flag=True)
+@click.option("--internacao-percentual", is_flag=True)
+@click.option("--dias-aviso-previo", default=30, type=int)
+@click.option("--sem-substituto-equivalente", is_flag=True)
+@click.option("--municipio-diferente", is_flag=True)
+@click.option("--internado", is_flag=True)
+@click.option("--dias-descredenciamento", default=0, type=int)
+@click.option("--json", "as_json", is_flag=True)
+def ans_reembolso_rede_cmd(
+    modo: str,
+    motivo_reembolso: str,
+    valor_pago: Decimal | None,
+    valor_us: Decimal | None,
+    multiplo: Decimal | None,
+    qtd_us: Decimal | None,
+    dias_protocolo: int,
+    valor_procedimento: Decimal | None,
+    valor_coparticipacao: Decimal | None,
+    sem_teto_claro: bool,
+    internacao_percentual: bool,
+    dias_aviso_previo: int,
+    sem_substituto_equivalente: bool,
+    municipio_diferente: bool,
+    internado: bool,
+    dias_descredenciamento: int,
+    as_json: bool,
+) -> None:
+    """Audita reembolso (30d/integral), coparticipação (CONSU 8) e descredenciamento (RN 585)."""
+    payload: dict[str, Any] = {
+        "modo": modo,
+        "motivo_reembolso": motivo_reembolso,
+        "valor_pago_brl": valor_pago,
+        "valor_unidade_servico_brl": valor_us,
+        "multiplo_reembolso": multiplo,
+        "quantidade_us": qtd_us,
+        "dias_corridos_desde_protocolo": dias_protocolo,
+        "valor_procedimento_brl": valor_procedimento,
+        "valor_coparticipacao_cobrado_brl": valor_coparticipacao,
+        "possui_teto_contratual_claro": not sem_teto_claro,
+        "internacao_cobranca_percentual": internacao_percentual,
+        "dias_aviso_previo_operadora": dias_aviso_previo,
+        "substituto_equivalente_informado": not sem_substituto_equivalente,
+        "substituto_mesmo_municipio_ou_limitrofe": not municipio_diferente,
+        "beneficiario_internado_no_hospital": internado,
+        "dias_desde_descredenciamento": dias_descredenciamento,
+    }
+    try:
+        inp = AvaliarReembolsoDescredenciamentoAnsInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_reembolso_descredenciamento_ans(inp).model_dump(mode="json"), as_json)
 
 
 @main.command("vacinas")
