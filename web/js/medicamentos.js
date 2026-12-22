@@ -21,7 +21,10 @@ export const FLAG_TEM_GENERICO = 16;
 export const FLAG_TEM_PRECO_CMED = 32;
 
 const MEDS_SHARD_CACHE = "saude-br-meds-shards-v1";
+const MEDS_SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MEDS_SHA256_RE = /^[0-9a-f]{64}$/;
 const _medsMemCache = new Map();
+const _medsIndexPromises = new WeakMap();
 
 function trigrams(text) {
   const padded = `  ${text}  `;
@@ -128,21 +131,27 @@ export async function loadMedsShard(shardKey, manifest, options = {}) {
     throw new Error(`Shard de medicamentos '${shardKey}' ausente no manifesto.`);
   }
   const fname = String(entry.filename || "");
-  if (!fname || fname.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(fname)) {
+  if (!fname || fname.includes("..") || !MEDS_SAFE_FILENAME_RE.test(fname)) {
     throw new Error(`Nome de shard inválido no manifesto: '${entry.filename}'.`);
   }
-  const memKey = `${shardKey}:${entry.sha256}`;
+  const expectedSha = String(entry.sha256 || "").trim().toLowerCase();
+  if (!MEDS_SHA256_RE.test(expectedSha)) {
+    throw new Error(`Hash SHA-256 inválido para shard '${fname}'.`);
+  }
+  const memKey = `${shardKey}:${expectedSha}`;
   if (_medsMemCache.has(memKey)) return _medsMemCache.get(memKey);
 
-  const cacheKeyUrl = `./data/meds/${entry.filename}?sha=${entry.sha256}`;
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, "") : "./data/meds";
+  const cacheName = options.cacheName || MEDS_SHARD_CACHE;
+  const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;
   if (typeof caches !== "undefined") {
     try {
-      cacheHandle = await caches.open(MEDS_SHARD_CACHE);
+      cacheHandle = await caches.open(cacheName);
       const hit = await cacheHandle.match(cacheKeyUrl);
       if (hit) {
         const bytes = new Uint8Array(await hit.arrayBuffer());
-        if ((await computeSha256Hex(bytes)) === entry.sha256) {
+        if ((await computeSha256Hex(bytes)) === expectedSha) {
           const parsed = await decompressGzipJson(bytes);
           _medsMemCache.set(memKey, parsed);
           return parsed;
@@ -154,15 +163,14 @@ export async function loadMedsShard(shardKey, manifest, options = {}) {
     }
   }
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/meds";
-  const resp = await fetch(`${base}/${entry.filename}`);
+  const resp = await fetch(`${base}/${fname}`);
   if (!resp.ok) {
-    throw new Error(`Falha ao baixar shard ${entry.filename}: HTTP ${resp.status}`);
+    throw new Error(`Falha ao baixar shard ${fname}: HTTP ${resp.status}`);
   }
   const bytes = new Uint8Array(await resp.arrayBuffer());
   const actualSha = await computeSha256Hex(bytes);
-  if (actualSha !== entry.sha256) {
-    throw new Error(`Integridade SHA-256 inválida para ${entry.filename}.`);
+  if (actualSha !== expectedSha) {
+    throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
   }
   if (cacheHandle) {
     try {
@@ -174,6 +182,51 @@ export async function loadMedsShard(shardKey, manifest, options = {}) {
   const parsed = await decompressGzipJson(bytes);
   _medsMemCache.set(memKey, parsed);
   return parsed;
+}
+
+export async function ensureMedsIndex(runtime) {
+  if (!runtime?.medsManifest) return runtime?.medsIndex || [];
+  if (Array.isArray(runtime.medsIndex) && runtime.medsIndex.length > 0) {
+    return runtime.medsIndex;
+  }
+  let inFlight = _medsIndexPromises.get(runtime);
+  if (!inFlight) {
+    inFlight = (async () => {
+      const idxShard = await loadMedsShard("index", runtime.medsManifest, {
+        baseUrl: runtime.medsBaseUrl || "./data/meds",
+      });
+      if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
+    })().finally(() => {
+      _medsIndexPromises.delete(runtime);
+    });
+    _medsIndexPromises.set(runtime, inFlight);
+  }
+  await inFlight;
+  return runtime.medsIndex || [];
+}
+
+export async function ensureMedsShardsForQuery(runtime, consulta, limite = 10) {
+  await ensureMedsIndex(runtime);
+  if (!runtime?.medsManifest || !Array.isArray(runtime.medsIndex) || runtime.medsIndex.length === 0) {
+    return;
+  }
+  if (!runtime.medsShards || typeof runtime.medsShards !== "object") {
+    runtime.medsShards = {};
+  }
+  const hits = searchMedsIndex(consulta, runtime.medsIndex, limite);
+  const neededKeys = new Set(hits.map((entry) => entry[1]?.[3]).filter(Boolean));
+  const missingKeys = [...neededKeys].filter((key) => !runtime.medsShards[key]);
+  await Promise.all(
+    missingKeys.map(async (key) => {
+      try {
+        runtime.medsShards[key] = await loadMedsShard(key, runtime.medsManifest, {
+          baseUrl: runtime.medsBaseUrl || "./data/meds",
+        });
+      } catch {
+        // segue sem detalhe caso shard esteja indisponível offline
+      }
+    }),
+  );
 }
 
 export function consultarMedicamentoUnificado(
@@ -276,7 +329,11 @@ export function auditarPrecoCmed(rawInput, paramsBundle, indexItems, shardByKey 
   let tetoCents = null;
   let aliquotaUsada = null;
 
-  if (rawInput.pmc_teto_override !== undefined && rawInput.pmc_teto_override !== null) {
+  const hasOverride =
+    rawInput.pmc_teto_override !== undefined &&
+    rawInput.pmc_teto_override !== null &&
+    String(rawInput.pmc_teto_override).trim() !== "";
+  if (hasOverride) {
     tetoCents = toCents(rawInput.pmc_teto_override);
     aliquotaUsada = `${icmsInfo.cmed_aliquota_coluna}%`;
   } else {

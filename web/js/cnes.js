@@ -6,6 +6,8 @@
 import { assertZeroPii, computeSha256Hex, decompressGzipJson, foldText } from "./core.js";
 
 const CNES_SHARD_CACHE = "saude-br-cnes-shards-v1";
+const CNES_SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const CNES_SHA256_RE = /^[0-9a-f]{64}$/;
 const _cnesMemCache = new Map();
 
 export const CODE_TO_CATEGORY = {
@@ -39,21 +41,27 @@ export async function loadCnesUf(uf, manifest, options = {}) {
     throw new Error(`UF '${ufCode}' não encontrada no manifesto CNES.`);
   }
   const fname = String(entry.filename || "");
-  if (!fname || fname.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(fname)) {
+  if (!fname || fname.includes("..") || !CNES_SAFE_FILENAME_RE.test(fname)) {
     throw new Error(`Nome de shard CNES inválido no manifesto: '${entry.filename}'.`);
   }
-  const memKey = `${ufCode}:${entry.sha256}`;
+  const expectedSha = String(entry.sha256 || "").trim().toLowerCase();
+  if (!CNES_SHA256_RE.test(expectedSha)) {
+    throw new Error(`Hash SHA-256 inválido para shard CNES '${fname}'.`);
+  }
+  const memKey = `${ufCode}:${expectedSha}`;
   if (_cnesMemCache.has(memKey)) return _cnesMemCache.get(memKey);
 
-  const cacheKeyUrl = `./data/cnes/${entry.filename}?sha=${entry.sha256}`;
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, "") : "./data/cnes";
+  const cacheName = options.cacheName || CNES_SHARD_CACHE;
+  const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;
   if (typeof caches !== "undefined") {
     try {
-      cacheHandle = await caches.open(CNES_SHARD_CACHE);
+      cacheHandle = await caches.open(cacheName);
       const hit = await cacheHandle.match(cacheKeyUrl);
       if (hit) {
         const bytes = new Uint8Array(await hit.arrayBuffer());
-        if ((await computeSha256Hex(bytes)) === entry.sha256) {
+        if ((await computeSha256Hex(bytes)) === expectedSha) {
           const parsed = await decompressGzipJson(bytes);
           _cnesMemCache.set(memKey, parsed);
           return parsed;
@@ -65,15 +73,14 @@ export async function loadCnesUf(uf, manifest, options = {}) {
     }
   }
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/cnes";
-  const resp = await fetch(`${base}/${entry.filename}`);
+  const resp = await fetch(`${base}/${fname}`);
   if (!resp.ok) {
-    throw new Error(`Falha ao baixar shard CNES ${entry.filename}: HTTP ${resp.status}`);
+    throw new Error(`Falha ao baixar shard CNES ${fname}: HTTP ${resp.status}`);
   }
   const bytes = new Uint8Array(await resp.arrayBuffer());
   const actualSha = await computeSha256Hex(bytes);
-  if (actualSha !== entry.sha256) {
-    throw new Error(`Integridade SHA-256 inválida para ${entry.filename}.`);
+  if (actualSha !== expectedSha) {
+    throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
   }
   if (cacheHandle) {
     try {

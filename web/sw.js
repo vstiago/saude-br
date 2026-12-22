@@ -40,9 +40,17 @@ const PRECACHE_URLS = [
   "./icons/icon-maskable-512.png",
 ];
 
+const SHARD_CACHES = [
+  "saude-br-meds-shards-v1",
+  "saude-br-cnes-shards-v1",
+  "saude-br-pfpb-shards-v1",
+  "saude-br-ans-rol-v1",
+];
+
 self.EcoBrSw.registerServiceWorker(self, {
   cachePrefix: "saude-br-",
   cacheName: CACHE_NAME,
+  extraKeepCaches: SHARD_CACHES,
   precacheUrls: PRECACHE_URLS,
   bypassPathPrefixes: ["/data/cnes/", "/data/meds/", "/data/pfpb/", "/data/ans/"],
   offlineRedirectSingleSlug: true,

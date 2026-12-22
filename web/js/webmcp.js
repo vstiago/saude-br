@@ -18,7 +18,11 @@ import {
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
-import { auditarPrecoCmed, consultarMedicamentoUnificado } from "./medicamentos.js";
+import {
+  auditarPrecoCmed,
+  consultarMedicamentoUnificado,
+  ensureMedsShardsForQuery,
+} from "./medicamentos.js";
 import { avaliarDireitosPaciente } from "./paciente.js";
 import {
   avaliarAcessoRenameEFaltaSus,
@@ -86,14 +90,16 @@ export function buildWebMcpTools(runtime) {
           limite: { type: "integer", minimum: 1, maximum: 30 },
         },
       },
-      execute: wrapToolExecute((input) =>
-        consultarMedicamentoUnificado(
+      execute: wrapToolExecute(async (input) => {
+        const limite = Math.min(30, Math.max(1, Number(input.limite ?? 10)));
+        await ensureMedsShardsForQuery(runtime, input.consulta, limite);
+        return consultarMedicamentoUnificado(
           input,
           getParams(),
           runtime?.medsIndex || [],
           runtime?.medsShards || {},
-        ),
-      ),
+        );
+      }),
     },
     {
       name: "auditar_preco_cmed",
@@ -110,14 +116,21 @@ export function buildWebMcpTools(runtime) {
           pmc_teto_override: { type: ["string", "number"] },
         },
       },
-      execute: wrapToolExecute((input) =>
-        auditarPrecoCmed(
+      execute: wrapToolExecute(async (input) => {
+        const hasOverride =
+          input.pmc_teto_override !== undefined &&
+          input.pmc_teto_override !== null &&
+          String(input.pmc_teto_override).trim() !== "";
+        if (!hasOverride) {
+          await ensureMedsShardsForQuery(runtime, input.consulta, 1);
+        }
+        return auditarPrecoCmed(
           input,
           getParams(),
           runtime?.medsIndex || [],
           runtime?.medsShards || {},
-        ),
-      ),
+        );
+      }),
     },
     {
       name: "buscar_unidades_sus_cnes",
@@ -139,9 +152,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
-        const uf = String(input.uf || "").toUpperCase();
+        const uf = String(input.uf || "").trim().toUpperCase();
         let shard = runtime?.cnesShards?.[uf] || null;
-        if (!shard && runtime?.cnesManifest) {
+        if (!shard && runtime?.cnesManifest?.ufs?.[uf]) {
           shard = await loadCnesUf(uf, runtime.cnesManifest, {
             baseUrl: runtime.cnesBaseUrl || "./data/cnes",
           });
