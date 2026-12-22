@@ -57,7 +57,7 @@ def test_prontuario_representante_e_familiar_falecido() -> None:
 
     assert all("Parecer CFM" not in c.norma for c in res_rep.citacoes)
     assert all("portal.cfm.org.br" not in c.url_oficial for c in res_rep.citacoes)
-    assert any("Resolução CFM nº 1.821/2007" == c.norma for c in res_rep.citacoes)
+    assert any(c.norma == "Resolução CFM nº 1.821/2007" for c in res_rep.citacoes)
     assert any("2.217/2018" in c.norma for c in res_rep.citacoes)
 
     res_fam = avaliar_acesso_prontuario(
@@ -98,7 +98,7 @@ def test_prontuario_terceiro_sem_procuracao_negado_sigilo() -> None:
     assert all("Prazo legal da LGPD excedido" not in a for a in res.alertas)
     assert any("não confere direito de acesso a terceiro" in c for c in res.criterios_atendidos)
     assert all("13.460/2017" not in c.norma for c in res.citacoes)
-    assert all("Recomendação CFM nº 3/2014" != c.norma for c in res.citacoes)
+    assert all(c.norma != "Recomendação CFM nº 3/2014" for c in res.citacoes)
     cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]
     assert len(cit_lgpd) == 1
     assert "não confere prazo ou acesso a terceiro sem autorização" in cit_lgpd[0].resumo
