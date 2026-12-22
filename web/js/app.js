@@ -1620,6 +1620,34 @@ function wirePaciente() {
   });
 }
 
+function todayIsoLocal() {
+  const now = new Date();
+  const y = String(now.getFullYear());
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseStrictFormInt(raw, label) {
+  const s = String(raw ?? "").trim();
+  if (!/^\d+$/.test(s)) {
+    throw new Error(`'${label}' deve ser um número inteiro não negativo.`);
+  }
+  const n = Number(s);
+  if (!Number.isSafeInteger(n)) {
+    throw new Error(`'${label}' fora do intervalo inteiro seguro.`);
+  }
+  return n;
+}
+
+function appendVersionNote(container, res) {
+  if (!res || typeof res.versao_parametros !== "string" || !res.versao_parametros.trim()) return;
+  const prov = res.provisional ? " (provisório)" : "";
+  container.appendChild(
+    el("p", { class: "status-note" }, `Parâmetros normativos: ${res.versao_parametros}${prov}`),
+  );
+}
+
 function wireReceitas() {
   const form = document.getElementById("form-receitas");
   const out = document.getElementById("result-receitas");
@@ -1628,17 +1656,23 @@ function wireReceitas() {
     if (!out) return;
     try {
       const dataVal = (document.getElementById("rec-data")?.value || "").trim();
+      const diasRaw = (document.getElementById("rec-dias")?.value || "").trim();
       const payload = {
         tipo_receita: document.getElementById("rec-tipo")?.value || "simples",
         formato_receita: document.getElementById("rec-formato")?.value || "fisica",
-        dias_desde_emissao: Number(document.getElementById("rec-dias")?.value || 0),
         uso_em_outra_uf: Boolean(document.getElementById("rec-outra-uf")?.checked),
         uso_prolongado_ou_anticonvulsivante: Boolean(
           document.getElementById("rec-prolongado")?.checked,
         ),
       };
       if (dataVal) payload.data_emissao = parseBrDateToIso(dataVal);
-      const res = validarReceitaAdministrativa(payload, runtime.paramsBundle);
+      if (diasRaw !== "") {
+        payload.dias_desde_emissao = parseStrictFormInt(diasRaw, "Dias corridos desde a emissão");
+      } else if (!dataVal) {
+        payload.dias_desde_emissao = 0;
+      }
+      const refDateIso = dataVal && diasRaw === "" ? todayIsoLocal() : null;
+      const res = validarReceitaAdministrativa(payload, runtime.paramsBundle, null, refDateIso);
       const tone =
         res.status === "valida"
           ? "ok"
@@ -1648,21 +1682,20 @@ function wireReceitas() {
       clearAndShow(out, tone);
       out.appendChild(el("p", { class: "result-title" }, res.resumo));
       const metaParts = [
-        `Validade: ${res.validade_dias !== null ? `${res.validade_dias} dias` : "sem prazo fixo federal"}`,
+        `Validade: ${res.validade_dias !== null && res.validade_dias !== undefined ? `${res.validade_dias} dias` : "sem prazo fixo federal"}`,
         `Retenção de via: ${res.retencao_via_obrigatoria ? "sim" : "não"}`,
         `Exige ICP-Brasil (digital): ${res.exige_assinatura_icp_brasil ? "sim" : "não"}`,
+        `Limite de tratamento: ${res.quantidade_maxima_tratamento_dias !== null && res.quantidade_maxima_tratamento_dias !== undefined ? `até ${res.quantidade_maxima_tratamento_dias} dias` : "sem limite único (ver critérios e alertas)"}`,
       ];
       if (res.data_limite_iso) {
         metaParts.push(`Data-limite: ${formatIsoToBrDate(res.data_limite_iso)}`);
-      }
-      if (res.quantidade_maxima_tratamento_dias !== null) {
-        metaParts.push(`Limite de tratamento: até ${res.quantidade_maxima_tratamento_dias} dias`);
       }
       out.appendChild(el("p", { class: "status-note" }, metaParts.join(" · ")));
       appendList(out, "Critérios atendidos", res.criterios_atendidos);
       appendList(out, "Alertas administrativos", res.alertas);
       appendList(out, "Pendências", res.pendencias);
       appendCitations(out, res.citacoes);
+      appendVersionNote(out, res);
     } catch (err) {
       renderError(out, err);
     }
@@ -1680,6 +1713,9 @@ function wireTfd() {
       const res = avaliarTfdSus(
         {
           distancia_km: distRaw,
+          deslocamento_regiao_metropolitana: Boolean(
+            document.getElementById("tfd-regiao-metropolitana")?.checked,
+          ),
           modal_transporte_indicado: document.getElementById("tfd-modal")?.value || "terrestre",
           meios_tratamento_esgotados_municipio_origem: Boolean(
             document.getElementById("tfd-meios-esgotados")?.checked,
@@ -1710,6 +1746,8 @@ function wireTfd() {
       appendList(out, "Pendências", res.pendencias);
       appendList(out, "Alertas", res.alertas);
       appendList(out, "Documentos exigidos", res.documentos_exigidos);
+      appendCitations(out, res.citacoes);
+      appendVersionNote(out, res);
     } catch (err) {
       renderError(out, err);
     }
@@ -1723,13 +1761,21 @@ function wireProntuarioLme() {
     e.preventDefault();
     if (!outPront) return;
     try {
+      const anosRaw = document.getElementById("pront-anos")?.value ?? "0";
+      const diasRaw = document.getElementById("pront-dias")?.value ?? "0";
       const res = avaliarAcessoProntuario(
         {
           perfil_solicitante:
             document.getElementById("pront-perfil")?.value || "proprio_paciente",
           tipo_servico: document.getElementById("pront-servico")?.value || "sus_publico",
-          anos_desde_ultimo_registro: Number(document.getElementById("pront-anos")?.value || 0),
-          dias_corridos_desde_pedido: Number(document.getElementById("pront-dias")?.value || 0),
+          anos_desde_ultimo_registro: parseStrictFormInt(
+            anosRaw === "" ? "0" : anosRaw,
+            "Anos desde o último registro",
+          ),
+          dias_corridos_desde_pedido: parseStrictFormInt(
+            diasRaw === "" ? "0" : diasRaw,
+            "Dias corridos desde o pedido formal",
+          ),
           houve_recusa_ou_cobranca_abusiva: Boolean(
             document.getElementById("pront-recusa")?.checked,
           ),
@@ -1756,6 +1802,7 @@ function wireProntuarioLme() {
       appendList(outPront, "Alertas", res.alertas);
       appendList(outPront, "Passos práticos", res.passos_praticos);
       appendCitations(outPront, res.citacoes);
+      appendVersionNote(outPront, res);
     } catch (err) {
       renderError(outPront, err);
     }
@@ -1771,6 +1818,24 @@ function wireProntuarioLme() {
       const emissaoVal = (document.getElementById("lme-data-emissao")?.value || "").trim();
       const vigenciaVal = (document.getElementById("lme-data-vigencia")?.value || "").trim();
       const slugVal = (document.getElementById("lme-pcdt-slug")?.value || "").trim();
+      if (withIcs && !emissaoVal && !vigenciaVal) {
+        clearAndShow(outLme, "warn");
+        outLme.appendChild(
+          el(
+            "p",
+            { class: "result-title" },
+            "Informe ao menos uma data para baixar o lembrete (.ics).",
+          ),
+        );
+        outLme.appendChild(
+          el(
+            "p",
+            {},
+            "Preencha a data de emissão do LME e/ou o início da vigência CEAF no formato dd/mm/aaaa e tente novamente.",
+          ),
+        );
+        return null;
+      }
       const payload = { gerar_ics: withIcs };
       if (emissaoVal) payload.data_emissao_lme = parseBrDateToIso(emissaoVal);
       if (vigenciaVal) payload.data_inicio_vigencia = parseBrDateToIso(vigenciaVal);
@@ -1784,6 +1849,7 @@ function wireProntuarioLme() {
       });
       appendList(outLme, "Datas e prazos administrativos", prazosFmt);
       appendCitations(outLme, res.citacoes);
+      appendVersionNote(outLme, res);
       return res;
     } catch (err) {
       renderError(outLme, err);
@@ -1830,7 +1896,7 @@ function wireGestanteRaps() {
             document.getElementById("gest-recusa")?.checked,
           ),
         },
-        runtime.paramsBundle || {},
+        runtime.paramsBundle,
       );
       clearAndShow(outGest, res.status === "direito_assegurado" ? "ok" : "alert");
       outGest.appendChild(el("p", { class: "result-title" }, res.resumo));
@@ -1839,6 +1905,7 @@ function wireGestanteRaps() {
       appendList(outGest, "Alertas", res.alertas);
       appendList(outGest, "Passos práticos", res.passos_praticos);
       appendCitations(outGest, res.citacoes);
+      appendVersionNote(outGest, res);
     } catch (err) {
       renderError(outGest, err);
     }
@@ -1850,14 +1917,16 @@ function wireGestanteRaps() {
     e.preventDefault();
     if (!outRaps) return;
     try {
+      const horasRaw = document.getElementById("raps-horas")?.value ?? "0";
       const res = avaliarGestanteERaps(
         {
           modo: "saude_mental_raps",
           publico_raps: document.getElementById("raps-publico")?.value || "adulto_geral",
           modalidade_internacao:
             document.getElementById("raps-modalidade")?.value || "nenhuma_ambulatorial",
-          horas_desde_internacao_involuntaria: Number(
-            document.getElementById("raps-horas")?.value || 0,
+          horas_desde_internacao_involuntaria: parseStrictFormInt(
+            horasRaw === "" ? "0" : horasRaw,
+            "Horas desde internação involuntária",
           ),
           comunicacao_mp_realizada: Boolean(
             document.getElementById("raps-mp-comunicado")?.checked,
@@ -1866,16 +1935,9 @@ function wireGestanteRaps() {
             document.getElementById("raps-exigiu-encam")?.checked,
           ),
         },
-        runtime.paramsBundle || {},
+        runtime.paramsBundle,
       );
-      clearAndShow(
-        outRaps,
-        res.status === "direito_assegurado"
-          ? "ok"
-          : res.status === "atencao_ou_irregularidade"
-            ? "warn"
-            : "alert",
-      );
+      clearAndShow(outRaps, res.status === "direito_assegurado" ? "ok" : "alert");
       outRaps.appendChild(el("p", { class: "result-title" }, res.resumo));
       if (res.porta_entrada_recomendada) {
         outRaps.appendChild(
@@ -1886,6 +1948,7 @@ function wireGestanteRaps() {
       appendList(outRaps, "Alertas", res.alertas);
       appendList(outRaps, "Passos práticos", res.passos_praticos);
       appendCitations(outRaps, res.citacoes);
+      appendVersionNote(outRaps, res);
     } catch (err) {
       renderError(outRaps, err);
     }
@@ -1904,7 +1967,7 @@ function wireRequerimentos() {
           tipo_modelo: document.getElementById("req-modelo")?.value || "negativa_escrita_rn623",
           incluir_checklist_anexos: Boolean(document.getElementById("req-checklist")?.checked),
         },
-        runtime.paramsBundle || {},
+        runtime.paramsBundle,
       );
       clearAndShow(out, "ok");
       out.appendChild(el("p", { class: "result-title" }, res.titulo));

@@ -133,9 +133,9 @@ export const TOOLS_CATALOG = [
     categoryId: "medicamentos-acesso",
     categoryLabel: "Medicamentos & Acesso",
     categoryShortLabel: "Medicamentos & Acesso",
-    kicker: "Portaria 344 · RDC 471 · ICP-Brasil",
+    kicker: "Portaria 344 · RDC 471 · RDC 58 · ICP-Brasil",
     description:
-      "Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 13.732/2018) de receitas comuns e controladas.",
+      "Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 14.063/2020 e PFPB) de receitas comuns e controladas.",
     cta: "Validar regras da receita →",
     keywords: [
       "receita",
@@ -218,13 +218,13 @@ export const TOOLS_CATALOG = [
   {
     slug: "tfd-sus",
     title: "TFD — Tratamento Fora de Domicílio (SUS)",
-    shortTitle: "TFD no SUS (> 50 km)",
+    shortTitle: "TFD no SUS (>= 50 km)",
     categoryId: "sus-prevencao",
     categoryLabel: "Rede Pública SUS & Prevenção",
     categoryShortLabel: "Rede SUS & Prevenção",
-    kicker: "Portaria SAS/MS nº 55/1999",
+    kicker: "PRC SAES/MS 1/2022 · Port. 55/1999",
     description:
-      "Verifica critérios de distância (> 50 km), transporte, ajuda de custo (alimentação/pernoite) e acompanhante para tratamento em outro município.",
+      "Verifica critérios de distância (>= 50 km fora de região metropolitana), transporte, ajuda de custo, acompanhante e Lei nº 15.390/2026.",
     cta: "Avaliar elegibilidade TFD →",
     keywords: [
       "tfd",
@@ -234,11 +234,15 @@ export const TOOLS_CATALOG = [
       "passagem",
       "transporte",
       "50 km",
+      "regiao metropolitana",
+      "região metropolitana",
       "pernoite",
       "alimentacao",
       "acompanhante",
       "sus",
       "portaria 55",
+      "prc saes",
+      "15390",
     ],
     triageGroups: ["sus-vacinas"],
   },
@@ -494,9 +498,9 @@ export const TOOLS_CATALOG = [
     categoryId: "planos-direitos",
     categoryLabel: "Planos de Saúde & Direitos",
     categoryShortLabel: "Planos & Direitos",
-    kicker: "Leis 11.634 · 14.154 · 10.216",
+    kicker: "Leis 11.634 · 14.721 · 14.154 · 10.216",
     description:
-      "Reúne direitos da gestante, vinculação à maternidade, 5 testes neonatais gratuitos e roteador administrativo de porta aberta RAPS/CAPS.",
+      "Reúne direitos da gestante (Rede Alyne), acompanhamento (Lei 14.737/2023), 5 testes neonatais gratuitos e roteador RAPS/CAPS (PRC GM/MS nº 3/2017).",
     cta: "Consultar gestante e RAPS →",
     keywords: [
       "gestante",
@@ -572,7 +576,7 @@ export const TRIAGE_OPTIONS = [
   {
     id: "sus-vacinas",
     title: "Procuro unidade do SUS, TFD ou vacinas em dia",
-    subtitle: "UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (> 50 km) e Calendário PNI 2026",
+    subtitle: "UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (>= 50 km) e Calendário PNI 2026",
     categoryId: "sus-prevencao",
   },
   {

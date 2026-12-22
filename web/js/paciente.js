@@ -1548,21 +1548,67 @@ const CIT_REQ_LEI_8080 = {
     "Prevê assistência terapêutica integral, inclusive farmacêutica, no âmbito do SUS, conforme protocolos clínicos e relações oficiais de medicamentos.",
 };
 
-const CIT_REQ_OUVSUS = {
-  norma: "Lei nº 13.460/2017",
-  dispositivo: "Art. 16 — Ouvidoria-Geral do SUS (Disque 136)",
-  url_oficial:
-    "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus",
-  resumo: "Canal oficial para reclamações, denúncias e solicitações formais ao SUS.",
+const CIT_REQ_CFM_1821 = {
+  norma: "Resolução CFM nº 1.821/2007",
+  dispositivo: "Arts. 7º e 8º",
+  url_oficial: "https://sistemas.cfm.org.br/normas/visualizar/resolucoes/BR/2007/1821",
+  resumo:
+    "Fixa o prazo mínimo de 20 anos para prontuários em papel não digitalizados (art. 8º) e prevê guarda permanente para os arquivados em meio óptico, microfilmado ou digitalizado (art. 7º), harmonizado pela Lei nº 13.787/2018, art. 6º.",
 };
 
-const CIT_REQ_TFD_55 = {
-  norma: "Portaria SAS/MS nº 55/1999",
-  dispositivo: "Arts. 1º e 7º",
-  url_oficial: "https://bvsms.saude.gov.br/bvs/saudelegis/sas/1999/prt0055_24_02_1999.html",
+const CIT_REQ_CEM_2217 = {
+  norma: "Código de Ética Médica — Resolução CFM nº 2.217/2018",
+  dispositivo: "Arts. 88 e 89",
+  url_oficial: "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2018/2217_2018.pdf",
   resumo:
-    "Disciplina o Tratamento Fora de Domicílio (TFD) no SUS para distâncias superiores a 50 km, quando esgotados os meios de tratamento no município de origem.",
+    "Veda negar ao paciente acesso a seu prontuário ou deixar de lhe fornecer cópia (art. 88) e protege o sigilo fora das hipóteses legais ou éticas de liberação (art. 89).",
 };
+
+const CIT_REQ_RECOMENDACAO_CFM_3_2014 = {
+  norma: "Recomendação CFM nº 3/2014",
+  dispositivo: "Acesso ao prontuário de paciente falecido (28/03/2014)",
+  url_oficial: "https://sistemas.cfm.org.br/normas/visualizar/recomendacoes/BR/2014/3",
+  resumo:
+    "Orienta a disponibilização do prontuário de paciente falecido ao cônjuge/companheiro sobrevivente e sucessores legítimos em linha reta ou colateral até o 4º grau na ordem de vocação hereditária, salvo objeção expressa anterior do paciente.",
+};
+
+const CIT_REQ_TFD_PRC = {
+  norma: "PRC SAES/MS nº 1/2022 (origem: Portaria SAS/MS nº 55/1999)",
+  dispositivo:
+    "Capítulo II, arts. 135 (§§ 1º, 2º, 4º e 5º), 138 e 142 (distância >= 50 km e vedação em região metropolitana); Portaria SAS/MS nº 55/1999, art. 7º (acompanhante)",
+  url_oficial:
+    "https://www.in.gov.br/en/web/dou/-/portaria-de-consolidacao-n-1-de-22-de-fevereiro-de-2022-389846459",
+  resumo:
+    "Consolida o Tratamento Fora de Domicílio (TFD) no SUS para distâncias >= 50 km fora de região metropolitana, quando esgotados os meios de tratamento no município de origem.",
+};
+
+const CIT_REQ_LEI_15390_2026 = {
+  norma: "Lei nº 15.390/2026 (altera Lei nº 8.080/1990)",
+  dispositivo:
+    "Capítulo IX, arts. 19-X (§ 5º: >= 50 km e vedação na mesma região metropolitana) e 19-Y; vigência em 16/04/2027",
+  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15390.htm",
+  resumo:
+    "Incorpora o TFD à Lei nº 8.080/1990 com vigência em 16/04/2027, mantendo o mínimo de >= 50 km e a vedação dentro da mesma região metropolitana.",
+};
+
+const CIT_REQ_CIT_13_2017 = {
+  norma: "Resolução CIT nº 13/2017 (consolidada na Resolução de Consolidação CIT nº 1/2021)",
+  dispositivo: "Diretrizes do Transporte Sanitário Eletivo no âmbito do SUS",
+  url_oficial:
+    "https://www.gov.br/saude/pt-br/acesso-a-informacao/gestao-do-sus/articulacao-interfederativa/cit/resolucoes/2021/resolucao-consolidacao-cit-01-2021.pdf",
+  resumo:
+    "Orienta a oferta pactuada de transporte sanitário eletivo municipal/regional para deslocamentos em região metropolitana ou inferiores a 50 km.",
+};
+
+function buildCitReqOuvSus(ouvidoriaTel) {
+  return {
+    norma: "Lei nº 13.460/2017",
+    dispositivo: `Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel})`,
+    url_oficial:
+      "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus",
+    resumo: "Canal oficial para reclamações, denúncias e solicitações formais ao SUS.",
+  };
+}
 
 const CIT_REQ_LEI_9656_30_31 = {
   norma: "Lei nº 9.656/1998",
@@ -1580,226 +1626,250 @@ const CIT_REQ_RN_488 = {
     "Regulamenta prazos de opção (30 dias após comunicação inequívoca), condições de contribuição e manutenção dos dependentes.",
 };
 
-const REQUERIMENTO_TEMPLATES = {
-  negativa_escrita_rn623: {
-    titulo: "Solicitação de Negativa de Cobertura por Escrito (RN ANS nº 623/2024)",
-    destinatario_sugerido: "SAC / Ouvidoria de [OPERADORA OU UNIDADE DE SAÚDE]",
-    base_legal: "RN ANS nº 623/2024 e Lei nº 9.656/1998",
-    texto_modelo: [
-      "À [OPERADORA OU UNIDADE DE SAÚDE]",
-      "Setor de Atendimento / Ouvidoria",
-      "",
-      "Assunto: Solicitação de resposta conclusiva e negativa por escrito — Protocolo nº [Nº PROTOCOLO]",
-      "",
-      "Eu, [SEU NOME COMPLETO], inscrito(a) no CPF sob o nº [SEU CPF], beneficiário(a) residente em [MUNICÍPIO/UF], venho solicitar formalmente a entrega por escrito da justificativa detalhada para a recusa, limitação ou demora na autorização de [PROCEDIMENTO/MEDICAMENTO], requerida em [DATA] (protocolo nº [Nº PROTOCOLO]).",
-      "",
-      "Nos termos da Resolução Normativa ANS nº 623/2024, solicito que a resposta seja encaminhada por escrito, em linguagem clara e acessível, contendo:",
-      "1. O motivo específico da negativa, indicando a cláusula contratual ou o dispositivo normativo/regulatório aplicável;",
-      "2. O número de protocolo do atendimento e a data da decisão;",
-      "3. A informação sobre eventual prazo de reanálise pela Ouvidoria.",
-      "",
-      "Aguardo o envio da resposta escrita nos prazos previstos pela ANS.",
-      "",
-      "[MUNICÍPIO/UF], [DATA].",
-      "",
-      "________________________________________",
-      "[SEU NOME COMPLETO]",
-      "CPF: [SEU CPF]",
-    ].join("\n"),
-    checklist_anexos: [
-      "Cópia do pedido ou prescrição emitida por profissional habilitado",
-      "Número do protocolo de atendimento anterior da operadora",
-      "Comprovante de envio da solicitação (e-mail, print ou protocolo)",
-    ],
-    orientacao_envio:
-      "Preencha os campos entre colchetes somente fora deste aplicativo (em seu computador ou impresso). Envie pelo canal oficial da operadora/Ouvidoria, guarde o número de protocolo e, se não houver resposta adequada, registre NIP no Disque ANS 0800 701 9656.",
-    placeholders_utilizados: [
-      "[OPERADORA OU UNIDADE DE SAÚDE]",
-      "[Nº PROTOCOLO]",
-      "[SEU NOME COMPLETO]",
-      "[SEU CPF]",
-      "[MUNICÍPIO/UF]",
-      "[PROCEDIMENTO/MEDICAMENTO]",
-      "[DATA]",
-    ],
-    resumo:
-      "Modelo local gerado para solicitação de negativa por escrito (RN ANS nº 623/2024), com placeholders neutros e sem coleta de dados pessoais.",
-    citacoes: [CIT_REQ_RN_623],
-  },
-  nip_ans: {
-    titulo: "Roteiro de Notificação de Intermediação Preliminar — NIP (ANS)",
-    destinatario_sugerido: "Agência Nacional de Saúde Suplementar (ANS) — Disque 0800 701 9656",
-    base_legal: "RN ANS nº 483/2022, RN ANS nº 566/2022 e RN ANS nº 623/2024",
-    texto_modelo: [
-      "À AGÊNCIA NACIONAL DE SAÚDE SUPLEMENTAR (ANS)",
-      "Notificação de Intermediação Preliminar (NIP)",
-      "",
-      "Beneficiário(a): [SEU NOME COMPLETO] — CPF: [SEU CPF]",
-      "Município/UF: [MUNICÍPIO/UF]",
-      "Operadora reclamada: [OPERADORA OU UNIDADE DE SAÚDE]",
-      "Protocolo anterior na operadora: [Nº PROTOCOLO]",
-      "Data da solicitação inicial: [DATA]",
-      "",
-      "DESCRIÇÃO OBJETIVA DA DEMANDA:",
-      "Solicito intermediação preliminar junto à [OPERADORA OU UNIDADE DE SAÚDE] em razão de atraso ou negativa de cobertura referente a [PROCEDIMENTO/MEDICAMENTO], cuja autorização foi pedida em [DATA] (protocolo nº [Nº PROTOCOLO]).",
-      "",
-      "DESFECHO SOLICITADO:",
-      "1. Autorização e agendamento regular do atendimento nos prazos máximos da RN ANS nº 566/2022; ou",
-      "2. Apresentação de justificativa regulatória fundamentada por escrito (RN ANS nº 623/2024), quando aplicável.",
-      "",
-      "[MUNICÍPIO/UF], [DATA].",
-      "",
-      "________________________________________",
-      "[SEU NOME COMPLETO]",
-      "CPF: [SEU CPF]",
-    ].join("\n"),
-    checklist_anexos: [
-      "Número do protocolo prévio registrado na operadora",
-      "Negativa por escrito ou comprovante de tentativa de agendamento",
-      "Pedido ou relatório emitido por profissional habilitado",
-      "Comprovante de pagamento/adimplência da última mensalidade, se aplicável",
-    ],
-    orientacao_envio:
-      "Preencha os campos entre colchetes apenas no canal oficial da ANS (portal gov.br/ans ou Disque ANS 0800 701 9656). Não envie dados pessoais ou documentos por ferramentas de terceiros.",
-    placeholders_utilizados: [
-      "[SEU NOME COMPLETO]",
-      "[SEU CPF]",
-      "[MUNICÍPIO/UF]",
-      "[OPERADORA OU UNIDADE DE SAÚDE]",
-      "[Nº PROTOCOLO]",
-      "[DATA]",
-      "[PROCEDIMENTO/MEDICAMENTO]",
-    ],
-    resumo:
-      "Roteiro local gerado para abertura de NIP na ANS (Disque 0800 701 9656), com placeholders neutros e sem coleta de dados pessoais.",
-    citacoes: [CIT_REQ_NIP_ANS, CIT_REQ_RN_623],
-  },
-  copia_prontuario_lgpd: {
-    titulo: "Requerimento de Cópia de Prontuário Médico (Lei nº 13.787/2018 e LGPD)",
-    destinatario_sugerido:
-      "SAME / Setor de Prontuários ou Encarregado de Dados (DPO) de [OPERADORA OU UNIDADE DE SAÚDE]",
-    base_legal: "Lei nº 13.787/2018 (art. 6º) e LGPD — Lei nº 13.709/2018 (art. 19, I e II)",
-    texto_modelo: [
-      "A(o) [OPERADORA OU UNIDADE DE SAÚDE]",
-      "SAME / Setor de Prontuários e Encarregado de Dados (LGPD)",
-      "",
-      "Assunto: Requisição de cópia integral do prontuário e registros de atendimento",
-      "",
-      "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], com fundamento na Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos) e na Lei Geral de Proteção de Dados — LGPD (Lei nº 13.709/2018, art. 19, incisos I e II), venho requerer cópia integral (preferencialmente em meio digital) de meu prontuário médico, laudos e exames referentes ao período solicitado em [DATA] (protocolo nº [Nº PROTOCOLO]).",
-      "",
-      "Solicito o fornecimento nos prazos legais (acesso simplificado imediato ou declaração/cópia completa em até 15 dias contados deste requerimento), com emissão de comprovante escrito de protocolo.",
-      "",
-      "[MUNICÍPIO/UF], [DATA].",
-      "",
-      "________________________________________",
-      "[SEU NOME COMPLETO]",
-      "CPF: [SEU CPF]",
-    ].join("\n"),
-    checklist_anexos: [
-      "Documento oficial de identificação com foto (apresentar apenas presencialmente ou no canal seguro da unidade)",
-      "Procuração ou documento de representação legal, se solicitado por terceiro autorizado",
-      "Comprovação de óbito e vínculo sucessório, em caso de paciente falecido",
-    ],
-    orientacao_envio:
-      "Entregue diretamente ao setor de prontuários/SAME ou ao Encarregado de Dados (DPO) da instituição e guarde o protocolo datado. É vedada retenção por inadimplência.",
-    placeholders_utilizados: [
-      "[OPERADORA OU UNIDADE DE SAÚDE]",
-      "[SEU NOME COMPLETO]",
-      "[SEU CPF]",
-      "[MUNICÍPIO/UF]",
-      "[DATA]",
-      "[Nº PROTOCOLO]",
-    ],
-    resumo:
-      "Modelo local gerado para solicitação de cópia de prontuário (Lei nº 13.787/2018 e LGPD art. 19), com placeholders neutros e sem coleta de dados pessoais.",
-    citacoes: [CIT_REQ_LEI_13787, CIT_REQ_LGPD_19],
-  },
-  falta_medicamento_sus: {
-    titulo: "Solicitação / Reclamação por Falta de Medicamento no SUS (OuvSUS 136)",
-    destinatario_sugerido:
-      "Ouvidoria da Secretaria de Saúde de [MUNICÍPIO/UF] / [OPERADORA OU UNIDADE DE SAÚDE] e OuvSUS 136",
-    base_legal: "Lei nº 8.080/1990 (arts. 6º e 19-M) e Lei nº 13.460/2017 (OuvSUS 136)",
-    texto_modelo: [
-      "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF] / OUVIDORIA DO SUS",
-      "Unidade de referência: [OPERADORA OU UNIDADE DE SAÚDE]",
-      "",
-      "Assunto: Registro de falta e solicitação de fornecimento de medicamento no SUS — Protocolo nº [Nº PROTOCOLO]",
-      "",
-      "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], usuário(a) do SUS residente em [MUNICÍPIO/UF], venho registrar a falta/indisponibilidade de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], verificada em [DATA].",
-      "",
-      "Diante da necessidade de continuidade da assistência terapêutica integral (Lei nº 8.080/1990), solicito:",
-      "1. Previsão formal por escrito da data de reposição ou local alternativo para retirada na rede pública;",
-      "2. Fornecimento de declaração escrita da indisponibilidade ou negativa, contendo data, identificação da unidade e protocolo nº [Nº PROTOCOLO].",
-      "",
-      "[MUNICÍPIO/UF], [DATA].",
-      "",
-      "________________________________________",
-      "[SEU NOME COMPLETO]",
-      "CPF: [SEU CPF]",
-    ].join("\n"),
-    checklist_anexos: [
-      "Prescrição médica/odontológica válida contendo o princípio ativo (DCB)",
-      "Documento oficial com foto e Cartão SUS (apresentar apenas presencialmente ou em canal oficial seguro)",
-      "Comprovante de protocolo anterior ou declaração de falta da farmácia pública",
-      "LME e documentos do PCDT, se medicamento do CEAF / Alto Custo",
-    ],
-    orientacao_envio:
-      "Preencha fora deste aplicativo e protocole na Ouvidoria municipal/estadual de saúde, pelo Disque Saúde / OuvSUS 136 ou na Defensoria Pública em caso de desabastecimento persistente.",
-    placeholders_utilizados: [
-      "[MUNICÍPIO/UF]",
-      "[OPERADORA OU UNIDADE DE SAÚDE]",
-      "[Nº PROTOCOLO]",
-      "[SEU NOME COMPLETO]",
-      "[SEU CPF]",
-      "[PROCEDIMENTO/MEDICAMENTO]",
-      "[DATA]",
-    ],
-    resumo:
-      "Modelo local gerado para solicitação/reclamação por falta de medicamento no SUS (OuvSUS 136), com placeholders neutros e sem coleta de dados pessoais.",
-    citacoes: [CIT_REQ_LEI_8080, CIT_REQ_OUVSUS],
-  },
-  solicitacao_tfd: {
-    titulo: "Solicitação Administrativa de TFD — Tratamento Fora de Domicílio (SUS)",
-    destinatario_sugerido: "Setor de TFD / Secretaria Municipal de Saúde de [MUNICÍPIO/UF]",
-    base_legal: "Portaria SAS/MS nº 55/1999 (arts. 1º e 7º)",
-    texto_modelo: [
-      "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF]",
-      "Setor de Tratamento Fora de Domicílio (TFD)",
-      "",
-      "Assunto: Requerimento de Tratamento Fora de Domicílio (TFD) — Protocolo nº [Nº PROTOCOLO]",
-      "",
-      "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], venho requerer avaliação e concessão dos benefícios previstos no programa de Tratamento Fora de Domicílio (Portaria SAS/MS nº 55/1999) para realização de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], agendada para [DATA].",
-      "",
-      "Informo que os meios de atendimento necessários não estão disponíveis no município de origem e que a distância até o município de destino supera 50 km. Solicito registro formal deste pedido com número de protocolo e resposta escrita quanto à concessão de transporte, ajuda de custo (alimentação e, se cabível, pernoite) e eventual acompanhante mediante indicação médica anexada.",
-      "",
-      "[MUNICÍPIO/UF], [DATA].",
-      "",
-      "________________________________________",
-      "[SEU NOME COMPLETO]",
-      "CPF: [SEU CPF]",
-    ].join("\n"),
-    checklist_anexos: [
-      "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
-      "Comprovante de agendamento ou referência formal na unidade SUS de destino",
-      "Justificativa médica para acompanhante (quando aplicável, art. 7º)",
-      "Documento oficial com foto e comprovante de residência (somente na SMS/SES)",
-    ],
-    orientacao_envio:
-      "Preencha os campos entre colchetes apenas no formulário impresso ou arquivo local e entregue presencialmente no setor de TFD da Secretaria Municipal/Estadual de Saúde.",
-    placeholders_utilizados: [
-      "[MUNICÍPIO/UF]",
-      "[Nº PROTOCOLO]",
-      "[SEU NOME COMPLETO]",
-      "[SEU CPF]",
-      "[PROCEDIMENTO/MEDICAMENTO]",
-      "[OPERADORA OU UNIDADE DE SAÚDE]",
-      "[DATA]",
-    ],
-    resumo:
-      "Modelo local gerado para requerimento de TFD no SUS (Portaria SAS/MS nº 55/1999), com placeholders neutros e sem coleta de dados pessoais.",
-    citacoes: [CIT_REQ_TFD_55],
-  },
-  manutencao_plano_arts_30_31: {
+const REQ_TIPOS = new Set([
+  "negativa_escrita_rn623",
+  "nip_ans",
+  "copia_prontuario_lgpd",
+  "falta_medicamento_sus",
+  "solicitacao_tfd",
+  "manutencao_plano_arts_30_31",
+]);
+
+function buildRequerimentoSpec(tipoModelo, ouvidoriaTel) {
+  if (tipoModelo === "negativa_escrita_rn623") {
+    return {
+      titulo: "Solicitação de Negativa de Cobertura por Escrito (RN ANS nº 623/2024)",
+      destinatario_sugerido: "SAC / Ouvidoria de [OPERADORA OU UNIDADE DE SAÚDE]",
+      base_legal: "RN ANS nº 623/2024 e Lei nº 9.656/1998",
+      texto_modelo: [
+        "À [OPERADORA OU UNIDADE DE SAÚDE]",
+        "Setor de Atendimento / Ouvidoria",
+        "",
+        "Assunto: Solicitação de resposta conclusiva e negativa por escrito — Protocolo nº [Nº PROTOCOLO]",
+        "",
+        "Eu, [SEU NOME COMPLETO], inscrito(a) no CPF sob o nº [SEU CPF], beneficiário(a) residente em [MUNICÍPIO/UF], venho solicitar formalmente a entrega por escrito da justificativa detalhada para a recusa, limitação ou demora na autorização de [PROCEDIMENTO/MEDICAMENTO], requerida em [DATA] (protocolo nº [Nº PROTOCOLO]).",
+        "",
+        "Nos termos da Resolução Normativa ANS nº 623/2024, solicito que a resposta seja encaminhada por escrito, em linguagem clara e acessível, contendo:",
+        "1. O motivo específico da negativa, indicando a cláusula contratual ou o dispositivo normativo/regulatório aplicável;",
+        "2. O número de protocolo do atendimento e a data da decisão;",
+        "3. A informação sobre eventual prazo de reanálise pela Ouvidoria.",
+        "",
+        "Aguardo o envio da resposta escrita nos prazos previstos pela ANS.",
+        "",
+        "[MUNICÍPIO/UF], [DATA].",
+        "",
+        "________________________________________",
+        "[SEU NOME COMPLETO]",
+        "CPF: [SEU CPF]",
+      ].join("\n"),
+      checklist_anexos: [
+        "Cópia do pedido ou prescrição emitida por profissional habilitado",
+        "Número do protocolo de atendimento anterior da operadora",
+        "Comprovante de envio da solicitação (e-mail, print ou protocolo)",
+      ],
+      orientacao_envio:
+        "Preencha os campos entre colchetes somente fora deste aplicativo (em seu computador ou impresso). Envie pelo canal oficial da operadora/Ouvidoria, guarde o número de protocolo e, se não houver resposta adequada, registre NIP no Disque ANS 0800 701 9656.",
+      placeholders_utilizados: [
+        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[Nº PROTOCOLO]",
+        "[SEU NOME COMPLETO]",
+        "[SEU CPF]",
+        "[MUNICÍPIO/UF]",
+        "[PROCEDIMENTO/MEDICAMENTO]",
+        "[DATA]",
+      ],
+      resumo:
+        "Modelo local gerado para solicitação de negativa por escrito (RN ANS nº 623/2024), com placeholders neutros e sem coleta de dados pessoais.",
+      citacoes: [CIT_REQ_RN_623],
+    };
+  }
+  if (tipoModelo === "nip_ans") {
+    return {
+      titulo: "Roteiro de Notificação de Intermediação Preliminar — NIP (ANS)",
+      destinatario_sugerido: "Agência Nacional de Saúde Suplementar (ANS) — Disque 0800 701 9656",
+      base_legal: "RN ANS nº 483/2022, RN ANS nº 566/2022 e RN ANS nº 623/2024",
+      texto_modelo: [
+        "À AGÊNCIA NACIONAL DE SAÚDE SUPLEMENTAR (ANS)",
+        "Notificação de Intermediação Preliminar (NIP)",
+        "",
+        "Beneficiário(a): [SEU NOME COMPLETO] — CPF: [SEU CPF]",
+        "Município/UF: [MUNICÍPIO/UF]",
+        "Operadora reclamada: [OPERADORA OU UNIDADE DE SAÚDE]",
+        "Protocolo anterior na operadora: [Nº PROTOCOLO]",
+        "Data da solicitação inicial: [DATA]",
+        "",
+        "DESCRIÇÃO OBJETIVA DA DEMANDA:",
+        "Solicito intermediação preliminar junto à [OPERADORA OU UNIDADE DE SAÚDE] em razão de atraso ou negativa de cobertura referente a [PROCEDIMENTO/MEDICAMENTO], cuja autorização foi pedida em [DATA] (protocolo nº [Nº PROTOCOLO]).",
+        "",
+        "DESFECHO SOLICITADO:",
+        "1. Autorização e agendamento regular do atendimento nos prazos máximos da RN ANS nº 566/2022; ou",
+        "2. Apresentação de justificativa regulatória fundamentada por escrito (RN ANS nº 623/2024), quando aplicável.",
+        "",
+        "[MUNICÍPIO/UF], [DATA].",
+        "",
+        "________________________________________",
+        "[SEU NOME COMPLETO]",
+        "CPF: [SEU CPF]",
+      ].join("\n"),
+      checklist_anexos: [
+        "Número do protocolo prévio registrado na operadora",
+        "Negativa por escrito ou comprovante de tentativa de agendamento",
+        "Pedido ou relatório emitido por profissional habilitado",
+        "Comprovante de pagamento/adimplência da última mensalidade, se aplicável",
+      ],
+      orientacao_envio:
+        "Preencha os campos entre colchetes apenas no canal oficial da ANS (portal gov.br/ans ou Disque ANS 0800 701 9656). Não envie dados pessoais ou documentos por ferramentas de terceiros.",
+      placeholders_utilizados: [
+        "[SEU NOME COMPLETO]",
+        "[SEU CPF]",
+        "[MUNICÍPIO/UF]",
+        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[Nº PROTOCOLO]",
+        "[DATA]",
+        "[PROCEDIMENTO/MEDICAMENTO]",
+      ],
+      resumo:
+        "Roteiro local gerado para abertura de NIP na ANS (Disque 0800 701 9656), com placeholders neutros e sem coleta de dados pessoais.",
+      citacoes: [CIT_REQ_NIP_ANS, CIT_REQ_RN_623],
+    };
+  }
+  if (tipoModelo === "copia_prontuario_lgpd") {
+    return {
+      titulo: "Requerimento de Cópia de Prontuário Médico (Lei nº 13.787/2018 e LGPD)",
+      destinatario_sugerido:
+        "SAME / Setor de Prontuários ou Encarregado de Dados (DPO) de [OPERADORA OU UNIDADE DE SAÚDE]",
+      base_legal:
+        "Lei nº 13.787/2018 (art. 6º), LGPD — Lei nº 13.709/2018 (art. 19, I e II), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89) e Recomendação CFM nº 3/2014",
+      texto_modelo: [
+        "A(o) [OPERADORA OU UNIDADE DE SAÚDE]",
+        "SAME / Setor de Prontuários e Encarregado de Dados (LGPD)",
+        "",
+        "Assunto: Requisição de cópia integral do prontuário e registros de atendimento",
+        "",
+        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], com fundamento na Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), na Resolução CFM nº 1.821/2007 (arts. 7º e 8º), no Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89) e na Lei Geral de Proteção de Dados — LGPD (Lei nº 13.709/2018, art. 19, incisos I e II), venho requerer cópia integral (preferencialmente em meio digital) de meu prontuário médico, laudos e exames referentes ao período solicitado em [DATA] (protocolo nº [Nº PROTOCOLO]).",
+        "",
+        "Solicito o fornecimento nos prazos legais (acesso simplificado imediato ou declaração/cópia completa em até 15 dias contados deste requerimento), com emissão de comprovante escrito de protocolo.",
+        "",
+        "[MUNICÍPIO/UF], [DATA].",
+        "",
+        "________________________________________",
+        "[SEU NOME COMPLETO]",
+        "CPF: [SEU CPF]",
+      ].join("\n"),
+      checklist_anexos: [
+        "Documento oficial de identificação com foto (apresentar apenas presencialmente ou no canal seguro da unidade)",
+        "Procuração ou documento de representação legal, se solicitado por terceiro autorizado",
+        "Comprovação de óbito e vínculo sucessório, em caso de paciente falecido (Recomendação CFM nº 3/2014)",
+      ],
+      orientacao_envio:
+        "Entregue diretamente ao setor de prontuários/SAME ou ao Encarregado de Dados (DPO) da instituição e guarde o protocolo datado. É vedada retenção por inadimplência.",
+      placeholders_utilizados: [
+        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[SEU NOME COMPLETO]",
+        "[SEU CPF]",
+        "[MUNICÍPIO/UF]",
+        "[DATA]",
+        "[Nº PROTOCOLO]",
+      ],
+      resumo:
+        "Modelo local gerado para solicitação de cópia de prontuário (Lei nº 13.787/2018, art. 6º; LGPD, art. 19, I e II; CFM nº 1.821/2007; CEM nº 2.217/2018 e Recomendação CFM nº 3/2014), com placeholders neutros.",
+      citacoes: [
+        CIT_REQ_LEI_13787,
+        CIT_REQ_CFM_1821,
+        CIT_REQ_LGPD_19,
+        CIT_REQ_CEM_2217,
+        CIT_REQ_RECOMENDACAO_CFM_3_2014,
+      ],
+    };
+  }
+  if (tipoModelo === "falta_medicamento_sus") {
+    return {
+      titulo: `Solicitação / Reclamação por Falta de Medicamento no SUS (OuvSUS ${ouvidoriaTel})`,
+      destinatario_sugerido: `Ouvidoria da Secretaria de Saúde de [MUNICÍPIO/UF] / [OPERADORA OU UNIDADE DE SAÚDE] e OuvSUS ${ouvidoriaTel}`,
+      base_legal: `Lei nº 8.080/1990 (arts. 6º e 19-M) e Lei nº 13.460/2017 (OuvSUS ${ouvidoriaTel})`,
+      texto_modelo: [
+        "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF] / OUVIDORIA DO SUS",
+        "Unidade de referência: [OPERADORA OU UNIDADE DE SAÚDE]",
+        "",
+        "Assunto: Registro de falta e solicitação de fornecimento de medicamento no SUS — Protocolo nº [Nº PROTOCOLO]",
+        "",
+        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], usuário(a) do SUS residente em [MUNICÍPIO/UF], venho registrar a falta/indisponibilidade de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], verificada em [DATA].",
+        "",
+        "Diante da necessidade de continuidade da assistência terapêutica integral (Lei nº 8.080/1990), solicito:",
+        "1. Previsão formal por escrito da data de reposição ou local alternativo para retirada na rede pública;",
+        "2. Fornecimento de declaração escrita da indisponibilidade ou negativa, contendo data, identificação da unidade e protocolo nº [Nº PROTOCOLO].",
+        "",
+        "[MUNICÍPIO/UF], [DATA].",
+        "",
+        "________________________________________",
+        "[SEU NOME COMPLETO]",
+        "CPF: [SEU CPF]",
+      ].join("\n"),
+      checklist_anexos: [
+        "Prescrição médica/odontológica válida contendo o princípio ativo (DCB)",
+        "Documento oficial com foto e Cartão SUS (apresentar apenas presencialmente ou em canal oficial seguro)",
+        "Comprovante de protocolo anterior ou declaração de falta da farmácia pública",
+        "LME e documentos do PCDT, se medicamento do CEAF / Alto Custo",
+      ],
+      orientacao_envio: `Preencha fora deste aplicativo e protocole na Ouvidoria municipal/estadual de saúde, pelo Disque Saúde / OuvSUS ${ouvidoriaTel} ou na Defensoria Pública em caso de desabastecimento persistente.`,
+      placeholders_utilizados: [
+        "[MUNICÍPIO/UF]",
+        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[Nº PROTOCOLO]",
+        "[SEU NOME COMPLETO]",
+        "[SEU CPF]",
+        "[PROCEDIMENTO/MEDICAMENTO]",
+        "[DATA]",
+      ],
+      resumo: `Modelo local gerado para solicitação/reclamação por falta de medicamento no SUS (OuvSUS ${ouvidoriaTel}), com placeholders neutros e sem coleta de dados pessoais.`,
+      citacoes: [CIT_REQ_LEI_8080, buildCitReqOuvSus(ouvidoriaTel)],
+    };
+  }
+  if (tipoModelo === "solicitacao_tfd") {
+    return {
+      titulo: "Solicitação Administrativa de TFD — Tratamento Fora de Domicílio (SUS)",
+      destinatario_sugerido: "Setor de TFD / Secretaria Municipal de Saúde de [MUNICÍPIO/UF]",
+      base_legal:
+        "PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999, incl. art. 7º); Lei nº 15.390/2026 (vigência 16/04/2027) e Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021",
+      texto_modelo: [
+        "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF]",
+        "Setor de Tratamento Fora de Domicílio (TFD)",
+        "",
+        "Assunto: Requerimento de Tratamento Fora de Domicílio (TFD) — Protocolo nº [Nº PROTOCOLO]",
+        "",
+        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], venho requerer avaliação e concessão dos benefícios previstos no programa de Tratamento Fora de Domicílio (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999) para realização de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], agendada para [DATA].",
+        "",
+        "Informo que os meios de atendimento necessários não estão disponíveis no município de origem, que a distância até o município de destino é igual ou superior a 50 km (>= 50 km) e que o deslocamento ocorre fora de região metropolitana. Solicito registro formal deste pedido com número de protocolo e resposta escrita quanto à concessão de transporte, ajuda de custo (alimentação e, se cabível, pernoite — vedada diária durante internação) e eventual acompanhante mediante indicação médica anexada (Portaria SAS/MS nº 55/1999, art. 7º).",
+        "",
+        "[MUNICÍPIO/UF], [DATA].",
+        "",
+        "________________________________________",
+        "[SEU NOME COMPLETO]",
+        "CPF: [SEU CPF]",
+      ].join("\n"),
+      checklist_anexos: [
+        "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
+        "Comprovante de agendamento ou referência formal na unidade SUS de destino",
+        "Justificativa médica para acompanhante (quando aplicável — Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)",
+        "Documento oficial com foto e comprovante de residência (somente na SMS/SES)",
+      ],
+      orientacao_envio:
+        "Preencha os campos entre colchetes apenas no formulário impresso ou arquivo local e entregue presencialmente no setor de TFD da Secretaria Municipal/Estadual de Saúde. Para distâncias menores que 50 km ou região metropolitana, consulte o transporte sanitário eletivo (Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).",
+      placeholders_utilizados: [
+        "[MUNICÍPIO/UF]",
+        "[Nº PROTOCOLO]",
+        "[SEU NOME COMPLETO]",
+        "[SEU CPF]",
+        "[PROCEDIMENTO/MEDICAMENTO]",
+        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[DATA]",
+      ],
+      resumo:
+        "Modelo local gerado para requerimento de TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999; >= 50 km), com placeholders neutros e sem coleta de dados pessoais.",
+      citacoes: [CIT_REQ_TFD_PRC, CIT_REQ_LEI_15390_2026, CIT_REQ_CIT_13_2017],
+    };
+  }
+  return {
     titulo: "Solicitação de Manutenção no Plano de Saúde (Arts. 30 e 31 da Lei nº 9.656/1998)",
     destinatario_sugerido: "Setor de RH / [OPERADORA OU UNIDADE DE SAÚDE]",
     base_legal: "Lei nº 9.656/1998 (arts. 30 e 31) e RN ANS nº 488/2022",
@@ -1839,29 +1909,173 @@ const REQUERIMENTO_TEMPLATES = {
     resumo:
       "Modelo local gerado para manutenção de ex-empregado/aposentado no plano coletivo (arts. 30-31 / RN ANS nº 488/2022), com placeholders neutros.",
     citacoes: [CIT_REQ_LEI_9656_30_31, CIT_REQ_RN_488],
-  },
-};
+  };
+}
 
 const REQ_ALLOWED_KEYS = new Set(["tipo_modelo", "incluir_checklist_anexos"]);
-const REQ_TIPOS = new Set(Object.keys(REQUERIMENTO_TEMPLATES));
 
-export function gerarRequerimentoAdministrativo(rawInput, paramsBundle = {}) {
-  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
-    throw new Error("Entrada inválida para gerarRequerimentoAdministrativo.");
+function validateRequerimentoBundleAndParams(paramsBundle, competencia, refDateIso) {
+  if (!isPlainObjectProntuario(paramsBundle)) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido em gerarRequerimentoAdministrativo.",
+    );
   }
-  const proto = Object.getPrototypeOf(rawInput);
-  if (proto !== Object.prototype && proto !== null) {
-    throw new Error("Entrada inválida para gerarRequerimentoAdministrativo.");
+  if (
+    !Object.hasOwn(paramsBundle, "parametros") ||
+    !isPlainObjectProntuario(paramsBundle.parametros)
+  ) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido: 'parametros' ausente ou inválido.",
+    );
   }
-  assertZeroPii(rawInput);
-  for (const key of Object.keys(rawInput)) {
-    if (!REQ_ALLOWED_KEYS.has(key)) {
-      throw new Error(`Campo desconhecido não permitido: '${key}'.`);
+  const paramMap = paramsBundle.parametros;
+  if (Object.keys(paramMap).length === 0) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos vazio em gerarRequerimentoAdministrativo.",
+    );
+  }
+  if (
+    Object.hasOwn(paramsBundle, "meta") &&
+    paramsBundle.meta !== undefined &&
+    !isPlainObjectProntuario(paramsBundle.meta)
+  ) {
+    throw new TypeError("Metadados inválidos em 'paramsBundle.meta'.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "default_competencia") &&
+    paramsBundle.default_competencia !== undefined &&
+    paramsBundle.default_competencia !== null
+  ) {
+    if (
+      typeof paramsBundle.default_competencia !== "string" ||
+      !paramsBundle.default_competencia.length
+    ) {
+      throw new TypeError("'paramsBundle.default_competencia' deve ser string não vazia.");
+    }
+    if (!Object.hasOwn(paramMap, paramsBundle.default_competencia)) {
+      throw new RangeError(
+        `Competência padrão desconhecida em 'paramsBundle.default_competencia': '${paramsBundle.default_competencia}'.`,
+      );
     }
   }
 
+  let compArg = null;
+  if (competencia !== undefined && competencia !== null) {
+    if (typeof competencia !== "string" || !competencia.length) {
+      throw new TypeError(
+        `'competencia' deve ser string não vazia (recebido: ${formatValueForErrorProntuario(competencia)}).`,
+      );
+    }
+    if (!Object.hasOwn(paramMap, competencia)) {
+      throw new RangeError(`Competência normativa desconhecida: '${competencia}'.`);
+    }
+    compArg = competencia;
+  }
+
+  let refDateArg = null;
+  if (refDateIso !== undefined && refDateIso !== null) {
+    refDateArg = parseStrictIsoDateProntuario(refDateIso, "refDateIso");
+  }
+
+  const { params } = resolveParams(paramsBundle, compArg, refDateArg);
+  if (!isPlainObjectProntuario(params)) {
+    throw new TypeError(
+      "Parâmetros inválidos em gerarRequerimentoAdministrativo: objeto 'params' ausente.",
+    );
+  }
+  if (!Object.hasOwn(params, "meta") || !isPlainObjectProntuario(params.meta)) {
+    throw new TypeError("Metadados ausentes ou inválidos em 'params.meta'.");
+  }
+  const meta = params.meta;
+  if (!Object.hasOwn(meta, "version") || typeof meta.version !== "string" || !meta.version.trim()) {
+    throw new TypeError("'params.meta.version' deve ser string não vazia.");
+  }
+  if (!Object.hasOwn(meta, "provisional") || typeof meta.provisional !== "boolean") {
+    throw new TypeError("'params.meta.provisional' deve ser booleano.");
+  }
+  if (!Object.hasOwn(meta, "effective_from")) {
+    throw new TypeError("'params.meta.effective_from' ausente.");
+  }
+  parseStrictIsoDateProntuario(meta.effective_from, "params.meta.effective_from");
+
+  if (!Object.hasOwn(params, "falta_sus") || !isPlainObjectProntuario(params.falta_sus)) {
+    throw new TypeError("Parâmetros 'params.falta_sus' ausentes ou inválidos.");
+  }
+  const fsRaw = params.falta_sus;
+  if (
+    !Object.hasOwn(fsRaw, "ouvidoria_sus_telefone") ||
+    typeof fsRaw.ouvidoria_sus_telefone !== "string" ||
+    !fsRaw.ouvidoria_sus_telefone.trim()
+  ) {
+    throw new TypeError("'params.falta_sus.ouvidoria_sus_telefone' deve ser string não vazia.");
+  }
+
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError(
+      "'paramsBundle.canais_emergencia' deve ser array não vazio de canais oficiais.",
+    );
+  }
+  const canaisEmergencia = paramsBundle.canais_emergencia;
+  for (const ch of canaisEmergencia) {
+    if (!isPlainObjectProntuario(ch)) {
+      throw new TypeError("Cada item em 'paramsBundle.canais_emergencia' deve ser objeto válido.");
+    }
+    for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
+      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+        throw new TypeError(
+          `Campo '${key}' inválido ou ausente em 'paramsBundle.canais_emergencia'.`,
+        );
+      }
+    }
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+
+  return {
+    ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+    canaisEmergencia,
+    avisoLegal: paramsBundle.aviso_legal,
+  };
+}
+
+export function gerarRequerimentoAdministrativo(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  if (!isPlainObjectProntuario(rawInput)) {
+    throw new TypeError("Entrada inválida para gerarRequerimentoAdministrativo.");
+  }
+  assertZeroPii(rawInput);
+  for (const key of Reflect.ownKeys(rawInput)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(
+        `Campo Symbol não permitido em gerarRequerimentoAdministrativo: ${String(key)}.`,
+      );
+    }
+    if (!REQ_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Campo desconhecido em gerarRequerimentoAdministrativo: '${key}'.`);
+    }
+  }
+
+  const { ouvidoriaTel, canaisEmergencia, avisoLegal } = validateRequerimentoBundleAndParams(
+    paramsBundle,
+    competencia,
+    refDateIso,
+  );
+
   if (typeof rawInput.tipo_modelo !== "string" || !REQ_TIPOS.has(rawInput.tipo_modelo)) {
-    throw new Error(`'tipo_modelo' inválido: '${String(rawInput.tipo_modelo)}'.`);
+    throw new Error(`'tipo_modelo' inválido: '${formatValueForErrorProntuario(rawInput.tipo_modelo)}'.`);
   }
   const tipoModelo = rawInput.tipo_modelo;
   const incluirChecklist = parseStrictBoolProntuario(
@@ -1869,7 +2083,7 @@ export function gerarRequerimentoAdministrativo(rawInput, paramsBundle = {}) {
     "incluir_checklist_anexos",
     true,
   );
-  const spec = REQUERIMENTO_TEMPLATES[tipoModelo];
+  const spec = buildRequerimentoSpec(tipoModelo, ouvidoriaTel);
   return {
     tipo_modelo: tipoModelo,
     titulo: spec.titulo,
@@ -1881,7 +2095,7 @@ export function gerarRequerimentoAdministrativo(rawInput, paramsBundle = {}) {
     placeholders_utilizados: [...spec.placeholders_utilizados],
     resumo: spec.resumo,
     citacoes: spec.citacoes.map((c) => ({ ...c })),
-    canais_emergencia: paramsBundle?.canais_emergencia || [],
-    aviso_legal: paramsBundle?.aviso_legal || "",
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
   };
 }

@@ -80,6 +80,14 @@ function wrapToolExecute(fn) {
   };
 }
 
+function todayIsoLocal() {
+  const now = new Date();
+  const y = String(now.getFullYear());
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function buildWebMcpTools(runtime) {
   const getParams = () => {
     if (!runtime?.paramsBundle) {
@@ -553,12 +561,13 @@ export function buildWebMcpTools(runtime) {
     {
       name: "avaliar_tfd_sus",
       description:
-        "Avalia elegibilidade administrativa ao Tratamento Fora de Domicílio — TFD no SUS (Portaria SAS/MS nº 55/1999: distância > 50 km, ajuda de custo e acompanhante).",
+        "Avalia elegibilidade administrativa ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999: distância >= 50 km, vedação em região metropolitana, ajuda de custo, acompanhante e Lei nº 15.390/2026).",
       inputSchema: {
         type: "object",
         required: ["distancia_km"],
         properties: {
           distancia_km: { type: ["string", "number"] },
+          deslocamento_regiao_metropolitana: { type: "boolean" },
           meios_tratamento_esgotados_municipio_origem: { type: "boolean" },
           atendimento_em_unidade_sus_ou_conveniada: { type: "boolean" },
           possui_agendamento_ou_referencia_sus: { type: "boolean" },
@@ -573,7 +582,7 @@ export function buildWebMcpTools(runtime) {
     {
       name: "validar_receita_administrativa",
       description:
-        "Valida prazos administrativos, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei nº 13.732/2018) de receitas comuns e controladas (sem orientação posológica).",
+        "Valida prazos administrativos, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998; RDC nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020 e PFPB), sem orientação posológica.",
       inputSchema: {
         type: "object",
         properties: {
@@ -600,7 +609,13 @@ export function buildWebMcpTools(runtime) {
           uso_prolongado_ou_anticonvulsivante: { type: "boolean" },
         },
       },
-      execute: wrapToolExecute((input) => validarReceitaAdministrativa(input, getParams())),
+      execute: wrapToolExecute((input) => {
+        const hasDate = input.data_emissao !== undefined && input.data_emissao !== null;
+        const hasDias =
+          input.dias_desde_emissao !== undefined && input.dias_desde_emissao !== null;
+        const refDateIso = hasDate && !hasDias ? todayIsoLocal() : null;
+        return validarReceitaAdministrativa(input, getParams(), null, refDateIso);
+      }),
     },
     {
       name: "calcular_calendario_lme_ceaf",
@@ -620,7 +635,7 @@ export function buildWebMcpTools(runtime) {
     {
       name: "avaliar_acesso_prontuario",
       description:
-        "Avalia direitos de guarda mínima (20 anos — Lei nº 13.787/2018) e acesso ao prontuário médico (15 dias — LGPD art. 19), sigilo e vedação de retenção por dívida.",
+        "Avalia direitos de guarda mínima (20 anos — Lei nº 13.787/2018, art. 6º), acesso ao prontuário (15 dias — LGPD art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; CEM — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014), sigilo e vedação de retenção por dívida.",
       inputSchema: {
         type: "object",
         properties: {
@@ -645,7 +660,7 @@ export function buildWebMcpTools(runtime) {
     {
       name: "avaliar_gestante_e_raps",
       description:
-        "Informa direitos da gestante (pré-natal, vinculação à maternidade, acompanhante, assistência psicológica e 5 testes neonatais gratuitos) e roteador administrativo RAPS (zero triagem clínica).",
+        "Informa direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021, Portaria SCTIE/MS nº 20/2014) e roteador administrativo RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).",
       inputSchema: {
         type: "object",
         properties: {
