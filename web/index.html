@@ -6,11 +6,25 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
   <meta name="description" content="9 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
+  <link rel="canonical" href="https://vstiago.github.io/saude-br/">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="saude-br">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:url" content="https://vstiago.github.io/saude-br/">
   <meta property="og:title" content="saude-br — Saúde Pública, Medicamentos e Direitos do Paciente">
   <meta property="og:description" content="Consultas determinísticas 100% no aparelho sobre SUS, teto CMED, Farmácia Popular, planos ANS e Calendário Vacinal PNI 2026.">
-  <meta property="og:image" content="./og-image.png">
+  <meta property="og:image" content="https://vstiago.github.io/saude-br/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="saude-br — Saúde Pública, Medicamentos e Direitos do Paciente">
+  <meta name="twitter:description" content="Consultas determinísticas 100% no aparelho sobre SUS, teto CMED, Farmácia Popular, planos ANS e Calendário Vacinal PNI 2026.">
+  <meta name="twitter:image" content="https://vstiago.github.io/saude-br/og-image.png">
+  <meta name="twitter:image:alt" content="saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -18,6 +32,70 @@
   <link rel="stylesheet" href="./vendor/ecobr/tokens.css">
   <link rel="stylesheet" href="./vendor/ecobr/components.css">
   <link rel="stylesheet" href="./styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
+        "url": "https://vstiago.github.io/saude-br/",
+        "description": "9 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.",
+        "applicationCategory": "HealthApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "inLanguage": "pt-BR",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        },
+        "featureList": [
+          "Medicamentos em 1 busca e auditoria de teto CMED (PMC/PMVG por UF/ICMS)",
+          "Farmácia Popular do Brasil (41 itens gratuitos, Dignidade Menstrual e unidades credenciadas)",
+          "RENAME, falta de medicamento no SUS e checklist documental LME/PCDT",
+          "Rede pública SUS offline (CNES: UBS, UPA 24h, CAPS, CEO e Farmácia SUS)",
+          "Calendário Nacional de Vacinação PNI/MS 2026 com exportação .ics anônima",
+          "Auditoria de reajuste anual e faixa etária de planos de saúde ANS (RN 563)",
+          "Prazos máximos (RN 566/623), critérios extra-rol (ADI 7.265) e consulta ao Rol ANS/TUSS",
+          "Carências (Lei 9.656/98) e portabilidade de planos ANS (RN 438 / RN 585)",
+          "Direitos do paciente: prazos de Oncologia (30/60 dias) e direito a acompanhante"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "O saude-br substitui médico ou atendimento na UBS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. O site apenas organiza dados públicos oficiais sobre acesso ao SUS, tetos de preço CMED, regras da Farmácia Popular, prazos ANS e Calendário PNI. Em caso de sintomas ou urgência, procure uma unidade de saúde ou ligue 192 (SAMU)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Meus dados ou consultas são enviados para algum servidor?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. Todos os cálculos acontecem localmente no seu navegador e o aplicativo funciona offline após o primeiro carregamento. O link e o QR Code colocam parâmetros apenas após o # da URL e bloqueiam dados pessoais."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Como denunciar preço acima do teto CMED ou negativa de plano de saúde?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Para preços de medicamentos, guarde a nota fiscal e registre reclamação no Procon local ou consumidor.gov.br. Para planos de saúde, registre NIP na ANS pelo 0800 701 9656. Para falta de medicamento no SUS, ligue Disque Saúde / OuvSUS 136."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body data-initial-tool="" data-active-module="">
   <a class="skip-link" href="#main-content">Ir para o conteúdo principal</a>
