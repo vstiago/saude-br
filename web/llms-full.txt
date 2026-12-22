@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão alvo: `0.4.0`
+- Versão alvo: `0.5.0`
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
 - NÃO substitui atendimento médico, farmacêutico ou jurídico.
@@ -14,7 +14,7 @@
 - **Disque Saúde / OuvSUS:** 136
 - **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
 
-## Ferramentas MCP / WebMCP (17 tools `readOnlyHint=True`)
+## Ferramentas MCP / WebMCP (23 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
 3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
@@ -32,6 +32,12 @@
 15. `avaliar_reembolso_descredenciamento_ans`: audita reembolso (30 dias / integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
 16. `consultar_calendario_vacinal_pni`: retorna o Calendário Nacional de Vacinação PNI/MS 2026 e gera `.ics` anônimo RFC 5545.
 17. `avaliar_direitos_paciente`: calcula prazos da Oncologia (30d diagnóstico / 60d tratamento) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
+18. `avaliar_tfd_sus`: avalia elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (Portaria SAS/MS nº 55/1999: distância > 50 km, ajuda de custo e acompanhante).
+19. `validar_receita_administrativa`: valida prazos administrativos, retenção de via, assinatura ICP-Brasil e validade nacional (Lei 13.732/2018) de receitas comuns e controladas.
+20. `calcular_calendario_lme_ceaf`: calcula datas de protocolo (90d), janela de renovação e fim de vigência (6 meses) do LME/CEAF e gera `.ics` anônimo opcional.
+21. `avaliar_acesso_prontuario`: avalia guarda mínima (20 anos — Lei 13.787/2018), prazo LGPD (15 dias), sigilo e vedação de retenção por inadimplência.
+22. `avaliar_gestante_e_raps`: reúne direitos da gestante, 5 testes neonatais gratuitos no SUS e roteador administrativo de porta aberta RAPS/CAPS (zero triagem clínica).
+23. `gerar_requerimento_administrativo`: gera localmente 6 modelos de requerimento administrativo com placeholders neutros (sem coleta ou preenchimento de PII).
 
 ## Resources MCP (5)
 - `saude-br://parametros/{competencia}`
