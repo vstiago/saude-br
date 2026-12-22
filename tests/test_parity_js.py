@@ -2686,6 +2686,28 @@ def test_python_js_parity_validar_receita() -> None:
             },
             "reference_date": "2026-10-15",
         },
+        "antimicro_sem_ref_com_dias": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-10-15",
+                "dias_desde_emissao": 0,
+            }
+        },
+        "antimicro_dez_com_ref": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-12-20",
+            },
+            "reference_date": "2026-12-22",
+        },
+        "c1_formato_invalido_outra_uf": {
+            "payload": {
+                "tipo_receita": "controle_especial_c1",
+                "dias_desde_emissao": 2,
+                "formato_receita": "digital_sem_icp_brasil",
+                "uso_em_outra_uf": True,
+            }
+        },
         "antimicro_dias_null": {
             "payload": {
                 "tipo_receita": "antimicrobiano",
@@ -2936,6 +2958,7 @@ const badInputs = [
   { data_emissao: "1899-12-31" },
   { data_emissao: "9999-12-31" },
   { data_emissao: "2030-01-01" },
+  { data_emissao: "2010-01-01" },
   { tipo_receita: "antimicrobiano", data_emissao: "2020-01-01", dias_desde_emissao: 0 },
   { tipo_receita: "simples", data_emissao: "2026-02-30" },
   { data_emissao: "" },
@@ -2961,6 +2984,15 @@ for (const bad of badInputs) {
     badNotThrown.push(String(bad?.data_emissao ?? bad?.dias_desde_emissao ?? typeof bad));
   } catch {
     // esperado
+  }
+}
+
+try {
+  validarReceitaAdministrativa({ tipo_receita: "antimicrobiano", data_emissao: "2026-10-15" }, params);
+  badNotThrown.push("data_emissao_sem_ref_e_sem_dias");
+} catch (err) {
+  if (!(err instanceof RangeError)) {
+    badNotThrown.push(`data_emissao_sem_ref_e_sem_dias:wrong_type:${err?.name}`);
   }
 }
 
@@ -3018,6 +3050,62 @@ const badBundles = [
   ["empty_parametros", { parametros: {} }],
   ["missing_receitas", missingReceitas],
   ["proto_inherited_field", protoReceitas],
+  [
+    "bad_bundle_meta_null",
+    (() => {
+      const c = structuredClone(params);
+      c.meta = null;
+      return c;
+    })(),
+  ],
+  [
+    "bad_bundle_meta_str",
+    (() => {
+      const c = structuredClone(params);
+      c.meta = "invalid";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_toString",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "toString";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_constructor",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "constructor";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_unknown",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "2099-01";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_empty",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_num",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = 123;
+      return c;
+    })(),
+  ],
   [
     "missing_meta",
     (() => {

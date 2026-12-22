@@ -204,6 +204,8 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
         )
         assert res_notif_sem_icp.status == "formato_invalido"
         assert any("SNCR" in p for p in res_notif_sem_icp.pendencias)
+        assert "SNCR" in res_notif_sem_icp.resumo
+        assert "SNCR" in res_notif_sem_icp.passos_praticos[0].acao
 
 
 def test_alertas_especificos_b2_e_c2() -> None:
@@ -236,9 +238,25 @@ def test_uso_em_outra_uf_lei_13732() -> None:
         )
     )
     assert res_venc.status == "vencida"
-    assert any("somente após emitir nova receita válida" in a for a in res_venc.alertas)
+    assert any("somente após regularizar com nova receita válida" in a for a in res_venc.alertas)
     assert not any(a.startswith("Uso em outra UF: confirme previamente") for a in res_venc.alertas)
     assert any("justificativa do uso" in a for a in res_venc.alertas)
+
+    res_fmt_outra_uf = validar_receita_administrativa(
+        ValidarReceitaInput(
+            tipo_receita="controle_especial_c1",
+            dias_desde_emissao=2,
+            formato_receita="digital_sem_icp_brasil",
+            uso_em_outra_uf=True,
+        )
+    )
+    assert res_fmt_outra_uf.status == "formato_invalido"
+    assert any(
+        "somente após regularizar com nova receita válida" in a for a in res_fmt_outra_uf.alertas
+    )
+    assert not any(
+        a.startswith("Uso em outra UF: confirme previamente") for a in res_fmt_outra_uf.alertas
+    )
 
 
 def test_calculo_data_limite_utc_e_bissexto() -> None:
@@ -284,6 +302,39 @@ def test_derivacao_e_consistencia_data_emissao_dias_desde_emissao() -> None:
     assert res_deriv.status == "vencida"
     assert res_deriv.data_limite_iso == "2020-01-11"
     assert res_deriv.dias_restantes_ou_vencidos == 10 - (date(2026, 10, 15) - date(2020, 1, 1)).days
+
+    # Sem reference_date, data_emissao + dias_desde_emissao=0 é aceito (sem fallback effective_from)
+    res_sem_ref_com_dias = validar_receita_administrativa(
+        ValidarReceitaInput(
+            tipo_receita="antimicrobiano",
+            data_emissao=date(2026, 10, 15),
+            dias_desde_emissao=0,
+        )
+    )
+    assert res_sem_ref_com_dias.status == "valida"
+    assert res_sem_ref_com_dias.dias_restantes_ou_vencidos == 10
+    assert res_sem_ref_com_dias.data_limite_iso == "2026-10-25"
+
+    # Sem reference_date e sem dias_desde_emissao, data_emissao é rejeitada
+    with pytest.raises(ValueError, match="reference_date"):
+        validar_receita_administrativa(
+            ValidarReceitaInput(tipo_receita="antimicrobiano", data_emissao=date(2026, 10, 15))
+        )
+
+    # Data posterior a effective_from (2026-10-01) com reference_date explícita funciona
+    res_dez = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="antimicrobiano", data_emissao=date(2026, 12, 20)),
+        reference_date=date(2026, 12, 22),
+    )
+    assert res_dez.status == "valida"
+    assert res_dez.dias_restantes_ou_vencidos == 8
+
+    # Diferença > 3650 dias rejeitada na derivação
+    with pytest.raises(ValueError, match="3650"):
+        validar_receita_administrativa(
+            ValidarReceitaInput(tipo_receita="antimicrobiano", data_emissao=date(2010, 1, 1)),
+            reference_date=date(2026, 10, 15),
+        )
 
     # Data futura rejeitada
     with pytest.raises(ValueError, match="futura"):
