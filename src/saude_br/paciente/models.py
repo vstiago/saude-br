@@ -207,7 +207,7 @@ class GerarRequerimentoInput(StrictZeroPIIModel):
     """Entrada estritamente anônima para geração local de modelos de requerimento."""
 
     tipo_modelo: TipoModeloRequerimento
-    incluir_checklist_anexos: bool = True
+    incluir_checklist_anexos: StrictBool = True
 
 
 class GerarRequerimentoResult(_OutModel):
