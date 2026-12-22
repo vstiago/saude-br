@@ -836,3 +836,428 @@ export function auditarFaixasEtariasAns(
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+const MANUTENCAO_MODOS = new Set([
+  "demitido_aposentado",
+  "inadimplencia_rescisao",
+  "cancelamento_pedido",
+]);
+const TIPOS_DESLIGAMENTO = new Set([
+  "demissao_sem_justa_causa",
+  "demissao_justa_causa",
+  "pedido_demissao",
+  "aposentadoria",
+]);
+const TIPOS_CONTRATO_RESCISAO = new Set([
+  "individual_familiar",
+  "coletivo_adesao",
+  "coletivo_empresarial",
+]);
+const CANAIS_CANCELAMENTO = new Set(["digital", "telefone", "presencial"]);
+
+function parseBoundedIntWithDefault(value, fieldName, min, max, fallback) {
+  if (value === undefined || value === null) return fallback;
+  return parseOptionalBoundedInt(value, fieldName, min, max);
+}
+
+function parseEnum(value, fieldName, allowed, fallback) {
+  const v = value === undefined || value === null ? fallback : String(value);
+  if (!allowed.has(v)) {
+    throw new Error(`'${fieldName}' inválido: '${v}'.`);
+  }
+  return v;
+}
+
+export function avaliarManutencaoRescisaoAns(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para avaliarManutencaoRescisaoAns.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const cfg = params.ans.manutencao_rescisao;
+
+  const modo = parseEnum(rawInput.modo, "modo", MANUTENCAO_MODOS, "demitido_aposentado");
+  const tipoDesligamento = parseEnum(
+    rawInput.tipo_desligamento,
+    "tipo_desligamento",
+    TIPOS_DESLIGAMENTO,
+    "demissao_sem_justa_causa",
+  );
+  const mesesContribuicao = parseBoundedIntWithDefault(
+    rawInput.meses_contribuicao_titular,
+    "meses_contribuicao_titular",
+    0,
+    720,
+    0,
+  );
+  const apenasCopart = Boolean(rawInput.contribuicao_apenas_coparticipacao_ou_franquia);
+  const assumeIntegral = rawInput.assume_pagamento_integral !== false;
+  const diasDesdeCom = parseBoundedIntWithDefault(
+    rawInput.dias_desde_comunicacao_empregador,
+    "dias_desde_comunicacao_empregador",
+    0,
+    3650,
+    0,
+  );
+  const houveComInequivoca = rawInput.houve_comunicacao_inequivoca !== false;
+  const novoEmprego = Boolean(rawInput.admitido_novo_emprego_com_plano);
+
+  const tipoContrato = parseEnum(
+    rawInput.tipo_contrato_rescisao,
+    "tipo_contrato_rescisao",
+    TIPOS_CONTRATO_RESCISAO,
+    "individual_familiar",
+  );
+  const diasInadimplencia = parseBoundedIntWithDefault(
+    rawInput.dias_inadimplencia_ultimos_12m,
+    "dias_inadimplencia_ultimos_12m",
+    0,
+    365,
+    0,
+  );
+  const notifValida = Boolean(rawInput.notificacao_previa_valida);
+  const notifAte50 = Boolean(rawInput.notificacao_ate_50_dia);
+  const internacaoGrave = Boolean(rawInput.em_internacao_ou_tratamento_doenca_grave);
+
+  const canalSolicitacao = parseEnum(
+    rawInput.canal_solicitacao,
+    "canal_solicitacao",
+    CANAIS_CANCELAMENTO,
+    "digital",
+  );
+  const emitiuComprovante = rawInput.operadora_emitiu_comprovante !== false;
+  const condicionouQuitacao = Boolean(rawInput.operadora_condicionou_a_quitacao);
+
+  const alertas = [];
+  const criterios = [];
+  const pendencias = [];
+  const prazos = [];
+  let status;
+  let elegivel;
+  let tempoMeses = null;
+  let vitalicia = false;
+  let prazoOpcao = null;
+  let diasRestantes = null;
+  let resumo;
+
+  if (modo === "demitido_aposentado") {
+    if (tipoDesligamento === "demissao_justa_causa" || tipoDesligamento === "pedido_demissao") {
+      const motivo =
+        tipoDesligamento === "demissao_justa_causa"
+          ? "demissão por justa causa"
+          : "pedido de demissão";
+      pendencias.push(
+        `Os arts. 30 e 31 da Lei nº 9.656/1998 não se aplicam a ${motivo} (exigem demissão sem justa causa ou aposentadoria).`,
+      );
+      alertas.push(
+        "Alternativa: avalie a portabilidade especial por perda de vínculo em até 60 dias da ciência (RN ANS nº 438/2018).",
+      );
+      status = "nao_aplicavel";
+      elegivel = false;
+      resumo = `Manutenção dos arts. 30/31 não aplicável em caso de ${motivo}.`;
+    } else {
+      prazoOpcao = cfg.prazo_opcao_beneficiario_dias;
+      prazos.push({
+        descricao: "Prazo para opção de manutenção após comunicação inequívoca do empregador",
+        prazo_quantidade: prazoOpcao,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "Lei nº 9.656/1998, arts. 30, § 1º e 31; RN ANS nº 488/2022",
+      });
+
+      if (houveComInequivoca) {
+        diasRestantes = prazoOpcao - diasDesdeCom;
+        if (diasDesdeCom > prazoOpcao) {
+          const excesso = diasDesdeCom - prazoOpcao;
+          pendencias.push(
+            `Prazo legal de opção (${prazoOpcao} dias) expirado há ${excesso} dia(s).`,
+          );
+          alertas.push(
+            "Prazo de 30 dias após comunicação inequívoca esgotado (avaliar portabilidade especial em até 60 dias da perda do vínculo — RN ANS nº 438/2018).",
+          );
+        } else {
+          criterios.push(
+            `Dentro do prazo legal de opção de ${prazoOpcao} dias (${diasRestantes} dia(s) restante(s)).`,
+          );
+        }
+      } else {
+        diasRestantes = null;
+        alertas.push(
+          "Sem comunicação inequívoca do empregador, o prazo decadencial de 30 dias ainda não iniciou a contagem (RN ANS nº 488/2022).",
+        );
+      }
+
+      if (apenasCopart) {
+        alertas.push(
+          "STJ Tema 989: valores pagos exclusivamente a título de coparticipação ou franquia não caracterizam contribuição à mensalidade para fins dos arts. 30 e 31 da Lei nº 9.656/1998.",
+        );
+        pendencias.push(
+          "Não há contribuição à mensalidade (apenas coparticipação/franquia — STJ Tema 989).",
+        );
+      }
+
+      if (mesesContribuicao === 0) {
+        pendencias.push(
+          "Exige contribuição do titular ao pagamento da mensalidade do plano (0 meses informado).",
+        );
+      }
+
+      if (novoEmprego) {
+        alertas.push(
+          "CAUSA DE EXTINÇÃO: admissão em novo emprego com oferta de plano de saúde encerra o direito à manutenção (Lei nº 9.656/1998, art. 30, § 6º / art. 31, § 2º).",
+        );
+        pendencias.push("Direito extinto em razão de admissão em novo emprego com plano.");
+      }
+
+      if (assumeIntegral) {
+        criterios.push("Titular assume o pagamento integral da mensalidade.");
+      } else {
+        pendencias.push(
+          "Titular precisa assumir o pagamento integral da mensalidade (cota do empregado + cota do empregador).",
+        );
+      }
+
+      const ineligibleHard = apenasCopart || mesesContribuicao === 0 || novoEmprego;
+      const aposVitMinMeses = cfg.aposentado_vitalicio_min_anos * 12;
+
+      if (!ineligibleHard) {
+        if (tipoDesligamento === "demissao_sem_justa_causa") {
+          const rounded = Number(
+            divHalfUpBigInt(
+              BigInt(mesesContribuicao) * BigInt(cfg.demitido_fracao_numerador),
+              BigInt(cfg.demitido_fracao_denominador),
+            ),
+          );
+          tempoMeses = Math.min(cfg.demitido_max_meses, Math.max(cfg.demitido_min_meses, rounded));
+          criterios.push(
+            `Demissão sem justa causa com ${mesesContribuicao} mês(es) de contribuição: permanência estimada de ${tempoMeses} mês(es) (1/3 do período, mín. ${cfg.demitido_min_meses} e máx. ${cfg.demitido_max_meses} meses).`,
+          );
+          prazos.push({
+            descricao: "Tempo estimado de permanência no plano (art. 30)",
+            prazo_quantidade: tempoMeses,
+            unidade: "meses",
+            data_limite: null,
+            base_legal: "Lei nº 9.656/1998, art. 30, § 1º",
+          });
+        } else if (mesesContribuicao >= aposVitMinMeses) {
+          vitalicia = true;
+          tempoMeses = null;
+          criterios.push(
+            `Aposentadoria com ${mesesContribuicao} meses (>= ${cfg.aposentado_vitalicio_min_anos} anos): direito à permanência por prazo indeterminado (vitalícia).`,
+          );
+        } else {
+          tempoMeses = mesesContribuicao;
+          criterios.push(
+            `Aposentadoria com ${mesesContribuicao} mês(es) (< ${cfg.aposentado_vitalicio_min_anos} anos): permanência proporcional 1:1 de ${tempoMeses} mês(es).`,
+          );
+          prazos.push({
+            descricao: "Tempo estimado de permanência no plano (art. 31)",
+            prazo_quantidade: tempoMeses,
+            unidade: "meses",
+            data_limite: null,
+            base_legal: "Lei nº 9.656/1998, art. 31",
+          });
+        }
+      }
+
+      if (ineligibleHard) {
+        status = "nao_aplicavel";
+        elegivel = false;
+        if (novoEmprego) {
+          resumo = "Manutenção extinta devido à admissão em novo emprego com plano de saúde.";
+        } else if (apenasCopart) {
+          resumo =
+            "Não elegível: coparticipação/franquia não conta como contribuição (STJ Tema 989).";
+        } else {
+          resumo = "Não elegível: exige contribuição efetiva do titular à mensalidade.";
+        }
+      } else if (pendencias.length > 0) {
+        status = "elegivel_com_ressalvas";
+        elegivel = false;
+        resumo = `Elegível com ressalva(s): ${pendencias.length} pendência(s) identificada(s).`;
+      } else {
+        status = "direito_configurado";
+        elegivel = true;
+        if (vitalicia) {
+          resumo =
+            "Direito à manutenção vitalícia configurado (aposentado com 10 anos ou mais de contribuição — art. 31).";
+        } else {
+          const art = tipoDesligamento === "demissao_sem_justa_causa" ? "art. 30" : "art. 31";
+          resumo = `Direito à manutenção configurado por ${tempoMeses} mês(es) (${art} da Lei nº 9.656/1998).`;
+        }
+      }
+    }
+  } else if (modo === "inadimplencia_rescisao") {
+    const limDias = cfg.inadimplencia_limite_dias;
+    const janelaMeses = cfg.inadimplencia_janela_meses;
+    const notifDia = cfg.inadimplencia_notificacao_ate_dia;
+
+    prazos.push(
+      {
+        descricao: `Limite de inadimplência nos últimos ${janelaMeses} meses (rescisão somente se superior a ${limDias} dias)`,
+        prazo_quantidade: limDias,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "Lei nº 9.656/1998, art. 13, parágrafo único, II",
+      },
+      {
+        descricao: "Prazo máximo para notificação prévia do consumidor",
+        prazo_quantidade: notifDia,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "Lei nº 9.656/1998, art. 13, parágrafo único, II; RN ANS nº 593/2023",
+      },
+    );
+
+    if (tipoContrato === "individual_familiar") {
+      criterios.push(
+        "Contrato individual/familiar: sujeito integralmente ao art. 13, parágrafo único, II, da Lei nº 9.656/1998 e à RN ANS nº 593/2023.",
+      );
+    } else if (tipoContrato === "coletivo_adesao") {
+      alertas.push(
+        "Contrato coletivo por adesão: aplicam-se as regras contratuais e as garantias de notificação prévia da RN ANS nº 593/2023 para cobrança individualizada.",
+      );
+    } else {
+      alertas.push(
+        "Contrato coletivo empresarial: regido pelas cláusulas contratuais de rescisão/suspensão; quando houver cobrança individual direta ao beneficiário, observam-se as regras de notificação da RN ANS nº 593/2023.",
+      );
+    }
+
+    const diasExcedidos = diasInadimplencia > limDias;
+    const notifOk = notifValida && notifAte50;
+
+    if (internacaoGrave) {
+      alertas.push(
+        "VEDAÇÃO JUDICIAL (STJ Tema 1.082): é proibido o cancelamento/rescisão unilateral do plano enquanto o beneficiário estiver em internação ou tratamento de doença grave para garantir a sobrevivência ou incolumidade física, até a alta médica, independentemente da inadimplência ou modalidade contratual.",
+      );
+      pendencias.push(
+        "STJ Tema 1.082 impede a rescisão unilateral até a alta médica da internação ou tratamento.",
+      );
+      status = "atencao_ou_indicio_abusividade";
+      elegivel = false;
+      resumo =
+        "Rescisão unilateral vedada: beneficiário em internação ou tratamento de doença grave (STJ Tema 1.082).";
+    } else if (!diasExcedidos) {
+      pendencias.push(
+        `Inadimplência de ${diasInadimplencia} dia(s) não é superior ao limite legal de ${limDias} dias, consecutivos ou não, nos últimos ${janelaMeses} meses.`,
+      );
+      if (!notifOk) {
+        alertas.push(
+          `Para eventual rescisão futura, a operadora deve enviar notificação prévia válida até o ${notifDia}º dia de inadimplência (RN ANS nº 593/2023).`,
+        );
+      }
+      if (tipoContrato === "individual_familiar") {
+        status = "atencao_ou_indicio_abusividade";
+        elegivel = false;
+        resumo = `Rescisão unilateral por inadimplência não autorizada: ${diasInadimplencia} dia(s) <= ${limDias} dias (art. 13, p.u., II).`;
+      } else {
+        status = "elegivel_com_ressalvas";
+        elegivel = false;
+        resumo = `Inadimplência de ${diasInadimplencia} dia(s) (<= ${limDias} dias): verifique cláusula contratual e notificação prévia (RN ANS nº 593/2023).`;
+      }
+    } else {
+      criterios.push(
+        `Inadimplência (${diasInadimplencia} dias) superior a ${limDias} dias, consecutivos ou não, nos últimos ${janelaMeses} meses.`,
+      );
+      if (!notifOk) {
+        if (!notifValida) {
+          pendencias.push(
+            "Ausência de notificação prévia válida com comprovação de ciência (RN ANS nº 593/2023).",
+          );
+        }
+        if (!notifAte50) {
+          pendencias.push(
+            `Notificação não realizada até o ${notifDia}º dia de inadimplência (RN ANS nº 593/2023).`,
+          );
+        }
+        status = "atencao_ou_indicio_abusividade";
+        elegivel = false;
+        resumo = `Indício de irregularidade: rescisão por inadimplência exige notificação prévia válida até o ${notifDia}º dia (RN ANS nº 593/2023).`;
+      } else {
+        criterios.push(
+          `Notificação prévia válida entregue até o ${notifDia}º dia de inadimplência (RN ANS nº 593/2023).`,
+        );
+        status = "regular";
+        elegivel = true;
+        resumo = `Requisitos formais de rescisão por inadimplência atendidos (> ${limDias} dias com notificação até o ${notifDia}º dia).`;
+      }
+    }
+  } else {
+    alertas.push(
+      "A RN ANS nº 561/2022 aplica-se diretamente a planos individuais/familiares e coletivos por adesão; em planos coletivos empresariais, o pedido é encaminhado pelo empregador (ou diretamente à operadora se o empregador não comunicar em 30 dias).",
+    );
+    criterios.push(
+      `Solicitação de cancelamento via canal '${canalSolicitacao}' tem efeito imediato e irretratável após ciência (RN ANS nº 561/2022).`,
+    );
+    prazos.push(
+      {
+        descricao: "Efeito do cancelamento a pedido do beneficiário (imediato)",
+        prazo_quantidade: 0,
+        unidade: "dias_corridos",
+        data_limite: null,
+        base_legal: "RN ANS nº 561/2022",
+      },
+      {
+        descricao: "Prazo para operadora fornecer comprovante definitivo de cancelamento",
+        prazo_quantidade: 10,
+        unidade: "dias_uteis",
+        data_limite: null,
+        base_legal: "RN ANS nº 561/2022",
+      },
+    );
+
+    if (emitiuComprovante) {
+      criterios.push("Operadora emitiu comprovante/protocolo do pedido de cancelamento.");
+    } else {
+      pendencias.push(
+        "Operadora deve fornecer protocolo imediato e comprovante de cancelamento em até 10 dias úteis (RN ANS nº 561/2022).",
+      );
+    }
+
+    if (condicionouQuitacao) {
+      pendencias.push(
+        "PRÁTICA ABUSIVA: é vedado condicionar o cancelamento do plano à quitação prévia de mensalidades em atraso ou multas (RN ANS nº 561/2022).",
+      );
+      alertas.push(
+        "Débitos anteriores permanecem cobráveis por vias regulares, mas NÃO podem impedir o cancelamento imediato.",
+      );
+    } else {
+      criterios.push("Cancelamento não condicionado à quitação prévia de mensalidades.");
+    }
+
+    if (pendencias.length > 0) {
+      status = "atencao_ou_indicio_abusividade";
+      elegivel = false;
+      resumo = `${pendencias.length} irregularidade(s) identificada(s) no cancelamento a pedido (RN ANS nº 561/2022).`;
+    } else {
+      status = "regular";
+      elegivel = true;
+      resumo =
+        "Cancelamento a pedido regular segundo a RN ANS nº 561/2022 (efeito imediato, com comprovante e sem condicionamento a quitação).";
+    }
+  }
+
+  return {
+    status,
+    modo,
+    elegivel_ou_regular: elegivel,
+    tempo_permanencia_meses: tempoMeses,
+    permanencia_vitalicia: vitalicia,
+    prazo_opcao_dias: prazoOpcao,
+    dias_restantes_opcao: diasRestantes,
+    alertas,
+    criterios_atendidos: criterios,
+    pendencias,
+    resumo,
+    prazos_legais: prazos,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
