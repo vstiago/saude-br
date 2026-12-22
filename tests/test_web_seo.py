@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 from ecobr_kit.og_cards import OG_HEIGHT, OG_WIDTH, inspect_png_dimensions
 from scripts.build_web_pages import BASE_URL, MODULE_SPECS, build_site
@@ -23,14 +24,15 @@ TW_CARD_RE = r'<meta name="twitter:card" content="([^"]+)">'
 def _extract_meta(html: str, pattern: str, label: str) -> str:
     matches = re.findall(pattern, html)
     assert len(matches) == 1, f"{label}: esperado 1 ocorrência, encontrado {len(matches)}"
-    return matches[0]
+    return str(matches[0])
 
 
-def _extract_jsonld(html: str) -> tuple[str, dict]:
+def _extract_jsonld(html: str) -> tuple[str, dict[str, Any]]:
     matches = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
     assert len(matches) == 1, f"JSON-LD: esperado 1 bloco, encontrado {len(matches)}"
-    raw = matches[0]
-    return raw, json.loads(raw)
+    raw = str(matches[0])
+    parsed: dict[str, Any] = json.loads(raw)
+    return raw, parsed
 
 
 def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
