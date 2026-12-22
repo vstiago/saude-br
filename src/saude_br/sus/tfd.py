@@ -13,8 +13,16 @@ from saude_br.sus.models import (
     SusStatus,
 )
 
-_URL_PORTARIA_55 = "https://bvsms.saude.gov.br/bvs/saudelegis/sas/1999/prt0055_24_02_1999.html"
-_URL_LEI_8080 = "https://www.planalto.gov.br/ccivil_03/leis/l8080.htm"
+_URL_PRC_SAES_1_2022 = (
+    "https://www.in.gov.br/en/web/dou/-/"
+    "portaria-de-consolidacao-n-1-de-22-de-fevereiro-de-2022-389846459"
+)
+_URL_LEI_15390_2026 = "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/lei/l15390.htm"
+_URL_RESOLUCAO_CIT_1_2021 = (
+    "https://www.gov.br/saude/pt-br/acesso-a-informacao/gestao-do-sus/"
+    "articulacao-interfederativa/cit/resolucoes/2021/"
+    "resolucao-consolidacao-cit-01-2021.pdf"
+)
 _URL_OUVSUS = (
     "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus"
 )
@@ -47,8 +55,16 @@ def avaliar_tfd_sus(
     params = load_params(competencia, reference_date=reference_date)
     tfd = params.tfd
     dist_min_km = tfd.distancia_minima_km
+    ouvidoria_tel = tfd.ouvidoria_sus_telefone
     dist_str = _format_distancia_km(inp.distancia_km)
     distancia_atendida = inp.distancia_km >= Decimal(dist_min_km)
+
+    rede_sus_ok = (
+        not tfd.exige_atendimento_rede_sus
+    ) or inp.atendimento_em_unidade_sus_ou_conveniada
+    meios_ok = (
+        not tfd.exige_esgotamento_meios_origem
+    ) or inp.meios_tratamento_esgotados_municipio_origem
 
     criterios: list[str] = []
     pendencias: list[str] = []
@@ -69,7 +85,8 @@ def avaliar_tfd_sus(
         alertas.append(
             f"Exceções para distâncias inferiores a {dist_min_km} km podem existir em normas "
             "municipais/estaduais, pactuação regional (transporte sanitário eletivo — Resolução "
-            "CIT nº 13/2017) ou via Defensoria Pública (DPE/MP)."
+            "CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021) ou via Defensoria "
+            "Pública (DPE/MP)."
         )
 
     if inp.deslocamento_regiao_metropolitana:
@@ -81,7 +98,7 @@ def avaliar_tfd_sus(
         alertas.append(
             "Para deslocamentos dentro de regiões metropolitanas, verifique o transporte "
             "sanitário eletivo municipal/regional pactuado junto à SMS/SES "
-            "(Resolução CIT nº 13/2017)."
+            "(Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021)."
         )
     else:
         criterios.append(
@@ -89,7 +106,12 @@ def avaliar_tfd_sus(
             "origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º)."
         )
 
-    if inp.atendimento_em_unidade_sus_ou_conveniada:
+    if not tfd.exige_atendimento_rede_sus:
+        criterios.append(
+            "Exigência de atendimento exclusivo em rede SUS/conveniada flexibilizada pelos "
+            "parâmetros da competência."
+        )
+    elif inp.atendimento_em_unidade_sus_ou_conveniada:
         criterios.append(
             "Atendimento previsto em unidade da rede pública SUS ou conveniada/contratada "
             "(PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, "
@@ -102,7 +124,12 @@ def avaliar_tfd_sus(
             "art. 1º, § 2º)."
         )
 
-    if inp.meios_tratamento_esgotados_municipio_origem:
+    if not tfd.exige_esgotamento_meios_origem:
+        criterios.append(
+            "Exigência de esgotamento prévio de meios no município de origem flexibilizada "
+            "pelos parâmetros da competência."
+        )
+    elif inp.meios_tratamento_esgotados_municipio_origem:
         criterios.append(
             "Meios de tratamento esgotados no município de origem (PRC SAES/MS nº 1/2022, "
             "art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º)."
@@ -123,62 +150,64 @@ def avaliar_tfd_sus(
         )
 
     criterios_materiais_ok = (
-        inp.atendimento_em_unidade_sus_ou_conveniada
+        rede_sus_ok
         and not inp.deslocamento_regiao_metropolitana
         and distancia_atendida
-        and inp.meios_tratamento_esgotados_municipio_origem
+        and meios_ok
     )
+    elegivel = criterios_materiais_ok and inp.possui_agendamento_ou_referencia_sus
     acompanhante_elegivel = (
-        criterios_materiais_ok
-        and inp.necessita_acompanhante
-        and inp.possui_justificativa_medica_acompanhante
+        elegivel and inp.necessita_acompanhante and inp.possui_justificativa_medica_acompanhante
     )
-    if inp.necessita_acompanhante:
-        if inp.possui_justificativa_medica_acompanhante:
-            if criterios_materiais_ok:
-                criterios.append(
-                    "Acompanhante elegível: necessidade informada com indicação médica da "
-                    "impossibilidade de deslocamento desacompanhado (Portaria SAS/MS nº 55/1999, "
-                    "art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)."
-                )
-            else:
-                criterios.append(
-                    "Indicação médica para acompanhante informada (análise condicionada ao "
-                    "atendimento dos critérios principais do TFD — Portaria SAS/MS nº 55/1999, "
-                    "art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)."
-                )
-        else:
-            pendencias.append(
-                "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999, art. 7º "
-                "(consolidada na PRC SAES/MS nº 1/2022, Capítulo II) exige indicação médica "
-                "esclarecendo a impossibilidade de viajar desacompanhado."
-            )
-            alertas.append(
-                "Atenção: crianças/adolescentes (ECA), pessoas idosas (60+ anos) e pessoas com "
-                "deficiência possuem proteção legal reforçada para acompanhante; solicite o "
-                "registro expresso no laudo TFD."
-            )
-    elif inp.possui_justificativa_medica_acompanhante:
-        alertas.append(
-            "Justificativa médica para acompanhante informada, mas a indicação de necessidade "
-            "de acompanhante está desmarcada."
-        )
 
-    if inp.modal_transporte_indicado == "aereo":
-        alertas.append(
-            "Modal aéreo no TFD exige justificativa médica estrita e análise/autorização "
-            "rigorosa prévia do gestor estadual (PRC SAES/MS nº 1/2022, art. 138, "
-            "parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º)."
-        )
+    if criterios_materiais_ok:
+        if inp.necessita_acompanhante:
+            if inp.possui_justificativa_medica_acompanhante:
+                if elegivel:
+                    criterios.append(
+                        "Acompanhante elegível: necessidade informada com indicação médica da "
+                        "impossibilidade de deslocamento desacompanhado (Portaria SAS/MS "
+                        "nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)."
+                    )
+                else:
+                    criterios.append(
+                        "Indicação médica para acompanhante informada (análise condicionada à "
+                        "regularização do agendamento/referência SUS — Portaria SAS/MS nº 55/1999, "
+                        "art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)."
+                    )
+            else:
+                pendencias.append(
+                    "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999, art. 7º "
+                    "(consolidada na PRC SAES/MS nº 1/2022, Capítulo II) exige indicação médica "
+                    "esclarecendo a impossibilidade de viajar desacompanhado."
+                )
+                alertas.append(
+                    "Atenção: crianças/adolescentes (ECA), pessoas idosas (60+ anos) e pessoas "
+                    "com deficiência possuem proteção legal reforçada para acompanhante; solicite "
+                    "o registro expresso no laudo TFD."
+                )
+        elif inp.possui_justificativa_medica_acompanhante:
+            alertas.append(
+                "Justificativa médica para acompanhante informada, mas a indicação de necessidade "
+                "de acompanhante está desmarcada."
+            )
+
+        if inp.modal_transporte_indicado == "aereo":
+            alertas.append(
+                "Modal aéreo no TFD exige justificativa médica estrita e análise/autorização "
+                "rigorosa prévia do gestor estadual (PRC SAES/MS nº 1/2022, art. 138, "
+                "parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º)."
+            )
 
     alertas.append(
-        "Nota normativa: a Lei nº 15.390/2026 incorporou o TFD à Lei nº 8.080/1990 em transição "
-        f"para 2027, mantendo a vedação para deslocamentos inferiores a {dist_min_km} km e em "
-        "regiões metropolitanas."
+        "Nota normativa: a Lei nº 15.390/2026 (DOU 16/04/2026, vigência em 16/04/2027) incorpora "
+        "o TFD à Lei nº 8.080/1990 (arts. 19-X e 19-Y), mantendo a vedação para deslocamentos "
+        f"inferiores a {dist_min_km} km e dentro da mesma região metropolitana "
+        "(art. 19-X, § 5º)."
     )
 
     beneficios: list[str] = []
-    if criterios_materiais_ok:
+    if elegivel:
         if inp.modal_transporte_indicado == "terrestre":
             beneficios.append(
                 "Transporte de ida e volta (modal terrestre — passagens ou veículo sanitário "
@@ -221,91 +250,152 @@ def avaliar_tfd_sus(
                 "PRC SAES/MS nº 1/2022, Capítulo II)."
             )
 
-    documentos: list[str] = [
-        "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
-        "Comprovante de agendamento ou referência formal na unidade SUS de destino",
-        (
-            "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde "
-            "(apresentar apenas presencialmente na SMS/SES)"
-        ),
-        (
-            "Comprovante de residência no município de origem "
-            "(apresentar apenas presencialmente na SMS/SES)"
-        ),
-    ]
-    if inp.necessita_acompanhante:
-        documentos.append(
-            "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante "
-            "(Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, "
-            "Capítulo II)"
-        )
-    if inp.modal_transporte_indicado == "aereo":
-        documentos.append(
-            "Autorização prévia da comissão/gestor estadual e justificativa médica específica "
-            "para modal aéreo (PRC SAES/MS nº 1/2022, art. 138, parágrafo único)"
-        )
+    if criterios_materiais_ok:
+        documentos: list[str] = [
+            "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
+            "Comprovante de agendamento ou referência formal na unidade SUS de destino",
+            (
+                "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+            (
+                "Comprovante de residência no município de origem "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+        ]
+        if inp.necessita_acompanhante:
+            documentos.append(
+                "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante "
+                "(Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, "
+                "Capítulo II)"
+            )
+        if inp.modal_transporte_indicado == "aereo":
+            documentos.append(
+                "Autorização prévia da comissão/gestor estadual e justificativa médica específica "
+                "para modal aéreo (PRC SAES/MS nº 1/2022, art. 138, parágrafo único)"
+            )
+    elif inp.deslocamento_regiao_metropolitana or not distancia_atendida:
+        documentos = [
+            "Comprovante de agendamento ou encaminhamento da rede SUS",
+            (
+                "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+            (
+                "Comprovante de residência no município de origem "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+        ]
+    else:
+        documentos = [
+            "Encaminhamento ou avaliação médica da rede pública SUS",
+            (
+                "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+            (
+                "Comprovante de residência no município de origem "
+                "(apresentar apenas presencialmente na SMS/SES)"
+            ),
+        ]
 
     status: SusStatus
-    if not inp.atendimento_em_unidade_sus_ou_conveniada:
+    if not rede_sus_ok:
         status = "fora_do_elenco_ou_criterio"
-        elegivel = False
         resumo = (
             "Solicitação fora dos critérios do TFD: o programa cobre apenas atendimento em "
             "unidade da rede pública SUS ou conveniada/contratada (PRC SAES/MS nº 1/2022, "
             "art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º)."
         )
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Unidade Básica de Saúde (UBS) ou Central de Regulação Municipal (SMS)",
+            acao=(
+                "Para acesso ao TFD, solicite encaminhamento e atendimento pela rede pública "
+                "SUS ou conveniada/contratada antes de requerer o benefício."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_PRC_SAES_1_2022,
+        )
     elif inp.deslocamento_regiao_metropolitana:
         status = "fora_do_elenco_ou_criterio"
-        elegivel = False
         resumo = (
             "Solicitação fora dos critérios do TFD: é vedado o pagamento de TFD em deslocamentos "
             "dentro de regiões metropolitanas (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: "
-            "Portaria SAS/MS nº 55/1999, art. 1º, § 5º). Verifique transporte sanitário eletivo "
-            "municipal/regional (Resolução CIT nº 13/2017)."
+            "Portaria SAS/MS nº 55/1999, art. 1º, § 5º)."
+        )
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Secretaria Municipal de Saúde (SMS — Transporte Sanitário Eletivo)",
+            acao=(
+                "Verificar disponibilidade de transporte sanitário eletivo municipal/regional "
+                "(Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021) ou "
+                "pactuação local, já que não se enquadra no TFD federal."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_RESOLUCAO_CIT_1_2021,
         )
     elif not distancia_atendida:
         status = "fora_do_elenco_ou_criterio"
-        elegivel = False
         resumo = (
             f"Solicitação fora do critério geral de distância do TFD ({dist_str} km; "
             f"vedados deslocamentos < {dist_min_km} km pela PRC SAES/MS nº 1/2022, "
             "art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º)."
         )
-    elif not inp.meios_tratamento_esgotados_municipio_origem:
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Secretaria Municipal de Saúde (SMS — Transporte Sanitário Eletivo)",
+            acao=(
+                "Verificar disponibilidade de transporte sanitário eletivo municipal/regional "
+                "(Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021) ou "
+                "norma local para deslocamentos inferiores ao mínimo federal."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_RESOLUCAO_CIT_1_2021,
+        )
+    elif not meios_ok:
         status = "fora_do_elenco_ou_criterio"
-        elegivel = False
         resumo = (
             "Solicitação fora dos critérios do TFD: é necessário esgotar os meios de "
             "tratamento disponíveis no município de origem (PRC SAES/MS nº 1/2022, "
             "art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º)."
         )
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Secretaria Municipal de Saúde (SMS — Regulação Municipal)",
+            acao=(
+                "Confirmar na rede municipal se há oferta do tratamento no próprio município "
+                "ou obter declaração de esgotamento dos meios locais antes de solicitar TFD."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_PRC_SAES_1_2022,
+        )
     elif not inp.possui_agendamento_ou_referencia_sus:
         status = "requer_documentacao"
-        elegivel = False
         resumo = (
             f"Requisitos materiais do TFD atendidos ({dist_str} km >= {dist_min_km} km), "
-            "mas há pendência documental: apresente agendamento ou referência formal da rede SUS."
+            "mas há pendência documental: apresente agendamento ou referência formal da rede SUS "
+            "antes de confirmar elegibilidade e benefícios."
+        )
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Secretaria Municipal ou Estadual de Saúde (SMS/SES — setor TFD)",
+            acao=(
+                "Obter primeiro o comprovante de agendamento ou referência formal na rede SUS "
+                "e, em seguida, solicitar abertura do processo de TFD exigindo protocolo escrito."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_PRC_SAES_1_2022,
         )
     elif inp.necessita_acompanhante and not inp.possui_justificativa_medica_acompanhante:
         status = "direito_configurado"
-        elegivel = True
         resumo = (
             f"Paciente elegível ao TFD ({dist_str} km >= {dist_min_km} km; modal "
             f"{inp.modal_transporte_indicado}), porém a extensão ao acompanhante depende de "
             "justificativa médica (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na "
             "PRC SAES/MS nº 1/2022, Capítulo II)."
         )
-    else:
-        status = "direito_configurado"
-        elegivel = True
-        comp_txt = " com acompanhante elegível" if acompanhante_elegivel else ""
-        resumo = (
-            f"Elegível ao TFD no SUS ({dist_str} km >= {dist_min_km} km; modal "
-            f"{inp.modal_transporte_indicado}{comp_txt})."
-        )
-
-    passos = [
-        ActionStep(
+        passo_1 = ActionStep(
             ordem=1,
             canal="Secretaria Municipal ou Estadual de Saúde (SMS/SES — setor TFD)",
             acao=(
@@ -313,11 +403,36 @@ def avaliar_tfd_sus(
                 "agendamento na rede SUS, exigindo protocolo escrito."
             ),
             documentos_sugeridos=documentos,
-            url_oficial=_URL_PORTARIA_55,
-        ),
+            url_oficial=_URL_PRC_SAES_1_2022,
+        )
+    else:
+        status = "direito_configurado"
+        comp_txt = " com acompanhante elegível" if acompanhante_elegivel else ""
+        resumo = (
+            f"Elegível ao TFD no SUS ({dist_str} km >= {dist_min_km} km; modal "
+            f"{inp.modal_transporte_indicado}{comp_txt})."
+        )
+        passo_1 = ActionStep(
+            ordem=1,
+            canal="Secretaria Municipal ou Estadual de Saúde (SMS/SES — setor TFD)",
+            acao=(
+                "Solicitar abertura do processo de TFD antes da viagem com laudo médico e "
+                "agendamento na rede SUS, exigindo protocolo escrito."
+            ),
+            documentos_sugeridos=documentos,
+            url_oficial=_URL_PRC_SAES_1_2022,
+        )
+
+    doc_dpe_laudo = (
+        "Laudo médico TFD e comprovante de agendamento"
+        if criterios_materiais_ok
+        else "Encaminhamento/laudo médico e comprovante de agendamento"
+    )
+    passos = [
+        passo_1,
         ActionStep(
             ordem=2,
-            canal=f"Ouvidoria-Geral do SUS — Disque {tfd.ouvidoria_sus_telefone}",
+            canal=f"Ouvidoria-Geral do SUS — Disque {ouvidoria_tel}",
             acao=(
                 "Em caso de negativa, demora injustificada ou ausência de transporte/ajuda "
                 "de custo, registrar manifestação formal com número de protocolo."
@@ -333,8 +448,8 @@ def avaliar_tfd_sus(
                 "por lei ou necessidade de exceção regional, buscar orientação jurídica gratuita."
             ),
             documentos_sugeridos=[
-                "Negativa escrita ou protocolo do Disque 136",
-                "Laudo médico TFD e comprovante de agendamento",
+                f"Negativa escrita ou protocolo do Disque {ouvidoria_tel}",
+                doc_dpe_laudo,
             ],
             url_oficial=_URL_DPE,
         ),
@@ -344,39 +459,57 @@ def avaliar_tfd_sus(
         LegalCitation(
             norma="PRC SAES/MS nº 1/2022 (origem: Portaria SAS/MS nº 55/1999)",
             dispositivo=(
-                f"Capítulo II, arts. 135 (§§ 1º, 2º, 4º e 5º), 138 e 142 "
+                f"Capítulo II, arts. 135 (§§ 1º, 2º, 4º e 5º), 138 (e parágrafo único) e 142 "
                 f"(distância >= {dist_min_km} km e vedação em região metropolitana); "
                 "Portaria SAS/MS nº 55/1999, art. 7º (acompanhante)"
             ),
-            url_oficial=_URL_PORTARIA_55,
+            url_oficial=_URL_PRC_SAES_1_2022,
             resumo=(
                 "Consolida as regras federais do Tratamento Fora de Domicílio (TFD) no SUS: "
                 "esgotamento de meios na origem, atendimento exclusivo na rede SUS/conveniada, "
                 "vedação para deslocamentos inferiores ao mínimo ou em regiões metropolitanas, "
                 "despesas de transporte/alimentação/pernoite, vedação de diária para paciente "
-                "internado e acompanhante com indicação médica."
+                "internado, regime bate-volta (art. 142) e acompanhante com indicação médica."
             ),
         ),
         LegalCitation(
-            norma="CF/1988, Lei nº 8.080/1990 e Lei nº 15.390/2026",
+            norma="Lei nº 15.390/2026 (altera Lei nº 8.080/1990)",
             dispositivo=(
-                "CF/1988, art. 196; Lei nº 8.080/1990 (diretrizes de integralidade e "
-                "regionalização; incorporação do TFD pela Lei nº 15.390/2026)"
+                f"Capítulo IX, arts. 19-X (esp. § 5º: >= {dist_min_km} km e vedação na mesma "
+                "região metropolitana) e 19-Y; vigência em 16/04/2027 (DOU 16/04/2026)"
             ),
-            url_oficial=_URL_LEI_8080,
+            url_oficial=_URL_LEI_15390_2026,
             resumo=(
-                "Assegura acesso universal e integral à assistência à saúde mediante "
-                "pactuação intermunicipal e interestadual, com incorporação legal do TFD em "
-                "transição para 2027."
+                "Incorpora o TFD à Lei Orgânica da Saúde (Lei nº 8.080/1990), com vigência a "
+                "partir de 16/04/2027, mantendo a vedação para deslocamentos inferiores ao "
+                "mínimo legal e dentro da mesma região metropolitana."
             ),
-        ),
-        LegalCitation(
-            norma="Lei nº 13.460/2017",
-            dispositivo="Art. 16 — Ouvidoria-Geral do SUS (Disque 136)",
-            url_oficial=_URL_OUVSUS,
-            resumo="Garante canal oficial de reclamação, acompanhamento e resposta ao usuário.",
         ),
     ]
+    if not distancia_atendida or inp.deslocamento_regiao_metropolitana:
+        citacoes.append(
+            LegalCitation(
+                norma=(
+                    "Resolução CIT nº 13/2017 "
+                    "(consolidada na Resolução de Consolidação CIT nº 1/2021)"
+                ),
+                dispositivo="Diretrizes do Transporte Sanitário Eletivo no âmbito do SUS",
+                url_oficial=_URL_RESOLUCAO_CIT_1_2021,
+                resumo=(
+                    "Orienta a oferta pactuada de transporte sanitário eletivo municipal/regional "
+                    "para deslocamentos não abrangidos pelo TFD federal (região metropolitana ou "
+                    "distância inferior ao mínimo)."
+                ),
+            )
+        )
+    citacoes.append(
+        LegalCitation(
+            norma="Lei nº 13.460/2017",
+            dispositivo=f"Art. 16 — Ouvidoria-Geral do SUS (Disque {ouvidoria_tel})",
+            url_oficial=_URL_OUVSUS,
+            resumo="Garante canal oficial de reclamação, acompanhamento e resposta ao usuário.",
+        )
+    )
 
     return AvaliarTfdSusResult(
         status=status,
