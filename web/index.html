@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="Ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS) e vacinas PNI 2026.">
+  <meta name="description" content="9 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS), vacinas PNI 2026 e direitos do paciente.">
   <meta name="theme-color" content="#b4233d">
   <meta property="og:type" content="website">
   <meta property="og:title" content="saude-br — Saúde Pública, Medicamentos e Direitos do Paciente">
@@ -19,10 +19,54 @@
   <link rel="stylesheet" href="./vendor/ecobr/components.css">
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body data-active-module="medicamentos">
+<body data-initial-tool="" data-active-module="">
   <a class="skip-link" href="#main-content">Ir para o conteúdo principal</a>
 
-  <div class="emergency-bar" role="region" aria-label="Canais oficiais de emergência e ouvidoria">
+  <header class="site-header eco-site-header no-print">
+    <div class="eco-microbar">
+      <div class="eco-microbar-inner">
+        <nav class="eco-microbar-nav" aria-label="Portais do Ecossistema Aberto BR">
+          <a class="eco-pill" href="https://vstiago.github.io/">Início</a>
+          <a class="eco-pill" href="https://vstiago.github.io/direitos-br/">Direitos</a>
+          <a class="eco-pill" href="https://vstiago.github.io/mei-br/">MEI &amp; ME</a>
+          <a class="eco-pill" href="https://vstiago.github.io/estudante-br/">Estudante</a>
+          <a class="eco-pill" href="./" aria-current="page">Saúde</a>
+          <a class="eco-pill" href="https://vstiago.github.io/atlas-risco-br/">Atlas Risco</a>
+          <a class="eco-pill" href="https://vstiago.github.io/dev/">Dev &amp; MCP</a>
+        </nav>
+        <div class="eco-microbar-utils">
+          <button type="button" class="eco-util-btn" id="btn-font-dec" aria-label="Diminuir tamanho da letra" title="Diminuir fonte">A−</button>
+          <button type="button" class="eco-util-btn is-active" id="btn-font-reset" aria-label="Tamanho padrão da letra" aria-pressed="true" title="Fonte padrão">A</button>
+          <button type="button" class="eco-util-btn" id="btn-font-inc" aria-label="Aumentar tamanho da letra" title="Aumentar fonte">A+</button>
+          <button type="button" class="eco-util-btn" id="btn-theme-toggle" aria-label="Alternar tema claro, escuro ou automático" aria-pressed="false" title="Alternar tema">Tema: Auto</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="container eco-header-inner">
+      <div class="header-row eco-header-row">
+        <div class="brand-block eco-brand-block">
+          <a class="brand brand-home-link eco-brand-link" href="./" id="btn-brand-home" aria-label="Voltar ao Hub do saude-br">
+            <img class="brand-mark eco-brand-mark" src="./icons/icon.svg" alt="" width="44" height="44">
+            <div>
+              <h1 class="brand-title">saude-br</h1>
+              <p class="brand-sub">Ferramentas gratuitas, offline e sem cadastro sobre SUS, medicamentos regulados, planos ANS e vacinas PNI 2026.</p>
+            </div>
+          </a>
+          <div class="badges-row" aria-label="Destaques do portal">
+            <span class="badge badge-accent">41 itens Farmácia Popular</span>
+            <span class="badge badge-green">Rede SUS · CNES</span>
+            <span class="badge badge-blue">ANVISA/CMED · ANS · PNI 2026</span>
+          </div>
+        </div>
+        <div class="header-controls eco-header-controls">
+          <span class="privacy-pill">100% no aparelho · Sem cadastro</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="emergency-bar no-print" role="region" aria-label="Canais oficiais de emergência e ouvidoria">
     <div class="emergency-bar-inner">
       <span><strong>Emergência?</strong> Procure atendimento imediato:</span>
       <div class="emergency-channels">
@@ -35,41 +79,196 @@
     </div>
   </div>
 
-  <header class="site-header">
-    <div class="container">
-      <div class="header-inner">
-        <a class="brand" href="./">
-          <img class="brand-mark" src="./icons/icon.svg" alt="" width="40" height="40">
-          <div>
-            <h1 class="brand-title">saude-br</h1>
-            <p class="brand-subtitle">SUS, medicamentos regulados, planos ANS e vacinas PNI 2026</p>
-          </div>
-        </a>
-        <div class="header-actions">
-          <span class="privacy-pill">100% no aparelho · Sem cadastro</span>
-          <button type="button" id="theme-toggle" class="icon-btn" aria-label="Alternar tema (automático, claro ou escuro)">Tema</button>
-        </div>
+  <div id="active-calc-bar" class="active-calc-bar no-print" hidden>
+    <div class="container active-calc-inner">
+      <button type="button" id="btn-back-hub" class="btn-primary btn-sm">← Todas as ferramentas</button>
+      <div class="active-calc-meta">
+        <span id="active-calc-breadcrumb" class="active-calc-breadcrumb"></span>
+      </div>
+      <div class="active-calc-actions">
+        <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)">Buscar (Ctrl+K)</button>
+        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm">Ver resultado ↓</button>
+        <label class="quick-switch-wrap">
+          <span class="sr-only">Trocar de ferramenta</span>
+          <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
+            <optgroup label="Medicamentos &amp; Acesso (3)">
+              <option value="medicamentos">Medicamentos e Teto CMED</option>
+              <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
+              <option value="falta-sus">RENAME, Falta SUS e LME</option>
+            </optgroup>
+            <optgroup label="Rede Pública SUS &amp; Prevenção (2)">
+              <option value="unidades-sus">Unidades SUS (CNES offline)</option>
+              <option value="vacinas">Calendário Vacinal PNI 2026</option>
+            </optgroup>
+            <optgroup label="Planos de Saúde &amp; Direitos (4)">
+              <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
+              <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
+              <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
+              <option value="direitos-paciente">Direitos do Paciente (30/60d)</option>
+            </optgroup>
+          </select>
+        </label>
       </div>
     </div>
-  </header>
+  </div>
 
   <main id="main-content" class="container">
+    <div id="print-dossier-header" class="print-only print-dossier-header"></div>
+
     <div class="disclaimer-banner" role="note">
       <strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.
     </div>
 
-    <nav class="module-tabs" role="tablist" aria-label="Módulos do saude-br">
-      <button type="button" class="tab-btn" role="tab" id="tab-medicamentos" data-module="medicamentos" aria-controls="panel-medicamentos" aria-selected="true">Medicamentos e CMED</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-unidades-sus" data-module="unidades-sus" aria-controls="panel-unidades-sus" aria-selected="false">Unidades SUS (CNES)</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-farmacia-popular" data-module="farmacia-popular" aria-controls="panel-farmacia-popular" aria-selected="false">Farmácia Popular</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-falta-sus" data-module="falta-sus" aria-controls="panel-falta-sus" aria-selected="false">RENAME e Falta SUS</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-plano-saude" data-module="plano-saude" aria-controls="panel-plano-saude" aria-selected="false">Planos ANS</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-vacinas" data-module="vacinas" aria-controls="panel-vacinas" aria-selected="false">Vacinas PNI 2026</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-direitos-paciente" data-module="direitos-paciente" aria-controls="panel-direitos-paciente" aria-selected="false">Direitos do Paciente</button>
-    </nav>
+    <div id="active-report-toolbar" class="no-print" hidden></div>
+
+    <section id="hub-view" class="hub-view no-print" aria-label="Catálogo de ferramentas saude-br">
+      <div class="hub-header eco-section-head">
+        <div class="hub-header-copy">
+          <h2>Escolha a ferramenta de saúde</h2>
+          <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
+        </div>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 9 de 9 ferramentas</p>
+      </div>
+
+      <div class="hub-search-wrap eco-search-wrap">
+        <label for="hub-search" class="sr-only">Buscar ferramenta, medicamento, plano ANS ou direito</label>
+        <input id="hub-search" type="search" autocomplete="off" placeholder="Buscar por CMED, Farmácia Popular, CNES, LME, vacina, reajuste ANS, Rol TUSS, carência, oncologia…">
+        <button type="button" id="btn-clear-search" class="btn-secondary btn-sm" hidden>Limpar</button>
+      </div>
+
+      <details id="hub-triage" class="triage-disclosure">
+        <summary class="triage-head">
+          <span class="triage-title">Não sabe qual usar? Triagem rápida por situação</span>
+          <span class="triage-hint">Abrir atalhos guiados</span>
+        </summary>
+        <div class="triage-grid">
+          <button type="button" class="triage-btn" data-triage-category="medicamentos-acesso">
+            <span class="triage-btn-title">Preciso de medicamento ou conferir preço cobrado</span>
+            <span class="triage-sub">Teto CMED/ANVISA, 41 itens gratuitos da Farmácia Popular, falta no SUS e checklist LME</span>
+          </button>
+          <button type="button" class="triage-btn" data-triage-category="sus-prevencao">
+            <span class="triage-btn-title">Procuro unidade do SUS ou vacinas em dia</span>
+            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline) e Calendário Nacional PNI 2026</span>
+          </button>
+          <button type="button" class="triage-btn" data-triage-category="planos-direitos">
+            <span class="triage-btn-title">Tenho dúvida sobre plano de saúde ou direito do paciente</span>
+            <span class="triage-sub">Reajuste, prazos, Rol ANS/TUSS, carências/portabilidade, oncologia e acompanhante</span>
+          </button>
+        </div>
+      </details>
+
+      <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
+        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (9)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (3)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (2)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (4)</button>
+      </div>
+
+      <div id="hub-empty" class="hub-empty" hidden>
+        <p>Nenhuma ferramenta encontrada para o termo digitado.</p>
+        <button type="button" id="btn-hub-clear-search" class="btn-secondary btn-sm">Mostrar todas as ferramentas</button>
+      </div>
+
+      <div class="hub-group" data-category="medicamentos-acesso">
+        <div class="hub-group-head">
+          <h3>Medicamentos &amp; Acesso</h3>
+          <p>Preços regulados CMED/ANVISA, 41 itens gratuitos da Farmácia Popular e acesso a medicamentos no SUS.</p>
+        </div>
+        <div class="hub-grid">
+          <a class="hub-card" href="./medicamentos/" data-tool="medicamentos" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">ANVISA · CMED · RENAME</span>
+            <h4 class="hub-card-title">Medicamentos e Teto CMED</h4>
+            <p class="hub-card-desc">Cruza princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, componente RENAME e gratuidade na Farmácia Popular.</p>
+            <span class="hub-card-cta">Consultar ou auditar preço →</span>
+          </a>
+          <a class="hub-card" href="./farmacia-popular/" data-tool="farmacia-popular" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">Gratuidade · Portarias MS</span>
+            <h4 class="hub-card-title">Farmácia Popular (41 itens gratuitos)</h4>
+            <p class="hub-card-desc">Confere elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias), procuração e unidades credenciadas.</p>
+            <span class="hub-card-cta">Verificar elegibilidade →</span>
+          </a>
+          <a class="hub-card" href="./falta-sus/" data-tool="falta-sus" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">CBAF · CESAF · CEAF/LME</span>
+            <h4 class="hub-card-title">RENAME, Falta no SUS e Checklist LME/PCDT</h4>
+            <p class="hub-card-desc">Roteia medicamentos entre Atenção Básica, Estratégico e Alto Custo (LME/PCDT), Súmulas Vinculantes 60/61 do STF e OuvSUS 136.</p>
+            <span class="hub-card-cta">Ver rota e checklist LME →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="hub-group" data-category="sus-prevencao">
+        <div class="hub-group-head">
+          <h3>Rede Pública SUS &amp; Prevenção</h3>
+          <p>Localização de unidades públicas (CNES offline) e Calendário Nacional de Vacinação PNI 2026.</p>
+        </div>
+        <div class="hub-grid">
+          <a class="hub-card" href="./unidades-sus/" data-tool="unidades-sus" data-category="sus-prevencao">
+            <span class="hub-card-kicker">DataSUS · CNES local</span>
+            <h4 class="hub-card-title">Unidades SUS (CNES offline)</h4>
+            <p class="hub-card-desc">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40), Farmácia SUS e hospitais por UF, município ou nome.</p>
+            <span class="hub-card-cta">Buscar unidades SUS →</span>
+          </a>
+          <a class="hub-card" href="./vacinas/" data-tool="vacinas" data-category="sus-prevencao">
+            <span class="hub-card-kicker">PNI · Ministério da Saúde</span>
+            <h4 class="hub-card-title">Calendário Vacinal PNI 2026</h4>
+            <p class="hub-card-desc">Consulta vacinas oficiais do PNI 2026 por público (criança, adolescente, adulto, idoso, gestante e indígena) com exportação .ics.</p>
+            <span class="hub-card-cta">Consultar calendário →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="hub-group" data-category="planos-direitos">
+        <div class="hub-group-head">
+          <h3>Planos de Saúde &amp; Direitos</h3>
+          <p>Auditoria ANS (reajuste, prazos, Rol TUSS, carências/portabilidade) e direitos legais do paciente.</p>
+        </div>
+        <div class="hub-grid">
+          <a class="hub-card" href="./plano-saude/" data-tool="plano-saude" data-category="planos-direitos">
+            <span class="hub-card-kicker">ANS · Teto 5,11% · RN 563</span>
+            <h4 class="hub-card-title">Reajuste e Faixa Etária (ANS)</h4>
+            <p class="hub-card-desc">Audita reajuste anual individual/familiar (teto ANS 2026–2027), planos coletivos e variação por faixa etária (RN 563 e vedação 60+).</p>
+            <span class="hub-card-cta">Auditar reajuste →</span>
+          </a>
+          <a class="hub-card" href="./prazos-rol-ans/" data-tool="prazos-rol-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">RN 566/623 · ADI 7.265 · TUSS</span>
+            <h4 class="hub-card-title">Prazos, Extra-Rol e Rol ANS (TUSS)</h4>
+            <p class="hub-card-desc">Verifica prazos máximos de atendimento, critérios para negativa fora do rol (ADI 7.265) e consulta procedimentos e DUT no Rol ANS.</p>
+            <span class="hub-card-cta">Avaliar prazos e Rol →</span>
+          </a>
+          <a class="hub-card" href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">Lei 9.656/98 · RN 438 / 585</span>
+            <h4 class="hub-card-title">Carências e Portabilidade (ANS)</h4>
+            <p class="hub-card-desc">Confere prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade à portabilidade sem nova carência.</p>
+            <span class="hub-card-cta">Verificar elegibilidade →</span>
+          </a>
+          <a class="hub-card" href="./direitos-paciente/" data-tool="direitos-paciente" data-category="planos-direitos">
+            <span class="hub-card-kicker">Leis 12.732 · 13.896 · 14.737</span>
+            <h4 class="hub-card-title">Direitos do Paciente (Oncologia e Acompanhante)</h4>
+            <p class="hub-card-desc">Calcula prazos legais de Oncologia (30 dias diagnóstico / 60 dias tratamento) e verifica direito a acompanhante no SUS e rede privada.</p>
+            <span class="hub-card-cta">Consultar direitos →</span>
+          </a>
+        </div>
+      </div>
+
+      <section id="hub-faq" class="hub-faq sheet" aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Perguntas frequentes sobre o saude-br</h2>
+        <details>
+          <summary>O saude-br substitui médico ou atendimento na UBS?</summary>
+          <p>Não. O site apenas organiza dados públicos oficiais sobre acesso ao SUS, tetos de preço CMED, regras da Farmácia Popular, prazos ANS e Calendário PNI. Em caso de sintomas ou urgência, procure uma unidade de saúde ou ligue 192 (SAMU).</p>
+        </details>
+        <details>
+          <summary>Meus dados ou consultas são enviados para algum servidor?</summary>
+          <p>Não. Todos os cálculos acontecem localmente no seu navegador e o aplicativo funciona offline após o primeiro carregamento. O link e o QR Code colocam parâmetros apenas após o <code>#</code> da URL e bloqueiam dados pessoais.</p>
+        </details>
+        <details>
+          <summary>Como denunciar preço acima do teto CMED ou negativa de plano de saúde?</summary>
+          <p>Para preços de medicamentos, guarde a nota fiscal e registre reclamação no Procon local ou consumidor.gov.br. Para planos de saúde, registre NIP na ANS pelo 0800 701 9656. Para falta de medicamento no SUS, ligue Disque Saúde / OuvSUS 136.</p>
+        </details>
+      </section>
+    </section>
 
     <!-- 1. Medicamentos & CMED -->
-    <section id="panel-medicamentos" class="panel" role="tabpanel" aria-labelledby="tab-medicamentos">
+    <section id="panel-medicamentos" class="panel" aria-label="Medicamentos e CMED" hidden>
       <h2>Medicamentos em 1 busca e Auditoria CMED</h2>
       <p class="panel-lead">Cruza registro ANVISA, teto de preço CMED (PMC por alíquota ICMS da UF), componentes RENAME e os 41 itens gratuitos da Farmácia Popular.</p>
       <p id="meds-catalog-status" class="status-note">Verificando catálogo local de medicamentos…</p>
@@ -130,7 +329,7 @@
     </section>
 
     <!-- 2. Unidades SUS / CNES -->
-    <section id="panel-unidades-sus" class="panel" role="tabpanel" aria-labelledby="tab-unidades-sus" hidden>
+    <section id="panel-unidades-sus" class="panel" hidden aria-label="Unidades SUS (CNES)">
       <h2>Rede Pública SUS (CNES offline)</h2>
       <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia — tipo 40) e Farmácia SUS por UF, município ou coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
       <p id="cnes-catalog-status" class="status-note">Verificando base local CNES…</p>
@@ -170,7 +369,7 @@
     </section>
 
     <!-- 3. Farmácia Popular -->
-    <section id="panel-farmacia-popular" class="panel" role="tabpanel" aria-labelledby="tab-farmacia-popular" hidden>
+    <section id="panel-farmacia-popular" class="panel" hidden aria-label="Farmácia Popular">
       <h2>Farmácia Popular do Brasil (41 itens gratuitos)</h2>
       <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos / 365 dias fraldas geriátricas), retirada por procuração e programa Dignidade Menstrual.</p>
 
@@ -261,7 +460,7 @@
     </section>
 
     <!-- 4. RENAME & Falta SUS -->
-    <section id="panel-falta-sus" class="panel" role="tabpanel" aria-labelledby="tab-falta-sus" hidden>
+    <section id="panel-falta-sus" class="panel" hidden aria-label="RENAME e Falta SUS">
       <h2>RENAME e Falta de Medicamento no SUS</h2>
       <p class="panel-lead">Roteia CBAF (UBS), CESAF (vigilância), CEAF/LME (Alto Custo), prazos da Oncologia (30/60 dias) e caminhos diante de falta ou negativa (OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF).</p>
 
@@ -351,13 +550,46 @@
       </div>
     </section>
 
-    <!-- 5. Planos de Saúde ANS -->
-    <section id="panel-plano-saude" class="panel" role="tabpanel" aria-labelledby="tab-plano-saude" hidden>
-      <h2>Auditoria de Planos de Saúde (ANS)</h2>
-      <p class="panel-lead">Confere teto anual individual/familiar (5,11% no ciclo 2026–2027), faixas etárias (RN 563 / 60+), prazos máximos (RN 566/623), critérios extra-rol (ADI 7.265) e portabilidade (RN 438/585).</p>
+    <!-- 5. Vacinas PNI 2026 -->
+    <section id="panel-vacinas" class="panel" hidden aria-label="Vacinas PNI 2026">
+      <h2>Calendário Nacional de Vacinação (PNI/MS 2026)</h2>
+      <p class="panel-lead">Consulta as vacinas oficiais por faixa etária ou grupo prioritário e gera lembrete <code>.ics</code> totalmente anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
 
-      <div class="subgrid">
-        <div class="card-subtle">
+      <form id="form-vacinas">
+        <div class="form-grid">
+          <div class="field">
+            <label for="vac-grupo">Grupo</label>
+            <select id="vac-grupo" name="grupo">
+              <option value="crianca">Criança</option>
+              <option value="adolescente">Adolescente</option>
+              <option value="adulto" selected>Adulto</option>
+              <option value="idoso">Idoso (60+)</option>
+              <option value="gestante">Gestante</option>
+              <option value="povos_indigenas">Povos indígenas</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="vac-ano">Ano de referência</label>
+            <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
+          </div>
+          <div class="field">
+            <label for="vac-mes">Mês inicial do lembrete</label>
+            <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+          </div>
+        </div>
+        <div class="actions-row">
+          <button type="submit" class="btn-primary">Listar vacinas</button>
+          <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+        </div>
+      </form>
+      <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+    </section>
+
+    <!-- 6. Reajuste e Faixa Etária ANS -->
+    <section id="panel-plano-saude" class="panel" aria-label="Reajuste e Faixa Etária ANS" hidden>
+      <h2>Reajuste e Faixa Etária (Planos de Saúde ANS)</h2>
+      <p class="panel-lead">Confere o teto anual individual/familiar definido pela ANS (5,11% no ciclo 2026–2027), regras para planos coletivos e limites de variação por faixa etária (RN 563 e vedação de reajuste etário a partir dos 60 anos).</p>
+      <div class="card-subtle">
           <h3>Reajuste anual e faixa etária</h3>
           <form id="form-ans-reajuste">
             <div class="form-grid">
@@ -403,7 +635,13 @@
           </form>
           <div id="result-ans-reajuste" class="result-box" hidden aria-live="polite"></div>
         </div>
+    </section>
 
+    <!-- 7. Prazos, Extra-Rol e Rol ANS (TUSS/DUT) -->
+    <section id="panel-prazos-rol-ans" class="panel" aria-label="Prazos, Extra-Rol e Rol ANS" hidden>
+      <h2>Prazos (RN 566/623), Extra-Rol e Rol ANS (TUSS/DUT)</h2>
+      <p class="panel-lead">Avalia prazos máximos de atendimento da operadora, critérios para negativa fora do rol (ADI 7.265) e consulta procedimentos e Diretrizes de Utilização (DUT) do Rol ANS.</p>
+      <div class="subgrid">
         <div class="card-subtle">
           <h3>Prazos (RN 566/623) e extra-rol (ADI 7.265)</h3>
           <form id="form-ans-prazos">
@@ -441,9 +679,43 @@
           </form>
           <div id="result-ans-prazos" class="result-box" hidden aria-live="polite"></div>
         </div>
+        <div class="card-subtle">
+        <h3>Consulta ao Rol de Procedimentos ANS (TUSS / DUT)</h3>
+        <p id="ans-rol-status" class="status-note">Verificando disponibilidade do índice offline do Rol ANS…</p>
+        <form id="form-ans-rol">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ans-rol-consulta">Procedimento ou código TUSS</label>
+              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: ressonância, 41101014">
+            </div>
+            <div class="field">
+              <label for="ans-rol-seg">Segmentação assistencial</label>
+              <select id="ans-rol-seg" name="segmentacao">
+                <option value="todas">Todas</option>
+                <option value="AMB">AMB (Ambulatorial)</option>
+                <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
+                <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
+                <option value="OD">OD (Odontológica)</option>
+                <option value="REF">REF (Referência)</option>
+                <option value="PAC">PAC (Alta Complexidade)</option>
+              </select>
+            </div>
+          </div>
+          <label class="field-check"><input id="ans-rol-dut" type="checkbox"> Apenas procedimentos com Diretriz de Utilização (DUT)</label>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Consultar no Rol ANS</button>
+          </div>
+        </form>
+        <div id="result-ans-rol" class="result-box" hidden aria-live="polite"></div>
       </div>
+      </div>
+    </section>
 
-      <div class="card-subtle" style="margin-top:1rem;">
+    <!-- 8. Carências e Portabilidade ANS -->
+    <section id="panel-carencias-portabilidade-ans" class="panel" aria-label="Carências e Portabilidade ANS" hidden>
+      <h2>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h2>
+      <p class="panel-lead">Confere tetos máximos de carência (24h urgência, 180 dias geral, 300 dias parto e 24 meses CPT) e requisitos para portabilidade de carências sem perder cobertura.</p>
+      <div class="card-subtle">
         <h3>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h3>
         <form id="form-ans-portab">
           <div class="form-grid">
@@ -483,75 +755,10 @@
         </form>
         <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
       </div>
-
-      <div class="card-subtle">
-        <h3>Consulta ao Rol de Procedimentos ANS (TUSS / DUT)</h3>
-        <p id="ans-rol-status" class="status-note">Verificando disponibilidade do índice offline do Rol ANS…</p>
-        <form id="form-ans-rol">
-          <div class="form-grid">
-            <div class="field">
-              <label for="ans-rol-consulta">Procedimento ou código TUSS</label>
-              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: ressonância, 41101014">
-            </div>
-            <div class="field">
-              <label for="ans-rol-seg">Segmentação assistencial</label>
-              <select id="ans-rol-seg" name="segmentacao">
-                <option value="todas">Todas</option>
-                <option value="AMB">AMB (Ambulatorial)</option>
-                <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
-                <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
-                <option value="OD">OD (Odontológica)</option>
-                <option value="REF">REF (Referência)</option>
-                <option value="PAC">PAC (Alta Complexidade)</option>
-              </select>
-            </div>
-          </div>
-          <label class="field-check"><input id="ans-rol-dut" type="checkbox"> Apenas procedimentos com Diretriz de Utilização (DUT)</label>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar no Rol ANS</button>
-          </div>
-        </form>
-        <div id="result-ans-rol" class="result-box" hidden aria-live="polite"></div>
-      </div>
     </section>
 
-    <!-- 6. Vacinas PNI 2026 -->
-    <section id="panel-vacinas" class="panel" role="tabpanel" aria-labelledby="tab-vacinas" hidden>
-      <h2>Calendário Nacional de Vacinação (PNI/MS 2026)</h2>
-      <p class="panel-lead">Consulta as vacinas oficiais por faixa etária ou grupo prioritário e gera lembrete <code>.ics</code> totalmente anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
-
-      <form id="form-vacinas">
-        <div class="form-grid">
-          <div class="field">
-            <label for="vac-grupo">Grupo</label>
-            <select id="vac-grupo" name="grupo">
-              <option value="crianca">Criança</option>
-              <option value="adolescente">Adolescente</option>
-              <option value="adulto" selected>Adulto</option>
-              <option value="idoso">Idoso (60+)</option>
-              <option value="gestante">Gestante</option>
-              <option value="povos_indigenas">Povos indígenas</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="vac-ano">Ano de referência</label>
-            <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
-          </div>
-          <div class="field">
-            <label for="vac-mes">Mês inicial do lembrete</label>
-            <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
-          </div>
-        </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Listar vacinas</button>
-          <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
-        </div>
-      </form>
-      <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
-    </section>
-
-    <!-- 7. Direitos do Paciente -->
-    <section id="panel-direitos-paciente" class="panel" role="tabpanel" aria-labelledby="tab-direitos-paciente" hidden>
+    <!-- 9. Direitos do Paciente -->
+    <section id="panel-direitos-paciente" class="panel" hidden aria-label="Direitos do Paciente">
       <h2>Direitos do Paciente (Oncologia 30/60 dias e Acompanhante)</h2>
       <p class="panel-lead">Calcula os prazos legais da Oncologia no SUS (Leis nº 13.896/2019 e nº 12.732/2012) e confere o direito a acompanhante (Lei nº 14.737/2023, parto, ECA, Pessoa Idosa e LBI) sem sair do seu aparelho.</p>
 
@@ -638,30 +845,54 @@
       </aside>
     </section>
 
-    <section class="faq-section" id="faq-section" aria-labelledby="faq-heading">
-      <h2 id="faq-heading">Perguntas frequentes</h2>
-      <details>
-        <summary>O saude-br substitui médico ou atendimento na UBS?</summary>
-        <p>Não. O site apenas organiza dados públicos oficiais sobre acesso ao SUS, tetos de preço CMED, regras da Farmácia Popular, prazos ANS e Calendário PNI. Em caso de sintomas ou urgência, procure uma unidade de saúde ou ligue 192 (SAMU).</p>
-      </details>
-      <details>
-        <summary>Meus dados ou consultas são enviados para algum servidor?</summary>
-        <p>Não. Todos os cálculos acontecem localmente no seu navegador e o aplicativo funciona offline após o primeiro carregamento.</p>
-      </details>
-      <details>
-        <summary>Como denunciar preço acima do teto CMED ou negativa de plano de saúde?</summary>
-        <p>Para preços de medicamentos, guarde a nota fiscal e registre reclamação no Procon local ou consumidor.gov.br. Para planos de saúde, registre NIP na ANS pelo 0800 701 9656. Para falta de medicamento no SUS, ligue Disque Saúde / OuvSUS 136.</p>
-      </details>
-    </section>
+    <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-grid">
-      <div>
-        <strong>saude-br</strong> · Software livre (MIT) · Dados oficiais: ANVISA, CMED, DataSUS/CNES, Ministério da Saúde (RENAME, Farmácia Popular, PNI) e ANS.
+  <footer class="site-footer eco-footer no-print">
+    <div class="container">
+      <nav class="tool-directory" aria-label="Mapa das 9 ferramentas">
+        <div class="tool-directory-grid">
+          <div class="tool-directory-group">
+            <h3>Medicamentos &amp; Acesso (3)</h3>
+            <ul class="tool-directory-list">
+              <li><a href="./medicamentos/" data-tool="medicamentos">Medicamentos e Teto CMED</a></li>
+              <li><a href="./farmacia-popular/" data-tool="farmacia-popular">Farmácia Popular (41 itens)</a></li>
+              <li><a href="./falta-sus/" data-tool="falta-sus">RENAME, Falta SUS e LME</a></li>
+            </ul>
+          </div>
+          <div class="tool-directory-group">
+            <h3>Rede SUS &amp; Prevenção (2)</h3>
+            <ul class="tool-directory-list">
+              <li><a href="./unidades-sus/" data-tool="unidades-sus">Unidades SUS (CNES offline)</a></li>
+              <li><a href="./vacinas/" data-tool="vacinas">Calendário Vacinal PNI 2026</a></li>
+            </ul>
+          </div>
+          <div class="tool-directory-group">
+            <h3>Planos &amp; Direitos (4)</h3>
+            <ul class="tool-directory-list">
+              <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
+              <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
+              <li><a href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans">Carências e Portabilidade ANS</a></li>
+              <li><a href="./direitos-paciente/" data-tool="direitos-paciente">Direitos do Paciente (30/60d)</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+
+      <div class="eco-footer-meta">
+        <p><strong>saude-br</strong> · Software livre (MIT) · Dados públicos oficiais: ANVISA, CMED, DataSUS/CNES, Ministério da Saúde (RENAME, Farmácia Popular, PNI) e ANS. Consultas 100% locais no navegador, sem cadastro e sem orientação médica.</p>
       </div>
-      <div>
-        <a href="./llms.txt">llms.txt</a> · <a href="./llms-full.txt">Referência completa</a>
+      <div class="eco-footer-links">
+        <a href="https://vstiago.github.io/">Início</a>
+        <a href="https://vstiago.github.io/direitos-br/">Direitos</a>
+        <a href="https://vstiago.github.io/mei-br/">MEI &amp; ME</a>
+        <a href="https://vstiago.github.io/estudante-br/">Estudante</a>
+        <a href="./" aria-current="page">Saúde</a>
+        <a href="https://vstiago.github.io/atlas-risco-br/">Atlas Risco</a>
+        <a href="https://vstiago.github.io/dev/">Dev &amp; MCP</a>
+        <a href="https://github.com/vstiago/saude-br" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./llms-full.txt">Referência completa</a>
       </div>
     </div>
   </footer>

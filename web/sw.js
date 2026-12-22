@@ -1,6 +1,6 @@
 importScripts("./vendor/ecobr/sw-runtime.js");
 
-const CACHE_NAME = "saude-br-v0.3.1-date1";
+const CACHE_NAME = "saude-br-v0.4.0-hub1";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -10,12 +10,17 @@ const PRECACHE_URLS = [
   "./vendor/ecobr/theme-init.js",
   "./vendor/ecobr/prefs.js",
   "./vendor/ecobr/eco-shell.js",
+  "./vendor/ecobr/report-core.js",
+  "./vendor/ecobr/share-state-core.js",
+  "./vendor/ecobr/qrcode.js",
   "./vendor/ecobr/pii-guard.js",
   "./vendor/ecobr/decimal-math.js",
   "./vendor/ecobr/webmcp-core.js",
   "./vendor/ecobr/sw-runtime.js",
   "./vendor/ecobr/ecosystem.json",
   "./js/core.js",
+  "./js/catalog.js",
+  "./js/report.js",
   "./js/medicamentos.js",
   "./js/cnes.js",
   "./js/sus.js",

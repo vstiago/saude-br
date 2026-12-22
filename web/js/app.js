@@ -3,6 +3,12 @@
  * Executa 100% no navegador com proteção estrita de privacidade (sem envio de dados).
  */
 
+import {
+  bindHubSearchShortcuts,
+  createCommandPalette,
+  formatShortcutLabel,
+  normalizeSearchText,
+} from "../vendor/ecobr/eco-shell.js";
 import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
 import {
   auditarReajustePlanoSaude,
@@ -11,6 +17,7 @@ import {
   consultarRolAnsTuss,
   loadRolAns,
 } from "./ans.js";
+import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
 import {
@@ -20,6 +27,11 @@ import {
   searchMedsIndex,
 } from "./medicamentos.js";
 import { avaliarDireitosPaciente } from "./paciente.js";
+import {
+  createReportController,
+  hydratePanelFields,
+  parseIncomingShareHash,
+} from "./report.js";
 import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
@@ -32,20 +44,11 @@ import { registerSaudeBrWebMcp } from "./webmcp.js";
 
 const ROOT_URL = new URL("../", import.meta.url);
 const rootAssetUrl = (relPath) => new URL(relPath, ROOT_URL).toString();
+const DEFAULT_PAGE_TITLE = "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos";
 
 const UFS = [
   "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
   "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
-];
-
-const MODULE_IDS = [
-  "medicamentos",
-  "unidades-sus",
-  "farmacia-popular",
-  "falta-sus",
-  "plano-saude",
-  "vacinas",
-  "direitos-paciente",
 ];
 
 const runtime = {
@@ -128,24 +131,279 @@ function populateUfSelects() {
   }
 }
 
-function activateModule(moduleId) {
-  const target = MODULE_IDS.includes(moduleId) ? moduleId : "medicamentos";
-  document.body.dataset.activeModule = target;
+const navState = {
+  activeTool: null,
+  activeCategory: "all",
+  reportCtrl: null,
+};
+
+function getActiveToolMeta() {
+  return navState.activeTool ? TOOL_MAP[navState.activeTool] || null : null;
+}
+
+function isOnStaticSubpage() {
+  const path = window.location.pathname;
+  const rootPath = ROOT_URL.pathname;
+  return path !== rootPath && path !== `${rootPath}index.html`;
+}
+
+function showHub({ updateHash = true, scrollTop = true } = {}) {
+  if (updateHash && isOnStaticSubpage()) {
+    window.location.assign(ROOT_URL.toString());
+    return;
+  }
+  navState.activeTool = null;
+  document.body.dataset.activeModule = "";
+  document.body.classList.remove("is-tool-mode");
+  const hubView = document.getElementById("hub-view");
+  const activeBar = document.getElementById("active-calc-bar");
+  const reportToolbar = document.getElementById("active-report-toolbar");
+  if (hubView) hubView.hidden = false;
+  if (activeBar) activeBar.hidden = true;
+  if (reportToolbar) reportToolbar.hidden = true;
   for (const id of MODULE_IDS) {
-    const tab = document.getElementById(`tab-${id}`);
     const panel = document.getElementById(`panel-${id}`);
-    const active = id === target;
-    if (tab) tab.setAttribute("aria-selected", active ? "true" : "false");
-    if (panel) panel.hidden = !active;
+    if (panel) panel.hidden = true;
+  }
+  navState.reportCtrl?.clearDossier();
+  document.title = DEFAULT_PAGE_TITLE;
+  if (updateHash && window.location.hash) {
+    window.history.replaceState(null, "", window.location.pathname);
+  }
+  if (scrollTop) {
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    document.getElementById("hub-search")?.focus?.({ preventScroll: true });
   }
 }
 
-function initThemeToggle() {
+function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
+  if (!MODULE_IDS.includes(moduleId)) {
+    showHub({ updateHash: false, scrollTop });
+    return;
+  }
+  const meta = TOOL_MAP[moduleId];
+  navState.activeTool = moduleId;
+  document.body.dataset.activeModule = moduleId;
+  document.body.classList.add("is-tool-mode");
+
+  const hubView = document.getElementById("hub-view");
+  const activeBar = document.getElementById("active-calc-bar");
+  const reportToolbar = document.getElementById("active-report-toolbar");
+  const crumb = document.getElementById("active-calc-breadcrumb");
+  const quickSel = document.getElementById("quick-calc-select");
+
+  if (hubView) hubView.hidden = true;
+  if (activeBar) activeBar.hidden = false;
+  if (reportToolbar) {
+    reportToolbar.hidden = false;
+    navState.reportCtrl?.renderToolbar();
+  }
+  if (crumb && meta) {
+    const shortCat = meta.categoryShortLabel || meta.categoryLabel;
+    crumb.textContent = `${shortCat} › ${meta.shortTitle}`;
+  }
+  if (quickSel) quickSel.value = moduleId;
+  if (meta) {
+    document.title = `${meta.title} — saude-br`;
+  }
+
+  let activePanel = null;
+  for (const id of MODULE_IDS) {
+    const panel = document.getElementById(`panel-${id}`);
+    if (panel) {
+      const isTarget = id === moduleId;
+      panel.hidden = !isTarget;
+      if (isTarget) activePanel = panel;
+    }
+  }
+
+  if (updateHash) {
+    const nextUrl = `${window.location.pathname}#${moduleId}`;
+    if (`${window.location.pathname}${window.location.hash}` !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }
+  if (scrollTop) {
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    const heading = activePanel?.querySelector("h2");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+  }
+}
+
+function initEcoUiPrefs() {
   initEcoPrefs({
     cycle: "tri",
     legacyThemeKey: "ecobr-theme",
-    themeButton: document.getElementById("theme-toggle"),
+    themeButton: document.getElementById("btn-theme-toggle"),
+    fontDecBtn: document.getElementById("btn-font-dec"),
+    fontResetBtn: document.getElementById("btn-font-reset"),
+    fontIncBtn: document.getElementById("btn-font-inc"),
   });
+}
+
+function setupHubFiltering() {
+  const searchInput = document.getElementById("hub-search");
+  const clearBtn = document.getElementById("btn-clear-search");
+  const emptyClearBtn = document.getElementById("btn-hub-clear-search");
+  const emptyEl = document.getElementById("hub-empty");
+  const countEl = document.getElementById("hub-search-count");
+  const filterChips = Array.from(document.querySelectorAll(".hub-filter-chip"));
+  const triageBtns = Array.from(document.querySelectorAll(".triage-btn"));
+  const cards = Array.from(document.querySelectorAll(".hub-card[data-tool]"));
+  const groups = Array.from(document.querySelectorAll(".hub-group[data-category]"));
+  const totalTools = cards.length;
+
+  const toolSearchHaystack = new Map();
+  for (const tool of TOOLS_CATALOG) {
+    toolSearchHaystack.set(
+      tool.slug,
+      normalizeSearchText(`${tool.title} ${tool.shortTitle} ${tool.kicker} ${tool.categoryLabel} ${tool.description} ${tool.keywords.join(" ")}`),
+    );
+  }
+
+  const syncChipState = () => {
+    for (const chip of filterChips) {
+      const cat = chip.getAttribute("data-filter-category") || "all";
+      const active = cat === navState.activeCategory;
+      chip.classList.toggle("is-active", active);
+      chip.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    for (const btn of triageBtns) {
+      const cat = btn.getAttribute("data-triage-category") || "";
+      btn.classList.toggle("is-active", cat === navState.activeCategory);
+    }
+  };
+
+  const applyFilters = () => {
+    const queryNorm = normalizeSearchText(searchInput?.value || "");
+    const tokens = queryNorm ? queryNorm.split(" ").filter(Boolean) : [];
+    let visibleCount = 0;
+
+    for (const card of cards) {
+      const slug = card.getAttribute("data-tool") || "";
+      const cat = card.getAttribute("data-category") || "";
+      const matchesCat = navState.activeCategory === "all" || cat === navState.activeCategory;
+      const hay = toolSearchHaystack.get(slug) || "";
+      const matchesQuery = tokens.every((tok) => hay.includes(tok));
+      const show = matchesCat && matchesQuery;
+      card.hidden = !show;
+      if (show) visibleCount += 1;
+    }
+
+    for (const group of groups) {
+      const hasVisibleCard = Boolean(group.querySelector(".hub-card:not([hidden])"));
+      group.hidden = !hasVisibleCard;
+    }
+
+    if (countEl) {
+      countEl.textContent = `Exibindo ${visibleCount} de ${totalTools} ferramentas`;
+    }
+    if (emptyEl) {
+      emptyEl.hidden = visibleCount > 0;
+    }
+    syncChipState();
+  };
+
+  const resetAllFilters = () => {
+    navState.activeCategory = "all";
+    if (searchInput) searchInput.value = "";
+    shortcuts.syncClear();
+    applyFilters();
+  };
+
+  const shortcuts = bindHubSearchShortcuts(searchInput, {
+    clearBtn,
+    onClear: () => applyFilters(),
+  });
+
+  searchInput?.addEventListener("input", applyFilters);
+  emptyClearBtn?.addEventListener("click", resetAllFilters);
+
+  for (const chip of filterChips) {
+    chip.addEventListener("click", () => {
+      navState.activeCategory = chip.getAttribute("data-filter-category") || "all";
+      applyFilters();
+    });
+  }
+
+  for (const btn of triageBtns) {
+    btn.addEventListener("click", () => {
+      const cat = btn.getAttribute("data-triage-category") || "all";
+      navState.activeCategory = cat;
+      if (searchInput) searchInput.value = "";
+      shortcuts.syncClear();
+      applyFilters();
+      const targetGroup = document.querySelector(`.hub-group[data-category="${cat}"]`);
+      targetGroup?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  applyFilters();
+}
+
+function setupNavigationBindings() {
+  const cmdBtn = document.getElementById("btn-cmd-palette");
+  if (cmdBtn) {
+    const label = formatShortcutLabel();
+    cmdBtn.textContent = `Buscar (${label})`;
+    cmdBtn.title = `Busca rápida (${label})`;
+    cmdBtn.setAttribute("aria-label", `Buscar ferramenta (${label})`);
+  }
+
+  createCommandPalette({
+    items: TOOLS_CATALOG.map((tool) => ({
+      id: tool.slug,
+      title: tool.title,
+      category: tool.categoryLabel,
+      keywords: tool.keywords,
+    })),
+    placeholder: "Buscar ferramenta, medicamento, plano ANS ou direito…",
+    emptyMessage: "Nenhuma ferramenta encontrada.",
+    triggerEl: cmdBtn,
+    onSelect: (item) => {
+      if (item?.id) openTool(item.id);
+    },
+  });
+
+  document.getElementById("btn-back-hub")?.addEventListener("click", () => showHub());
+  document.getElementById("btn-brand-home")?.addEventListener("click", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+    ev.preventDefault();
+    showHub();
+  });
+
+  document.getElementById("quick-calc-select")?.addEventListener("change", (ev) => {
+    const slug = ev.target.value;
+    if (MODULE_IDS.includes(slug)) openTool(slug);
+  });
+
+  document.getElementById("btn-jump-result")?.addEventListener("click", () => {
+    const slug = navState.activeTool;
+    if (!slug) return;
+    const panel = document.getElementById(`panel-${slug}`);
+    if (!panel) return;
+    const visibleResult = panel.querySelector(".result-box:not([hidden])");
+    if (visibleResult) {
+      visibleResult.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else {
+      const submitBtn = panel.querySelector('button[type="submit"]');
+      submitBtn?.focus();
+    }
+  });
+
+  for (const link of document.querySelectorAll('a[data-tool]')) {
+    link.addEventListener("click", (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      const slug = link.getAttribute("data-tool");
+      if (slug && MODULE_IDS.includes(slug)) {
+        ev.preventDefault();
+        openTool(slug);
+      }
+    });
+  }
 }
 
 async function fetchJsonOptional(url) {
@@ -977,24 +1235,73 @@ function registerSw() {
 
 document.addEventListener("DOMContentLoaded", () => {
   populateUfSelects();
-  initThemeToggle();
-  const hashMod = window.location.hash.replace(/^#/, "");
-  const initialMod = MODULE_IDS.includes(hashMod)
-    ? hashMod
-    : document.body.dataset.activeModule || "medicamentos";
-  activateModule(initialMod);
+  initEcoUiPrefs();
 
-  window.addEventListener("hashchange", () => {
-    const nextMod = window.location.hash.replace(/^#/, "");
-    if (MODULE_IDS.includes(nextMod)) activateModule(nextMod);
+  const activeMicroPill = document.querySelector('.eco-microbar-nav .eco-pill[aria-current="page"]');
+  if (activeMicroPill && typeof activeMicroPill.scrollIntoView === "function") {
+    const navEl = activeMicroPill.closest(".eco-microbar-nav");
+    if (navEl && navEl.scrollWidth > navEl.clientWidth) {
+      activeMicroPill.scrollIntoView({ inline: "center", block: "nearest" });
+    }
+  }
+
+  navState.reportCtrl = createReportController({
+    toolbarHost: document.getElementById("active-report-toolbar"),
+    printHeaderEl: document.getElementById("print-dossier-header"),
+    printFooterEl: document.getElementById("print-dossier-footer"),
+    baseUrl: ROOT_URL.toString(),
+    getActiveTool: getActiveToolMeta,
   });
 
-  for (const tab of document.querySelectorAll(".tab-btn")) {
-    tab.addEventListener("click", () => {
-      const mod = tab.getAttribute("data-module");
-      if (mod) activateModule(mod);
-    });
+  setupHubFiltering();
+  setupNavigationBindings();
+
+  const applyRouteFromHash = (rawHash, { scrollTop = false } = {}) => {
+    const shared = parseIncomingShareHash(rawHash);
+    if (shared?.slug && MODULE_IDS.includes(shared.slug)) {
+      openTool(shared.slug, { updateHash: false, scrollTop });
+      const panel = document.getElementById(`panel-${shared.slug}`);
+      if (shared.payload?.fields) {
+        hydratePanelFields(panel, shared.payload.fields);
+      }
+      return true;
+    }
+    const hashMod = String(rawHash || "").replace(/^#/, "").trim();
+    if (MODULE_IDS.includes(hashMod)) {
+      openTool(hashMod, { updateHash: false, scrollTop });
+      return true;
+    }
+    return false;
+  };
+
+  const handledHash = applyRouteFromHash(window.location.hash, { scrollTop: false });
+  if (!handledHash) {
+    const bodyInitial = document.body.dataset.initialTool || "";
+    if (MODULE_IDS.includes(bodyInitial)) {
+      openTool(bodyInitial, { updateHash: false, scrollTop: false });
+    } else {
+      showHub({ updateHash: false, scrollTop: false });
+    }
   }
+
+  window.addEventListener("hashchange", () => {
+    if (!window.location.hash) {
+      const bodyInitial = document.body.dataset.initialTool || "";
+      if (MODULE_IDS.includes(bodyInitial)) {
+        openTool(bodyInitial, { updateHash: false, scrollTop: false });
+      } else {
+        showHub({ updateHash: false, scrollTop: true });
+      }
+      return;
+    }
+    applyRouteFromHash(window.location.hash, { scrollTop: true });
+  });
+
+  window.addEventListener("beforeprint", () => {
+    if (navState.activeTool) {
+      navState.reportCtrl?.preparePrintDossier();
+    }
+  });
 
   wireMedicamentos();
   wireCnes();
