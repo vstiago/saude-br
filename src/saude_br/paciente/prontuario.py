@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from saude_br.core.citations import LegalCitation
 from saude_br.core.params import load_params
@@ -12,35 +12,66 @@ from saude_br.paciente.models import (
     StatusAcessoProntuario,
 )
 
-_CIT_LEI_13787 = LegalCitation(
-    norma="Lei nº 13.787/2018",
-    dispositivo="Art. 6º",
-    url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13787.htm",
-    resumo=(
-        "Estabelece o prazo mínimo de 20 anos, a partir do último registro, para guarda "
-        "obrigatória de prontuários de paciente (em meio físico ou eletrônico)."
-    ),
-)
-
-_CIT_LGPD = LegalCitation(
-    norma="LGPD — Lei nº 13.709/2018",
-    dispositivo="Art. 19, incisos I e II",
-    url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
-    resumo=(
-        "Assegura acesso aos dados pessoais mediante declaração simplificada (formato imediato) "
-        "ou declaração completa em até 15 dias contados da data do requerimento."
-    ),
-)
+_MIN_SAFE_YEAR = 1900
+_MAX_SAFE_YEAR = 9998
 
 _CIT_CFM = LegalCitation(
     norma="Resolução CFM nº 1.821/2007 e Parecer CFM nº 3/2014",
     dispositivo="Guarda, sigilo e acesso por sucessores/familiares",
     url_oficial="https://portal.cfm.org.br/",
     resumo=(
-        "Regulamenta a guarda de prontuários e a liberação de cópias ao paciente, representante "
-        "legal ou, após óbito, a sucessores/parentes até o 4º grau na ordem de vocação hereditária."
+        "Regulamenta a guarda de prontuários, o dever de sigilo médico e a liberação de cópias "
+        "ao paciente, representante legal ou, após óbito, a sucessores/parentes até o 4º grau na "
+        "ordem de vocação hereditária."
     ),
 )
+
+
+def _validate_reference_date(reference_date: date | None) -> None:
+    if reference_date is None:
+        return
+    if isinstance(reference_date, datetime) or not isinstance(reference_date, date):
+        raise ValueError("reference_date deve ser date exato (não datetime).")
+    if reference_date.year < _MIN_SAFE_YEAR or reference_date.year > _MAX_SAFE_YEAR:
+        raise ValueError(
+            f"reference_date deve estar entre os anos {_MIN_SAFE_YEAR} e {_MAX_SAFE_YEAR}."
+        )
+
+
+def _build_cit_lei_13787(guarda_anos: int) -> LegalCitation:
+    return LegalCitation(
+        norma="Lei nº 13.787/2018",
+        dispositivo="Art. 6º",
+        url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13787.htm",
+        resumo=(
+            f"Estabelece o prazo mínimo de {guarda_anos} anos, a partir do último registro, para "
+            "guarda obrigatória de prontuários de paciente (em meio físico ou eletrônico); após "
+            "esse prazo, eventual eliminação segue regras legais e, se o registro ainda existir, "
+            "mantém-se o acesso ao titular ou autorizado."
+        ),
+    )
+
+
+def _build_cit_lgpd(lgpd_dias: int, *, acesso_garantido: bool) -> LegalCitation:
+    if acesso_garantido:
+        resumo = (
+            "Assegura ao titular (ou representante legal autorizado) acesso aos dados pessoais "
+            f"mediante declaração simplificada (formato imediato) ou declaração completa em até "
+            f"{lgpd_dias} dias contados da data do requerimento."
+        )
+    else:
+        resumo = (
+            "Assegura exclusivamente ao titular (ou representante legal com procuração/vínculo "
+            "formal) o direito de acesso aos dados pessoais mediante declaração simplificada "
+            f"(imediata) ou completa em até {lgpd_dias} dias; não confere prazo ou acesso a "
+            "terceiro sem autorização."
+        )
+    return LegalCitation(
+        norma="LGPD — Lei nº 13.709/2018",
+        dispositivo="Art. 19, incisos I e II",
+        url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+        resumo=resumo,
+    )
 
 
 def avaliar_acesso_prontuario(
@@ -50,10 +81,18 @@ def avaliar_acesso_prontuario(
     reference_date: date | None = None,
 ) -> AcessoProntuarioResult:
     """Avalia direito de acesso, guarda mínima e prazos legais sobre prontuário médico."""
+    _validate_reference_date(reference_date)
     params = load_params(competencia, reference_date=reference_date)
     pr = params.prontuario
     guarda_anos = pr.guarda_minima_anos
     lgpd_dias = pr.lgpd_prazo_declaracao_completa_dias
+    ouvidoria_tel = params.falta_sus.ouvidoria_sus_telefone.strip()
+    if isinstance(guarda_anos, bool) or not isinstance(guarda_anos, int) or guarda_anos <= 0:
+        raise ValueError("Parâmetro 'guarda_minima_anos' deve ser inteiro > 0.")
+    if isinstance(lgpd_dias, bool) or not isinstance(lgpd_dias, int) or lgpd_dias <= 0:
+        raise ValueError("Parâmetro 'lgpd_prazo_declaracao_completa_dias' deve ser inteiro > 0.")
+    if not ouvidoria_tel:
+        raise ValueError("Parâmetro 'ouvidoria_sus_telefone' deve ser string não vazia.")
 
     dentro_prazo_guarda = inp.anos_desde_ultimo_registro < guarda_anos
     prazo_lgpd_excedido = inp.dias_corridos_desde_pedido > lgpd_dias
@@ -119,17 +158,23 @@ def avaliar_acesso_prontuario(
                 "formato simplificado é imediato)."
             )
 
-    if inp.retencao_por_inadimplencia:
-        alertas.append(
-            "RECUSA GRAVE: é vedada a retenção de prontuário, laudos ou exames por dívida "
-            "ou inadimplência financeira do paciente."
-        )
+        if inp.retencao_por_inadimplencia:
+            alertas.append(
+                "RECUSA GRAVE: é vedada a retenção de prontuário, laudos ou exames por dívida "
+                "ou inadimplência financeira do paciente."
+            )
 
-    if inp.houve_recusa_ou_cobranca_abusiva:
+        if inp.houve_recusa_ou_cobranca_abusiva:
+            alertas.append(
+                "Recusa injustificada ou cobrança abusiva é irregular: admite-se apenas "
+                "ressarcimento de custo razoável de reprodução em cópia física, nunca cobrança "
+                "impeditiva ou bloqueio da via digital."
+            )
+    elif inp.retencao_por_inadimplencia or inp.houve_recusa_ou_cobranca_abusiva:
         alertas.append(
-            "Recusa injustificada ou cobrança abusiva é irregular: admite-se apenas ressarcimento "
-            "de custo razoável de reprodução em cópia física, nunca cobrança impeditiva ou "
-            "bloqueio da via digital."
+            "Observação: as indicações de retenção por inadimplência ou recusa/cobrança abusiva "
+            "não afastam o impedimento de sigilo médico para terceiro sem procuração ou vínculo "
+            "legal comprovado."
         )
 
     status: StatusAcessoProntuario
@@ -190,7 +235,7 @@ def avaliar_acesso_prontuario(
         if inp.tipo_servico == "sus_publico":
             passos.append(
                 f"Em caso de atraso ou negativa no SUS, registre reclamação na Ouvidoria da "
-                f"unidade e no Disque Saúde / OuvSUS {params.falta_sus.ouvidoria_sus_telefone}."
+                f"unidade e no Disque Saúde / OuvSUS {ouvidoria_tel}."
             )
         else:
             passos.append(
@@ -208,12 +253,16 @@ def avaliar_acesso_prontuario(
             ]
         )
 
-    citacoes = [_CIT_LEI_13787, _CIT_LGPD, _CIT_CFM]
+    citacoes = [
+        _build_cit_lei_13787(guarda_anos),
+        _build_cit_lgpd(lgpd_dias, acesso_garantido=acesso_garantido),
+        _CIT_CFM,
+    ]
     if inp.tipo_servico == "sus_publico":
         citacoes.append(
             LegalCitation(
                 norma="Lei nº 13.460/2017",
-                dispositivo="Art. 16 — Ouvidoria-Geral do SUS (Disque 136)",
+                dispositivo=f"Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque {ouvidoria_tel})",
                 url_oficial=(
                     "https://www.gov.br/pt-br/servicos/"
                     "cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus"

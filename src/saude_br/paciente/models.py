@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -98,10 +98,10 @@ class AcessoProntuarioInput(StrictZeroPIIModel):
 
     perfil_solicitante: PerfilSolicitanteProntuario = "proprio_paciente"
     tipo_servico: TipoServicoProntuario = "sus_publico"
-    anos_desde_ultimo_registro: int = Field(default=0, ge=0, le=100)
-    dias_corridos_desde_pedido: int = Field(default=0, ge=0, le=3650)
-    houve_recusa_ou_cobranca_abusiva: bool = False
-    retencao_por_inadimplencia: bool = False
+    anos_desde_ultimo_registro: StrictInt = Field(default=0, ge=0, le=100)
+    dias_corridos_desde_pedido: StrictInt = Field(default=0, ge=0, le=3650)
+    houve_recusa_ou_cobranca_abusiva: StrictBool = False
+    retencao_por_inadimplencia: StrictBool = False
 
 
 class AcessoProntuarioResult(_OutModel):
