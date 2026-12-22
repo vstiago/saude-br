@@ -283,6 +283,7 @@ ModalTransporteTfd = Literal["terrestre", "fluvial", "aereo"]
 
 class AvaliarTfdSusInput(StrictZeroPIIModel):
     distancia_km: Decimal = Field(..., ge=Decimal("0"), le=Decimal("10000"), allow_inf_nan=False)
+    deslocamento_regiao_metropolitana: bool = False
     meios_tratamento_esgotados_municipio_origem: bool = True
     atendimento_em_unidade_sus_ou_conveniada: bool = True
     possui_agendamento_ou_referencia_sus: bool = True
