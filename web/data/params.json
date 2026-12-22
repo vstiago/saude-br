@@ -1046,6 +1046,10 @@
         "validade_receita_geral_dias": 180,
         "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
       },
+      "gestante_raps": {
+        "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
+        "prazo_comunicacao_mp_horas": 72
+      },
       "meta": {
         "description": "Parâmetros normativos de saúde (SUS, Farmácia Popular, RENAME, PNI e ANS) vigentes em out/2026.",
         "effective_from": "2026-10-01",
@@ -1063,7 +1067,8 @@
           "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)",
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
-          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)"
+          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
+          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)"
         ],
         "provisional": false,
         "version": "2026-10"
@@ -1248,6 +1253,10 @@
         "validade_receita_geral_dias": 180,
         "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
       },
+      "gestante_raps": {
+        "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
+        "prazo_comunicacao_mp_horas": 72
+      },
       "meta": {
         "description": "Parâmetros provisórios de saúde para 2027 (aguardando decreto SM 2027, eventual RENAME 2026/2027 e teto ANS 2027/2028 a ser divulgado em mai/jun 2027).",
         "effective_from": "2027-01-01",
@@ -1261,7 +1270,8 @@
           "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023",
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
-          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)"
+          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
+          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)"
         ],
         "provisional": true,
         "version": "2027-01"

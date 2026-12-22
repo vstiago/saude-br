@@ -14,6 +14,7 @@ legal_sources = [
   "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
   "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
   "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
+  "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)",
 ]
 
 [salario_minimo]
@@ -196,3 +197,7 @@ legal_basis = "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 58/2007 (alterada pe
 guarda_minima_anos = 20
 lgpd_prazo_declaracao_completa_dias = 15
 legal_basis = "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 19; Resolução CFM nº 1.821/2007, arts. 7º e 8º; CEM (Resolução CFM nº 2.217/2018), arts. 88 e 89; Recomendação CFM nº 3/2014"
+
+[gestante_raps]
+prazo_comunicacao_mp_horas = 72
+legal_basis = "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)"

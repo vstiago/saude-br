@@ -126,18 +126,92 @@ class AcessoProntuarioResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+ModoGestanteRaps = Literal["gestante_parto_neonatal", "saude_mental_raps"]
+EtapaGestacao = Literal[
+    "pre_natal",
+    "vinculacao_maternidade",
+    "parto_pos_parto",
+    "triagem_neonatal",
+]
+PublicoRaps = Literal[
+    "adulto_geral",
+    "crianca_adolescente",
+    "alcool_outras_drogas",
+    "urgencia_crise",
+]
+ModalidadeInternacaoRaps = Literal[
+    "nenhuma_ambulatorial",
+    "voluntaria",
+    "involuntaria",
+    "compulsoria",
+]
+StatusGestanteRaps = Literal[
+    "direito_assegurado",
+    "atencao_ou_irregularidade",
+    "prazo_excedido",
+]
+
+
+class AvaliarGestanteRapsInput(StrictZeroPIIModel):
+    """Entrada estritamente anônima para direitos da gestante/neonatal e roteador RAPS."""
+
+    modo: ModoGestanteRaps = "gestante_parto_neonatal"
+
+    # Direitos da gestante, parto e triagem neonatal no SUS
+    etapa_gestacao: EtapaGestacao = "vinculacao_maternidade"
+    maternidade_vinculada_informada: StrictBool = True
+    houve_recusa_vaga_ou_acompanhante: StrictBool = False
+
+    # Roteador administrativo de saúde mental RAPS (zero triagem clínica)
+    publico_raps: PublicoRaps = "adulto_geral"
+    modalidade_internacao: ModalidadeInternacaoRaps = "nenhuma_ambulatorial"
+    horas_desde_internacao_involuntaria: StrictInt = Field(default=0, ge=0, le=8760)
+    comunicacao_mp_realizada: StrictBool = False
+    unidade_exigiu_encaminhamento_caps: StrictBool = False
+
+
+class AvaliarGestanteRapsResult(_OutModel):
+    """Saída determinística sobre direitos da gestante, triagem neonatal e RAPS."""
+
+    modo: ModoGestanteRaps
+    status: StatusGestanteRaps
+    porta_entrada_recomendada: str | None = None
+    exige_encaminhamento_previo: bool | None = None
+    prazo_comunicacao_mp_horas: int | None = None
+    prazo_mp_excedido: bool | None = None
+    direitos_garantidos: list[str]
+    testes_neonatais_gratuitos: list[str]
+    alertas: list[str]
+    passos_praticos: list[str]
+    resumo: str
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoProntuarioInput",
     "AcessoProntuarioResult",
+    "AvaliarGestanteRapsInput",
+    "AvaliarGestanteRapsResult",
     "DireitosPacienteInput",
     "DireitosPacienteResult",
+    "EtapaGestacao",
     "EtapaOncologia",
+    "ModalidadeInternacaoRaps",
     "ModoDireitosPaciente",
+    "ModoGestanteRaps",
     "PerfilAcompanhante",
     "PerfilSolicitanteProntuario",
+    "PublicoRaps",
     "RedeAtendimentoOncologia",
     "StatusAcessoProntuario",
     "StatusDireitosPaciente",
+    "StatusGestanteRaps",
     "TipoServicoAcompanhante",
     "TipoServicoProntuario",
 ]

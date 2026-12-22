@@ -199,6 +199,11 @@ class ProntuarioParams(_FrozenStrictModel):
     legal_basis: str
 
 
+class GestanteRapsParams(_FrozenStrictModel):
+    prazo_comunicacao_mp_horas: int
+    legal_basis: str
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -209,6 +214,7 @@ class SaudeParams(_FrozenStrictModel):
     tfd: TfdParams
     receitas: ReceitasParams
     prontuario: ProntuarioParams
+    gestante_raps: GestanteRapsParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -402,6 +408,7 @@ __all__ = [
     "FaltaSusParams",
     "FarmaciaPopularElenco",
     "FarmaciaPopularParams",
+    "GestanteRapsParams",
     "IcmsMeta",
     "IcmsUfEntry",
     "IcmsUfTable",
