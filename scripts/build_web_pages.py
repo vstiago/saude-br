@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import html as html_lib
+import json
 import re
 import shutil
 import sys
@@ -215,8 +216,57 @@ def _build_og_cards(output_root: Path) -> None:
         generate_og_cards(mod_dir, [card_spec])
 
 
+def _build_route_jsonld(spec: ModulePageSpec, canonical: str) -> str:
+    payload = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebApplication",
+                "name": spec.title,
+                "url": canonical,
+                "description": spec.description,
+                "applicationCategory": "UtilitiesApplication",
+                "operatingSystem": "Any",
+                "browserRequirements": "Requires JavaScript",
+                "inLanguage": "pt-BR",
+                "isAccessibleForFree": True,
+                "license": "https://opensource.org/licenses/MIT",
+                "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "BRL",
+                },
+            },
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {
+                        "@type": "ListItem",
+                        "position": 1,
+                        "name": "saude-br",
+                        "item": f"{BASE_URL}/",
+                    },
+                    {
+                        "@type": "ListItem",
+                        "position": 2,
+                        "name": spec.short_title,
+                        "item": canonical,
+                    },
+                ],
+            },
+        ],
+    }
+    json_text = json.dumps(payload, ensure_ascii=False, indent=2)
+    return f'<script type="application/ld+json">\n{json_text}\n  </script>'
+
+
 def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     html = base_html
+    canonical = f"{BASE_URL}/{spec.slug}/"
+    og_img = f"{BASE_URL}/{spec.slug}/og-image.png"
+    esc_title = html_lib.escape(spec.title, quote=True)
+    esc_desc = html_lib.escape(spec.description, quote=True)
+
     html = re.sub(
         r"<title>.*?</title>",
         f"<title>{html_lib.escape(spec.title)}</title>",
@@ -226,22 +276,77 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     )
     html = re.sub(
         r'<meta name="description" content="[^"]*">',
-        f'<meta name="description" content="{html_lib.escape(spec.description, quote=True)}">',
+        f'<meta name="description" content="{esc_desc}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<link rel="canonical" href="[^"]*">',
+        f'<link rel="canonical" href="{canonical}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta property="og:url" content="[^"]*">',
+        f'<meta property="og:url" content="{canonical}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:title" content="[^"]*">',
-        f'<meta property="og:title" content="{html_lib.escape(spec.title, quote=True)}">',
+        f'<meta property="og:title" content="{esc_title}">',
         html,
         count=1,
     )
-    esc_desc = html_lib.escape(spec.description, quote=True)
     html = re.sub(
         r'<meta property="og:description" content="[^"]*">',
         f'<meta property="og:description" content="{esc_desc}">',
         html,
         count=1,
+    )
+    html = re.sub(
+        r'<meta property="og:image" content="[^"]*">',
+        f'<meta property="og:image" content="{og_img}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta property="og:image:alt" content="[^"]*">',
+        f'<meta property="og:image:alt" content="{esc_title}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta name="twitter:title" content="[^"]*">',
+        f'<meta name="twitter:title" content="{esc_title}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta name="twitter:description" content="[^"]*">',
+        f'<meta name="twitter:description" content="{esc_desc}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta name="twitter:image" content="[^"]*">',
+        f'<meta name="twitter:image" content="{og_img}">',
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<meta name="twitter:image:alt" content="[^"]*">',
+        f'<meta name="twitter:image:alt" content="{esc_title}">',
+        html,
+        count=1,
+    )
+    route_jsonld = _build_route_jsonld(spec, canonical)
+    html = re.sub(
+        r'<script type="application/ld\+json">.*?</script>',
+        lambda _m: route_jsonld,
+        html,
+        count=1,
+        flags=re.DOTALL,
     )
     html = re.sub(
         r'data-initial-tool="[^"]*"',
@@ -268,8 +373,6 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
         html = set_element_hidden(html, f"panel-{mod}", hidden=(mod != spec.slug), tag="section")
 
     html = rewrite_relative_asset_urls(html, prefix="../")
-    # Manter og-image local da rota da ferramenta
-    html = html.replace('content="../og-image.png"', 'content="./og-image.png"')
     errors = check_balanced_tags(html)
     if errors:
         raise RuntimeError(f"HTML desbalanceado em {spec.slug}/index.html: {errors[:3]}")
