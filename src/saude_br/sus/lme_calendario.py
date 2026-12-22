@@ -113,7 +113,11 @@ def build_lme_zero_pii_ics(
         or validade_protocolo_dias <= 0
     ):
         raise ValueError("validade_protocolo_dias deve ser inteiro > 0.")
-    if isinstance(vigencia_meses, bool) or not isinstance(vigencia_meses, int) or vigencia_meses <= 0:
+    if (
+        isinstance(vigencia_meses, bool)
+        or not isinstance(vigencia_meses, int)
+        or vigencia_meses <= 0
+    ):
         raise ValueError("vigencia_meses deve ser inteiro > 0.")
     events: list[tuple[str, date, str, str]] = []
     if data_limite_protocolo is not None:
@@ -225,7 +229,11 @@ def calcular_calendario_lme_ceaf(
         or validade_protocolo_dias <= 0
     ):
         raise ValueError("Parâmetro 'lme_validade_protocolo_dias' deve ser inteiro > 0.")
-    if isinstance(vigencia_meses, bool) or not isinstance(vigencia_meses, int) or vigencia_meses <= 0:
+    if (
+        isinstance(vigencia_meses, bool)
+        or not isinstance(vigencia_meses, int)
+        or vigencia_meses <= 0
+    ):
         raise ValueError("Parâmetro 'lme_vigencia_autorizacao_meses' deve ser inteiro > 0.")
     if not ouvidoria_tel:
         raise ValueError("Parâmetro 'ouvidoria_sus_telefone' deve ser string não vazia.")
@@ -256,9 +264,7 @@ def calcular_calendario_lme_ceaf(
         try:
             data_limite_protocolo = inp.data_emissao_lme + timedelta(days=validade_protocolo_dias)
         except OverflowError as exc:
-            raise ValueError(
-                "data_limite_protocolo excede a faixa segura do calendário."
-            ) from exc
+            raise ValueError("data_limite_protocolo excede a faixa segura do calendário.") from exc
         if data_limite_protocolo.year > _MAX_RESULT_YEAR:
             raise ValueError("data_limite_protocolo excede a faixa segura do calendário.")
         prazos.append(

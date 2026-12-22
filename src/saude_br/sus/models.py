@@ -7,7 +7,15 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+    ValidationInfo,
+    field_validator,
+)
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -350,9 +358,7 @@ def _validate_strict_lme_date(value: Any, field_name: str) -> date | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        raise ValueError(
-            f"{field_name} não aceita datetime; use date ou string ISO AAAA-MM-DD."
-        )
+        raise ValueError(f"{field_name} não aceita datetime; use date ou string ISO AAAA-MM-DD.")
     if isinstance(value, date):
         parsed = value
     elif isinstance(value, str):
