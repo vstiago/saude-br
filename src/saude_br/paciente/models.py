@@ -7,8 +7,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from saude_br.core.citations import EmergencyChannel, LegalCitation
+from saude_br.core.citations import (
+    AVISO_LEGAL_SAUDE,
+    CANAIS_EMERGENCIA,
+    EmergencyChannel,
+    LegalCitation,
+)
 from saude_br.core.zero_pii import StrictZeroPIIModel
+
+
+class _OutModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
 
 ModoDireitosPaciente = Literal["oncologia_30_60", "direito_acompanhante"]
 EtapaOncologia = Literal["suspeita_diagnostico_30d", "pos_laudo_tratamento_60d"]
@@ -67,13 +77,67 @@ class DireitosPacienteResult(BaseModel):
     aviso_legal: str
 
 
+PerfilSolicitanteProntuario = Literal[
+    "proprio_paciente",
+    "representante_legal",
+    "familiar_paciente_falecido",
+    "terceiro_sem_procuracao",
+]
+TipoServicoProntuario = Literal["sus_publico", "privado_clinica_hospital"]
+StatusAcessoProntuario = Literal[
+    "direito_assegurado",
+    "prazo_excedido",
+    "recusa_irregular",
+    "negado_sigilo",
+    "fora_prazo_guarda",
+]
+
+
+class AcessoProntuarioInput(StrictZeroPIIModel):
+    """Entrada estritamente anônima para direitos de acesso ao prontuário médico."""
+
+    perfil_solicitante: PerfilSolicitanteProntuario = "proprio_paciente"
+    tipo_servico: TipoServicoProntuario = "sus_publico"
+    anos_desde_ultimo_registro: int = Field(default=0, ge=0, le=100)
+    dias_corridos_desde_pedido: int = Field(default=0, ge=0, le=3650)
+    houve_recusa_ou_cobranca_abusiva: bool = False
+    retencao_por_inadimplencia: bool = False
+
+
+class AcessoProntuarioResult(_OutModel):
+    """Saída determinística sobre guarda e acesso ao prontuário (Lei 13.787 e LGPD)."""
+
+    status: StatusAcessoProntuario
+    acesso_garantido: bool
+    guarda_minima_anos: int
+    dentro_prazo_guarda: bool
+    lgpd_prazo_dias: int
+    prazo_lgpd_excedido: bool
+    criterios_atendidos: list[str]
+    alertas: list[str]
+    passos_praticos: list[str]
+    resumo: str
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
+    "AcessoProntuarioInput",
+    "AcessoProntuarioResult",
     "DireitosPacienteInput",
     "DireitosPacienteResult",
     "EtapaOncologia",
     "ModoDireitosPaciente",
     "PerfilAcompanhante",
+    "PerfilSolicitanteProntuario",
     "RedeAtendimentoOncologia",
+    "StatusAcessoProntuario",
     "StatusDireitosPaciente",
     "TipoServicoAcompanhante",
+    "TipoServicoProntuario",
 ]
