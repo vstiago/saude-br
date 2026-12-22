@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -340,6 +341,35 @@ class AvaliarTfdSusResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+class CalendarioLmeCeafInput(StrictZeroPIIModel):
+    data_emissao_lme: date | None = None
+    data_inicio_vigencia: date | None = None
+    pcdt_slug: str | None = Field(default=None, max_length=80)
+    gerar_ics: bool = False
+
+
+class CalendarioLmeCeafResult(_OutModel):
+    data_emissao_lme_iso: str | None = None
+    data_limite_protocolo_iso: str | None = None
+    data_inicio_vigencia_iso: str | None = None
+    data_inicio_renovacao_sugerida_iso: str | None = None
+    data_protocolo_renovacao_sugerida_iso: str | None = None
+    data_fim_vigencia_iso: str | None = None
+    validade_exames_pcdt_meses: int | None = None
+    pcdt_encontrado: bool = False
+    ics_conteudo: str | None = None
+    resumo: str
+    prazos_legais: list[StatutoryDeadline]
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
@@ -347,6 +377,8 @@ __all__ = [
     "AvaliarTfdSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
+    "CalendarioLmeCeafInput",
+    "CalendarioLmeCeafResult",
     "ConsultarChecklistPcdtInput",
     "ConsultarChecklistPcdtResult",
     "FarmaciaCredenciadaItem",
