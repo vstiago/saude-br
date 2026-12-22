@@ -1590,6 +1590,35 @@ def test_python_js_parity_faixas_etarias_ans() -> None:
                 "1800.00",
             ],
         },
+        "rn563_subcent_geom_floor": {
+            "valores_faixas": [
+                "300.00",
+                "330.00",
+                "360.00",
+                "390.00",
+                "425.00",
+                "460.00",
+                "500.01",
+                "600.00",
+                "710.00",
+                "833.37",
+            ]
+        },
+        "consu6_age_60_boundary": {
+            "regime": "consu6_7_faixas",
+            "valores_faixas": [
+                "300.00",
+                "420.00",
+                "550.00",
+                "700.00",
+                "950.00",
+                "1300.00",
+                "1800.00",
+            ],
+            "idade_beneficiario": 60,
+            "reajuste_por_idade_aplicado": True,
+            "anos_no_plano_pre2004": 12,
+        },
         "consu6_violation_60_15y": {
             "regime": "consu6_7_faixas",
             "valores_faixas": [
@@ -1629,6 +1658,14 @@ const badInputs = [
   },
   {
     valores_faixas: ["0.00", ...input.scenarios.rn563_regular.valores_faixas.slice(1)],
+  },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, faixa_atual_indice: [] },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, faixa_atual_indice: [10] },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, idade_beneficiario: {} },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, anos_no_plano_pre2004: [12] },
+  {
+    valores_faixas: input.scenarios.rn563_regular.valores_faixas,
+    reajuste_por_idade_aplicado: "false",
   },
 ];
 const allBadThrew = badInputs.every((bad) => {

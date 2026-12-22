@@ -96,6 +96,36 @@ def test_rn563_6x_violation_including_exact_cent_boundary() -> None:
     assert res_edge.excesso_mensal_estimado_brl == "R$ 0,01"
     assert res_edge.excesso_anual_estimado_brl == "R$ 0,12"
     assert any("art. 3º, I" in v for v in res_edge.violacoes_detectadas)
+    assert any(
+        "comparação exata em centavos: R$ 1.200,01 > teto de R$ 1.200,00" in v
+        for v in res_edge.violacoes_detectadas
+    )
+
+
+def test_rn563_subcent_geometric_floor_regression() -> None:
+    vals = [
+        Decimal("300.00"),
+        Decimal("330.00"),
+        Decimal("360.00"),
+        Decimal("390.00"),
+        Decimal("425.00"),
+        Decimal("460.00"),
+        Decimal("500.01"),  # 1->7: 66.67%; v7^2 / v1 = 83336.6667 cents -> floor 83336
+        Decimal("600.00"),
+        Decimal("710.00"),
+        Decimal("833.37"),  # 7->10: arredonda para 66.67%, mas v10*v1 > v7*v7
+    ]
+    res = auditar_faixas_etarias_ans(AuditarFaixasEtariasAnsInput(valores_faixas=vals))
+    assert res.status == "atencao_ou_indicio_abusividade"
+    assert res.variacao_1a_7a_pct == "66.67"
+    assert res.variacao_7a_10a_pct == "66.67"
+    assert res.teto_ultima_faixa_brl == "R$ 833,36"
+    assert res.excesso_mensal_estimado_brl == "R$ 0,01"
+    assert res.excesso_anual_estimado_brl == "R$ 0,12"
+    assert len(res.violacoes_detectadas) == 1
+    assert (
+        "comparação exata em centavos: R$ 833,37 > teto de R$ 833,36" in res.violacoes_detectadas[0]
+    )
 
 
 def test_rn563_geometric_violation_even_when_ratio_under_6x() -> None:
@@ -187,12 +217,26 @@ def test_elderly_prohibition_and_pre2004_10_years_rule() -> None:
     assert len(bad60.violacoes_detectadas) == 1
     assert "10.741/2003" in bad60.violacoes_detectadas[0]
 
-    # CONSU 6: 60+ com >10 anos adiciona vedação específica do art. 15 p.u. da Lei 9.656/1998
+    # CONSU 6: exatamente 60 anos com >10 anos dispara apenas Estatuto da Pessoa Idosa (>= 60),
+    # pois o art. 15, p.u. da Lei 9.656/1998 refere-se literalmente a "mais de 60 anos" (> 60).
+    eq60 = auditar_faixas_etarias_ans(
+        AuditarFaixasEtariasAnsInput(
+            regime="consu6_7_faixas",
+            valores_faixas=_CONSU6_REGULAR,
+            idade_beneficiario=60,
+            reajuste_por_idade_aplicado=True,
+            anos_no_plano_pre2004=12,
+        )
+    )
+    assert len(eq60.violacoes_detectadas) == 1
+    assert "10.741/2003" in eq60.violacoes_detectadas[0]
+
+    # CONSU 6: mais de 60 anos (61+) com >10 anos adiciona vedação específica do art. 15 p.u.
     bad_consu = auditar_faixas_etarias_ans(
         AuditarFaixasEtariasAnsInput(
             regime="consu6_7_faixas",
             valores_faixas=_CONSU6_REGULAR,
-            idade_beneficiario=65,
+            idade_beneficiario=61,
             reajuste_por_idade_aplicado=True,
             anos_no_plano_pre2004=12,
         )
@@ -200,7 +244,10 @@ def test_elderly_prohibition_and_pre2004_10_years_rule() -> None:
     assert bad_consu.status == "atencao_ou_indicio_abusividade"
     assert len(bad_consu.violacoes_detectadas) == 2
     assert any("10.741/2003" in v for v in bad_consu.violacoes_detectadas)
-    assert any("9.656/1998, art. 15, parágrafo único" in v for v in bad_consu.violacoes_detectadas)
+    assert any(
+        "mais de 60 anos" in v and "9.656/1998, art. 15, parágrafo único" in v
+        for v in bad_consu.violacoes_detectadas
+    )
 
     # CONSU 6: exatamente 10 anos não dispara a cláusula >10 anos
     eq10 = auditar_faixas_etarias_ans(
