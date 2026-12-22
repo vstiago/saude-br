@@ -2746,6 +2746,22 @@ def test_python_js_parity_validar_receita() -> None:
             "tipo_receita": "farmacia_popular_geral",
             "formato_receita": "digital_sem_icp_brasil",
         },
+        "simples_uso_prolongado_ignorado": {
+            "tipo_receita": "simples",
+            "uso_prolongado_ou_anticonvulsivante": True,
+        },
+        "a_amarela_uso_prolongado_ignorado": {
+            "tipo_receita": "notificacao_a_amarela",
+            "uso_prolongado_ou_anticonvulsivante": True,
+        },
+        "retinoide_c2_uso_prolongado_ignorado": {
+            "tipo_receita": "retinoide_c2",
+            "uso_prolongado_ou_anticonvulsivante": True,
+        },
+        "pfpb_uso_prolongado_ignorado": {
+            "tipo_receita": "farmacia_popular_geral",
+            "uso_prolongado_ou_anticonvulsivante": True,
+        },
     }
 
     script = r"""
@@ -2767,6 +2783,18 @@ const resRef2027 = validarReceitaAdministrativa(
   "2027-02-01",
 );
 
+const cloneParams = (override) => {
+  const c = structuredClone(params);
+  Object.assign(c.parametros["2026-10"].receitas, override);
+  return c;
+};
+const customC2Params = cloneParams({ max_dias_tratamento_retinoide_c2: 45 });
+const resCustomC2 = validarReceitaAdministrativa({ tipo_receita: "retinoide_c2" }, customC2Params);
+const resCustomA = validarReceitaAdministrativa(
+  { tipo_receita: "notificacao_a_amarela" },
+  customC2Params,
+);
+
 const badInputs = [
   null,
   [],
@@ -2782,19 +2810,27 @@ const badInputs = [
   { formato_receita: ["fisica"] },
   { formato_receita: "pdf" },
   { uso_em_outra_uf: "false" },
+  { uso_em_outra_uf: "true" },
   { uso_em_outra_uf: null },
   { uso_em_outra_uf: 0 },
+  { uso_em_outra_uf: 1 },
   { uso_em_outra_uf: [] },
   { uso_prolongado_ou_anticonvulsivante: "true" },
+  { uso_prolongado_ou_anticonvulsivante: "false" },
+  { uso_prolongado_ou_anticonvulsivante: 0 },
+  { uso_prolongado_ou_anticonvulsivante: 1 },
   { uso_prolongado_ou_anticonvulsivante: null },
   { uso_prolongado_ou_anticonvulsivante: {} },
   { dias_desde_emissao: null },
   { dias_desde_emissao: "10" },
   { dias_desde_emissao: 10.5 },
   { dias_desde_emissao: true },
+  { dias_desde_emissao: false },
   { dias_desde_emissao: -1 },
   { dias_desde_emissao: 3651 },
   { dias_desde_emissao: Number.NaN },
+  { dias_desde_emissao: Number.POSITIVE_INFINITY },
+  { dias_desde_emissao: Number.NEGATIVE_INFINITY },
   { data_emissao: "2026-02-30" },
   { tipo_receita: "simples", data_emissao: "2026-02-30" },
   { data_emissao: "" },
@@ -2802,6 +2838,8 @@ const badInputs = [
   { data_emissao: 20261001 },
   { data_emissao: [] },
   { data_emissao: {} },
+  { campo_desconhecido: 123 },
+  { tipo_receita: "antimicrobiano", extra: true },
   { tipo_receita: "antimicrobiano", numero_receita: "RX-123" },
   { tipo_receita: "antimicrobiano", crm: "12345-SP" },
   { tipo_receita: "antimicrobiano", cro: "999-RJ" },
@@ -2820,14 +2858,88 @@ for (const bad of badInputs) {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
+
+const missingReceitas = structuredClone(params);
+delete missingReceitas.parametros["2026-10"].receitas;
+const intFields = [
+  "validade_antimicrobiano_dias",
+  "validade_controle_especial_c1_dias",
+  "validade_notificacao_b_dias",
+  "validade_notificacao_a_dias",
+  "validade_retinoide_c2_dias",
+  "validade_farmacia_popular_geral_dias",
+  "validade_farmacia_popular_anticoncepcional_dias",
+  "max_dias_tratamento_lista_a",
+  "max_dias_tratamento_retinoide_c2",
+  "max_dias_tratamento_lista_b",
+  "max_dias_tratamento_c1",
+  "max_dias_tratamento_anticonvulsivante_c1",
+  "max_dias_tratamento_antimicrobiano_continuo",
+];
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["missing_parametros", { parametros: null }],
+  ["missing_receitas", missingReceitas],
+  [
+    "null_receitas",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].receitas = null;
+      return c;
+    })(),
+  ],
+];
+for (const field of intFields) {
+  const partial = structuredClone(params);
+  delete partial.parametros["2026-10"].receitas[field];
+  badBundles.push([`${field}:missing`, partial]);
+  for (const [tag, badVal] of [
+    ["null", null],
+    ["zero", 0],
+    ["neg", -1],
+    ["float", 10.5],
+    ["str", "30"],
+    ["bool", true],
+    ["nan", Number.NaN],
+    ["inf", Number.POSITIVE_INFINITY],
+  ]) {
+    badBundles.push([`${field}:${tag}`, cloneParams({ [field]: badVal })]);
+  }
+}
+const badBundlesNotThrown = [];
+for (const [label, bundle] of badBundles) {
+  try {
+    validarReceitaAdministrativa({ tipo_receita: "antimicrobiano" }, bundle);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resRef2027,
+  resCustomC2,
+  resCustomA,
+  badNotThrown,
+  badBundlesNotThrown,
+}));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou paramsBundle inválido: {js['badBundlesNotThrown']!r}"
+    )
     assert js["res2027"]["versao_parametros"] == "2027-01"
     assert js["res2027"]["provisional"] is True
     assert js["resRef2027"]["versao_parametros"] == "2027-01"
     assert js["resRef2027"]["provisional"] is True
+    assert js["resCustomC2"]["quantidade_maxima_tratamento_dias"] == 45
+    assert js["resCustomA"]["quantidade_maxima_tratamento_dias"] == 30
 
     compare_keys = (
         "status",

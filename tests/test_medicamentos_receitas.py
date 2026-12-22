@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from saude_br.core.params import load_params
 from saude_br.medicamentos import (
     TipoReceita,
     ValidarReceitaInput,
@@ -53,6 +54,14 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
         assert "471/2021" in normas
         assert "13.732/2018" in normas
         assert "14.063/2020" in normas
+        cit_344 = res.citacoes[0]
+        assert cit_344.dispositivo == (
+            "Arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (notificações e controle especial)"
+        )
+        assert "RDC ANVISA nº 58/2007" in cit_344.resumo
+        cit_471 = res.citacoes[1]
+        assert "art. 6º" in cit_471.resumo
+        assert "art. 8º, § 1º" in cit_471.resumo
 
 
 @pytest.mark.parametrize(
@@ -125,6 +134,9 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
     assert res_antimicro_sem_icp.status == "formato_invalido"
     assert res_antimicro_sem_icp.receita_valida is False
     assert len(res_antimicro_sem_icp.pendencias) == 2
+    assert "VENCIDA há 2 dia(s)" in res_antimicro_sem_icp.resumo
+    assert "Profissional Prescritor" in res_antimicro_sem_icp.passos_praticos[0].canal
+    assert "também está vencida" in res_antimicro_sem_icp.passos_praticos[0].acao
 
     res_pfpb_sem_icp = validar_receita_administrativa(
         ValidarReceitaInput(
@@ -255,3 +267,127 @@ def test_rejeita_data_invalida_e_dias_fora_da_faixa() -> None:
         ValidarReceitaInput.model_validate(
             {"tipo_receita": "antimicrobiano", "dias_desde_emissao": 3651}
         )
+
+
+def test_capitalizacao_exata_resumo_todos_os_8_tipos() -> None:
+    expected_prefixes: dict[TipoReceita, str] = {
+        "simples": "Receita simples VÁLIDA",
+        "antimicrobiano": "Receita de antimicrobiano VÁLIDA",
+        "controle_especial_c1": "Receita de controle especial (Lista C1) VÁLIDA",
+        "notificacao_b1_b2_azul": "Notificação de receita B1/B2 (azul) REGULAR COM RESSALVAS",
+        "notificacao_a_amarela": "Notificação de receita A (amarela) VÁLIDA",
+        "retinoide_c2": (
+            "Notificação de receita especial para retinoides (Lista C2) REGULAR COM RESSALVAS"
+        ),
+        "farmacia_popular_geral": "Receita para Farmácia Popular (geral) VÁLIDA",
+        "farmacia_popular_anticoncepcional": (
+            "Receita para Farmácia Popular (anticoncepcional) VÁLIDA"
+        ),
+    }
+    for tipo, prefix in expected_prefixes.items():
+        res = validar_receita_administrativa(ValidarReceitaInput(tipo_receita=tipo))
+        assert res.resumo.startswith(prefix), f"{tipo}: {res.resumo!r}"
+
+
+def test_max_dias_tratamento_retinoide_c2_desacoplado_da_lista_a(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = load_params("2026-10")
+    custom_receitas = base.receitas.model_copy(update={"max_dias_tratamento_retinoide_c2": 45})
+    custom = base.model_copy(update={"receitas": custom_receitas})
+    monkeypatch.setattr("saude_br.medicamentos.receitas.load_params", lambda *a, **kw: custom)
+
+    res_c2 = validar_receita_administrativa(ValidarReceitaInput(tipo_receita="retinoide_c2"))
+    res_a = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="notificacao_a_amarela")
+    )
+    assert res_c2.quantidade_maxima_tratamento_dias == 45
+    assert any("45 dias de tratamento" in c for c in res_c2.criterios_atendidos)
+    assert res_a.quantidade_maxima_tratamento_dias == 30
+
+
+def test_citacoes_artigos_especificos_por_lista() -> None:
+    res_a = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="notificacao_a_amarela")
+    )
+    assert any("art. 41" in c and "art. 43" in c for c in res_a.criterios_atendidos)
+
+    res_b = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="notificacao_b1_b2_azul")
+    )
+    assert any("art. 45" in c and "art. 46" in c for c in res_b.criterios_atendidos)
+
+    res_c1 = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="controle_especial_c1")
+    )
+    assert any("art. 52, § 1º" in c for c in res_c1.criterios_atendidos)
+    assert any("art. 59" in c for c in res_c1.criterios_atendidos)
+
+    res_c2 = validar_receita_administrativa(ValidarReceitaInput(tipo_receita="retinoide_c2"))
+    assert any("art. 50" in c for c in res_c2.criterios_atendidos)
+
+
+@pytest.mark.parametrize(
+    "tipo",
+    [
+        "simples",
+        "notificacao_b1_b2_azul",
+        "notificacao_a_amarela",
+        "retinoide_c2",
+        "farmacia_popular_geral",
+        "farmacia_popular_anticoncepcional",
+    ],
+)
+def test_uso_prolongado_em_tipo_nao_aplicavel_gera_alerta(tipo: TipoReceita) -> None:
+    res = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita=tipo, uso_prolongado_ou_anticonvulsivante=True)
+    )
+    assert res.status == "regular_com_ressalvas"
+    assert res.receita_valida is True
+    assert any("não altera o prazo de validade" in a for a in res.alertas)
+
+
+def test_passos_nao_contraditorios_para_receita_vencida_e_formato_invalido() -> None:
+    res_venc = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="antimicrobiano", dias_desde_emissao=15)
+    )
+    assert res_venc.status == "vencida"
+    assert res_venc.receita_valida is False
+    assert "Profissional Prescritor" in res_venc.passos_praticos[0].canal
+    assert "vencida" in res_venc.passos_praticos[0].acao
+
+    res_fmt = validar_receita_administrativa(
+        ValidarReceitaInput(
+            tipo_receita="controle_especial_c1",
+            dias_desde_emissao=2,
+            formato_receita="digital_sem_icp_brasil",
+        )
+    )
+    assert res_fmt.status == "formato_invalido"
+    assert res_fmt.receita_valida is False
+    assert "Profissional Prescritor" in res_fmt.passos_praticos[0].canal
+    assert "também está vencida" not in res_fmt.passos_praticos[0].acao
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {"dias_desde_emissao": True},
+        {"dias_desde_emissao": False},
+        {"dias_desde_emissao": "10"},
+        {"dias_desde_emissao": 10.0},
+        {"dias_desde_emissao": 10.5},
+        {"uso_em_outra_uf": 0},
+        {"uso_em_outra_uf": 1},
+        {"uso_em_outra_uf": "true"},
+        {"uso_em_outra_uf": "false"},
+        {"uso_prolongado_ou_anticonvulsivante": 0},
+        {"uso_prolongado_ou_anticonvulsivante": 1},
+        {"uso_prolongado_ou_anticonvulsivante": "true"},
+        {"uso_prolongado_ou_anticonvulsivante": "false"},
+        {"campo_desconhecido": "valor"},
+    ],
+)
+def test_strict_bool_strict_int_e_extra_forbid(bad_payload: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ValidarReceitaInput.model_validate(bad_payload)
