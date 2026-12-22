@@ -119,6 +119,18 @@ class AnsPortabilidade(_FrozenStrictModel):
     descredenciamento_hospitalar_rn585_dias: int
 
 
+class AnsManutencaoRescisao(_FrozenStrictModel):
+    demitido_fracao_numerador: int
+    demitido_fracao_denominador: int
+    demitido_min_meses: int
+    demitido_max_meses: int
+    aposentado_vitalicio_min_anos: int
+    prazo_opcao_beneficiario_dias: int
+    inadimplencia_limite_dias: int
+    inadimplencia_janela_meses: int
+    inadimplencia_notificacao_ate_dia: int
+
+
 class AnsParams(_FrozenStrictModel):
     teto_reajuste_individual_pct: Decimal
     teto_reajuste_periodo: str
@@ -136,6 +148,7 @@ class AnsParams(_FrozenStrictModel):
     rn623: AnsRn623
     carencias: AnsCarencias
     portabilidade: AnsPortabilidade
+    manutencao_rescisao: AnsManutencaoRescisao
 
 
 class SaudeParams(_FrozenStrictModel):
@@ -327,6 +340,7 @@ def load_pcdt_lme_checklists() -> PcdtLmeCatalog:
 __all__ = [
     "DEFAULT_COMPETENCIA",
     "AnsCarencias",
+    "AnsManutencaoRescisao",
     "AnsParams",
     "AnsPortabilidade",
     "AnsPrazosRn566",
