@@ -20,6 +20,7 @@ import pytest
 from saude_br.ans import (
     AuditarFaixasEtariasAnsInput,
     AvaliarManutencaoRescisaoAnsInput,
+    AvaliarReembolsoDescredenciamentoAnsInput,
     AvaliarRnUrgenciaCarenciaAnsInput,
     CarenciasPortabilidadeAnsInput,
     ConsultarRolAnsInput,
@@ -30,6 +31,7 @@ from saude_br.ans import (
     avaliar_carencias_e_portabilidade_ans,
     avaliar_manutencao_rescisao_ans,
     avaliar_prazos_e_cobertura_ans,
+    avaliar_reembolso_descredenciamento_ans,
     avaliar_rn_e_urgencia_carencia_ans,
     consultar_rol_ans_tuss,
 )
@@ -2140,3 +2142,210 @@ console.log(JSON.stringify({ results, comp2027, rnSplitDeadlines, badNotThrown }
 
     assert js["rnSplitDeadlines"]["prazos_legais"][0]["data_limite"] == "2026-10-16"
     assert js["rnSplitDeadlines"]["prazos_legais"][1]["data_limite"] == "2026-10-31"
+
+
+def test_ans_reembolso_rede_python_js_parity() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "reemb_integral_rn566_30d": {
+            "modo": "reembolso",
+            "motivo_reembolso": "indisponibilidade_rede_rn566",
+            "valor_pago_brl": "450.50",
+            "dias_corridos_desde_protocolo": 30,
+        },
+        "reemb_integral_urgencia_31d": {
+            "modo": "reembolso",
+            "motivo_reembolso": "urgencia_emergencia_sem_rede",
+            "valor_pago_brl": "1234.56",
+            "dias_corridos_desde_protocolo": 31,
+        },
+        "reemb_integral_sem_valor": {
+            "modo": "reembolso",
+            "motivo_reembolso": "indisponibilidade_rede_rn566",
+            "dias_corridos_desde_protocolo": 5,
+        },
+        "reemb_livre_capped_half_up": {
+            "modo": "reembolso",
+            "motivo_reembolso": "livre_escolha_contratual",
+            "valor_unidade_servico_brl": "0.555",
+            "multiplo_reembolso": "2.5",
+            "quantidade_us": "10",
+            "valor_pago_brl": "50.00",
+            "dias_corridos_desde_protocolo": 15,
+        },
+        "reemb_livre_below_cap": {
+            "modo": "reembolso",
+            "motivo_reembolso": "livre_escolha_contratual",
+            "valor_unidade_servico_brl": "1.25",
+            "multiplo_reembolso": "4",
+            "quantidade_us": "40",
+            "valor_pago_brl": "150.00",
+            "dias_corridos_desde_protocolo": 30,
+        },
+        "reemb_livre_sem_valor_pago": {
+            "modo": "reembolso",
+            "motivo_reembolso": "livre_escolha_contratual",
+            "valor_unidade_servico_brl": "1.20",
+            "multiplo_reembolso": "3",
+            "quantidade_us": "25",
+        },
+        "reemb_livre_sem_tabela": {
+            "modo": "reembolso",
+            "motivo_reembolso": "livre_escolha_contratual",
+            "valor_pago_brl": "200.00",
+        },
+        "reemb_livre_atrasado": {
+            "modo": "reembolso",
+            "motivo_reembolso": "livre_escolha_contratual",
+            "valor_unidade_servico_brl": "1.00",
+            "multiplo_reembolso": "2",
+            "quantidade_us": "50",
+            "valor_pago_brl": "120.00",
+            "dias_corridos_desde_protocolo": 31,
+        },
+        "copart_99_99": {
+            "modo": "coparticipacao_franquia",
+            "valor_procedimento_brl": "100.00",
+            "valor_coparticipacao_cobrado_brl": "99.99",
+        },
+        "copart_99_995_round_up_not_integral": {
+            "modo": "coparticipacao_franquia",
+            "valor_procedimento_brl": "100.00",
+            "valor_coparticipacao_cobrado_brl": "99.995",
+        },
+        "copart_100_integral": {
+            "modo": "coparticipacao_franquia",
+            "valor_procedimento_brl": "100.00",
+            "valor_coparticipacao_cobrado_brl": "100.00",
+        },
+        "copart_acima_100_zero_e_alertas": {
+            "modo": "coparticipacao_franquia",
+            "valor_procedimento_brl": "1000.00",
+            "valor_coparticipacao_cobrado_brl": "1250.00",
+            "possui_teto_contratual_claro": False,
+            "internacao_cobranca_percentual": True,
+        },
+        "copart_zero": {
+            "modo": "coparticipacao_franquia",
+            "valor_procedimento_brl": "100.00",
+            "valor_coparticipacao_cobrado_brl": "0",
+        },
+        "copart_sem_valores": {
+            "modo": "coparticipacao_franquia",
+        },
+        "descred_regular_180d": {
+            "modo": "descredenciamento_hospitalar",
+            "dias_aviso_previo_operadora": 30,
+            "dias_desde_descredenciamento": 180,
+        },
+        "descred_expirado_181d": {
+            "modo": "descredenciamento_hospitalar",
+            "dias_aviso_previo_operadora": 30,
+            "dias_desde_descredenciamento": 181,
+        },
+        "descred_aviso_29d_sem_subst": {
+            "modo": "descredenciamento_hospitalar",
+            "dias_aviso_previo_operadora": 29,
+            "substituto_equivalente_informado": False,
+            "substituto_mesmo_municipio_ou_limitrofe": False,
+            "dias_desde_descredenciamento": 10,
+        },
+        "descred_internado": {
+            "modo": "descredenciamento_hospitalar",
+            "dias_aviso_previo_operadora": 30,
+            "beneficiario_internado_no_hospital": True,
+            "dias_desde_descredenciamento": 5,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarReembolsoEDescredenciamentoAns } from "./web/js/ans.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarReembolsoEDescredenciamentoAns(payload, params);
+}
+
+const badInputs = [
+  null,
+  [],
+  { modo: "invalido" },
+  { modo: 123 },
+  { motivo_reembolso: "invalido" },
+  { valor_pago_brl: 0 },
+  { valor_pago_brl: "0" },
+  { valor_pago_brl: "-10.00" },
+  { valor_pago_brl: 10.5 },
+  { valor_pago_brl: Number.NaN },
+  { valor_pago_brl: Number.POSITIVE_INFINITY },
+  { valor_pago_brl: true },
+  { valor_pago_brl: [10] },
+  { valor_pago_brl: {} },
+  { valor_pago_brl: "" },
+  { valor_pago_brl: "10abc" },
+  { valor_pago_brl: "1.2.3" },
+  { valor_pago_brl: "1,234.56" },
+  { valor_pago_brl: "150." },
+  { valor_unidade_servico_brl: "150," },
+  { valor_coparticipacao_cobrado_brl: "-0.01" },
+  { dias_corridos_desde_protocolo: -1 },
+  { dias_corridos_desde_protocolo: 3651 },
+  { dias_corridos_desde_protocolo: [10] },
+  { dias_corridos_desde_protocolo: 10.5 },
+  { dias_corridos_desde_protocolo: "" },
+  { dias_corridos_desde_protocolo: true },
+  { dias_aviso_previo_operadora: -1 },
+  { dias_desde_descredenciamento: 3651 },
+  { possui_teto_contratual_claro: "false" },
+  { internacao_cobranca_percentual: "true" },
+  { substituto_equivalente_informado: 0 },
+  { substituto_mesmo_municipio_ou_limitrofe: "false" },
+  { beneficiario_internado_no_hospital: 1 },
+  { cpf: "123.456.789-01" },
+  { data_nascimento: "2026-10-01" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarReembolsoEDescredenciamentoAns(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+
+    compare_keys = (
+        "status",
+        "modo",
+        "regular",
+        "valor_reembolso_estimado_brl",
+        "diferenca_nao_reembolsada_brl",
+        "percentual_coparticipacao",
+        "prazo_reembolso_excedido",
+        "portabilidade_especial_rn585_disponivel",
+        "dias_restantes_portabilidade_rn585",
+        "criterios_atendidos",
+        "alertas",
+        "pendencias",
+        "resumo",
+        "prazos_legais",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_reembolso_descredenciamento_ans(
+            AvaliarReembolsoDescredenciamentoAnsInput.model_validate(payload)
+        )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
