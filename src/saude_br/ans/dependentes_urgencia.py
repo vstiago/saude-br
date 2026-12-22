@@ -93,7 +93,10 @@ def _avaliar_inclusao_rn(
 ]:
     prazo_dias = cfg.inclusao_rn_prazo_dias
     cob_dias = cfg.cobertura_rn_pos_parto_dias
-    data_limite, data_limite_iso = _compute_data_limite(inp.data_evento_parto_ou_adocao, prazo_dias)
+    data_limite_cob, _ = _compute_data_limite(inp.data_evento_parto_ou_adocao, cob_dias)
+    data_limite_inc, data_limite_iso = _compute_data_limite(
+        inp.data_evento_parto_ou_adocao, prazo_dias
+    )
     dias_restantes = prazo_dias - inp.dias_desde_evento
 
     criterios: list[str] = []
@@ -104,14 +107,14 @@ def _avaliar_inclusao_rn(
             descricao="Cobertura assistencial automática do recém-nascido pós-parto",
             prazo_quantidade=cob_dias,
             unidade="dias_corridos",
-            data_limite=data_limite,
+            data_limite=data_limite_cob,
             base_legal="Lei nº 9.656/1998, art. 12, III, 'a'",
         ),
         StatutoryDeadline(
             descricao="Prazo para inclusão do recém-nascido sem nova carência",
             prazo_quantidade=prazo_dias,
             unidade="dias_corridos",
-            data_limite=data_limite,
+            data_limite=data_limite_inc,
             base_legal="Lei nº 9.656/1998, art. 12, III, 'b'",
         ),
     ]
@@ -379,8 +382,9 @@ def _avaliar_urgencia_carencia_cpt(
         ),
     ]
 
-    if inp.horas_desde_contratacao < car_urg_horas:
-        faltam = car_urg_horas - inp.horas_desde_contratacao
+    horas_efetivas = max(inp.horas_desde_contratacao, inp.dias_desde_contratacao * 24)
+    if horas_efetivas < car_urg_horas:
+        faltam = car_urg_horas - horas_efetivas
         pendencias.append(
             f"Carência máxima de {car_urg_horas} horas para urgência/emergência ainda em curso "
             f"(faltam {faltam} hora(s))."
@@ -409,7 +413,8 @@ def _avaliar_urgencia_carencia_cpt(
 
     criterios.append(
         f"Carência máxima de {car_urg_horas} horas para urgência/emergência já cumprida "
-        "(Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597)."
+        f"(tempo efetivo considerado: {horas_efetivas} h; Lei nº 9.656/1998, art. 12, V, 'c'; "
+        "STJ Súmula nº 597)."
     )
 
     if not inp.em_carencia_geral_ou_cpt:
@@ -450,21 +455,17 @@ def _avaliar_urgencia_carencia_cpt(
         )
 
     if inp.motivo_urgencia in {"acidente_pessoal", "complicacao_gestacional"}:
-        motivo_label = (
-            "acidente pessoal"
-            if inp.motivo_urgencia == "acidente_pessoal"
-            else "complicação gestacional"
+        is_gestacional = inp.motivo_urgencia == "complicacao_gestacional"
+        motivo_label = "complicação gestacional" if is_gestacional else "acidente pessoal"
+        tem_segmentacao_integral = inp.possui_segmentacao_hospitalar and (
+            inp.possui_segmentacao_hospitalar_obstetricia if is_gestacional else True
         )
-        if inp.possui_segmentacao_hospitalar:
+        seg_label = "plano hospitalar com obstetrícia" if is_gestacional else "plano hospitalar"
+        if tem_segmentacao_integral:
             criterios.append(
-                f"Art. 35-C da Lei nº 9.656/1998: {motivo_label} após 24h em plano hospitalar "
+                f"Art. 35-C da Lei nº 9.656/1998: {motivo_label} após 24h em {seg_label} "
                 f"tem cobertura integral obrigatória, sem limite de {limite_12h} horas."
             )
-            if inp.motivo_urgencia == "complicacao_gestacional":
-                alertas.append(
-                    "Para complicações no processo gestacional, a cobertura obstétrica/internação "
-                    "integral exige segmentação hospitalar com obstetrícia."
-                )
             if inp.operadora_limitou_12h_ou_negou:
                 alertas.append(
                     f"INDÍCIO DE ABUSIVIDADE: operadora limitou a {limite_12h}h ou negou cobertura "
@@ -480,7 +481,7 @@ def _avaliar_urgencia_carencia_cpt(
                     criterios,
                     alertas,
                     pendencias,
-                    f"Indício de abusividade: {motivo_label} em plano hospitalar após 24h exige "
+                    f"Indício de abusividade: {motivo_label} em {seg_label} após 24h exige "
                     f"cobertura integral, sem teto de {limite_12h}h.",
                     prazos,
                 )
@@ -506,10 +507,35 @@ def _avaliar_urgencia_carencia_cpt(
                 base_legal="Resolução CONSU nº 13/1998",
             )
         )
-        criterios.append(
-            f"Plano sem segmentação hospitalar (ambulatorial): atendimento garantido por até "
-            f"{limite_12h} horas para estabilização clínica."
-        )
+        if not inp.possui_segmentacao_hospitalar:
+            criterios.append(
+                f"Plano sem segmentação hospitalar (ambulatorial): atendimento garantido por até "
+                f"{limite_12h} horas para estabilização clínica."
+            )
+            resumo_parcial = (
+                "Plano sem segmentação hospitalar: garantia de estabilização por até "
+                f"{limite_12h}h e obrigação de remoção segura para o SUS (CONSU nº 13/1998)."
+            )
+        else:
+            criterios.append(
+                "Plano hospitalar sem segmentação obstétrica: em complicação gestacional durante "
+                f"carência/CPT, há garantia de estabilização por até {limite_12h} horas "
+                "(Resolução CONSU nº 13/1998)."
+            )
+            resumo_parcial = (
+                "Plano sem segmentação obstétrica: em complicação gestacional, garantia de "
+                f"estabilização por até {limite_12h}h e obrigação de remoção segura para o SUS "
+                "(CONSU nº 13/1998)."
+            )
+        if is_gestacional:
+            alertas.append(
+                "ATENÇÃO (urgência obstétrica / risco iminente de vida): em emergência "
+                "obstétrica com risco à gestante ou ao bebê, o atendimento imediato para "
+                "estabilização não pode ser recusado; havendo necessidade de internação "
+                "obstétrica não coberta, a operadora deve garantir remoção segura ao SUS ou, "
+                "na impossibilidade clínica de transferência, manter suporte vital até "
+                "estabilização."
+            )
         alertas.append(
             f"Resolução CONSU nº 13/1998: encerradas as {limite_12h} horas ou havendo necessidade "
             "de internação, a operadora tem obrigação de remoção segura (ambulância e equipe "
@@ -533,8 +559,7 @@ def _avaliar_urgencia_carencia_cpt(
             criterios,
             alertas,
             pendencias,
-            f"Plano sem segmentação hospitalar: garantia de estabilização por até {limite_12h}h "
-            "e obrigação de remoção segura para o SUS (CONSU nº 13/1998).",
+            resumo_parcial,
             prazos,
         )
 
@@ -581,7 +606,7 @@ def _avaliar_urgencia_carencia_cpt(
     )
 
 
-def avaliar_rn_urgencia_carencia_ans(
+def avaliar_rn_e_urgencia_carencia_ans(
     inp: AvaliarRnUrgenciaCarenciaAnsInput,
     *,
     competencia: str | None = None,
@@ -663,4 +688,4 @@ def avaliar_rn_urgencia_carencia_ans(
     )
 
 
-__all__ = ["avaliar_rn_urgencia_carencia_ans"]
+__all__ = ["avaliar_rn_e_urgencia_carencia_ans"]
