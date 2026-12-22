@@ -1,4 +1,4 @@
-"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (9/5/4)."""
+"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (17/5/4)."""
 
 from __future__ import annotations
 
@@ -135,14 +135,81 @@ def test_cli_rol_ans_json() -> None:
     assert data["consulta"] == "ressonancia"
 
 
-def test_mcp_server_registers_13_tools_5_resources_4_prompts() -> None:
+def test_cli_ans_new_commands_json() -> None:
+    runner = CliRunner()
+
+    faixas = runner.invoke(
+        main,
+        [
+            "ans-faixas",
+            "--regime",
+            "rn563_10_faixas",
+            "--valores",
+            "200,240,280,330,390,460,540,650,850,1180",
+            "--json",
+        ],
+    )
+    assert faixas.exit_code == 0
+    assert json.loads(faixas.output)["status"] == "regular"
+
+    faixas_bad = runner.invoke(main, ["ans-faixas", "--valores", "200,invalido", "--json"])
+    assert faixas_bad.exit_code != 0
+
+    manut = runner.invoke(
+        main,
+        [
+            "ans-manutencao",
+            "--modo",
+            "demitido_aposentado",
+            "--meses-contribuicao",
+            "36",
+            "--json",
+        ],
+    )
+    assert manut.exit_code == 0
+    assert json.loads(manut.output)["tempo_permanencia_meses"] == 12
+
+    dep = runner.invoke(
+        main,
+        [
+            "ans-dependentes-urgencia",
+            "--modo",
+            "inclusao_recem_nascido",
+            "--data-evento",
+            "2026-10-01",
+            "--dias-desde-evento",
+            "10",
+            "--json",
+        ],
+    )
+    assert dep.exit_code == 0
+    assert json.loads(dep.output)["data_limite_iso"] == "2026-10-31"
+
+    reemb = runner.invoke(
+        main,
+        [
+            "ans-reembolso-rede",
+            "--modo",
+            "reembolso",
+            "--motivo-reembolso",
+            "indisponibilidade_rede_rn566",
+            "--valor-pago",
+            "350.00",
+            "--json",
+        ],
+    )
+    assert reemb.exit_code == 0
+    assert json.loads(reemb.output)["valor_reembolso_estimado_brl"] == "R$ 350,00"
+
+
+def test_mcp_server_registers_17_tools_5_resources_4_prompts() -> None:
     server = create_mcp_server()
 
     async def _run() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 13
+        assert len(tools) == 17
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True

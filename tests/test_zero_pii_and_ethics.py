@@ -1,4 +1,4 @@
-"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 13 tools MCP."""
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 17 tools MCP."""
 
 from __future__ import annotations
 
@@ -29,6 +29,10 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
         "periodo_referencia": "2026-2027",
         "percentual_aplicado": "5.11",
     },
+    "auditar_faixas_etarias_ans": {
+        "regime": "rn563_10_faixas",
+        "valores_faixas": ["200", "240", "280", "330", "390", "460", "540", "650", "850", "1180"],
+    },
     "avaliar_prazos_e_cobertura_ans": {
         "tipo_demanda": "prazo_atendimento",
         "categoria_atendimento": "consulta_basica",
@@ -36,6 +40,19 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
     },
     "consultar_rol_ans_tuss": {"consulta": "ressonancia"},
     "avaliar_carencias_e_portabilidade_ans": {"modo": "portabilidade", "anos_no_plano_origem": "2"},
+    "avaliar_manutencao_rescisao_ans": {
+        "modo": "demitido_aposentado",
+        "meses_contribuicao_titular": 36,
+    },
+    "avaliar_rn_e_urgencia_carencia_ans": {
+        "modo": "inclusao_recem_nascido",
+        "dias_desde_evento": 10,
+    },
+    "avaliar_reembolso_descredenciamento_ans": {
+        "modo": "reembolso",
+        "motivo_reembolso": "indisponibilidade_rede_rn566",
+        "valor_pago_brl": "300.00",
+    },
     "consultar_calendario_vacinal_pni": {"grupo": "adulto"},
     "avaliar_direitos_paciente": {"modo": "oncologia_30_60", "dias_corridos_espera": 10},
 }

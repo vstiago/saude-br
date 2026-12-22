@@ -1017,9 +1017,9 @@ process.stdout.write(JSON.stringify({
     assert js["rolVerifOut"]["ressalvas"]
     assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
 
-    # 14. WebMCP registra exatamente as 13 tools canônicas e rejeita PII variada
+    # 14. WebMCP registra exatamente as 17 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 13
+    assert js["registeredCount"] == 17
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert js["brDateHelpersOk"] is True
@@ -1061,6 +1061,12 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         ("ans-cat", PrazosCoberturaAnsInput, "categoria_atendimento", {}),
         ("ans-demanda", PrazosCoberturaAnsInput, "tipo_demanda", {}),
         ("ans-proc-car", CarenciasPortabilidadeAnsInput, "tipo_procedimento_carencia", {}),
+        ("ans-man-deslig", AvaliarManutencaoRescisaoAnsInput, "tipo_desligamento", {}),
+        ("ans-inad-contrato", AvaliarManutencaoRescisaoAnsInput, "tipo_contrato_rescisao", {}),
+        ("ans-canc-canal", AvaliarManutencaoRescisaoAnsInput, "canal_solicitacao", {}),
+        ("ans-dep-modo", AvaliarRnUrgenciaCarenciaAnsInput, "modo", {}),
+        ("ans-urg-motivo", AvaliarRnUrgenciaCarenciaAnsInput, "motivo_urgencia", {}),
+        ("ans-reemb-motivo", AvaliarReembolsoDescredenciamentoAnsInput, "motivo_reembolso", {}),
         ("pac-etapa", DireitosPacienteInput, "etapa_oncologia", {}),
         ("pac-rede", DireitosPacienteInput, "rede_atendimento", {}),
         ("pac-perfil", DireitosPacienteInput, "perfil_acompanhante", {}),
@@ -1072,6 +1078,14 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         for val in vals:
             assert re.match(r"^[a-z0-9_]+$", val)
             model_cls.model_validate({**base, field_name: val})
+
+    faixas_vals = parser.options.get("ans-faixas-regime", [])
+    assert faixas_vals, "<select id='ans-faixas-regime'> sem opções."
+    for val in faixas_vals:
+        expected_len = 10 if val == "rn563_10_faixas" else 7
+        AuditarFaixasEtariasAnsInput.model_validate(
+            {"regime": val, "valores_faixas": ["200"] * expected_len}
+        )
 
 
 def test_load_meds_shard_resolves_top_level_index_manifest() -> None:
