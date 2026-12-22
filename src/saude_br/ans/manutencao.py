@@ -30,6 +30,7 @@ def _manutencao_steps() -> list[ActionStep]:
             documentos_sugeridos=[
                 "Termo de rescisão ou carta de concessão (anonimizados)",
             ],
+            url_oficial="https://vstiago.github.io/direitos-br/",
         )
     )
     return steps
@@ -142,7 +143,7 @@ def _avaliar_demitido_aposentado(
             descricao="Prazo para opção de manutenção após comunicação inequívoca do empregador",
             prazo_quantidade=prazo_opcao,
             unidade="dias_corridos",
-            base_legal="Lei nº 9.656/1998, arts. 30, § 1º e 31; RN ANS nº 488/2022",
+            base_legal="Lei nº 9.656/1998, arts. 30 e 31; RN ANS nº 488/2022",
         )
     )
 
@@ -173,7 +174,7 @@ def _avaliar_demitido_aposentado(
         alertas.append(
             "STJ Tema 989: valores pagos exclusivamente a título de coparticipação ou franquia "
             "não caracterizam contribuição à mensalidade para fins dos arts. 30 e 31 da Lei "
-            "nº 9.656/1998."
+            "nº 9.656/1998 (art. 30, § 6º)."
         )
         pendencias.append(
             "Não há contribuição à mensalidade (apenas coparticipação/franquia — STJ Tema 989)."
@@ -188,7 +189,7 @@ def _avaliar_demitido_aposentado(
     if inp.admitido_novo_emprego_com_plano:
         alertas.append(
             "CAUSA DE EXTINÇÃO: admissão em novo emprego com oferta de plano de saúde encerra "
-            "o direito à manutenção (Lei nº 9.656/1998, art. 30, § 6º / art. 31, § 2º)."
+            "o direito à manutenção (Lei nº 9.656/1998, art. 30, § 5º / art. 31, § 2º)."
         )
         pendencias.append("Direito extinto em razão de admissão em novo emprego com plano.")
 
