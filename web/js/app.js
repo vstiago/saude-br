@@ -1640,6 +1640,16 @@ function parseStrictFormInt(raw, label) {
   return n;
 }
 
+function readOptionalNonNegIntInput(id, label, emptyFallback) {
+  const inputEl = document.getElementById(id);
+  if (inputEl?.validity?.badInput) {
+    throw new Error(`'${label}' deve ser um número inteiro não negativo válido.`);
+  }
+  const raw = String(inputEl?.value ?? "").trim();
+  if (raw === "") return emptyFallback;
+  return parseStrictFormInt(raw, label);
+}
+
 function appendVersionNote(container, res) {
   if (!res || typeof res.versao_parametros !== "string" || !res.versao_parametros.trim()) return;
   const prov = res.provisional ? " (provisório)" : "";
@@ -1656,7 +1666,7 @@ function wireReceitas() {
     if (!out) return;
     try {
       const dataVal = (document.getElementById("rec-data")?.value || "").trim();
-      const diasRaw = (document.getElementById("rec-dias")?.value || "").trim();
+      const diasVal = readOptionalNonNegIntInput("rec-dias", "Dias corridos desde a emissão", null);
       const payload = {
         tipo_receita: document.getElementById("rec-tipo")?.value || "simples",
         formato_receita: document.getElementById("rec-formato")?.value || "fisica",
@@ -1666,8 +1676,8 @@ function wireReceitas() {
         ),
       };
       if (dataVal) payload.data_emissao = parseBrDateToIso(dataVal);
-      if (diasRaw !== "") {
-        payload.dias_desde_emissao = parseStrictFormInt(diasRaw, "Dias corridos desde a emissão");
+      if (diasVal !== null) {
+        payload.dias_desde_emissao = diasVal;
       } else if (!dataVal) {
         payload.dias_desde_emissao = 0;
       }
@@ -1761,20 +1771,20 @@ function wireProntuarioLme() {
     e.preventDefault();
     if (!outPront) return;
     try {
-      const anosRaw = document.getElementById("pront-anos")?.value ?? "0";
-      const diasRaw = document.getElementById("pront-dias")?.value ?? "0";
       const res = avaliarAcessoProntuario(
         {
           perfil_solicitante:
             document.getElementById("pront-perfil")?.value || "proprio_paciente",
           tipo_servico: document.getElementById("pront-servico")?.value || "sus_publico",
-          anos_desde_ultimo_registro: parseStrictFormInt(
-            anosRaw === "" ? "0" : anosRaw,
+          anos_desde_ultimo_registro: readOptionalNonNegIntInput(
+            "pront-anos",
             "Anos desde o último registro",
+            0,
           ),
-          dias_corridos_desde_pedido: parseStrictFormInt(
-            diasRaw === "" ? "0" : diasRaw,
+          dias_corridos_desde_pedido: readOptionalNonNegIntInput(
+            "pront-dias",
             "Dias corridos desde o pedido formal",
+            0,
           ),
           houve_recusa_ou_cobranca_abusiva: Boolean(
             document.getElementById("pront-recusa")?.checked,
@@ -1845,7 +1855,8 @@ function wireProntuarioLme() {
       outLme.appendChild(el("p", { class: "result-title" }, res.resumo));
       const prazosFmt = (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
-        return `${p.descricao}: ${p.prazo_quantidade} ${p.unidade}${dt}`;
+        const unitLabel = p.unidade === "dias_corridos" ? "dias corridos" : p.unidade;
+        return `${p.descricao}: ${p.prazo_quantidade} ${unitLabel}${dt}`;
       });
       appendList(outLme, "Datas e prazos administrativos", prazosFmt);
       appendCitations(outLme, res.citacoes);
@@ -1917,16 +1928,16 @@ function wireGestanteRaps() {
     e.preventDefault();
     if (!outRaps) return;
     try {
-      const horasRaw = document.getElementById("raps-horas")?.value ?? "0";
       const res = avaliarGestanteERaps(
         {
           modo: "saude_mental_raps",
           publico_raps: document.getElementById("raps-publico")?.value || "adulto_geral",
           modalidade_internacao:
             document.getElementById("raps-modalidade")?.value || "nenhuma_ambulatorial",
-          horas_desde_internacao_involuntaria: parseStrictFormInt(
-            horasRaw === "" ? "0" : horasRaw,
+          horas_desde_internacao_involuntaria: readOptionalNonNegIntInput(
+            "raps-horas",
             "Horas desde internação involuntária",
+            0,
           ),
           comunicacao_mp_realizada: Boolean(
             document.getElementById("raps-mp-comunicado")?.checked,

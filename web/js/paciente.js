@@ -2095,7 +2095,7 @@ export function gerarRequerimentoAdministrativo(
     placeholders_utilizados: [...spec.placeholders_utilizados],
     resumo: spec.resumo,
     citacoes: spec.citacoes.map((c) => ({ ...c })),
-    canais_emergencia: canaisEmergencia,
+    canais_emergencia: canaisEmergencia.map((c) => ({ ...c })),
     aviso_legal: avisoLegal,
   };
 }
