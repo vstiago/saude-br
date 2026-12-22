@@ -1063,14 +1063,14 @@
           "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)",
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
-          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19) e Resolução CFM nº 1.821/2007 (acesso ao prontuário médico)"
+          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (art. 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)"
         ],
         "provisional": false,
         "version": "2026-10"
       },
       "prontuario": {
         "guarda_minima_anos": 20,
-        "legal_basis": "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 19; Resolução CFM nº 1.821/2007",
+        "legal_basis": "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 19; Resolução CFM nº 1.821/2007, art. 8º; CEM (Resolução CFM nº 2.217/2018), arts. 88 e 89; Recomendação CFM nº 3/2014",
         "lgpd_prazo_declaracao_completa_dias": 15
       },
       "receitas": {
@@ -1261,14 +1261,14 @@
           "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023",
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
-          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19) e Resolução CFM nº 1.821/2007 (acesso ao prontuário médico)"
+          "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (art. 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)"
         ],
         "provisional": true,
         "version": "2027-01"
       },
       "prontuario": {
         "guarda_minima_anos": 20,
-        "legal_basis": "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 19; Resolução CFM nº 1.821/2007",
+        "legal_basis": "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 19; Resolução CFM nº 1.821/2007, art. 8º; CEM (Resolução CFM nº 2.217/2018), arts. 88 e 89; Recomendação CFM nº 3/2014",
         "lgpd_prazo_declaracao_completa_dias": 15
       },
       "receitas": {
