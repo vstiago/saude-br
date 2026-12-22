@@ -120,28 +120,48 @@ def validar_receita_administrativa(
     params = load_params(competencia, reference_date=reference_date)
     rp = params.receitas
     ouvidoria_tel = params.falta_sus.ouvidoria_sus_telefone
-    ref_date = reference_date or params.meta.effective_from
-    if ref_date.year < _MIN_SAFE_YEAR or ref_date.year > _MAX_SAFE_YEAR:
+    if reference_date is not None and (
+        reference_date.year < _MIN_SAFE_YEAR or reference_date.year > _MAX_SAFE_YEAR
+    ):
         raise ValueError(
             f"reference_date deve estar entre os anos {_MIN_SAFE_YEAR} e {_MAX_SAFE_YEAR}."
         )
 
     if inp.data_emissao is None:
         dias_efetivos = 0 if inp.dias_desde_emissao is None else inp.dias_desde_emissao
-    else:
-        diff_days = (ref_date - inp.data_emissao).days
+    elif inp.dias_desde_emissao is None:
+        if reference_date is None:
+            raise ValueError(
+                "Informe 'reference_date' ou 'dias_desde_emissao' ao fornecer 'data_emissao'."
+            )
+        diff_days = (reference_date - inp.data_emissao).days
         if diff_days < 0:
             raise ValueError(
                 f"data_emissao ({inp.data_emissao.isoformat()}) não pode ser futura em relação "
-                f"à data de referência ({ref_date.isoformat()})."
+                f"à data de referência ({reference_date.isoformat()})."
             )
-        if inp.dias_desde_emissao is not None and inp.dias_desde_emissao != diff_days:
+        if diff_days > 3650:
+            raise ValueError(
+                f"data_emissao ({inp.data_emissao.isoformat()}) excede o limite de 3650 dias "
+                f"em relação à data de referência ({reference_date.isoformat()})."
+            )
+        dias_efetivos = diff_days
+    elif reference_date is not None:
+        diff_days = (reference_date - inp.data_emissao).days
+        if diff_days < 0:
+            raise ValueError(
+                f"data_emissao ({inp.data_emissao.isoformat()}) não pode ser futura em relação "
+                f"à data de referência ({reference_date.isoformat()})."
+            )
+        if inp.dias_desde_emissao != diff_days:
             raise ValueError(
                 f"Inconsistência entre 'data_emissao' ({inp.data_emissao.isoformat()}) e "
                 f"'dias_desde_emissao' ({inp.dias_desde_emissao}): diferença até "
-                f"{ref_date.isoformat()} é de {diff_days} dia(s)."
+                f"{reference_date.isoformat()} é de {diff_days} dia(s)."
             )
         dias_efetivos = diff_days
+    else:
+        dias_efetivos = inp.dias_desde_emissao
 
     validade_dias: int | None
     quantidade_maxima_tratamento_dias: int | None = None
@@ -381,15 +401,15 @@ def validar_receita_administrativa(
         criterios.append("Formato físico informado.")
 
     if inp.uso_em_outra_uf:
-        if vencida:
+        if vencida or formato_invalido:
             criterios.append(
-                "Uma vez emitida nova receita válida, aplica-se a abrangência nacional garantida "
-                "pela Lei nº 13.732/2018 em todo o território nacional, inclusive para "
+                "Uma vez regularizada com nova receita válida, aplica-se a abrangência nacional "
+                "garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para "
                 "medicamentos sujeitos a controle sanitário especial e notificações de receita."
             )
             alertas.append(
-                "Uso em outra UF: somente após emitir nova receita válida, confirme previamente "
-                "os procedimentos locais de escrituração na farmácia dispensadora "
+                "Uso em outra UF: somente após regularizar com nova receita válida, confirme "
+                "previamente os procedimentos locais de escrituração na farmácia dispensadora "
                 "(Lei nº 13.732/2018)."
             )
         else:
@@ -429,9 +449,14 @@ def validar_receita_administrativa(
             if vencida and dias_restantes_ou_vencidos is not None
             else ""
         )
+        extra_sncr = (
+            " (além das exigências de talonário físico/numeração SNCR da ANVISA)"
+            if inp.tipo_receita in _TIPOS_NOTIFICACAO_NUMERADA
+            else ""
+        )
         resumo = (
             f"{label} com FORMATO INVÁLIDO{extra_vencida}: exige assinatura digital ICP-Brasil "
-            "ou via física conforme Lei nº 14.063/2020."
+            f"ou via física conforme Lei nº 14.063/2020{extra_sncr}."
         )
     elif status == "vencida":
         assert dias_restantes_ou_vencidos is not None
@@ -459,10 +484,17 @@ def validar_receita_administrativa(
 
     passos_raw: list[tuple[str, str, list[str], str | None]] = []
     if status == "formato_invalido":
+        extra_p1_sncr = (
+            " Para notificações numeradas, confirme exigências de talonário físico/numeração "
+            "SNCR na farmácia."
+            if inp.tipo_receita in _TIPOS_NOTIFICACAO_NUMERADA
+            else ""
+        )
         acao_p1 = (
             "Solicite nova receita ao profissional prescritor em formato físico válido "
             "ou digital com assinatura qualificada ICP-Brasil"
             + (" (a via atual também está vencida)." if vencida else ".")
+            + extra_p1_sncr
         )
         passos_raw.append(
             (
