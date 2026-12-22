@@ -309,7 +309,8 @@ def calcular_calendario_lme_ceaf(
                     unidade="meses",
                     data_limite=data_inicio_renovacao,
                     base_legal=(
-                        f"Orientação administrativa ({_format_antecedencia(antecedencia_inicio_meses)})"
+                        "Orientação administrativa "
+                        f"({_format_antecedencia(antecedencia_inicio_meses)})"
                     ),
                 ),
                 StatutoryDeadline(

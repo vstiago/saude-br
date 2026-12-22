@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 
 from saude_br.core.citations import LegalCitation
 from saude_br.core.params import load_params
