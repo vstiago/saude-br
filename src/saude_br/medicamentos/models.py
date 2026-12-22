@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
@@ -136,15 +137,45 @@ StatusValidacaoReceita = Literal[
 ]
 
 
+_STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_MIN_SAFE_YEAR = 1900
+_MAX_SAFE_YEAR = 9998
+
+
 class ValidarReceitaInput(StrictZeroPIIModel):
     """Entrada anônima para validação administrativa de regras e validade de receitas."""
 
     tipo_receita: TipoReceita = "simples"
     data_emissao: date | None = None
-    dias_desde_emissao: StrictInt = Field(default=0, ge=0, le=3650)
+    dias_desde_emissao: StrictInt | None = Field(default=None, ge=0, le=3650)
     formato_receita: FormatoReceita = "fisica"
     uso_em_outra_uf: StrictBool = False
     uso_prolongado_ou_anticonvulsivante: StrictBool = False
+
+    @field_validator("data_emissao", mode="before")
+    @classmethod
+    def _validate_strict_data_emissao(cls, value: Any) -> date | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            raise ValueError(
+                "data_emissao não aceita datetime; use date ou string ISO AAAA-MM-DD."
+            )
+        if isinstance(value, date):
+            parsed = value
+        elif isinstance(value, str):
+            if not _STRICT_ISO_DATE_RE.fullmatch(value):
+                raise ValueError(
+                    "data_emissao deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras."
+                )
+            parsed = date.fromisoformat(value)
+        else:
+            raise ValueError("data_emissao deve ser date ou string ISO AAAA-MM-DD.")
+        if parsed.year < _MIN_SAFE_YEAR or parsed.year > _MAX_SAFE_YEAR:
+            raise ValueError(
+                f"data_emissao deve estar entre os anos {_MIN_SAFE_YEAR} e {_MAX_SAFE_YEAR}."
+            )
+        return parsed
 
 
 class ValidarReceitaResult(_OutModel):
