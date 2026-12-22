@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -110,10 +111,78 @@ class AuditarPrecoCmedResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+TipoReceita = Literal[
+    "simples",
+    "antimicrobiano",
+    "controle_especial_c1",
+    "notificacao_b1_b2_azul",
+    "notificacao_a_amarela",
+    "retinoide_c2",
+    "farmacia_popular_geral",
+    "farmacia_popular_anticoncepcional",
+]
+
+FormatoReceita = Literal[
+    "fisica",
+    "digital_icp_brasil",
+    "digital_sem_icp_brasil",
+]
+
+StatusValidacaoReceita = Literal[
+    "valida",
+    "vencida",
+    "formato_invalido",
+    "regular_com_ressalvas",
+]
+
+
+class ValidarReceitaInput(StrictZeroPIIModel):
+    """Entrada anônima para validação administrativa de regras e validade de receitas."""
+
+    tipo_receita: TipoReceita = "simples"
+    data_emissao: date | None = None
+    dias_desde_emissao: int = Field(default=0, ge=0, le=3650)
+    formato_receita: FormatoReceita = "fisica"
+    uso_em_outra_uf: bool = False
+    uso_prolongado_ou_anticonvulsivante: bool = False
+
+
+class ValidarReceitaResult(_OutModel):
+    """Resultado determinístico e estritamente administrativo da validação da receita."""
+
+    status: StatusValidacaoReceita
+    tipo_receita: TipoReceita
+    receita_valida: bool
+    validade_dias: int | None = None
+    dias_restantes_ou_vencidos: int | None = None
+    data_limite_iso: str | None = None
+    quantidade_maxima_tratamento_dias: int | None = None
+    retencao_via_obrigatoria: bool
+    validade_nacional_outra_uf: bool
+    exige_assinatura_icp_brasil: bool
+    criterios_atendidos: list[str]
+    alertas: list[str]
+    pendencias: list[str]
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AuditarPrecoCmedInput",
     "AuditarPrecoCmedResult",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
+    "FormatoReceita",
     "MedicamentoMatchItem",
+    "StatusValidacaoReceita",
+    "TipoReceita",
+    "ValidarReceitaInput",
+    "ValidarReceitaResult",
 ]
