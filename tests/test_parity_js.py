@@ -3152,9 +3152,7 @@ console.log(JSON.stringify({
         "provisional",
     )
     for name, spec in scenarios.items():
-        ref_date = (
-            date.fromisoformat(spec["reference_date"]) if "reference_date" in spec else None
-        )
+        ref_date = date.fromisoformat(spec["reference_date"]) if "reference_date" in spec else None
         py_res = validar_receita_administrativa(
             ValidarReceitaInput.model_validate(spec["payload"]),
             competencia=spec.get("competencia"),

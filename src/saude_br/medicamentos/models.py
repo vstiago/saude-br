@@ -158,9 +158,7 @@ class ValidarReceitaInput(StrictZeroPIIModel):
         if value is None:
             return None
         if isinstance(value, datetime):
-            raise ValueError(
-                "data_emissao não aceita datetime; use date ou string ISO AAAA-MM-DD."
-            )
+            raise ValueError("data_emissao não aceita datetime; use date ou string ISO AAAA-MM-DD.")
         if isinstance(value, date):
             parsed = value
         elif isinstance(value, str):

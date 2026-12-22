@@ -76,9 +76,7 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
                 for c in res.citacoes
             )
         if tipo in ("farmacia_popular_geral", "farmacia_popular_anticoncepcional"):
-            assert any(
-                "farmacia-popular/legislacao" in c.url_oficial for c in res.citacoes
-            )
+            assert any("farmacia-popular/legislacao" in c.url_oficial for c in res.citacoes)
 
 
 @pytest.mark.parametrize(
@@ -143,7 +141,9 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
     assert res_c1_sem_icp.status == "formato_invalido"
     assert res_c1_sem_icp.receita_valida is False
     assert any("validar.iti.gov.br" in p for p in res_c1_sem_icp.pendencias)
-    assert any("validar.iti.gov.br" in (p.url_oficial or "") for p in res_c1_sem_icp.passos_praticos)
+    assert any(
+        "validar.iti.gov.br" in (p.url_oficial or "") for p in res_c1_sem_icp.passos_praticos
+    )
     assert [p.ordem for p in res_c1_sem_icp.passos_praticos] == [1, 2, 3, 4]
 
     res_antimicro_sem_icp = validar_receita_administrativa(
@@ -193,8 +193,7 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
         assert res_notif_dig.receita_valida is True
         assert any("SNCR" in a for a in res_notif_dig.alertas)
         assert any(
-            "validar.iti.gov.br" in (p.url_oficial or "")
-            for p in res_notif_dig.passos_praticos
+            "validar.iti.gov.br" in (p.url_oficial or "") for p in res_notif_dig.passos_praticos
         )
 
         res_notif_sem_icp = validar_receita_administrativa(
