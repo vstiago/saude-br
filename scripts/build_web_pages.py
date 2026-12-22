@@ -213,7 +213,11 @@ def _build_og_cards(output_root: Path) -> None:
             accent_ink_hex=ACCENT_INK_HEX,
             emblem_letter="S",
         )
-        generate_og_cards(mod_dir, [card_spec])
+        route_generated = generate_og_cards(mod_dir, [card_spec])
+        for path in route_generated:
+            w, h = inspect_png_dimensions(path)
+            if (w, h) != (OG_WIDTH, OG_HEIGHT):
+                raise RuntimeError(f"Card OG inválido {path}: {w}x{h}")
 
 
 def _build_route_jsonld(spec: ModulePageSpec, canonical: str) -> str:
@@ -225,7 +229,7 @@ def _build_route_jsonld(spec: ModulePageSpec, canonical: str) -> str:
                 "name": spec.title,
                 "url": canonical,
                 "description": spec.description,
-                "applicationCategory": "UtilitiesApplication",
+                "applicationCategory": "HealthApplication",
                 "operatingSystem": "Any",
                 "browserRequirements": "Requires JavaScript",
                 "inLanguage": "pt-BR",
@@ -256,7 +260,7 @@ def _build_route_jsonld(spec: ModulePageSpec, canonical: str) -> str:
             },
         ],
     }
-    json_text = json.dumps(payload, ensure_ascii=False, indent=2)
+    json_text = json.dumps(payload, ensure_ascii=False, indent=2).replace("<", "\\u003c")
     return f'<script type="application/ld+json">\n{json_text}\n  </script>'
 
 
@@ -264,79 +268,80 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     html = base_html
     canonical = f"{BASE_URL}/{spec.slug}/"
     og_img = f"{BASE_URL}/{spec.slug}/og-image.png"
+    esc_title_text = html_lib.escape(spec.title)
     esc_title = html_lib.escape(spec.title, quote=True)
     esc_desc = html_lib.escape(spec.description, quote=True)
 
     html = re.sub(
         r"<title>.*?</title>",
-        f"<title>{html_lib.escape(spec.title)}</title>",
+        lambda _m: f"<title>{esc_title_text}</title>",
         html,
         count=1,
         flags=re.DOTALL,
     )
     html = re.sub(
         r'<meta name="description" content="[^"]*">',
-        f'<meta name="description" content="{esc_desc}">',
+        lambda _m: f'<meta name="description" content="{esc_desc}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<link rel="canonical" href="[^"]*">',
-        f'<link rel="canonical" href="{canonical}">',
+        lambda _m: f'<link rel="canonical" href="{canonical}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:url" content="[^"]*">',
-        f'<meta property="og:url" content="{canonical}">',
+        lambda _m: f'<meta property="og:url" content="{canonical}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:title" content="[^"]*">',
-        f'<meta property="og:title" content="{esc_title}">',
+        lambda _m: f'<meta property="og:title" content="{esc_title}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:description" content="[^"]*">',
-        f'<meta property="og:description" content="{esc_desc}">',
+        lambda _m: f'<meta property="og:description" content="{esc_desc}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:image" content="[^"]*">',
-        f'<meta property="og:image" content="{og_img}">',
+        lambda _m: f'<meta property="og:image" content="{og_img}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta property="og:image:alt" content="[^"]*">',
-        f'<meta property="og:image:alt" content="{esc_title}">',
+        lambda _m: f'<meta property="og:image:alt" content="{esc_title}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta name="twitter:title" content="[^"]*">',
-        f'<meta name="twitter:title" content="{esc_title}">',
+        lambda _m: f'<meta name="twitter:title" content="{esc_title}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta name="twitter:description" content="[^"]*">',
-        f'<meta name="twitter:description" content="{esc_desc}">',
+        lambda _m: f'<meta name="twitter:description" content="{esc_desc}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta name="twitter:image" content="[^"]*">',
-        f'<meta name="twitter:image" content="{og_img}">',
+        lambda _m: f'<meta name="twitter:image" content="{og_img}">',
         html,
         count=1,
     )
     html = re.sub(
         r'<meta name="twitter:image:alt" content="[^"]*">',
-        f'<meta name="twitter:image:alt" content="{esc_title}">',
+        lambda _m: f'<meta name="twitter:image:alt" content="{esc_title}">',
         html,
         count=1,
     )
@@ -350,13 +355,13 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     )
     html = re.sub(
         r'data-initial-tool="[^"]*"',
-        f'data-initial-tool="{spec.slug}"',
+        lambda _m: f'data-initial-tool="{spec.slug}"',
         html,
         count=1,
     )
     html = re.sub(
         r'data-active-module="[^"]*"',
-        f'data-active-module="{spec.slug}"',
+        lambda _m: f'data-active-module="{spec.slug}"',
         html,
         count=1,
     )

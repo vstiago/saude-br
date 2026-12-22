@@ -1,0 +1,91 @@
+"""Testes de regressão para SEO, Open Graph, Twitter Cards, JSON-LD e Search Console."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ecobr_kit.og_cards import OG_HEIGHT, OG_WIDTH, inspect_png_dimensions
+from scripts.build_web_pages import BASE_URL, MODULE_SPECS, build_site
+
+EXPECTED_GSC = "google-site-verification: google92b539d17b95fd22.html"
+CANONICAL_RE = r'<link rel="canonical" href="([^"]+)">'
+OG_URL_RE = r'<meta property="og:url" content="([^"]+)">'
+OG_IMG_RE = r'<meta property="og:image" content="([^"]+)">'
+OG_TITLE_RE = r'<meta property="og:title" content="([^"]+)">'
+TW_IMG_RE = r'<meta name="twitter:image" content="([^"]+)">'
+TW_TITLE_RE = r'<meta name="twitter:title" content="([^"]+)">'
+ROBOTS_RE = r'<meta name="robots" content="([^"]+)">'
+TW_CARD_RE = r'<meta name="twitter:card" content="([^"]+)">'
+
+
+def _extract_meta(html: str, pattern: str, label: str) -> str:
+    matches = re.findall(pattern, html)
+    assert len(matches) == 1, f"{label}: esperado 1 ocorrência, encontrado {len(matches)}"
+    return matches[0]
+
+
+def _extract_jsonld(html: str) -> tuple[str, dict]:
+    matches = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+    assert len(matches) == 1, f"JSON-LD: esperado 1 bloco, encontrado {len(matches)}"
+    raw = matches[0]
+    return raw, json.loads(raw)
+
+
+def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
+    out_dir = tmp_path / "_site"
+    build_site(out_dir)
+
+    gsc = out_dir / "google92b539d17b95fd22.html"
+    assert gsc.exists()
+    assert gsc.read_text(encoding="utf-8").strip() == EXPECTED_GSC
+
+    # Raiz
+    root_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    root_url = f"{BASE_URL}/"
+    root_img = f"{BASE_URL}/og-image.png"
+
+    assert _extract_meta(root_html, CANONICAL_RE, "root canonical") == root_url
+    assert _extract_meta(root_html, OG_URL_RE, "root og:url") == root_url
+    assert _extract_meta(root_html, OG_IMG_RE, "root og:image") == root_img
+    assert _extract_meta(root_html, TW_IMG_RE, "root twitter:image") == root_img
+    assert _extract_meta(root_html, ROBOTS_RE, "root robots") == (
+        "index,follow,max-image-preview:large"
+    )
+    assert _extract_meta(root_html, TW_CARD_RE, "root twitter:card") == "summary_large_image"
+    assert inspect_png_dimensions(out_dir / "og-image.png") == (OG_WIDTH, OG_HEIGHT)
+
+    root_raw, root_ld = _extract_jsonld(root_html)
+    assert "Zero-PII" not in root_raw
+    root_types = {item["@type"]: item for item in root_ld["@graph"]}
+    assert {"WebApplication", "FAQPage"}.issubset(root_types)
+    assert root_types["WebApplication"]["applicationCategory"] == "HealthApplication"
+    assert root_types["WebApplication"]["url"] == root_url
+    assert root_types["WebApplication"].get("description")
+    assert len(root_types["FAQPage"]["mainEntity"]) == 3
+
+    # Todas as 9 rotas
+    assert len(MODULE_SPECS) == 9
+    for spec in MODULE_SPECS:
+        page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
+        expected_url = f"{BASE_URL}/{spec.slug}/"
+        expected_img = f"{BASE_URL}/{spec.slug}/og-image.png"
+
+        assert _extract_meta(page_html, CANONICAL_RE, f"{spec.slug} canonical") == expected_url
+        assert _extract_meta(page_html, OG_URL_RE, f"{spec.slug} og:url") == expected_url
+        assert _extract_meta(page_html, OG_IMG_RE, f"{spec.slug} og:image") == expected_img
+        assert _extract_meta(page_html, TW_IMG_RE, f"{spec.slug} twitter:image") == expected_img
+        assert inspect_png_dimensions(out_dir / spec.slug / "og-image.png") == (OG_WIDTH, OG_HEIGHT)
+
+        og_title = _extract_meta(page_html, OG_TITLE_RE, f"{spec.slug} og:title")
+        tw_title = _extract_meta(page_html, TW_TITLE_RE, f"{spec.slug} twitter:title")
+        assert og_title == tw_title
+
+        raw_ld, data_ld = _extract_jsonld(page_html)
+        assert "Zero-PII" not in raw_ld
+        types = {item["@type"]: item for item in data_ld["@graph"]}
+        assert {"WebApplication", "BreadcrumbList"}.issubset(types)
+        assert types["WebApplication"]["applicationCategory"] == "HealthApplication"
+        assert types["WebApplication"]["url"] == expected_url
+        assert types["BreadcrumbList"]["itemListElement"][1]["item"] == expected_url
