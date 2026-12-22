@@ -65,6 +65,10 @@ uv run mypy --strict src tests scripts etl
 uv run pytest -v
 ```
 
+## Registro MCP
+
+mcp-name: io.github.vstiago/saude-br
+
 ## Licença
 
 [MIT](LICENSE) © 2026 vstiago

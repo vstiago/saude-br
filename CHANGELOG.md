@@ -3,6 +3,27 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.5.0] — 2026-12-22
+
+### Adicionado
+- **TFD — Tratamento Fora de Domicílio no SUS (`#58`, PR #77):** avaliação objetiva de elegibilidade (`>= 50 km`, exclusão de deslocamento em mesma região metropolitana via `deslocamento_regiao_metropolitana`, esgotamento de meios na origem, rede pública/conveniada SUS, acompanhante e bate-volta), citações oficiais da **PRC SAES/MS nº 1/2022, Cap. II, arts. 135, 138 e 142** (origem: Portaria SAS/MS nº 55/1999), nota de transição da **Lei nº 15.390/2026** (vigência em 16/04/2027) e encaminhamento alternativo ao Transporte Sanitário Eletivo (**Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021**).
+- **Validador administrativo de receitas e controlados (`#59`, PR #78):** regras de validade, retenção, assinatura ICP-Brasil e limites de tratamento para receitas simples, antimicrobianos (**RDC ANVISA nº 471/2021, arts. 6º e 9º**), Lista C1 (**Portaria SVS/MS nº 344/1998, arts. 52 § 1º e 59**), Lista A (arts. 41 e 43), Lista B1/B2 (arts. 45 e 46; B2 até 30 dias pela **RDC ANVISA nº 58/2007**, redação **RDC nº 689/2022**), retinoides C2 (art. 50, parâmetro próprio `max_dias_tratamento_retinoide_c2`), Farmácia Popular (PFPB) e validade nacional (**Lei nº 13.732/2018** e **Lei nº 14.063/2020, arts. 13–15**).
+- **Calendário de renovação LME/CEAF (`.ics` Zero-PII) e acesso ao prontuário médico (`#60`, PR #79):** exportação determinística RFC 5545 em UTF-8 (sem dados pessoais) com parâmetros dinâmicos de vigência/protocolo, e auditoria de guarda mínima e prazos de resposta do prontuário (**Lei nº 13.787/2018, art. 6º**, **LGPD art. 19, I e II**, **Resolução CFM nº 1.821/2007, arts. 7º e 8º**, **CEM Res. CFM nº 2.217/2018, arts. 88 e 89** e **Recomendação CFM nº 3/2014** para acesso pós-óbito).
+- **Direitos da gestante, parto, triagem neonatal e roteador RAPS (`#61`, PR #80):** cobertura normativa de pré-natal, vinculação à maternidade (**Lei nº 11.634/2007** e **Rede Alyne / Portaria GM/MS nº 5.350/2024**), acompanhamento (**Lei nº 11.108/2005**, **Portaria MS nº 2.418/2005** e **Lei nº 14.737/2023, art. 19-J §§ 1º–5º**), assistência psicológica (**Lei nº 14.721/2023**), triagem neonatal (**Lei nº 14.154/2021, art. 10 §§ 1º–4º**, **Portaria SCTIE/MS nº 20/2014** e Diretrizes MS) e saúde mental (**PRC GM/MS nº 3/2017, Anexo V**, **Lei nº 10.216/2001, arts. 4º, 6º, 7º, 8º §§ 1º–2º e 9º**, parâmetro `[gestante_raps].prazo_comunicacao_mp_horas = 72`).
+- **Gerador local de requerimentos administrativos Zero-PII e integração `v0.5.0` (`#62`, PR #81):** 6 modelos com placeholders (negativa RN 623, NIP ANS, cópia de prontuário LGPD, falta de medicamento SUS, solicitação TFD e manutenção arts. 30–31), totalizando **17 rotas estáticas PWA** e **23 ferramentas MCP/WebMCP `readOnlyHint=True`**, com CLI (`tfd --regiao-metropolitana`, `receitas --data-referencia`, `lme`, `prontuario`, `gestante`, `raps`, `requerimento`).
+
+### Corrigido / Melhorado
+- **Validação estrita e paridade Python ↔ JS:** `StrictBool`/`StrictInt`, gramática decimal ASCII única (`Decimal` × `BigInt`), datas ISO estritas (`1900..9998`), checagem obrigatória de `data_emissao` × `data_referencia`/hoje em CLI, MCP, WebMCP e UI, validação estrita de `paramsBundle` (`Object.hasOwn`, `Reflect.ownKeys`, `-0`), `validity.badInput` na UI e **944 passed, 1 skipped** (`mypy --strict` em 89 arquivos).
+
+## [0.4.0] — 2026-12-22
+
+### Adicionado
+- **Auditor de reajuste por faixa etária ANS (`#53`, PR #72):** validação exata em centavos das 10 faixas (**RN ANS nº 563/2022**), regra dos 6× entre 1ª e 10ª faixa e proporção das 3 últimas faixas (com divisão inteira exata contra erro de arredondamento), além de alerta 60+ (**Lei nº 10.741/2003, art. 15, § 3º**).
+- **Manutenção de plano para demitidos/aposentados e rescisão (`#54`, PR #73):** prazos de permanência (**Lei nº 9.656/1998, arts. 30 e 31** e **RN ANS nº 488/2022**), cancelamento a pedido (**RN ANS nº 561/2022**) e notificação de inadimplência (**RN ANS nº 593/2023**, 60 dias).
+- **RN e urgência/emergência em carência (`#55`, PR #74):** cobertura de recém-nascido (30 dias, isenção de carência), complicação gestacional e atendimento de urgência/emergência nas primeiras 12h (**Lei nº 9.656/1998, arts. 12 e 35-C**, **Resolução CONSU nº 13/1998** e **STJ Súmula nº 597**).
+- **Reembolso e descredenciamento hospitalar (`#56`, PR #75):** prazos de reembolso por indisponibilidade (**RN ANS nº 566/2022**), comunicação prévia de 30 dias em substituição de rede hospitalar e portabilidade especial (**Lei nº 9.656/1998, art. 17** e **RN ANS nº 585/2023**).
+- **Integração e release `v0.4.0` (`#57`, PR #76):** 12 módulos no PWA e **17 ferramentas MCP/WebMCP `readOnlyHint=True`**.
+
 ## [0.3.0] — 2026-12-21
 
 ### Adicionado
