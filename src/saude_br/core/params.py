@@ -126,6 +126,9 @@ class AnsParams(_FrozenStrictModel):
     rn563_idade_ultima_faixa: int
     estatuto_idoso_idade_vedacao: int
     rn563_faixas: list[str]
+    consu6_faixas: list[str]
+    consu6_max_razao_7a_1a: Decimal
+    consu6_idade_vedacao_apos_10_anos: int
     reembolso_indisponibilidade_dias_corridos: int
     legal_basis: str
     historico_tetos: dict[str, Decimal]
