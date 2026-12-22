@@ -490,12 +490,21 @@ async function loadInitialData() {
   await registerSaudeBrWebMcp(runtime);
 }
 
+let _medsIndexPromise = null;
+
 async function ensureMedsIndex() {
   if (!runtime.medsManifest || runtime.medsIndex.length > 0) return;
-  const idxShard = await loadMedsShard("index", runtime.medsManifest, {
-    baseUrl: runtime.medsBaseUrl,
-  });
-  if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
+  if (!_medsIndexPromise) {
+    _medsIndexPromise = (async () => {
+      const idxShard = await loadMedsShard("index", runtime.medsManifest, {
+        baseUrl: runtime.medsBaseUrl,
+      });
+      if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
+    })().finally(() => {
+      _medsIndexPromise = null;
+    });
+  }
+  await _medsIndexPromise;
 }
 
 async function ensureMedsShardsForQuery(consulta, limite = 10) {
@@ -581,14 +590,16 @@ function wireMedicamentos() {
     if (!outAudit) return;
     try {
       const consulta = document.getElementById("cmed-consulta")?.value || "";
-      await ensureMedsShardsForQuery(consulta, 1);
+      const tetoRaw = parseBrDecimal(document.getElementById("cmed-teto")?.value || "");
+      if (!tetoRaw) {
+        await ensureMedsShardsForQuery(consulta, 1);
+      }
       const payload = {
         consulta,
         uf: document.getElementById("cmed-uf")?.value || "SP",
         preco_cobrado: parseBrDecimal(document.getElementById("cmed-preco")?.value || ""),
         compra_publica_pmvg: Boolean(document.getElementById("cmed-pmvg")?.checked),
       };
-      const tetoRaw = parseBrDecimal(document.getElementById("cmed-teto")?.value || "");
       if (tetoRaw) payload.pmc_teto_override = tetoRaw;
       const res = auditarPrecoCmed(payload, runtime.paramsBundle, runtime.medsIndex, runtime.medsShards);
       const tone = res.status === "acima_do_teto" ? "alert" : res.status === "dentro_do_teto" ? "ok" : "warn";

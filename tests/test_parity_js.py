@@ -1090,7 +1090,11 @@ import fs from "node:fs";
 import { loadMedsShard } from "./web/js/medicamentos.js";
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-globalThis.fetch = async () => new Response(Buffer.from(input.gzBase64, "base64"), { status: 200 });
+const requestedUrls = [];
+globalThis.fetch = async (url) => {
+  requestedUrls.push(String(url));
+  return new Response(Buffer.from(input.gzBase64, "base64"), { status: 200 });
+};
 
 const idx = await loadMedsShard("index", input.manifest, { baseUrl: "https://example.test/meds" });
 let missingError = "";
@@ -1099,11 +1103,26 @@ try {
 } catch (err) {
   missingError = err instanceof Error ? err.message : String(err);
 }
-console.log(JSON.stringify({ items: idx.items, missingError }));
+const badManifest = {
+  ...input.manifest,
+  index: { ...input.manifest.index, sha256: "0".repeat(64) },
+};
+let shaError = "";
+try {
+  await loadMedsShard("index", badManifest, { baseUrl: "https://example.test/meds" });
+} catch (err) {
+  shaError = err instanceof Error ? err.message : String(err);
+}
+console.log(JSON.stringify({ items: idx.items, requestedUrls, missingError, shaError }));
 """
     js = _run_node(
         script,
         {"manifest": manifest, "gzBase64": base64.b64encode(gz_bytes).decode("ascii")},
     )
     assert js["items"] == _MED_INDEX
+    assert js["requestedUrls"] == [
+        "https://example.test/meds/meds-index.json.gz",
+        "https://example.test/meds/meds-index.json.gz",
+    ]
     assert js["missingError"] == "Shard de medicamentos 'Z' ausente no manifesto."
+    assert js["shaError"] == "Integridade SHA-256 inválida para meds-index.json.gz."
