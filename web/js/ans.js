@@ -4,6 +4,7 @@
  */
 
 import {
+  addDaysIso,
   assertZeroPii,
   computeSha256Hex,
   decompressGzipJson,
@@ -1296,6 +1297,480 @@ export function avaliarManutencaoRescisaoAns(
     dias_restantes_opcao: diasRestantes,
     alertas,
     criterios_atendidos: criterios,
+    pendencias,
+    resumo,
+    prazos_legais: prazos,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}
+
+const DEP_URG_MODOS = new Set([
+  "inclusao_recem_nascido",
+  "inclusao_filho_adotivo",
+  "urgencia_em_carencia_cpt",
+]);
+const MOTIVOS_URGENCIA = new Set([
+  "acidente_pessoal",
+  "complicacao_gestacional",
+  "urgencia_emergencia_geral",
+]);
+
+function parseStrictBool(value, fieldName, fallback) {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "boolean") {
+    throw new Error(`'${fieldName}' deve ser booleano (recebido: ${typeof value}).`);
+  }
+  return value;
+}
+
+function parseStrictBoundedInt(value, fieldName, min, max, fallback) {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === "boolean" || typeof value === "object") {
+    throw new Error(`'${fieldName}' deve ser inteiro válido.`);
+  }
+  let n;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || !Number.isInteger(value)) {
+      throw new Error(`'${fieldName}' deve ser número inteiro (recebido: ${value}).`);
+    }
+    n = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) {
+      throw new Error(`'${fieldName}' inteiro inválido: '${value}'.`);
+    }
+    n = Number(trimmed);
+  } else {
+    throw new Error(`'${fieldName}' deve ser inteiro válido (recebido: ${typeof value}).`);
+  }
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    throw new Error(`'${fieldName}' deve estar entre ${min} e ${max} (recebido: ${value}).`);
+  }
+  return n;
+}
+
+function parseStrictOptionalBoundedInt(value, fieldName, min, max) {
+  if (value === undefined || value === null) return null;
+  return parseStrictBoundedInt(value, fieldName, min, max, null);
+}
+
+function parseStrictEnum(value, fieldName, allowed, fallback) {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "string") {
+    throw new Error(`'${fieldName}' deve ser string (recebido: ${typeof value}).`);
+  }
+  if (!allowed.has(value)) {
+    throw new Error(`'${fieldName}' inválido: '${value}'.`);
+  }
+  return value;
+}
+
+function parseStrictOptionalIsoDate(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new Error(`'${fieldName}' deve ser string ISO AAAA-MM-DD (recebido: ${typeof value}).`);
+  }
+  const trimmed = value.trim();
+  // addDaysIso valida estritamente o formato YYYY-MM-DD e existência no calendário UTC.
+  return addDaysIso(trimmed, 0);
+}
+
+export function avaliarRnEUrgenciaCarenciaAns(
+  rawInput,
+  paramsBundle,
+  competencia = null,
+  refDateIso = null,
+) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new Error("Entrada inválida para avaliarRnEUrgenciaCarenciaAns.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const cfg = params.ans.dependentes_urgencia;
+  const carUrgHoras = params.ans.carencias.urgencia_emergencia_horas;
+
+  const modo = parseStrictEnum(rawInput.modo, "modo", DEP_URG_MODOS, "inclusao_recem_nascido");
+  const dataEventoIso = parseStrictOptionalIsoDate(
+    rawInput.data_evento_parto_ou_adocao,
+    "data_evento_parto_ou_adocao",
+  );
+  const diasDesdeEvento = parseStrictBoundedInt(
+    rawInput.dias_desde_evento,
+    "dias_desde_evento",
+    0,
+    3650,
+    0,
+  );
+  const possuiObst = parseStrictBool(
+    rawInput.possui_segmentacao_hospitalar_obstetricia,
+    "possui_segmentacao_hospitalar_obstetricia",
+    true,
+  );
+  const carenciaPartoOk = parseStrictBool(
+    rawInput.carencia_parto_titular_cumprida,
+    "carencia_parto_titular_cumprida",
+    true,
+  );
+  const idadeAdotivo = parseStrictOptionalBoundedInt(
+    rawInput.idade_filho_adotivo_anos,
+    "idade_filho_adotivo_anos",
+    0,
+    17,
+  );
+
+  const horasDesdeCont = parseStrictBoundedInt(
+    rawInput.horas_desde_contratacao,
+    "horas_desde_contratacao",
+    0,
+    20000,
+    0,
+  );
+  parseStrictBoundedInt(rawInput.dias_desde_contratacao, "dias_desde_contratacao", 0, 36500, 0);
+  const emCarenciaOuCpt = parseStrictBool(
+    rawInput.em_carencia_geral_ou_cpt,
+    "em_carencia_geral_ou_cpt",
+    true,
+  );
+  const motivoUrgencia = parseStrictEnum(
+    rawInput.motivo_urgencia,
+    "motivo_urgencia",
+    MOTIVOS_URGENCIA,
+    "urgencia_emergencia_geral",
+  );
+  const possuiHosp = parseStrictBool(
+    rawInput.possui_segmentacao_hospitalar,
+    "possui_segmentacao_hospitalar",
+    true,
+  );
+  const limitouOuNegou = parseStrictBool(
+    rawInput.operadora_limitou_12h_ou_negou,
+    "operadora_limitou_12h_ou_negou",
+    false,
+  );
+
+  let status;
+  let direitoConfigurado;
+  let prazoLimiteDias = null;
+  let diasRestantes = null;
+  let dataLimiteIso = null;
+  let coberturaIntegral = null;
+  let limiteAmbHoras = null;
+  let remocaoSus = false;
+  const criterios = [];
+  const alertas = [];
+  const pendencias = [];
+  const prazos = [];
+  let resumo;
+
+  if (modo === "inclusao_recem_nascido") {
+    prazoLimiteDias = cfg.inclusao_rn_prazo_dias;
+    const cobDias = cfg.cobertura_rn_pos_parto_dias;
+    dataLimiteIso = dataEventoIso !== null ? addDaysIso(dataEventoIso, prazoLimiteDias) : null;
+    diasRestantes = prazoLimiteDias - diasDesdeEvento;
+
+    prazos.push(
+      {
+        descricao: "Cobertura assistencial automática do recém-nascido pós-parto",
+        prazo_quantidade: cobDias,
+        unidade: "dias_corridos",
+        data_limite: dataLimiteIso,
+        base_legal: "Lei nº 9.656/1998, art. 12, III, 'a'",
+      },
+      {
+        descricao: "Prazo para inclusão do recém-nascido sem nova carência",
+        prazo_quantidade: prazoLimiteDias,
+        unidade: "dias_corridos",
+        data_limite: dataLimiteIso,
+        base_legal: "Lei nº 9.656/1998, art. 12, III, 'b'",
+      },
+    );
+
+    if (!possuiObst) {
+      status = "nao_aplicavel";
+      direitoConfigurado = false;
+      coberturaIntegral = false;
+      pendencias.push(
+        "A cobertura automática nos primeiros 30 dias e a inclusão isenta de nova carência (Lei nº 9.656/1998, art. 12, III, 'a' e 'b') exigem plano com segmentação hospitalar com obstetrícia.",
+      );
+      alertas.push(
+        "Sem segmentação obstétrica, avalie a inclusão contratual ordinária ou atendimento imediato pelo SUS.",
+      );
+      resumo =
+        "Regra especial de recém-nascido não aplicável: plano sem segmentação hospitalar com obstetrícia.";
+    } else {
+      criterios.push(
+        "Plano possui segmentação hospitalar com obstetrícia (Lei nº 9.656/1998, art. 12, III).",
+      );
+      if (diasDesdeEvento <= cobDias) {
+        criterios.push(
+          `Nos primeiros ${cobDias} dias após o parto, a cobertura assistencial do recém-nascido é automática pelo plano do titular (art. 12, III, 'a').`,
+        );
+      }
+
+      if (diasDesdeEvento <= prazoLimiteDias) {
+        criterios.push(
+          `Dentro do prazo legal de ${prazoLimiteDias} dias para inclusão como dependente (${diasRestantes} dia(s) restante(s)).`,
+        );
+        if (carenciaPartoOk) {
+          criterios.push(
+            "Carência de parto do titular cumprida: inscrição do recém-nascido garantida sem novo período de carência (art. 12, III, 'b').",
+          );
+          status = "direito_configurado";
+          direitoConfigurado = true;
+          coberturaIntegral = true;
+          resumo = `Direito configurado: inclusão do recém-nascido garantida sem nova carência (${diasRestantes} dia(s) restante(s) no prazo de ${prazoLimiteDias} dias).`;
+        } else {
+          pendencias.push("Carência de parto (300 dias) do titular ainda não cumprida.");
+          alertas.push(
+            "O recém-nascido aproveita a carência já cumprida pelo titular e cumpre apenas o período restante da cobertura obstétrica (art. 12, III, 'b'), ressalvado atendimento de urgência/emergência após 24h.",
+          );
+          status = "elegivel_com_ressalvas";
+          direitoConfigurado = true;
+          coberturaIntegral = false;
+          resumo = `Inclusão do recém-nascido garantida no prazo de ${prazoLimiteDias} dias, herdando apenas a carência remanescente do titular (art. 12, III, 'b').`;
+        }
+      } else {
+        const excesso = diasDesdeEvento - prazoLimiteDias;
+        pendencias.push(
+          `Prazo legal de ${prazoLimiteDias} dias após o nascimento expirado há ${excesso} dia(s).`,
+        );
+        alertas.push(
+          "Após o prazo de 30 dias, a operadora pode exigir novas carências contratuais para o recém-nascido (salvo cláusula mais benéfica ou urgência/emergência após 24h).",
+        );
+        status = "elegivel_com_ressalvas";
+        direitoConfigurado = false;
+        coberturaIntegral = false;
+        resumo = `Prazo de ${prazoLimiteDias} dias expirado há ${excesso} dia(s): inclusão fora da janela de isenção de nova carência (art. 12, III, 'b').`;
+      }
+    }
+  } else if (modo === "inclusao_filho_adotivo") {
+    prazoLimiteDias = cfg.inclusao_adotivo_prazo_dias;
+    const idadeMax = cfg.inclusao_adotivo_idade_max_anos;
+    dataLimiteIso = dataEventoIso !== null ? addDaysIso(dataEventoIso, prazoLimiteDias) : null;
+    diasRestantes = prazoLimiteDias - diasDesdeEvento;
+
+    prazos.push({
+      descricao: "Prazo para inclusão de filho adotivo aproveitando carências do titular",
+      prazo_quantidade: prazoLimiteDias,
+      unidade: "dias_corridos",
+      data_limite: dataLimiteIso,
+      base_legal: "Lei nº 9.656/1998, art. 12, VII",
+    });
+
+    if (idadeAdotivo !== null && idadeAdotivo >= idadeMax) {
+      status = "nao_aplicavel";
+      direitoConfigurado = false;
+      coberturaIntegral = false;
+      pendencias.push(
+        `Idade informada (${idadeAdotivo} anos) não atende ao requisito legal de ser menor de ${idadeMax} anos (Lei nº 9.656/1998, art. 12, VII).`,
+      );
+      alertas.push(
+        "Para dependente com 12 anos ou mais, a inclusão segue as regras contratuais ordinárias, podendo haver cumprimento de carências.",
+      );
+      resumo = `Regra especial do art. 12, VII não aplicável: filho adotivo com ${idadeAdotivo} anos (exige menor de ${idadeMax} anos).`;
+    } else {
+      if (idadeAdotivo === null) {
+        pendencias.push(
+          `Confirme que o filho adotivo tem idade estritamente inferior a ${idadeMax} anos (Lei nº 9.656/1998, art. 12, VII).`,
+        );
+      } else {
+        criterios.push(
+          `Idade atendida (${idadeAdotivo} ano(s) < ${idadeMax} anos — art. 12, VII).`,
+        );
+      }
+
+      if (diasDesdeEvento <= prazoLimiteDias) {
+        criterios.push(
+          `Dentro do prazo legal de ${prazoLimiteDias} dias da adoção (${diasRestantes} dia(s) restante(s)).`,
+        );
+      } else {
+        const excesso = diasDesdeEvento - prazoLimiteDias;
+        pendencias.push(
+          `Prazo legal de ${prazoLimiteDias} dias após a adoção expirado há ${excesso} dia(s).`,
+        );
+        alertas.push(
+          "Fora do prazo de 30 dias, a operadora pode exigir novas carências contratuais (salvo cláusula contratual mais benéfica).",
+        );
+      }
+
+      if (pendencias.length === 0) {
+        criterios.push(
+          "Inclusão garantida aproveitando os períodos de carência já cumpridos pelo beneficiário adotante (art. 12, VII).",
+        );
+        status = "direito_configurado";
+        direitoConfigurado = true;
+        coberturaIntegral = true;
+        resumo = `Direito configurado: inclusão de filho adotivo garantida aproveitando as carências já cumpridas pelo adotante (${diasRestantes} dia(s) restante(s)).`;
+      } else {
+        status = "elegivel_com_ressalvas";
+        direitoConfigurado = false;
+        coberturaIntegral = false;
+        if (diasDesdeEvento > prazoLimiteDias) {
+          const excesso = diasDesdeEvento - prazoLimiteDias;
+          resumo = `Prazo de ${prazoLimiteDias} dias da adoção expirado há ${excesso} dia(s): sujeito a pendência(s).`;
+        } else {
+          resumo = `Elegível com ressalva: confirme que o filho adotivo é menor de ${idadeMax} anos (art. 12, VII).`;
+        }
+      }
+    }
+  } else {
+    const limite12h = cfg.urgencia_limite_ambulatorial_horas;
+    prazos.push({
+      descricao: "Carência máxima para atendimento de urgência e emergência",
+      prazo_quantidade: carUrgHoras,
+      unidade: "horas",
+      data_limite: null,
+      base_legal: "Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597",
+    });
+
+    if (horasDesdeCont < carUrgHoras) {
+      const faltam = carUrgHoras - horasDesdeCont;
+      pendencias.push(
+        `Carência máxima de ${carUrgHoras} horas para urgência/emergência ainda em curso (faltam ${faltam} hora(s)).`,
+      );
+      alertas.push(
+        "EMERGÊNCIA IMEDIATA: em risco de morte ou sofrimento agudo, acione o SAMU (192), Bombeiros (193) ou procure a UPA/pronto-socorro SUS imediatamente.",
+      );
+      alertas.push(
+        "STJ Súmula nº 597: é abusiva a cláusula contratual que fixa prazo superior a 24 horas para cobertura de urgência e emergência.",
+      );
+      status = "pendente_prazo";
+      direitoConfigurado = false;
+      coberturaIntegral = false;
+      limiteAmbHoras = null;
+      remocaoSus = false;
+      resumo = `Carência inicial de ${carUrgHoras}h em curso (faltam ${faltam}h). Em emergência real, acione o SAMU 192 imediatamente.`;
+    } else {
+      criterios.push(
+        `Carência máxima de ${carUrgHoras} horas para urgência/emergência já cumprida (Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597).`,
+      );
+
+      if (!emCarenciaOuCpt) {
+        criterios.push(
+          "Sem carência geral ou CPT vigente: cobertura integral obrigatória conforme a segmentação contratada (Lei nº 9.656/1998, art. 35-C).",
+        );
+        coberturaIntegral = true;
+        limiteAmbHoras = null;
+        remocaoSus = false;
+        direitoConfigurado = true;
+        if (limitouOuNegou) {
+          alertas.push(
+            "INDÍCIO DE ABUSIVIDADE: fora de carência/CPT e após 24h, a operadora não pode negar nem limitar o atendimento de urgência/emergência a 12 horas.",
+          );
+          status = "atencao_ou_indicio_abusividade";
+          resumo =
+            "Indício de abusividade: negativa ou limitação a 12h em atendimento fora de carência/CPT (art. 35-C).";
+        } else {
+          status = "direito_configurado";
+          resumo =
+            "Cobertura integral obrigatória configurada conforme a segmentação do plano (fora de carência/CPT).";
+        }
+      } else if (
+        motivoUrgencia === "acidente_pessoal" ||
+        motivoUrgencia === "complicacao_gestacional"
+      ) {
+        const motivoLabel =
+          motivoUrgencia === "acidente_pessoal" ? "acidente pessoal" : "complicação gestacional";
+        if (possuiHosp) {
+          criterios.push(
+            `Art. 35-C da Lei nº 9.656/1998: ${motivoLabel} após 24h em plano hospitalar tem cobertura integral obrigatória, sem limite de ${limite12h} horas.`,
+          );
+          if (motivoUrgencia === "complicacao_gestacional") {
+            alertas.push(
+              "Para complicações no processo gestacional, a cobertura obstétrica/internação integral exige segmentação hospitalar com obstetrícia.",
+            );
+          }
+          coberturaIntegral = true;
+          limiteAmbHoras = null;
+          remocaoSus = false;
+          direitoConfigurado = true;
+          if (limitouOuNegou) {
+            alertas.push(
+              `INDÍCIO DE ABUSIVIDADE: operadora limitou a ${limite12h}h ou negou cobertura em caso de ${motivoLabel} com direito à cobertura integral (art. 35-C / STJ Súmula nº 597).`,
+            );
+            status = "atencao_ou_indicio_abusividade";
+            resumo = `Indício de abusividade: ${motivoLabel} em plano hospitalar após 24h exige cobertura integral, sem teto de ${limite12h}h.`;
+          } else {
+            status = "direito_configurado";
+            resumo = `Cobertura integral obrigatória configurada para ${motivoLabel} (art. 35-C, Lei nº 9.656/1998; sem limite de ${limite12h}h).`;
+          }
+        } else {
+          prazos.push({
+            descricao: "Limite de estabilização ambulatorial em urgência/emergência",
+            prazo_quantidade: limite12h,
+            unidade: "horas",
+            data_limite: null,
+            base_legal: "Resolução CONSU nº 13/1998",
+          });
+          criterios.push(
+            `Plano sem segmentação hospitalar (ambulatorial): atendimento garantido por até ${limite12h} horas para estabilização clínica.`,
+          );
+          alertas.push(
+            `Resolução CONSU nº 13/1998: encerradas as ${limite12h} horas ou havendo necessidade de internação, a operadora tem obrigação de remoção segura (ambulância e equipe habilitada) para unidade pública (SUS).`,
+          );
+          alertas.push(
+            "STJ Súmula nº 597: é abusiva a cláusula contratual de carência superior a 24 horas para casos de urgência e emergência.",
+          );
+          if (limitouOuNegou) {
+            alertas.push(
+              `Verifique se houve negativa antes de completar as ${limite12h} horas ou recusa de remoção segura para o SUS; em qualquer desses casos, registre NIP na ANS.`,
+            );
+          }
+          status = "elegivel_com_ressalvas";
+          direitoConfigurado = true;
+          coberturaIntegral = false;
+          limiteAmbHoras = limite12h;
+          remocaoSus = true;
+          resumo = `Plano sem segmentação hospitalar: garantia de estabilização por até ${limite12h}h e obrigação de remoção segura para o SUS (CONSU nº 13/1998).`;
+        }
+      } else {
+        prazos.push({
+          descricao:
+            "Limite de estabilização ambulatorial em urgência/emergência durante carência/CPT",
+          prazo_quantidade: limite12h,
+          unidade: "horas",
+          data_limite: null,
+          base_legal: "Resolução CONSU nº 13/1998",
+        });
+        criterios.push(
+          `Em carência geral ou CPT após 24h, é obrigatório o atendimento ambulatorial de urgência/emergência por até ${limite12h} horas (Resolução CONSU nº 13/1998).`,
+        );
+        alertas.push(
+          `Resolução CONSU nº 13/1998: se houver necessidade de internação ou ultrapassadas ${limite12h} horas, a operadora deve garantir remoção segura às suas expensas até unidade do SUS.`,
+        );
+        alertas.push(
+          "STJ Súmula nº 597: cláusula contratual de carência superior a 24 horas para urgência/emergência é abusiva.",
+        );
+        if (limitouOuNegou) {
+          alertas.push(
+            `Verifique se a operadora recusou o atendimento antes das ${limite12h} horas ou deixou de prover remoção segura ao SUS; se sim, registre NIP na ANS imediatamente.`,
+          );
+        }
+        status = "elegivel_com_ressalvas";
+        direitoConfigurado = true;
+        coberturaIntegral = false;
+        limiteAmbHoras = limite12h;
+        remocaoSus = true;
+        resumo = `Em carência/CPT após 24h: garantia de até ${limite12h}h de atendimento ambulatorial e remoção segura para o SUS (CONSU nº 13/1998).`;
+      }
+    }
+  }
+
+  return {
+    status,
+    modo,
+    direito_configurado: direitoConfigurado,
+    prazo_limite_dias: prazoLimiteDias,
+    dias_restantes_ou_excedidos: diasRestantes,
+    data_limite_iso: dataLimiteIso,
+    cobertura_integral_obrigatoria: coberturaIntegral,
+    limite_ambulatorial_horas: limiteAmbHoras,
+    obrigacao_remocao_segura_sus: remocaoSus,
+    criterios_atendidos: criterios,
+    alertas,
     pendencias,
     resumo,
     prazos_legais: prazos,
