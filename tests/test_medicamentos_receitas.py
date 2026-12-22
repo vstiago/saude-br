@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -21,7 +21,7 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
         "simples": (None, False, False, None, "valida"),
         "antimicrobiano": (10, True, True, None, "valida"),
         "controle_especial_c1": (30, True, True, 60, "valida"),
-        "notificacao_b1_b2_azul": (30, True, True, 60, "regular_com_ressalvas"),
+        "notificacao_b1_b2_azul": (30, True, True, None, "regular_com_ressalvas"),
         "notificacao_a_amarela": (30, True, True, 30, "valida"),
         "retinoide_c2": (30, True, True, 30, "regular_com_ressalvas"),
         "farmacia_popular_geral": (180, False, True, None, "valida"),
@@ -48,7 +48,9 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
             "136",
             "0800 701 9656",
         }
-        assert any("validar.iti.gov.br" in (p.url_oficial or "") for p in res.passos_praticos)
+        # Formato físico não deve incluir passo do Validador ITI.
+        assert not any("validar.iti.gov.br" in (p.url_oficial or "") for p in res.passos_praticos)
+        assert [p.ordem for p in res.passos_praticos] == [1, 2, 3]
         normas = " | ".join(c.norma for c in res.citacoes)
         assert "344/1998" in normas
         assert "471/2021" in normas
@@ -60,8 +62,23 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
         )
         assert "RDC ANVISA nº 58/2007" in cit_344.resumo
         cit_471 = res.citacoes[1]
+        assert cit_471.dispositivo == "Arts. 6º e 9º (receita de antimicrobianos)"
         assert "art. 6º" in cit_471.resumo
-        assert "art. 8º, § 1º" in cit_471.resumo
+        assert "art. 9º, § 1º" in cit_471.resumo
+        cit_14063 = res.citacoes[3]
+        assert cit_14063.dispositivo == (
+            "Arts. 13, 14 e 15 (altera Lei nº 5.991/1973, art. 35, §§ 1º a 3º)"
+        )
+        if tipo == "notificacao_b1_b2_azul":
+            assert any("58/2007" in c.norma and "689/2022" in c.norma for c in res.citacoes)
+            assert any(
+                "anvisa-regulamenta-validade-dos-receituarios-de-anorexigenos" in c.url_oficial
+                for c in res.citacoes
+            )
+        if tipo in ("farmacia_popular_geral", "farmacia_popular_anticoncepcional"):
+            assert any(
+                "farmacia-popular/legislacao" in c.url_oficial for c in res.citacoes
+            )
 
 
 @pytest.mark.parametrize(
@@ -110,7 +127,10 @@ def test_uso_prolongado_e_anticonvulsivante() -> None:
         )
     )
     assert res_antimicro.quantidade_maxima_tratamento_dias == 90
-    assert any("dispensação parcial a cada 30 dias" in c for c in res_antimicro.criterios_atendidos)
+    assert any(
+        "art. 9º, § 1º" in c and "dispensação parcial para cada 30 dias" in c
+        for c in res_antimicro.criterios_atendidos
+    )
 
 
 def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
@@ -123,6 +143,8 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
     assert res_c1_sem_icp.status == "formato_invalido"
     assert res_c1_sem_icp.receita_valida is False
     assert any("validar.iti.gov.br" in p for p in res_c1_sem_icp.pendencias)
+    assert any("validar.iti.gov.br" in (p.url_oficial or "") for p in res_c1_sem_icp.passos_praticos)
+    assert [p.ordem for p in res_c1_sem_icp.passos_praticos] == [1, 2, 3, 4]
 
     res_antimicro_sem_icp = validar_receita_administrativa(
         ValidarReceitaInput(
@@ -156,6 +178,9 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
     assert res_simples_sem_icp.status == "regular_com_ressalvas"
     assert res_simples_sem_icp.receita_valida is True
     assert any("ICP-Brasil" in a for a in res_simples_sem_icp.alertas)
+    assert any(
+        "validar.iti.gov.br" in (p.url_oficial or "") for p in res_simples_sem_icp.passos_praticos
+    )
 
     for tipo_notif in ("notificacao_a_amarela", "notificacao_b1_b2_azul", "retinoide_c2"):
         res_notif_dig = validar_receita_administrativa(
@@ -167,13 +192,27 @@ def test_formatos_digitais_icp_brasil_e_sem_icp() -> None:
         assert res_notif_dig.status == "regular_com_ressalvas"
         assert res_notif_dig.receita_valida is True
         assert any("SNCR" in a for a in res_notif_dig.alertas)
+        assert any(
+            "validar.iti.gov.br" in (p.url_oficial or "")
+            for p in res_notif_dig.passos_praticos
+        )
+
+        res_notif_sem_icp = validar_receita_administrativa(
+            ValidarReceitaInput(
+                tipo_receita=tipo_notif,
+                formato_receita="digital_sem_icp_brasil",
+            )
+        )
+        assert res_notif_sem_icp.status == "formato_invalido"
+        assert any("SNCR" in p for p in res_notif_sem_icp.pendencias)
 
 
 def test_alertas_especificos_b2_e_c2() -> None:
     res_b = validar_receita_administrativa(
         ValidarReceitaInput(tipo_receita="notificacao_b1_b2_azul")
     )
-    assert any("RDC ANVISA nº 58/2007" in a for a in res_b.alertas)
+    assert res_b.quantidade_maxima_tratamento_dias is None
+    assert any("RDC ANVISA nº 58/2007" in a and "689/2022" in a for a in res_b.alertas)
 
     res_c2 = validar_receita_administrativa(ValidarReceitaInput(tipo_receita="retinoide_c2"))
     assert any("termo de consentimento pós-informação" in a for a in res_c2.alertas)
@@ -188,6 +227,19 @@ def test_uso_em_outra_uf_lei_13732() -> None:
     assert res.receita_valida is True
     assert any("13.732/2018" in c for c in res.criterios_atendidos)
     assert any("escrituração" in a for a in res.alertas)
+    assert any("justificativa do uso" in a for a in res.alertas)
+
+    res_venc = validar_receita_administrativa(
+        ValidarReceitaInput(
+            tipo_receita="notificacao_a_amarela",
+            dias_desde_emissao=40,
+            uso_em_outra_uf=True,
+        )
+    )
+    assert res_venc.status == "vencida"
+    assert any("somente após emitir nova receita válida" in a for a in res_venc.alertas)
+    assert not any(a.startswith("Uso em outra UF: confirme previamente") for a in res_venc.alertas)
+    assert any("justificativa do uso" in a for a in res_venc.alertas)
 
 
 def test_calculo_data_limite_utc_e_bissexto() -> None:
@@ -196,7 +248,8 @@ def test_calculo_data_limite_utc_e_bissexto() -> None:
             tipo_receita="antimicrobiano",
             data_emissao=date(2026, 10, 25),
             dias_desde_emissao=5,
-        )
+        ),
+        reference_date=date(2026, 10, 30),
     )
     assert res_antimicro.data_limite_iso == "2026-11-04"
     assert res_antimicro.dias_restantes_ou_vencidos == 5
@@ -206,7 +259,9 @@ def test_calculo_data_limite_utc_e_bissexto() -> None:
             tipo_receita="farmacia_popular_anticoncepcional",
             data_emissao=date(2028, 2, 29),
             dias_desde_emissao=10,
-        )
+        ),
+        competencia="2026-10",
+        reference_date=date(2028, 3, 10),
     )
     assert res_bissexto.data_limite_iso == "2029-02-28"
 
@@ -214,10 +269,46 @@ def test_calculo_data_limite_utc_e_bissexto() -> None:
         ValidarReceitaInput(
             tipo_receita="simples",
             data_emissao=date(2026, 10, 25),
-        )
+        ),
+        reference_date=date(2026, 10, 25),
     )
     assert res_simples.data_limite_iso is None
     assert res_simples.dias_restantes_ou_vencidos is None
+
+
+def test_derivacao_e_consistencia_data_emissao_dias_desde_emissao() -> None:
+    # Derivação automática a partir de data_emissao (omitindo dias_desde_emissao)
+    res_deriv = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="antimicrobiano", data_emissao=date(2020, 1, 1)),
+        reference_date=date(2026, 10, 15),
+    )
+    assert res_deriv.status == "vencida"
+    assert res_deriv.data_limite_iso == "2020-01-11"
+    assert res_deriv.dias_restantes_ou_vencidos == 10 - (date(2026, 10, 15) - date(2020, 1, 1)).days
+
+    # Data futura rejeitada
+    with pytest.raises(ValueError, match="futura"):
+        validar_receita_administrativa(
+            ValidarReceitaInput(tipo_receita="antimicrobiano", data_emissao=date(2030, 1, 1)),
+            reference_date=date(2026, 10, 15),
+        )
+
+    # Divergência entre data_emissao e dias_desde_emissao rejeitada
+    with pytest.raises(ValueError, match="Inconsistência"):
+        validar_receita_administrativa(
+            ValidarReceitaInput(
+                tipo_receita="antimicrobiano",
+                data_emissao=date(2020, 1, 1),
+                dias_desde_emissao=0,
+            ),
+            reference_date=date(2026, 10, 15),
+        )
+
+    # dias_desde_emissao=None sem data_emissao assume 0
+    res_default = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="antimicrobiano", dias_desde_emissao=None)
+    )
+    assert res_default.dias_restantes_ou_vencidos == 10
 
 
 def test_competencia_2027_provisoria() -> None:
@@ -255,10 +346,25 @@ def test_rejeita_chaves_zero_pii(pii_key: str, pii_val: Any) -> None:
 
 
 def test_rejeita_data_invalida_e_dias_fora_da_faixa() -> None:
-    with pytest.raises(ValidationError):
-        ValidarReceitaInput.model_validate(
-            {"tipo_receita": "antimicrobiano", "data_emissao": "2026-02-30"}
-        )
+    for bad_date in (
+        "2026-02-30",
+        "2026-02-29",
+        " 2026-10-25 ",
+        "2026-10-25\n",
+        "1899-12-31",
+        "9999-12-31",
+        date(1899, 12, 31),
+        date(9999, 12, 31),
+        datetime(2026, 10, 25, 12, 0),
+        20261025,
+        2026.1,
+        True,
+        False,
+    ):
+        with pytest.raises(ValidationError):
+            ValidarReceitaInput.model_validate(
+                {"tipo_receita": "antimicrobiano", "data_emissao": bad_date}
+            )
     with pytest.raises(ValidationError):
         ValidarReceitaInput.model_validate(
             {"tipo_receita": "antimicrobiano", "dias_desde_emissao": -1}
@@ -289,21 +395,33 @@ def test_capitalizacao_exata_resumo_todos_os_8_tipos() -> None:
         assert res.resumo.startswith(prefix), f"{tipo}: {res.resumo!r}"
 
 
-def test_max_dias_tratamento_retinoide_c2_desacoplado_da_lista_a(
+def test_max_dias_tratamento_dinamicos_retinoide_c2_b2_e_ouvidoria(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     base = load_params("2026-10")
-    custom_receitas = base.receitas.model_copy(update={"max_dias_tratamento_retinoide_c2": 45})
-    custom = base.model_copy(update={"receitas": custom_receitas})
+    custom_receitas = base.receitas.model_copy(
+        update={
+            "max_dias_tratamento_retinoide_c2": 45,
+            "max_dias_tratamento_lista_b2": 20,
+        }
+    )
+    custom_falta = base.falta_sus.model_copy(update={"ouvidoria_sus_telefone": "0800-TEST"})
+    custom = base.model_copy(update={"receitas": custom_receitas, "falta_sus": custom_falta})
     monkeypatch.setattr("saude_br.medicamentos.receitas.load_params", lambda *a, **kw: custom)
 
     res_c2 = validar_receita_administrativa(ValidarReceitaInput(tipo_receita="retinoide_c2"))
     res_a = validar_receita_administrativa(
         ValidarReceitaInput(tipo_receita="notificacao_a_amarela")
     )
+    res_b = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="notificacao_b1_b2_azul")
+    )
     assert res_c2.quantidade_maxima_tratamento_dias == 45
     assert any("45 dias de tratamento" in c for c in res_c2.criterios_atendidos)
     assert res_a.quantidade_maxima_tratamento_dias == 30
+    assert res_b.quantidade_maxima_tratamento_dias is None
+    assert any("20 dias" in c for c in res_b.criterios_atendidos)
+    assert any("0800-TEST" in p.canal for p in res_b.passos_praticos)
 
 
 def test_citacoes_artigos_especificos_por_lista() -> None:
@@ -355,6 +473,7 @@ def test_passos_nao_contraditorios_para_receita_vencida_e_formato_invalido() -> 
     assert res_venc.receita_valida is False
     assert "Profissional Prescritor" in res_venc.passos_praticos[0].canal
     assert "vencida" in res_venc.passos_praticos[0].acao
+    assert not any("validar.iti.gov.br" in (p.url_oficial or "") for p in res_venc.passos_praticos)
 
     res_fmt = validar_receita_administrativa(
         ValidarReceitaInput(
@@ -367,6 +486,7 @@ def test_passos_nao_contraditorios_para_receita_vencida_e_formato_invalido() -> 
     assert res_fmt.receita_valida is False
     assert "Profissional Prescritor" in res_fmt.passos_praticos[0].canal
     assert "também está vencida" not in res_fmt.passos_praticos[0].acao
+    assert any("validar.iti.gov.br" in (p.url_oficial or "") for p in res_fmt.passos_praticos)
 
 
 @pytest.mark.parametrize(
