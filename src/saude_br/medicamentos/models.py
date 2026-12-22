@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -141,10 +141,10 @@ class ValidarReceitaInput(StrictZeroPIIModel):
 
     tipo_receita: TipoReceita = "simples"
     data_emissao: date | None = None
-    dias_desde_emissao: int = Field(default=0, ge=0, le=3650)
+    dias_desde_emissao: StrictInt = Field(default=0, ge=0, le=3650)
     formato_receita: FormatoReceita = "fisica"
-    uso_em_outra_uf: bool = False
-    uso_prolongado_ou_anticonvulsivante: bool = False
+    uso_em_outra_uf: StrictBool = False
+    uso_prolongado_ou_anticonvulsivante: StrictBool = False
 
 
 class ValidarReceitaResult(_OutModel):

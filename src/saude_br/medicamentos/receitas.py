@@ -31,6 +31,13 @@ _TIPOS_NOTIFICACAO_NUMERADA: frozenset[TipoReceita] = frozenset(
     }
 )
 
+_TIPOS_COM_USO_PROLONGADO: frozenset[TipoReceita] = frozenset(
+    {
+        "antimicrobiano",
+        "controle_especial_c1",
+    }
+)
+
 _LABELS_TIPO: dict[TipoReceita, str] = {
     "simples": "receita simples",
     "antimicrobiano": "receita de antimicrobiano",
@@ -45,11 +52,15 @@ _LABELS_TIPO: dict[TipoReceita, str] = {
 _RECEITAS_CITATIONS: list[LegalCitation] = [
     LegalCitation(
         norma="Portaria SVS/MS nº 344/1998",
-        dispositivo="Arts. 43, 46, 50 e 59 (notificações e controle especial)",
+        dispositivo="Arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (notificações e controle especial)",
         url_oficial=_URL_PORTARIA_344,
         resumo=(
             "Define validade de 30 dias, retenção de via e limites máximos de quantidade "
-            "para listas A, B1/B2, C1 e retinoides C2."
+            "(5 ampolas para injetáveis) para Lista A (arts. 41 e 43: 30 dias), "
+            "Lista B1/B2 (arts. 45 e 46: 60 dias; B2 sujeita à RDC ANVISA nº 58/2007, 30 dias), "
+            "retinoides C2 (art. 50: 30 dias e termo de consentimento) e controle especial C1 "
+            "(art. 52, § 1º e art. 59: 60 dias ou até 6 meses para "
+            "anticonvulsivantes/antiparkinsonianos)."
         ),
     ),
     LegalCitation(
@@ -57,8 +68,8 @@ _RECEITAS_CITATIONS: list[LegalCitation] = [
         dispositivo="Arts. 6º e 8º (receita de antimicrobianos)",
         url_oficial=_URL_RDC_471,
         resumo=(
-            "Fixa validade de 10 dias com retenção de via e prevê tratamento prolongado "
-            "de até 90 dias com opção de dispensação parcial a cada 30 dias."
+            "Fixa validade de 10 dias com retenção de via (art. 6º) e prevê tratamento prolongado "
+            "de até 90 dias com dispensação parcial por período de 30 dias (art. 8º, § 1º)."
         ),
     ),
     LegalCitation(
@@ -80,6 +91,12 @@ _RECEITAS_CITATIONS: list[LegalCitation] = [
         ),
     ),
 ]
+
+
+def _upper_first(text: str) -> str:
+    if not text:
+        return ""
+    return text[0].upper() + text[1:]
 
 
 def validar_receita_administrativa(
@@ -117,7 +134,7 @@ def validar_receita_administrativa(
         exige_assinatura_icp_brasil = True
         criterios.append(
             f"Antimicrobiano sujeito a retenção de via e validade de {validade_dias} dias "
-            "a partir da emissão (RDC ANVISA nº 471/2021)."
+            "a partir da emissão (RDC ANVISA nº 471/2021, art. 6º)."
         )
         if inp.uso_prolongado_ou_anticonvulsivante:
             quantidade_maxima_tratamento_dias = rp.max_dias_tratamento_antimicrobiano_continuo
@@ -125,7 +142,7 @@ def validar_receita_administrativa(
                 "Uso prolongado sinalizado: até "
                 f"{quantidade_maxima_tratamento_dias} dias de tratamento por receita, "
                 "com possibilidade de dispensação parcial a cada 30 dias "
-                "(RDC ANVISA nº 471/2021, art. 8º)."
+                "(RDC ANVISA nº 471/2021, art. 8º, § 1º)."
             )
     elif inp.tipo_receita == "controle_especial_c1":
         validade_dias = rp.validade_controle_especial_c1_dias
@@ -138,7 +155,8 @@ def validar_receita_administrativa(
         )
         criterios.append(
             f"Receita de controle especial (Lista C1) emitida em 2 vias com retenção e "
-            f"validade de {validade_dias} dias (Portaria SVS/MS nº 344/1998, art. 59)."
+            f"validade de {validade_dias} dias em todo o território nacional "
+            "(Portaria SVS/MS nº 344/1998, art. 52, § 1º)."
         )
         if inp.uso_prolongado_ou_anticonvulsivante:
             criterios.append(
@@ -157,9 +175,10 @@ def validar_receita_administrativa(
         exige_assinatura_icp_brasil = True
         quantidade_maxima_tratamento_dias = rp.max_dias_tratamento_lista_b
         criterios.append(
-            f"Notificação de Receita B1/B2 (azul) com retenção obrigatória e validade de "
-            f"{validade_dias} dias; limite geral de até {quantidade_maxima_tratamento_dias} dias "
-            "de tratamento (Portaria SVS/MS nº 344/1998, art. 46)."
+            f"Notificação de Receita B1/B2 (azul) com retenção obrigatória, validade de "
+            f"{validade_dias} dias (Portaria SVS/MS nº 344/1998, art. 45) e limite geral de até "
+            f"{quantidade_maxima_tratamento_dias} dias de tratamento ou 5 ampolas "
+            "(Portaria SVS/MS nº 344/1998, art. 46)."
         )
         alertas.append(
             "Atenção para Lista B2 (anorexígenos): aplicam-se regras específicas e limite "
@@ -172,18 +191,19 @@ def validar_receita_administrativa(
         quantidade_maxima_tratamento_dias = rp.max_dias_tratamento_lista_a
         criterios.append(
             f"Notificação de Receita A (amarela) com retenção obrigatória, validade de "
-            f"{validade_dias} dias e limite máximo de até {quantidade_maxima_tratamento_dias} "
-            "dias de tratamento (Portaria SVS/MS nº 344/1998, art. 43)."
+            f"{validade_dias} dias (Portaria SVS/MS nº 344/1998, art. 41) e limite máximo de até "
+            f"{quantidade_maxima_tratamento_dias} dias de tratamento ou 5 ampolas "
+            "(Portaria SVS/MS nº 344/1998, art. 43)."
         )
     elif inp.tipo_receita == "retinoide_c2":
         validade_dias = rp.validade_retinoide_c2_dias
         retencao_via_obrigatoria = True
         exige_assinatura_icp_brasil = True
-        quantidade_maxima_tratamento_dias = rp.max_dias_tratamento_lista_a
+        quantidade_maxima_tratamento_dias = rp.max_dias_tratamento_retinoide_c2
         criterios.append(
             f"Notificação de Receita Especial para retinoides (Lista C2) com retenção "
             f"obrigatória, validade de {validade_dias} dias e limite de até "
-            f"{quantidade_maxima_tratamento_dias} dias de tratamento "
+            f"{quantidade_maxima_tratamento_dias} dias de tratamento ou 5 ampolas "
             "(Portaria SVS/MS nº 344/1998, art. 50)."
         )
         alertas.append(
@@ -206,6 +226,16 @@ def validar_receita_administrativa(
             "Receita para Programa Farmácia Popular (anticoncepcionais) com validade de "
             f"{validade_dias} dias, sem retenção da via original "
             "(apresentação e cópia/registro no PFPB)."
+        )
+
+    if (
+        inp.uso_prolongado_ou_anticonvulsivante
+        and inp.tipo_receita not in _TIPOS_COM_USO_PROLONGADO
+    ):
+        alertas.append(
+            "Observação: a opção de uso prolongado/anticonvulsivante não altera o prazo de "
+            "validade ou o limite administrativo para este tipo de receita (aplica-se apenas "
+            "a antimicrobianos e controle especial Lista C1)."
         )
 
     data_limite_iso: str | None = None
@@ -284,16 +314,21 @@ def validar_receita_administrativa(
         status = "valida"
         receita_valida = True
 
-    label = _LABELS_TIPO[inp.tipo_receita]
+    label = _upper_first(_LABELS_TIPO[inp.tipo_receita])
     if status == "formato_invalido":
+        extra_vencida = (
+            f" e também VENCIDA há {-dias_restantes_ou_vencidos} dia(s)"
+            if vencida and dias_restantes_ou_vencidos is not None
+            else ""
+        )
         resumo = (
-            f"{label.capitalize()} com FORMATO INVÁLIDO: exige assinatura digital ICP-Brasil "
+            f"{label} com FORMATO INVÁLIDO{extra_vencida}: exige assinatura digital ICP-Brasil "
             "ou via física conforme Lei nº 14.063/2020."
         )
     elif status == "vencida":
         assert dias_restantes_ou_vencidos is not None
         resumo = (
-            f"{label.capitalize()} VENCIDA há {-dias_restantes_ou_vencidos} dia(s) "
+            f"{label} VENCIDA há {-dias_restantes_ou_vencidos} dia(s) "
             f"(prazo legal: {validade_dias} dias)."
         )
     elif status == "regular_com_ressalvas":
@@ -303,7 +338,7 @@ def validar_receita_administrativa(
             else "sem prazo fixo federal"
         )
         resumo = (
-            f"{label.capitalize()} REGULAR COM RESSALVAS ({prazo_txt}): "
+            f"{label} REGULAR COM RESSALVAS ({prazo_txt}): "
             f"{len(alertas)} alerta(s) administrativo(s) a conferir antes da dispensação."
         )
     else:
@@ -312,55 +347,145 @@ def validar_receita_administrativa(
             if validade_dias is not None
             else "sem prazo fixo federal único"
         )
-        resumo = f"{label.capitalize()} VÁLIDA ({prazo_txt})."
+        resumo = f"{label} VÁLIDA ({prazo_txt})."
 
-    passos: list[ActionStep] = [
-        ActionStep(
-            ordem=1,
-            canal="Farmácia / Drogaria ou Unidade Dispensadora SUS",
-            acao=(
-                "Apresente a receita completa na farmácia ou unidade SUS para conferência "
-                "administrativa de validade, retenção de via e regras locais de escrituração."
+    if status == "formato_invalido":
+        acao_p1 = (
+            "Solicite nova receita ao profissional prescritor em formato físico válido "
+            "ou digital com assinatura qualificada ICP-Brasil"
+            + (" (a via atual também está vencida)." if vencida else ".")
+        )
+        passos = [
+            ActionStep(
+                ordem=1,
+                canal="Profissional Prescritor / Unidade de Saúde",
+                acao=acao_p1,
+                documentos_sugeridos=["Documento oficial de identificação"],
             ),
-            documentos_sugeridos=[
-                "Receita médica (física ou arquivo digital original)",
-                "Documento oficial de identificação",
-            ],
-        ),
-        ActionStep(
-            ordem=2,
-            canal="Validador de Assinaturas Digitais ITI",
-            acao=(
-                "Se a receita for digital, confira a validade criptográfica da assinatura "
-                "qualificada ICP-Brasil antes de se deslocar à farmácia."
+            ActionStep(
+                ordem=2,
+                canal="Validador de Assinaturas Digitais ITI",
+                acao=(
+                    "Ao receber uma nova receita digital, confira a validade criptográfica da "
+                    "assinatura qualificada ICP-Brasil antes de se deslocar à farmácia."
+                ),
+                documentos_sugeridos=["Arquivo PDF original da prescrição digital"],
+                url_oficial=_URL_VALIDAR_ITI,
             ),
-            documentos_sugeridos=["Arquivo PDF original da prescrição digital"],
-            url_oficial=_URL_VALIDAR_ITI,
-        ),
-        ActionStep(
-            ordem=3,
-            canal="Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
-            acao=(
-                "Em caso de recusa administrativa indevida de receita válida (por exemplo, "
-                "emitida em outra UF conforme Lei nº 13.732/2018), registre manifestação na "
-                "Vigilância Sanitária municipal/estadual ou no OuvSUS 136."
+            ActionStep(
+                ordem=3,
+                canal="Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
+                acao=(
+                    "Para dúvidas administrativas sobre exigências de validade e aceitação de "
+                    "receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a "
+                    "Vigilância Sanitária municipal/estadual ou o OuvSUS 136."
+                ),
+                documentos_sugeridos=["Descrição administrativa do tipo de receituário"],
+                url_oficial=_URL_OUVSUS,
             ),
-            documentos_sugeridos=[
-                "Registro da data e local da recusa",
-                "Cópia ou descrição administrativa do tipo de receituário",
-            ],
-            url_oficial=_URL_OUVSUS,
-        ),
-        ActionStep(
-            ordem=4,
-            canal="ANVISA — Canais de Atendimento",
-            acao=(
-                "Consulte orientações regulatórias atualizadas sobre talonários, notificações "
-                "de receita e integração ao SNCR."
+            ActionStep(
+                ordem=4,
+                canal="ANVISA — Canais de Atendimento",
+                acao=(
+                    "Consulte orientações regulatórias atualizadas sobre talonários, notificações "
+                    "de receita e integração ao SNCR."
+                ),
+                url_oficial=_URL_ANVISA_ATENDIMENTO,
             ),
-            url_oficial=_URL_ANVISA_ATENDIMENTO,
-        ),
-    ]
+        ]
+    elif status == "vencida":
+        passos = [
+            ActionStep(
+                ordem=1,
+                canal="Profissional Prescritor / Unidade de Saúde",
+                acao=(
+                    "A receita está vencida; solicite nova prescrição ou renovação "
+                    "administrativa antes de se deslocar à farmácia ou unidade SUS."
+                ),
+                documentos_sugeridos=[
+                    "Documento oficial de identificação",
+                    "Receita anterior apenas para consulta presencial",
+                ],
+            ),
+            ActionStep(
+                ordem=2,
+                canal="Validador de Assinaturas Digitais ITI",
+                acao=(
+                    "Se a nova receita for digital, confira a validade criptográfica da "
+                    "assinatura qualificada ICP-Brasil antes de se deslocar à farmácia."
+                ),
+                documentos_sugeridos=["Arquivo PDF original da prescrição digital"],
+                url_oficial=_URL_VALIDAR_ITI,
+            ),
+            ActionStep(
+                ordem=3,
+                canal="Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
+                acao=(
+                    "Para dúvidas administrativas sobre exigências de validade e aceitação de "
+                    "receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a "
+                    "Vigilância Sanitária municipal/estadual ou o OuvSUS 136."
+                ),
+                documentos_sugeridos=["Descrição administrativa do tipo de receituário"],
+                url_oficial=_URL_OUVSUS,
+            ),
+            ActionStep(
+                ordem=4,
+                canal="ANVISA — Canais de Atendimento",
+                acao=(
+                    "Consulte orientações regulatórias atualizadas sobre talonários, notificações "
+                    "de receita e integração ao SNCR."
+                ),
+                url_oficial=_URL_ANVISA_ATENDIMENTO,
+            ),
+        ]
+    else:
+        passos = [
+            ActionStep(
+                ordem=1,
+                canal="Farmácia / Drogaria ou Unidade Dispensadora SUS",
+                acao=(
+                    "Apresente a receita completa na farmácia ou unidade SUS para conferência "
+                    "administrativa de validade, retenção de via e regras locais de escrituração."
+                ),
+                documentos_sugeridos=[
+                    "Receita médica (física ou arquivo digital original)",
+                    "Documento oficial de identificação",
+                ],
+            ),
+            ActionStep(
+                ordem=2,
+                canal="Validador de Assinaturas Digitais ITI",
+                acao=(
+                    "Se a receita for digital, confira a validade criptográfica da assinatura "
+                    "qualificada ICP-Brasil antes de se deslocar à farmácia."
+                ),
+                documentos_sugeridos=["Arquivo PDF original da prescrição digital"],
+                url_oficial=_URL_VALIDAR_ITI,
+            ),
+            ActionStep(
+                ordem=3,
+                canal="Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
+                acao=(
+                    "Em caso de recusa administrativa indevida de receita válida (por exemplo, "
+                    "emitida em outra UF conforme Lei nº 13.732/2018), registre manifestação na "
+                    "Vigilância Sanitária municipal/estadual ou no OuvSUS 136."
+                ),
+                documentos_sugeridos=[
+                    "Registro da data e local da recusa",
+                    "Cópia ou descrição administrativa do tipo de receituário",
+                ],
+                url_oficial=_URL_OUVSUS,
+            ),
+            ActionStep(
+                ordem=4,
+                canal="ANVISA — Canais de Atendimento",
+                acao=(
+                    "Consulte orientações regulatórias atualizadas sobre talonários, notificações "
+                    "de receita e integração ao SNCR."
+                ),
+                url_oficial=_URL_ANVISA_ATENDIMENTO,
+            ),
+        ]
 
     return ValidarReceitaResult(
         status=status,
