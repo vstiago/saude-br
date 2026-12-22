@@ -1,4 +1,4 @@
-"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 17 tools MCP."""
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 23 tools MCP."""
 
 from __future__ import annotations
 
@@ -55,6 +55,12 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
     },
     "consultar_calendario_vacinal_pni": {"grupo": "adulto"},
     "avaliar_direitos_paciente": {"modo": "oncologia_30_60", "dias_corridos_espera": 10},
+    "avaliar_tfd_sus": {"distancia_km": "80"},
+    "validar_receita_administrativa": {"tipo_receita": "antimicrobiano", "dias_desde_emissao": 2},
+    "calcular_calendario_lme_ceaf": {"data_emissao_lme": "2026-10-01", "gerar_ics": False},
+    "avaliar_acesso_prontuario": {"perfil_solicitante": "proprio_paciente"},
+    "avaliar_gestante_e_raps": {"modo": "gestante_parto_neonatal"},
+    "gerar_requerimento_administrativo": {"tipo_modelo": "negativa_escrita_rn623"},
 }
 
 FORBIDDEN_PII_FIELDS: tuple[tuple[str, str], ...] = (

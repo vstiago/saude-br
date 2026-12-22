@@ -56,9 +56,11 @@ from saude_br.paciente import (
     AcessoProntuarioInput,
     AvaliarGestanteRapsInput,
     DireitosPacienteInput,
+    GerarRequerimentoInput,
     avaliar_acesso_prontuario,
     avaliar_direitos_paciente,
     avaliar_gestante_e_raps,
+    gerar_requerimento_administrativo,
 )
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
@@ -1031,9 +1033,9 @@ process.stdout.write(JSON.stringify({
     assert js["rolVerifOut"]["ressalvas"]
     assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
 
-    # 14. WebMCP registra exatamente as 17 tools canônicas e rejeita PII variada
+    # 14. WebMCP registra exatamente as 23 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 17
+    assert js["registeredCount"] == 23
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert js["brDateHelpersOk"] is True
@@ -1085,6 +1087,15 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         ("pac-rede", DireitosPacienteInput, "rede_atendimento", {}),
         ("pac-perfil", DireitosPacienteInput, "perfil_acompanhante", {}),
         ("pac-servico", DireitosPacienteInput, "tipo_servico", {}),
+        ("rec-tipo", ValidarReceitaInput, "tipo_receita", {}),
+        ("rec-formato", ValidarReceitaInput, "formato_receita", {}),
+        ("tfd-modal", AvaliarTfdSusInput, "modal_transporte_indicado", {"distancia_km": "80"}),
+        ("pront-perfil", AcessoProntuarioInput, "perfil_solicitante", {}),
+        ("pront-servico", AcessoProntuarioInput, "tipo_servico", {}),
+        ("gest-etapa", AvaliarGestanteRapsInput, "etapa_gestacao", {}),
+        ("raps-publico", AvaliarGestanteRapsInput, "publico_raps", {}),
+        ("raps-modalidade", AvaliarGestanteRapsInput, "modalidade_internacao", {}),
+        ("req-modelo", GerarRequerimentoInput, "tipo_modelo", {}),
     ]
     for select_id, model_cls, field_name, base in checks:
         vals = parser.options.get(select_id, [])
@@ -4289,3 +4300,91 @@ console.log(JSON.stringify({ results, badNotThrown, badBundleNotThrown, dynamicR
     )
     assert "48" in dyn_blob and "999" in dyn_blob
     assert "72h" not in dyn_blob and "136" not in dyn_blob
+
+
+def test_python_js_parity_requerimentos() -> None:
+    modelos = (
+        "negativa_escrita_rn623",
+        "nip_ans",
+        "copia_prontuario_lgpd",
+        "falta_medicamento_sus",
+        "solicitacao_tfd",
+        "manutencao_plano_arts_30_31",
+    )
+    scenarios: dict[str, dict[str, Any]] = {}
+    for modelo in modelos:
+        scenarios[f"{modelo}_com_checklist"] = {
+            "tipo_modelo": modelo,
+            "incluir_checklist_anexos": True,
+        }
+        scenarios[f"{modelo}_sem_checklist"] = {
+            "tipo_modelo": modelo,
+            "incluir_checklist_anexos": False,
+        }
+
+    script = r"""
+import fs from "node:fs";
+import { gerarRequerimentoAdministrativo } from "./web/js/paciente.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = gerarRequerimentoAdministrativo(payload, params);
+}
+
+const badInputs = [
+  null,
+  undefined,
+  [],
+  {},
+  { tipo_modelo: "inexistente" },
+  { tipo_modelo: 123 },
+  { tipo_modelo: null },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: "false" },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: 0 },
+  { tipo_modelo: "nip_ans", incluir_checklist_anexos: null },
+  { tipo_modelo: "nip_ans", extra: true },
+  { tipo_modelo: "nip_ans", cpf: "123.456.789-01" },
+  { tipo_modelo: "nip_ans", nome: "Maria" },
+  { tipo_modelo: "copia_prontuario_lgpd", prontuario: "PR-123" },
+  { tipo_modelo: "solicitacao_tfd", data_nascimento: "1990-01-01" },
+  { tipo_modelo: "nip_ans", numero_protocolo: "999" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    gerarRequerimentoAdministrativo(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+
+    compare_keys = (
+        "tipo_modelo",
+        "titulo",
+        "destinatario_sugerido",
+        "base_legal",
+        "texto_modelo",
+        "checklist_anexos",
+        "orientacao_envio",
+        "placeholders_utilizados",
+        "resumo",
+        "citacoes",
+        "canais_emergencia",
+        "aviso_legal",
+    )
+    for name, payload in scenarios.items():
+        py_res = gerar_requerimento_administrativo(GerarRequerimentoInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )

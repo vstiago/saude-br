@@ -67,8 +67,8 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert root_types["WebApplication"].get("description")
     assert len(root_types["FAQPage"]["mainEntity"]) == 3
 
-    # Todas as 12 rotas
-    assert len(MODULE_SPECS) == 12
+    # Todas as 17 rotas
+    assert len(MODULE_SPECS) == 17
     for spec in MODULE_SPECS:
         page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
         expected_url = f"{BASE_URL}/{spec.slug}/"
