@@ -860,12 +860,20 @@ function parseBoundedIntWithDefault(value, fieldName, min, max, fallback) {
   return parseOptionalBoundedInt(value, fieldName, min, max);
 }
 
-function parseEnum(value, fieldName, allowed, fallback) {
-  const v = value === undefined || value === null ? fallback : String(value);
-  if (!allowed.has(v)) {
-    throw new Error(`'${fieldName}' inválido: '${v}'.`);
+function parseBoolWithDefault(value, fieldName, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new Error(`'${fieldName}' deve ser booleano (recebido: ${typeof value}).`);
   }
-  return v;
+  return value;
+}
+
+function parseEnum(value, fieldName, allowed, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !allowed.has(value)) {
+    throw new Error(`'${fieldName}' inválido: '${value}'.`);
+  }
+  return value;
 }
 
 export function avaliarManutencaoRescisaoAns(
@@ -895,8 +903,16 @@ export function avaliarManutencaoRescisaoAns(
     720,
     0,
   );
-  const apenasCopart = Boolean(rawInput.contribuicao_apenas_coparticipacao_ou_franquia);
-  const assumeIntegral = rawInput.assume_pagamento_integral !== false;
+  const apenasCopart = parseBoolWithDefault(
+    rawInput.contribuicao_apenas_coparticipacao_ou_franquia,
+    "contribuicao_apenas_coparticipacao_ou_franquia",
+    false,
+  );
+  const assumeIntegral = parseBoolWithDefault(
+    rawInput.assume_pagamento_integral,
+    "assume_pagamento_integral",
+    true,
+  );
   const diasDesdeCom = parseBoundedIntWithDefault(
     rawInput.dias_desde_comunicacao_empregador,
     "dias_desde_comunicacao_empregador",
@@ -904,8 +920,16 @@ export function avaliarManutencaoRescisaoAns(
     3650,
     0,
   );
-  const houveComInequivoca = rawInput.houve_comunicacao_inequivoca !== false;
-  const novoEmprego = Boolean(rawInput.admitido_novo_emprego_com_plano);
+  const houveComInequivoca = parseBoolWithDefault(
+    rawInput.houve_comunicacao_inequivoca,
+    "houve_comunicacao_inequivoca",
+    true,
+  );
+  const novoEmprego = parseBoolWithDefault(
+    rawInput.admitido_novo_emprego_com_plano,
+    "admitido_novo_emprego_com_plano",
+    false,
+  );
 
   const tipoContrato = parseEnum(
     rawInput.tipo_contrato_rescisao,
@@ -920,9 +944,21 @@ export function avaliarManutencaoRescisaoAns(
     365,
     0,
   );
-  const notifValida = Boolean(rawInput.notificacao_previa_valida);
-  const notifAte50 = Boolean(rawInput.notificacao_ate_50_dia);
-  const internacaoGrave = Boolean(rawInput.em_internacao_ou_tratamento_doenca_grave);
+  const notifValida = parseBoolWithDefault(
+    rawInput.notificacao_previa_valida,
+    "notificacao_previa_valida",
+    false,
+  );
+  const notifAte50 = parseBoolWithDefault(
+    rawInput.notificacao_ate_50_dia,
+    "notificacao_ate_50_dia",
+    false,
+  );
+  const internacaoGrave = parseBoolWithDefault(
+    rawInput.em_internacao_ou_tratamento_doenca_grave,
+    "em_internacao_ou_tratamento_doenca_grave",
+    false,
+  );
 
   const canalSolicitacao = parseEnum(
     rawInput.canal_solicitacao,
@@ -930,8 +966,16 @@ export function avaliarManutencaoRescisaoAns(
     CANAIS_CANCELAMENTO,
     "digital",
   );
-  const emitiuComprovante = rawInput.operadora_emitiu_comprovante !== false;
-  const condicionouQuitacao = Boolean(rawInput.operadora_condicionou_a_quitacao);
+  const emitiuComprovante = parseBoolWithDefault(
+    rawInput.operadora_emitiu_comprovante,
+    "operadora_emitiu_comprovante",
+    true,
+  );
+  const condicionouQuitacao = parseBoolWithDefault(
+    rawInput.operadora_condicionou_a_quitacao,
+    "operadora_condicionou_a_quitacao",
+    false,
+  );
 
   const alertas = [];
   const criterios = [];
@@ -967,7 +1011,7 @@ export function avaliarManutencaoRescisaoAns(
         prazo_quantidade: prazoOpcao,
         unidade: "dias_corridos",
         data_limite: null,
-        base_legal: "Lei nº 9.656/1998, arts. 30, § 1º e 31; RN ANS nº 488/2022",
+        base_legal: "Lei nº 9.656/1998, arts. 30 e 31; RN ANS nº 488/2022",
       });
 
       if (houveComInequivoca) {
@@ -994,7 +1038,7 @@ export function avaliarManutencaoRescisaoAns(
 
       if (apenasCopart) {
         alertas.push(
-          "STJ Tema 989: valores pagos exclusivamente a título de coparticipação ou franquia não caracterizam contribuição à mensalidade para fins dos arts. 30 e 31 da Lei nº 9.656/1998.",
+          "STJ Tema 989: valores pagos exclusivamente a título de coparticipação ou franquia não caracterizam contribuição à mensalidade para fins dos arts. 30 e 31 da Lei nº 9.656/1998 (art. 30, § 6º).",
         );
         pendencias.push(
           "Não há contribuição à mensalidade (apenas coparticipação/franquia — STJ Tema 989).",
@@ -1009,7 +1053,7 @@ export function avaliarManutencaoRescisaoAns(
 
       if (novoEmprego) {
         alertas.push(
-          "CAUSA DE EXTINÇÃO: admissão em novo emprego com oferta de plano de saúde encerra o direito à manutenção (Lei nº 9.656/1998, art. 30, § 6º / art. 31, § 2º).",
+          "CAUSA DE EXTINÇÃO: admissão em novo emprego com oferta de plano de saúde encerra o direito à manutenção (Lei nº 9.656/1998, art. 30, § 5º / art. 31, § 2º).",
         );
         pendencias.push("Direito extinto em razão de admissão em novo emprego com plano.");
       }
