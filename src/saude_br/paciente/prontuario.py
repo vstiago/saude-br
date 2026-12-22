@@ -15,14 +15,25 @@ from saude_br.paciente.models import (
 _MIN_SAFE_YEAR = 1900
 _MAX_SAFE_YEAR = 9998
 
-_CIT_CFM = LegalCitation(
-    norma="Resolução CFM nº 1.821/2007 e Parecer CFM nº 3/2014",
-    dispositivo="Guarda, sigilo e acesso por sucessores/familiares",
-    url_oficial="https://portal.cfm.org.br/",
+_CIT_CEM_2217 = LegalCitation(
+    norma="Código de Ética Médica — Resolução CFM nº 2.217/2018",
+    dispositivo="Arts. 88 e 89",
+    url_oficial="https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2018/2217_2018.pdf",
     resumo=(
-        "Regulamenta a guarda de prontuários, o dever de sigilo médico e a liberação de cópias "
-        "ao paciente, representante legal ou, após óbito, a sucessores/parentes até o 4º grau na "
-        "ordem de vocação hereditária."
+        "Veda negar ao paciente acesso a seu prontuário ou deixar de lhe fornecer cópia (art. 88) "
+        "e protege o sigilo do prontuário fora das hipóteses legais ou éticas de liberação "
+        "(art. 89)."
+    ),
+)
+
+_CIT_RECOMENDACAO_CFM_3_2014 = LegalCitation(
+    norma="Recomendação CFM nº 3/2014",
+    dispositivo="Acesso ao prontuário de paciente falecido (28/03/2014)",
+    url_oficial="https://sistemas.cfm.org.br/normas/visualizar/recomendacoes/BR/2014/3",
+    resumo=(
+        "Orienta a disponibilização do prontuário de paciente falecido ao cônjuge/companheiro "
+        "sobrevivente e sucessores legítimos em linha reta ou colateral até o 4º grau na ordem "
+        "de vocação hereditária, salvo objeção expressa anterior do paciente."
     ),
 )
 
@@ -30,7 +41,7 @@ _CIT_CFM = LegalCitation(
 def _validate_reference_date(reference_date: date | None) -> None:
     if reference_date is None:
         return
-    if isinstance(reference_date, datetime) or not isinstance(reference_date, date):
+    if type(reference_date) is not date:
         raise ValueError("reference_date deve ser date exato (não datetime).")
     if reference_date.year < _MIN_SAFE_YEAR or reference_date.year > _MAX_SAFE_YEAR:
         raise ValueError(
@@ -48,6 +59,19 @@ def _build_cit_lei_13787(guarda_anos: int) -> LegalCitation:
             "guarda obrigatória de prontuários de paciente (em meio físico ou eletrônico); após "
             "esse prazo, eventual eliminação segue regras legais e, se o registro ainda existir, "
             "mantém-se o acesso ao titular ou autorizado."
+        ),
+    )
+
+
+def _build_cit_cfm_1821(guarda_anos: int) -> LegalCitation:
+    return LegalCitation(
+        norma="Resolução CFM nº 1.821/2007",
+        dispositivo="Art. 8º",
+        url_oficial="https://sistemas.cfm.org.br/normas/visualizar/resolucoes/BR/2007/1821",
+        resumo=(
+            f"Fixa o prazo mínimo de {guarda_anos} anos, a partir do último registro, para guarda "
+            "de prontuários em papel ou digitalizados (sem prejuízo da guarda permanente de "
+            "prontuários microfilmados ou eletrônicos certificados)."
         ),
     )
 
@@ -95,7 +119,6 @@ def avaliar_acesso_prontuario(
         raise ValueError("Parâmetro 'ouvidoria_sus_telefone' deve ser string não vazia.")
 
     dentro_prazo_guarda = inp.anos_desde_ultimo_registro < guarda_anos
-    prazo_lgpd_excedido = inp.dias_corridos_desde_pedido > lgpd_dias
 
     criterios: list[str] = []
     alertas: list[str] = []
@@ -116,9 +139,10 @@ def avaliar_acesso_prontuario(
     elif inp.perfil_solicitante == "familiar_paciente_falecido":
         acesso_garantido = True
         criterios.append(
-            "Familiar/sucessor de paciente falecido: acesso assegurado aos sucessores e parentes "
-            "até o 4º grau na ordem de vocação hereditária (Parecer CFM nº 3/2014 e proteção de "
-            "sigilo e interesse legítimo)."
+            "Familiar/sucessor de paciente falecido: acesso orientado ao cônjuge/companheiro "
+            "sobrevivente e sucessores legítimos em linha reta ou colateral até o 4º grau na "
+            "ordem de vocação hereditária (Recomendação CFM nº 3/2014, salvo objeção expressa "
+            "anterior do paciente)."
         )
         alertas.append(
             "A unidade pode exigir comprovação de óbito e vínculo sucessório/parentesco "
@@ -131,11 +155,20 @@ def avaliar_acesso_prontuario(
             "direito de acessar o prontuário de outra pessoa."
         )
 
+    prazo_lgpd_excedido = acesso_garantido and (inp.dias_corridos_desde_pedido > lgpd_dias)
+
     if dentro_prazo_guarda:
-        criterios.append(
-            f"Dentro do prazo mínimo obrigatório de guarda ({inp.anos_desde_ultimo_registro} "
-            f"de {guarda_anos} anos — Lei nº 13.787/2018, art. 6º)."
-        )
+        if acesso_garantido:
+            criterios.append(
+                f"Dentro do prazo mínimo obrigatório de guarda ({inp.anos_desde_ultimo_registro} "
+                f"de {guarda_anos} anos — Lei nº 13.787/2018, art. 6º)."
+            )
+        else:
+            criterios.append(
+                f"Dentro do prazo mínimo obrigatório de guarda ({inp.anos_desde_ultimo_registro} "
+                f"de {guarda_anos} anos — Lei nº 13.787/2018, art. 6º), o que não confere "
+                "direito de acesso a terceiro sem procuração ou vínculo legal."
+            )
     else:
         alertas.append(
             f"Prazo mínimo legal de guarda cumprido ({inp.anos_desde_ultimo_registro} anos >= "
@@ -228,6 +261,13 @@ def avaliar_acesso_prontuario(
                 "art. 19, II)."
             )
 
+        if not dentro_prazo_guarda and status in ("recusa_irregular", "prazo_excedido"):
+            resumo += (
+                f" Ressalva: o prazo mínimo legal de guarda de {guarda_anos} anos já foi "
+                "cumprido (Lei nº 13.787/2018, art. 6º); eventual eliminação pode ter ocorrido "
+                "regularmente, mas se o registro ainda existir o acesso permanece assegurado."
+            )
+
         passos.append(
             "Formalize o pedido por escrito ao setor de prontuários/SAME ou ao Encarregado de "
             "Dados (DPO) da unidade, guardando o número de protocolo e a data da solicitação."
@@ -255,10 +295,13 @@ def avaliar_acesso_prontuario(
 
     citacoes = [
         _build_cit_lei_13787(guarda_anos),
+        _build_cit_cfm_1821(guarda_anos),
         _build_cit_lgpd(lgpd_dias, acesso_garantido=acesso_garantido),
-        _CIT_CFM,
+        _CIT_CEM_2217,
     ]
-    if inp.tipo_servico == "sus_publico":
+    if inp.perfil_solicitante == "familiar_paciente_falecido":
+        citacoes.append(_CIT_RECOMENDACAO_CFM_3_2014)
+    if acesso_garantido and inp.tipo_servico == "sus_publico":
         citacoes.append(
             LegalCitation(
                 norma="Lei nº 13.460/2017",
