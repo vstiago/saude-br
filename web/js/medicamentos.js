@@ -623,6 +623,31 @@ function validateReceitasBundleAndParams(paramsBundle, competencia, refDateIso) 
     throw new TypeError("Pacote de parâmetros normativos vazio em validarReceitaAdministrativa.");
   }
 
+  if (
+    Object.hasOwn(paramsBundle, "meta") &&
+    paramsBundle.meta !== undefined &&
+    (!paramsBundle.meta || typeof paramsBundle.meta !== "object" || Array.isArray(paramsBundle.meta))
+  ) {
+    throw new TypeError("Metadados inválidos em 'paramsBundle.meta'.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "default_competencia") &&
+    paramsBundle.default_competencia !== undefined &&
+    paramsBundle.default_competencia !== null
+  ) {
+    if (
+      typeof paramsBundle.default_competencia !== "string" ||
+      !paramsBundle.default_competencia.length
+    ) {
+      throw new TypeError("'paramsBundle.default_competencia' deve ser string não vazia.");
+    }
+    if (!Object.hasOwn(paramMap, paramsBundle.default_competencia)) {
+      throw new RangeError(
+        `Competência padrão desconhecida em 'paramsBundle.default_competencia': '${paramsBundle.default_competencia}'.`,
+      );
+    }
+  }
+
   let compArg = null;
   if (competencia !== undefined && competencia !== null) {
     if (typeof competencia !== "string" || !competencia.length) {
@@ -641,7 +666,7 @@ function validateReceitasBundleAndParams(paramsBundle, competencia, refDateIso) 
     refDateParsedExplicit = parseStrictIsoDateReceita(refDateIso, "refDateIso");
   }
 
-  const { params, refDate } = resolveParams(
+  const { params } = resolveParams(
     paramsBundle,
     compArg,
     refDateParsedExplicit ? refDateParsedExplicit.iso : null,
@@ -672,7 +697,7 @@ function validateReceitasBundleAndParams(paramsBundle, competencia, refDateIso) 
   }
   parseStrictIsoDateReceita(meta.effective_from, "params.meta.effective_from");
 
-  const refDateParsed = refDateParsedExplicit || parseStrictIsoDateReceita(refDate, "refDate");
+  const refDateParsed = refDateParsedExplicit;
 
   if (
     !Object.hasOwn(params, "receitas") ||
@@ -791,19 +816,39 @@ export function validarReceitaAdministrativa(
   let diasEfetivos;
   if (dataEmissaoParsed === null) {
     diasEfetivos = diasInformado === null ? 0 : diasInformado;
-  } else {
+  } else if (diasInformado === null) {
+    if (refDateParsed === null) {
+      throw new RangeError(
+        "Informe 'refDateIso' ou 'dias_desde_emissao' ao fornecer 'data_emissao'.",
+      );
+    }
     const diffDays = diffIsoDaysUtc(dataEmissaoParsed, refDateParsed);
     if (diffDays < 0) {
       throw new RangeError(
         `data_emissao (${dataEmissaoParsed.iso}) não pode ser futura em relação à data de referência (${refDateParsed.iso}).`,
       );
     }
-    if (diasInformado !== null && diasInformado !== diffDays) {
+    if (diffDays > 3650) {
+      throw new RangeError(
+        `data_emissao (${dataEmissaoParsed.iso}) excede o limite de 3650 dias em relação à data de referência (${refDateParsed.iso}).`,
+      );
+    }
+    diasEfetivos = diffDays;
+  } else if (refDateParsed !== null) {
+    const diffDays = diffIsoDaysUtc(dataEmissaoParsed, refDateParsed);
+    if (diffDays < 0) {
+      throw new RangeError(
+        `data_emissao (${dataEmissaoParsed.iso}) não pode ser futura em relação à data de referência (${refDateParsed.iso}).`,
+      );
+    }
+    if (diasInformado !== diffDays) {
       throw new RangeError(
         `Inconsistência entre 'data_emissao' (${dataEmissaoParsed.iso}) e 'dias_desde_emissao' (${diasInformado}): diferença até ${refDateParsed.iso} é de ${diffDays} dia(s).`,
       );
     }
     diasEfetivos = diffDays;
+  } else {
+    diasEfetivos = diasInformado;
   }
 
   let validadeDias = null;
@@ -980,12 +1025,12 @@ export function validarReceitaAdministrativa(
   }
 
   if (usoEmOutraUf) {
-    if (vencida) {
+    if (vencida || formatoInvalido) {
       criterios.push(
-        "Uma vez emitida nova receita válida, aplica-se a abrangência nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
+        "Uma vez regularizada com nova receita válida, aplica-se a abrangência nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
       );
       alertas.push(
-        "Uso em outra UF: somente após emitir nova receita válida, confirme previamente os procedimentos locais de escrituração na farmácia dispensadora (Lei nº 13.732/2018).",
+        "Uso em outra UF: somente após regularizar com nova receita válida, confirme previamente os procedimentos locais de escrituração na farmácia dispensadora (Lei nº 13.732/2018).",
       );
     } else {
       criterios.push(
@@ -1025,7 +1070,10 @@ export function validarReceitaAdministrativa(
       vencida && diasRestantesOuVencidos !== null
         ? ` e também VENCIDA há ${-diasRestantesOuVencidos} dia(s)`
         : "";
-    resumo = `${label} com FORMATO INVÁLIDO${extraVencida}: exige assinatura digital ICP-Brasil ou via física conforme Lei nº 14.063/2020.`;
+    const extraSncr = RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)
+      ? " (além das exigências de talonário físico/numeração SNCR da ANVISA)"
+      : "";
+    resumo = `${label} com FORMATO INVÁLIDO${extraVencida}: exige assinatura digital ICP-Brasil ou via física conforme Lei nº 14.063/2020${extraSncr}.`;
   } else if (status === "vencida") {
     resumo = `${label} VENCIDA há ${-diasRestantesOuVencidos} dia(s) (prazo legal: ${validadeDias} dias).`;
   } else if (status === "regular_com_ressalvas") {
@@ -1042,7 +1090,10 @@ export function validarReceitaAdministrativa(
 
   const passosRaw = [];
   if (status === "formato_invalido") {
-    const acaoP1 = `Solicite nova receita ao profissional prescritor em formato físico válido ou digital com assinatura qualificada ICP-Brasil${vencida ? " (a via atual também está vencida)." : "."}`;
+    const extraP1Sncr = RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)
+      ? " Para notificações numeradas, confirme exigências de talonário físico/numeração SNCR na farmácia."
+      : "";
+    const acaoP1 = `Solicite nova receita ao profissional prescritor em formato físico válido ou digital com assinatura qualificada ICP-Brasil${vencida ? " (a via atual também está vencida)." : "."}${extraP1Sncr}`;
     passosRaw.push([
       "Profissional Prescritor / Unidade de Saúde",
       acaoP1,
