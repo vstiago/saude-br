@@ -631,7 +631,10 @@ function verifyRolAns(termo, segmentacaoPlano, rolData, paramsBundle) {
 
 function parseOptionalBoundedInt(value, fieldName, min, max) {
   if (value === undefined || value === null) return null;
-  if (typeof value === "boolean" || (typeof value === "string" && value.trim() === "")) {
+  if (typeof value !== "number" && typeof value !== "string") {
+    throw new Error(`'${fieldName}' inválido: '${String(value)}'.`);
+  }
+  if (typeof value === "string" && value.trim() === "") {
     throw new Error(`'${fieldName}' inválido: '${value}'.`);
   }
   const n = Number(value);
@@ -639,6 +642,12 @@ function parseOptionalBoundedInt(value, fieldName, min, max) {
     throw new Error(`'${fieldName}' deve estar entre ${min} e ${max} (recebido: ${value}).`);
   }
   return n;
+}
+
+function parseOptionalBool(value, fieldName) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "boolean") return value;
+  throw new Error(`'${fieldName}' inválido: esperado booleano (recebido: ${String(value)}).`);
 }
 
 export function auditarFaixasEtariasAns(
@@ -693,7 +702,10 @@ export function auditarFaixasEtariasAns(
     0,
     120,
   );
-  const reajIdade = Boolean(rawInput.reajuste_por_idade_aplicado);
+  const reajIdade = parseOptionalBool(
+    rawInput.reajuste_por_idade_aplicado,
+    "reajuste_por_idade_aplicado",
+  );
   const anosPre2004 = parseOptionalBoundedInt(
     rawInput.anos_no_plano_pre2004,
     "anos_no_plano_pre2004",
@@ -707,15 +719,20 @@ export function auditarFaixasEtariasAns(
   const violacoes = [];
 
   // 1. Regra da razão máxima (6x) — comparação exata sem viés de arredondamento.
+  const teto6xCents = (v1 * maxRazaoCents) / 100n;
   const razaoUltimaStr = fromCents(divRatioToScale2(vLast, v1));
   if (vLast * 100n > v1 * maxRazaoCents) {
+    const detalheExato =
+      razaoUltimaStr === limiteRazaoStr
+        ? ` (comparação exata em centavos: ${formatBrlFromCents(vLast)} > teto de ${formatBrlFromCents(teto6xCents)})`
+        : "";
     if (isRn563) {
       violacoes.push(
-        `RN 563/2022 (art. 3º, I): 10ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x.`,
+        `RN 563/2022 (art. 3º, I): 10ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x${detalheExato}.`,
       );
     } else {
       violacoes.push(
-        `CONSU nº 6/1998: 7ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x.`,
+        `CONSU nº 6/1998: 7ª faixa (${labels[nFaixas - 1]}) equivale a ${razaoUltimaStr}x a 1ª faixa (${labels[0]}), acima do limite legal de ${maxRazaoRaw}x${detalheExato}.`,
       );
     }
   }
@@ -723,18 +740,21 @@ export function auditarFaixasEtariasAns(
   // 2. Regra geométrica RN 563 (art. 3º, II) + STJ Tema 1.016: v10 * v1 > v7 * v7.
   let var17Str = null;
   let var710Str = null;
-  const teto6xCents = divHalfUpBigInt(v1 * maxRazaoCents, 100n);
   let tetoUltimaCents;
   if (isRn563) {
     const v7 = valoresCents[6];
+    const tetoGeomCents = (v7 * v7) / v1;
     var17Str = fromCents(divPctChangeToScale2(v7, v1));
     var710Str = fromCents(divPctChangeToScale2(vLast, v7));
     if (vLast * v1 > v7 * v7) {
+      const detalheGeom =
+        var710Str === var17Str
+          ? ` (comparação exata em centavos: ${formatBrlFromCents(vLast)} > teto de ${formatBrlFromCents(tetoGeomCents)})`
+          : "";
       violacoes.push(
-        `RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica 7ª→10ª (${var710Str}%) excede a variação 1ª→7ª (${var17Str}%).`,
+        `RN 563/2022 (art. 3º, II) e STJ Tema 1.016: variação acumulada geométrica 7ª→10ª (${var710Str}%) excede a variação 1ª→7ª (${var17Str}%)${detalheGeom}.`,
       );
     }
-    const tetoGeomCents = divHalfUpBigInt(v7 * v7, v1);
     tetoUltimaCents = teto6xCents < tetoGeomCents ? teto6xCents : tetoGeomCents;
   } else {
     tetoUltimaCents = teto6xCents;
@@ -758,12 +778,12 @@ export function auditarFaixasEtariasAns(
     }
     if (
       !isRn563 &&
-      idadeBeneficiario >= ans.consu6_idade_vedacao_apos_10_anos &&
+      idadeBeneficiario > ans.consu6_idade_vedacao_apos_10_anos &&
       anosPre2004 !== null &&
       anosPre2004 > 10
     ) {
       violacoes.push(
-        `VEDAÇÃO ESPECÍFICA (CONSU nº 6/1998): beneficiário com ${ans.consu6_idade_vedacao_apos_10_anos} anos ou mais e mais de 10 anos de participação no plano não pode sofrer reajuste por faixa etária (Lei nº 9.656/1998, art. 15, parágrafo único).`,
+        `VEDAÇÃO ESPECÍFICA (CONSU nº 6/1998): beneficiário com mais de ${ans.consu6_idade_vedacao_apos_10_anos} anos e mais de 10 anos de participação no plano não pode sofrer reajuste por faixa etária (Lei nº 9.656/1998, art. 15, parágrafo único).`,
       );
     }
   }
