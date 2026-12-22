@@ -63,6 +63,7 @@ def test_tfd_distancia_limiar_50km_inclusivo(
         assert "art. 1º, § 1º" not in res.resumo
         assert "art. 135, § 5º" in res.resumo
         assert "Transporte Sanitário Eletivo" in res.passos_praticos[0].canal
+        assert res.passos_praticos[0].url_oficial is not None
         assert "resolucao-consolidacao-cit-01-2021.pdf" in res.passos_praticos[0].url_oficial
         assert any("13/2017" in c.norma for c in res.citacoes)
     else:
