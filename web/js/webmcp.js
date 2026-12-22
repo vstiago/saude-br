@@ -117,11 +117,11 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
-        if (
-          input.pmc_teto_override === undefined ||
-          input.pmc_teto_override === null ||
-          input.pmc_teto_override === ""
-        ) {
+        const hasOverride =
+          input.pmc_teto_override !== undefined &&
+          input.pmc_teto_override !== null &&
+          String(input.pmc_teto_override).trim() !== "";
+        if (!hasOverride) {
           await ensureMedsShardsForQuery(runtime, input.consulta, 1);
         }
         return auditarPrecoCmed(
@@ -152,7 +152,7 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
-        const uf = String(input.uf || "").toUpperCase();
+        const uf = String(input.uf || "").trim().toUpperCase();
         let shard = runtime?.cnesShards?.[uf] || null;
         if (!shard && runtime?.cnesManifest?.ufs?.[uf]) {
           shard = await loadCnesUf(uf, runtime.cnesManifest, {

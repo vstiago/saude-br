@@ -1188,27 +1188,49 @@ const medResp = await tools.get("consultar_medicamento_unificado").execute({
   consulta: "losartana",
   uf: "RJ",
 });
-const cmedResp = await tools.get("auditar_preco_cmed").execute({
+const cmedWarmResp = await tools.get("auditar_preco_cmed").execute({
   consulta: "losartana",
   uf: "SP",
   preco_cobrado: "20.00",
 });
+
+const prevFetch = globalThis.fetch;
+const overrideFetched = [];
+const overrideRuntime = {
+  paramsBundle: params,
+  medsManifest: input.manifest,
+  medsBaseUrl: "https://example.test/meds",
+  medsIndex: [],
+  medsShards: {},
+};
+globalThis.fetch = async (url) => {
+  overrideFetched.push(String(url));
+  return prevFetch(url);
+};
+const overrideTools = new Map(buildWebMcpTools(overrideRuntime).map((t) => [t.name, t]));
+const cmedOverrideResp = await overrideTools.get("auditar_preco_cmed").execute({
+  consulta: "losartana",
+  uf: "SP",
+  preco_cobrado: "20.00",
+  pmc_teto_override: "18.00",
+});
+
 console.log(JSON.stringify({
   fetched,
   medResp,
-  cmedResp,
+  cmedWarmResp,
+  overrideFetched,
+  cmedOverrideResp,
   indexLen: runtime.medsIndex.length,
   hasShardL: Boolean(runtime.medsShards.L),
 }));
 """
-    js = _run_node(
-        script,
-        {
-            "manifest": manifest,
-            "indexGzBase64": base64.b64encode(index_gz).decode("ascii"),
-            "shardLGzBase64": base64.b64encode(shard_l_gz).decode("ascii"),
-        },
-    )
+    payload = {
+        "manifest": manifest,
+        "indexGzBase64": base64.b64encode(index_gz).decode("ascii"),
+        "shardLGzBase64": base64.b64encode(shard_l_gz).decode("ascii"),
+    }
+    js = _run_node(script, payload)
     assert js["fetched"] == [
         "https://example.test/meds/meds-index.json.gz",
         "https://example.test/meds/meds-L.json.gz",
@@ -1216,10 +1238,63 @@ console.log(JSON.stringify({
     assert js["medResp"]["ok"] is True
     assert js["medResp"]["resultado"]["total_encontrados"] == 1
     assert js["medResp"]["resultado"]["resultados"][0]["pmc_uf_brl"] == "R$ 17,72"
-    assert js["cmedResp"]["ok"] is True
-    assert js["cmedResp"]["resultado"]["status"] == "acima_do_teto"
+    assert js["cmedWarmResp"]["ok"] is True
+    assert js["cmedWarmResp"]["resultado"]["status"] == "acima_do_teto"
+    assert js["overrideFetched"] == []
+    assert js["cmedOverrideResp"]["ok"] is True
+    assert js["cmedOverrideResp"]["resultado"]["status"] == "acima_do_teto"
+    assert js["cmedOverrideResp"]["resultado"]["teto_cmed_brl"] == "R$ 18,00"
     assert js["indexLen"] == 1
     assert js["hasShardL"] is True
+
+    cold_script = r"""
+import fs from "node:fs";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const fetched = [];
+globalThis.fetch = async (url) => {
+  const s = String(url);
+  fetched.push(s);
+  if (s.endsWith("/meds-index.json.gz")) {
+    return new Response(Buffer.from(input.indexGzBase64, "base64"), { status: 200 });
+  }
+  if (s.endsWith("/meds-L.json.gz")) {
+    return new Response(Buffer.from(input.shardLGzBase64, "base64"), { status: 200 });
+  }
+  return new Response("not found", { status: 404 });
+};
+const coldRuntime = {
+  paramsBundle: params,
+  medsManifest: input.manifest,
+  medsBaseUrl: "https://example.test/meds",
+  medsIndex: [],
+  medsShards: {},
+};
+const coldTools = new Map(buildWebMcpTools(coldRuntime).map((t) => [t.name, t]));
+const cmedColdResp = await coldTools.get("auditar_preco_cmed").execute({
+  consulta: "losartana",
+  uf: "SP",
+  preco_cobrado: "20.00",
+  pmc_teto_override: "   ",
+});
+console.log(JSON.stringify({
+  fetched,
+  cmedColdResp,
+  coldIndexLen: coldRuntime.medsIndex.length,
+  coldHasShardL: Boolean(coldRuntime.medsShards.L),
+}));
+"""
+    cold_js = _run_node(cold_script, payload)
+    assert cold_js["fetched"] == [
+        "https://example.test/meds/meds-index.json.gz",
+        "https://example.test/meds/meds-L.json.gz",
+    ]
+    assert cold_js["cmedColdResp"]["ok"] is True
+    assert cold_js["cmedColdResp"]["resultado"]["status"] == "acima_do_teto"
+    assert cold_js["coldIndexLen"] == 1
+    assert cold_js["coldHasShardL"] is True
 
 
 def test_shard_loaders_normalize_cache_key_and_validate_sha256() -> None:
@@ -1341,16 +1416,22 @@ console.log(JSON.stringify({ cacheEvents, errors }));
 
 
 def test_sw_activate_preserves_shard_caches() -> None:
+    sw_text = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    match = re.search(r'const\s+CACHE_NAME\s*=\s*"([^"]+)"', sw_text)
+    assert match is not None
+    current_cache = match.group(1)
+
     script = r"""
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const listeners = {};
 const deleted = [];
 const existingCaches = [
   "saude-br-v0.3.0-old",
-  "saude-br-v0.4.0-hub1",
+  input.currentCache,
   "saude-br-meds-shards-v1",
   "saude-br-cnes-shards-v1",
   "saude-br-pfpb-shards-v1",
@@ -1407,11 +1488,11 @@ await waitPromise;
 const kept = existingCaches.filter((k) => !deleted.includes(k));
 console.log(JSON.stringify({ deleted, kept, claimed }));
 """
-    js = _run_node(script, {})
+    js = _run_node(script, {"currentCache": current_cache})
     assert js["claimed"] is True
     assert js["deleted"] == ["saude-br-v0.3.0-old"]
     assert js["kept"] == [
-        "saude-br-v0.4.0-hub1",
+        current_cache,
         "saude-br-meds-shards-v1",
         "saude-br-cnes-shards-v1",
         "saude-br-pfpb-shards-v1",

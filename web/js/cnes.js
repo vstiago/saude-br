@@ -51,7 +51,7 @@ export async function loadCnesUf(uf, manifest, options = {}) {
   const memKey = `${ufCode}:${expectedSha}`;
   if (_cnesMemCache.has(memKey)) return _cnesMemCache.get(memKey);
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/cnes";
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, "") : "./data/cnes";
   const cacheName = options.cacheName || CNES_SHARD_CACHE;
   const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;

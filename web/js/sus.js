@@ -583,7 +583,7 @@ export async function loadPfpbShard(uf, manifest, options = {}) {
   const memKey = `${ufCode}:${expectedSha}`;
   if (_pfpbMemCache.has(memKey)) return _pfpbMemCache.get(memKey);
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/pfpb";
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, "") : "./data/pfpb";
   const cacheName = options.cacheName || PFPB_SHARD_CACHE_DEFAULT;
   const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;

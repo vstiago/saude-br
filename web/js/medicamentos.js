@@ -141,7 +141,7 @@ export async function loadMedsShard(shardKey, manifest, options = {}) {
   const memKey = `${shardKey}:${expectedSha}`;
   if (_medsMemCache.has(memKey)) return _medsMemCache.get(memKey);
 
-  const base = options.baseUrl ? String(options.baseUrl).replace(/\/$/, "") : "./data/meds";
+  const base = options.baseUrl ? String(options.baseUrl).replace(/\/+$/, "") : "./data/meds";
   const cacheName = options.cacheName || MEDS_SHARD_CACHE;
   const cacheKeyUrl = `${base}/${fname}?sha=${expectedSha}`;
   let cacheHandle = null;
@@ -215,8 +215,9 @@ export async function ensureMedsShardsForQuery(runtime, consulta, limite = 10) {
   }
   const hits = searchMedsIndex(consulta, runtime.medsIndex, limite);
   const neededKeys = new Set(hits.map((entry) => entry[1]?.[3]).filter(Boolean));
-  for (const key of neededKeys) {
-    if (!runtime.medsShards[key]) {
+  const missingKeys = [...neededKeys].filter((key) => !runtime.medsShards[key]);
+  await Promise.all(
+    missingKeys.map(async (key) => {
       try {
         runtime.medsShards[key] = await loadMedsShard(key, runtime.medsManifest, {
           baseUrl: runtime.medsBaseUrl || "./data/meds",
@@ -224,8 +225,8 @@ export async function ensureMedsShardsForQuery(runtime, consulta, limite = 10) {
       } catch {
         // segue sem detalhe caso shard esteja indisponível offline
       }
-    }
-  }
+    }),
+  );
 }
 
 export function consultarMedicamentoUnificado(
@@ -328,7 +329,11 @@ export function auditarPrecoCmed(rawInput, paramsBundle, indexItems, shardByKey 
   let tetoCents = null;
   let aliquotaUsada = null;
 
-  if (rawInput.pmc_teto_override !== undefined && rawInput.pmc_teto_override !== null) {
+  const hasOverride =
+    rawInput.pmc_teto_override !== undefined &&
+    rawInput.pmc_teto_override !== null &&
+    String(rawInput.pmc_teto_override).trim() !== "";
+  if (hasOverride) {
     tetoCents = toCents(rawInput.pmc_teto_override);
     aliquotaUsada = `${icmsInfo.cmed_aliquota_coluna}%`;
   } else {
