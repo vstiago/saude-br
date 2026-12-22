@@ -979,6 +979,11 @@
           "urgencia_emergencia_dias_uteis": 0
         },
         "reembolso_indisponibilidade_dias_corridos": 30,
+        "reembolso_rede": {
+          "descredenciamento_aviso_previo_dias": 30,
+          "descredenciamento_portabilidade_especial_dias": 180,
+          "reembolso_prazo_dias_corridos": 30
+        },
         "rn563_faixas": [
           "0-18",
           "19-23",
@@ -1144,6 +1149,11 @@
           "urgencia_emergencia_dias_uteis": 0
         },
         "reembolso_indisponibilidade_dias_corridos": 30,
+        "reembolso_rede": {
+          "descredenciamento_aviso_previo_dias": 30,
+          "descredenciamento_portabilidade_especial_dias": 180,
+          "reembolso_prazo_dias_corridos": 30
+        },
         "rn563_faixas": [
           "0-18",
           "19-23",

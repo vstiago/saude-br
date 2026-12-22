@@ -139,6 +139,12 @@ class AnsDependentesUrgencia(_FrozenStrictModel):
     urgencia_limite_ambulatorial_horas: int
 
 
+class AnsReembolsoRede(_FrozenStrictModel):
+    reembolso_prazo_dias_corridos: int
+    descredenciamento_aviso_previo_dias: int
+    descredenciamento_portabilidade_especial_dias: int
+
+
 class AnsParams(_FrozenStrictModel):
     teto_reajuste_individual_pct: Decimal
     teto_reajuste_periodo: str
@@ -158,6 +164,7 @@ class AnsParams(_FrozenStrictModel):
     portabilidade: AnsPortabilidade
     manutencao_rescisao: AnsManutencaoRescisao
     dependentes_urgencia: AnsDependentesUrgencia
+    reembolso_rede: AnsReembolsoRede
 
 
 class SaudeParams(_FrozenStrictModel):
@@ -354,6 +361,7 @@ __all__ = [
     "AnsParams",
     "AnsPortabilidade",
     "AnsPrazosRn566",
+    "AnsReembolsoRede",
     "AnsRn623",
     "CalendarioPni",
     "FaltaSusParams",
