@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import gzip
+import hashlib
 import json
 import re
 import shutil
@@ -1061,3 +1064,65 @@ def test_index_html_select_options_match_pydantic_models() -> None:
         for val in vals:
             assert re.match(r"^[a-z0-9_]+$", val)
             model_cls.model_validate({**base, field_name: val})
+
+
+def test_load_meds_shard_resolves_top_level_index_manifest() -> None:
+    payload_bytes = json.dumps(
+        {
+            "schema_version": 2,
+            "snapshot_tag": "data-saude-test",
+            "items": _MED_INDEX,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    gz_bytes = gzip.compress(payload_bytes, mtime=0)
+    manifest: dict[str, Any] = {
+        "index": {
+            "filename": "meds-index.json.gz",
+            "count": len(_MED_INDEX),
+            "sha256": hashlib.sha256(gz_bytes).hexdigest(),
+            "size_bytes": len(gz_bytes),
+        },
+        "shards": {},
+    }
+    script = r"""
+import fs from "node:fs";
+import { loadMedsShard } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const requestedUrls = [];
+globalThis.fetch = async (url) => {
+  requestedUrls.push(String(url));
+  return new Response(Buffer.from(input.gzBase64, "base64"), { status: 200 });
+};
+
+const idx = await loadMedsShard("index", input.manifest, { baseUrl: "https://example.test/meds" });
+let missingError = "";
+try {
+  await loadMedsShard("Z", input.manifest, { baseUrl: "https://example.test/meds" });
+} catch (err) {
+  missingError = err instanceof Error ? err.message : String(err);
+}
+const badManifest = {
+  ...input.manifest,
+  index: { ...input.manifest.index, sha256: "0".repeat(64) },
+};
+let shaError = "";
+try {
+  await loadMedsShard("index", badManifest, { baseUrl: "https://example.test/meds" });
+} catch (err) {
+  shaError = err instanceof Error ? err.message : String(err);
+}
+console.log(JSON.stringify({ items: idx.items, requestedUrls, missingError, shaError }));
+"""
+    js = _run_node(
+        script,
+        {"manifest": manifest, "gzBase64": base64.b64encode(gz_bytes).decode("ascii")},
+    )
+    assert js["items"] == _MED_INDEX
+    assert js["requestedUrls"] == [
+        "https://example.test/meds/meds-index.json.gz",
+        "https://example.test/meds/meds-index.json.gz",
+    ]
+    assert js["missingError"] == "Shard de medicamentos 'Z' ausente no manifesto."
+    assert js["shaError"] == "Integridade SHA-256 inválida para meds-index.json.gz."
