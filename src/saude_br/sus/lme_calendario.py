@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from saude_br.core.citations import ActionStep, LegalCitation, StatutoryDeadline
 from saude_br.core.params import load_params, load_pcdt_lme_checklists
 from saude_br.sus.models import CalendarioLmeCeafInput, CalendarioLmeCeafResult
+
+_MIN_SAFE_YEAR = 1900
+_MAX_SAFE_YEAR = 9998
+_MAX_RESULT_YEAR = 9999
 
 _URL_PORTARIA_13 = "https://bvsms.saude.gov.br/bvs/saudelegis/gm/2020/prt0013_06_01_2020.html"
 _URL_PRC_2 = "https://bvsms.saude.gov.br/bvs/saudelegis/gm/2017/prc0002_03_10_2017.html"
@@ -20,11 +24,34 @@ _URL_OUVSUS = (
 )
 
 
+def _validate_reference_date(reference_date: date | None) -> None:
+    if reference_date is None:
+        return
+    if isinstance(reference_date, datetime) or not isinstance(reference_date, date):
+        raise ValueError("reference_date deve ser date exato (não datetime).")
+    if reference_date.year < _MIN_SAFE_YEAR or reference_date.year > _MAX_SAFE_YEAR:
+        raise ValueError(
+            f"reference_date deve estar entre os anos {_MIN_SAFE_YEAR} e {_MAX_SAFE_YEAR}."
+        )
+
+
+def _format_meses(n: int) -> str:
+    return "1 mês" if n == 1 else f"{n} meses"
+
+
 def add_months_clamped(d: date, months: int) -> date:
     """Soma meses a uma data ajustando o dia para o último dia válido do mês destino."""
+    if isinstance(d, datetime) or not isinstance(d, date):
+        raise ValueError("d deve ser date exato (não datetime).")
+    if isinstance(months, bool) or not isinstance(months, int):
+        raise ValueError("months deve ser inteiro exato.")
     total = (d.year * 12 + (d.month - 1)) + months
     year = total // 12
     month = (total % 12) + 1
+    if year < _MIN_SAFE_YEAR or year > _MAX_RESULT_YEAR:
+        raise ValueError(
+            f"Data resultante fora da faixa segura ({_MIN_SAFE_YEAR}..{_MAX_RESULT_YEAR})."
+        )
     last_day = calendar.monthrange(year, month)[1]
     return date(year, month, min(d.day, last_day))
 
@@ -36,7 +63,29 @@ def _escape_ics(value: str) -> str:
         .replace(",", r"\,")
         .replace("\r\n", " ")
         .replace("\n", " ")
+        .replace("\r", " ")
     )
+
+
+def _fold_ics_line(line: str, max_octets: int = 75) -> str:
+    """Dobra linhas iCalendar (RFC 5545 §3.1) em até 75 octetos UTF-8 com CRLF + espaço."""
+    chunks: list[str] = []
+    current: list[str] = []
+    current_bytes = 0
+    limit = max_octets
+    for ch in line:
+        ch_bytes = len(ch.encode("utf-8"))
+        if current and current_bytes + ch_bytes > limit:
+            chunks.append("".join(current))
+            current = [ch]
+            current_bytes = ch_bytes
+            limit = max_octets - 1
+        else:
+            current.append(ch)
+            current_bytes += ch_bytes
+    if current:
+        chunks.append("".join(current))
+    return "\r\n ".join(chunks)
 
 
 def _fnv1a_hex(text: str) -> str:
@@ -58,6 +107,14 @@ def build_lme_zero_pii_ics(
     vigencia_meses: int,
 ) -> str | None:
     """Gera iCalendar (RFC 5545, CRLF) estritamente anônimo apenas para as datas presentes."""
+    if (
+        isinstance(validade_protocolo_dias, bool)
+        or not isinstance(validade_protocolo_dias, int)
+        or validade_protocolo_dias <= 0
+    ):
+        raise ValueError("validade_protocolo_dias deve ser inteiro > 0.")
+    if isinstance(vigencia_meses, bool) or not isinstance(vigencia_meses, int) or vigencia_meses <= 0:
+        raise ValueError("vigencia_meses deve ser inteiro > 0.")
     events: list[tuple[str, date, str, str]] = []
     if data_limite_protocolo is not None:
         events.append(
@@ -125,7 +182,13 @@ def build_lme_zero_pii_ics(
     for event_key, event_date, summary, description in events:
         event_iso = event_date.isoformat()
         dt_start = event_date.strftime("%Y%m%d")
-        dt_end = (event_date + timedelta(days=1)).strftime("%Y%m%d")
+        try:
+            dt_end_date = event_date + timedelta(days=1)
+        except OverflowError as exc:
+            raise ValueError(
+                f"Data do evento '{event_key}' ({event_iso}) excede limite do calendário."
+            ) from exc
+        dt_end = dt_end_date.strftime("%Y%m%d")
         uid_hash = _fnv1a_hex(f"saude-br|lme-ceaf|{event_key}|{event_iso}")
         lines.extend(
             [
@@ -140,7 +203,7 @@ def build_lme_zero_pii_ics(
             ]
         )
     lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
+    return "\r\n".join(_fold_ics_line(line) for line in lines) + "\r\n"
 
 
 def calcular_calendario_lme_ceaf(
@@ -150,12 +213,37 @@ def calcular_calendario_lme_ceaf(
     reference_date: date | None = None,
 ) -> CalendarioLmeCeafResult:
     """Calcula prazos administrativos do LME/CEAF e gera arquivo .ics Zero-PII opcional."""
+    _validate_reference_date(reference_date)
     params = load_params(competencia, reference_date=reference_date)
     rn = params.rename
     validade_protocolo_dias = rn.lme_validade_protocolo_dias
     vigencia_meses = rn.lme_vigencia_autorizacao_meses
+    ouvidoria_tel = params.falta_sus.ouvidoria_sus_telefone.strip()
+    if (
+        isinstance(validade_protocolo_dias, bool)
+        or not isinstance(validade_protocolo_dias, int)
+        or validade_protocolo_dias <= 0
+    ):
+        raise ValueError("Parâmetro 'lme_validade_protocolo_dias' deve ser inteiro > 0.")
+    if isinstance(vigencia_meses, bool) or not isinstance(vigencia_meses, int) or vigencia_meses <= 0:
+        raise ValueError("Parâmetro 'lme_vigencia_autorizacao_meses' deve ser inteiro > 0.")
+    if not ouvidoria_tel:
+        raise ValueError("Parâmetro 'ouvidoria_sus_telefone' deve ser string não vazia.")
+
+    if (
+        reference_date is not None
+        and inp.data_emissao_lme is not None
+        and inp.data_emissao_lme > reference_date
+    ):
+        raise ValueError(
+            f"data_emissao_lme ({inp.data_emissao_lme.isoformat()}) não pode ser futura em "
+            f"relação à data de referência ({reference_date.isoformat()})."
+        )
+
     inicio_renovacao_meses = max(1, vigencia_meses - 2)
     protocolo_renovacao_meses = max(1, vigencia_meses - 1)
+    antecedencia_inicio_meses = max(0, vigencia_meses - inicio_renovacao_meses)
+    antecedencia_protocolo_meses = max(0, vigencia_meses - protocolo_renovacao_meses)
 
     data_limite_protocolo: date | None = None
     data_inicio_renovacao: date | None = None
@@ -165,7 +253,14 @@ def calcular_calendario_lme_ceaf(
     prazos: list[StatutoryDeadline] = []
 
     if inp.data_emissao_lme is not None:
-        data_limite_protocolo = inp.data_emissao_lme + timedelta(days=validade_protocolo_dias)
+        try:
+            data_limite_protocolo = inp.data_emissao_lme + timedelta(days=validade_protocolo_dias)
+        except OverflowError as exc:
+            raise ValueError(
+                "data_limite_protocolo excede a faixa segura do calendário."
+            ) from exc
+        if data_limite_protocolo.year > _MAX_RESULT_YEAR:
+            raise ValueError("data_limite_protocolo excede a faixa segura do calendário.")
         prazos.append(
             StatutoryDeadline(
                 descricao="Validade do LME para protocolar no CEAF",
@@ -189,14 +284,20 @@ def calcular_calendario_lme_ceaf(
                     prazo_quantidade=inicio_renovacao_meses,
                     unidade="meses",
                     data_limite=data_inicio_renovacao,
-                    base_legal="Orientação administrativa (2 meses antes do fim da vigência)",
+                    base_legal=(
+                        "Orientação administrativa "
+                        f"({_format_meses(antecedencia_inicio_meses)} antes do fim da vigência)"
+                    ),
                 ),
                 StatutoryDeadline(
                     descricao="Prazo sugerido para protocolar renovação do LME no CEAF",
                     prazo_quantidade=protocolo_renovacao_meses,
                     unidade="meses",
                     data_limite=data_protocolo_renovacao,
-                    base_legal="Orientação administrativa (1 mês antes do fim da vigência)",
+                    base_legal=(
+                        "Orientação administrativa "
+                        f"({_format_meses(antecedencia_protocolo_meses)} antes do fim da vigência)"
+                    ),
                 ),
                 StatutoryDeadline(
                     descricao="Fim da vigência da autorização LME",
@@ -263,7 +364,7 @@ def calcular_calendario_lme_ceaf(
                 f"renovação antes do término ({vigencia_meses} meses)."
             ),
             documentos_sugeridos=[
-                "Novo LME dentro do prazo de 90 dias",
+                f"Novo LME dentro do prazo de {validade_protocolo_dias} dias",
                 "Nova prescrição em 2 vias (DCB)",
                 "Laudos periódicos previstos na portaria aplicável",
             ],
@@ -271,7 +372,7 @@ def calcular_calendario_lme_ceaf(
         ),
         ActionStep(
             ordem=3,
-            canal=f"Ouvidoria-Geral do SUS — Disque {params.falta_sus.ouvidoria_sus_telefone}",
+            canal=f"Ouvidoria-Geral do SUS — Disque {ouvidoria_tel}",
             acao=(
                 "Em caso de atraso na avaliação, desabastecimento ou recusa sem justificativa "
                 "escrita, registrar manifestação formal com protocolo."
