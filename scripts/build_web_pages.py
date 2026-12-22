@@ -56,7 +56,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="medicamentos",
         title="Medicamentos em 1 busca e Teto CMED — saude-br",
         short_title="Medicamentos & CMED",
-        category="ANVISA · CMED · RENAME · Farmácia Popular",
+        category="Medicamentos & Acesso",
         description=(
             "Consulte princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, "
             "componente RENAME e gratuidade na Farmácia Popular — 100% offline."
@@ -67,7 +67,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="unidades-sus",
         title="Unidades SUS (CNES offline: UBS, UPA, CAPS, CEO) — saude-br",
         short_title="Unidades SUS (CNES)",
-        category="Rede Pública · DataSUS / CNES",
+        category="Rede SUS & Prevenção",
         description=(
             "Localize UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40) e Farmácia SUS por UF, "
             "município ou aproximação 0,01° preservando sua privacidade."
@@ -78,7 +78,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="farmacia-popular",
         title="Farmácia Popular (41 itens gratuitos) — saude-br",
         short_title="Farmácia Popular",
-        category="Acesso Gratuito · Portarias MS 2025/2026",
+        category="Medicamentos & Acesso",
         description=(
             "Verifique elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de "
             "receita (180/365 dias) e retirada por procuração."
@@ -89,7 +89,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="falta-sus",
         title="RENAME e Falta de Medicamento no SUS — saude-br",
         short_title="RENAME & Falta SUS",
-        category="CBAF · CESAF · CEAF/LME · STF",
+        category="Medicamentos & Acesso",
         description=(
             "Roteamento entre Atenção Básica, Estratégico e Alto Custo (LME), Lei da Oncologia "
             "(30/60 dias), OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF."
@@ -100,9 +100,9 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="plano-saude",
         title="Reajuste e Faixa Etária em Planos de Saúde (ANS) — saude-br",
         short_title="Reajuste ANS",
-        category="Planos de Saúde & Direitos",
+        category="Planos & Direitos",
         description=(
-            "Confira teto anual individual/familiar ANS (5,11% 2026–2027), regras para planos "
+            "Confira teto anual individual/familiar ANS (5,11% 2026-2027), regras para planos "
             "coletivos e faixas etárias (RN 563 e vedação 60+)."
         ),
         pills=("Teto 5,11%", "RN 563", "Vedação 60+"),
@@ -111,7 +111,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="prazos-rol-ans",
         title="Prazos (RN 566/623), Extra-Rol e Rol ANS (TUSS) — saude-br",
         short_title="Prazos & Rol ANS",
-        category="Planos de Saúde & Direitos",
+        category="Planos & Direitos",
         description=(
             "Avalie prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) "
             "e consulte procedimentos e Diretrizes de Utilização (DUT) no Rol ANS/TUSS."
@@ -122,7 +122,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="carencias-portabilidade-ans",
         title="Carências (Lei 9.656/98) e Portabilidade ANS — saude-br",
         short_title="Carências & Portabilidade",
-        category="Planos de Saúde & Direitos",
+        category="Planos & Direitos",
         description=(
             "Confira prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade "
             "à portabilidade sem nova carência (RN 438 / RN 585)."
@@ -133,7 +133,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="vacinas",
         title="Calendário Nacional de Vacinação PNI/MS 2026 — saude-br",
         short_title="Vacinas PNI 2026",
-        category="Prevenção · PNI / Ministério da Saúde",
+        category="Rede SUS & Prevenção",
         description=(
             "Consulte as vacinas oficiais do PNI 2026 por grupo (criança, adolescente, adulto, "
             "idoso, gestante e povos indígenas) e exporte lembrete .ics anônimo."
@@ -142,9 +142,9 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="direitos-paciente",
-        title="Direitos do Paciente: Oncologia 30/60d e Acompanhante - saude-br",
+        title="Direitos do Paciente: Oncologia 30/60d e Acompanhante — saude-br",
         short_title="Direitos do Paciente",
-        category="Oncologia 30/60 dias · Lei do Acompanhante",
+        category="Planos & Direitos",
         description=(
             "Prazos legais da Oncologia no SUS (Leis 13.896/2019 e 12.732/2012) e direito a "
             "acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI)."
@@ -258,7 +258,7 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     html = set_element_hidden(html, "hub-view", hidden=True, tag="section")
     html = set_element_hidden(html, "active-calc-bar", hidden=False, tag="div")
     html = set_element_hidden(html, "active-report-toolbar", hidden=False, tag="div")
-    crumb_text = html_lib.escape(f"{spec.category} › {spec.short_title}")
+    crumb_text = f"{html_lib.escape(spec.category)} &rsaquo; {html_lib.escape(spec.short_title)}"
     html = html.replace(
         '<span id="active-calc-breadcrumb" class="active-calc-breadcrumb"></span>',
         f'<span id="active-calc-breadcrumb" class="active-calc-breadcrumb">{crumb_text}</span>',

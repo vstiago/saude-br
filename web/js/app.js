@@ -141,7 +141,17 @@ function getActiveToolMeta() {
   return navState.activeTool ? TOOL_MAP[navState.activeTool] || null : null;
 }
 
+function isOnStaticSubpage() {
+  const path = window.location.pathname;
+  const rootPath = ROOT_URL.pathname;
+  return path !== rootPath && path !== `${rootPath}index.html`;
+}
+
 function showHub({ updateHash = true, scrollTop = true } = {}) {
+  if (updateHash && isOnStaticSubpage()) {
+    window.location.assign(ROOT_URL.toString());
+    return;
+  }
   navState.activeTool = null;
   document.body.dataset.activeModule = "";
   document.body.classList.remove("is-tool-mode");
@@ -157,12 +167,13 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
   }
   navState.reportCtrl?.clearDossier();
   document.title = DEFAULT_PAGE_TITLE;
-  if (updateHash && window.location.pathname !== ROOT_URL.pathname) {
-    window.history.replaceState(null, "", ROOT_URL.pathname);
-  } else if (updateHash && window.location.hash) {
+  if (updateHash && window.location.hash) {
     window.history.replaceState(null, "", window.location.pathname);
   }
-  if (scrollTop) window.scrollTo?.({ top: 0, behavior: "smooth" });
+  if (scrollTop) {
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    document.getElementById("hub-search")?.focus?.({ preventScroll: true });
+  }
 }
 
 function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
@@ -188,16 +199,22 @@ function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
     navState.reportCtrl?.renderToolbar();
   }
   if (crumb && meta) {
-    crumb.textContent = `${meta.categoryLabel} › ${meta.shortTitle}`;
+    const shortCat = meta.categoryShortLabel || meta.categoryLabel;
+    crumb.textContent = `${shortCat} › ${meta.shortTitle}`;
   }
   if (quickSel) quickSel.value = moduleId;
   if (meta) {
     document.title = `${meta.title} — saude-br`;
   }
 
+  let activePanel = null;
   for (const id of MODULE_IDS) {
     const panel = document.getElementById(`panel-${id}`);
-    if (panel) panel.hidden = id !== moduleId;
+    if (panel) {
+      const isTarget = id === moduleId;
+      panel.hidden = !isTarget;
+      if (isTarget) activePanel = panel;
+    }
   }
 
   if (updateHash) {
@@ -206,7 +223,14 @@ function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
       window.history.replaceState(null, "", nextUrl);
     }
   }
-  if (scrollTop) window.scrollTo?.({ top: 0, behavior: "smooth" });
+  if (scrollTop) {
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    const heading = activePanel?.querySelector("h2");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+  }
 }
 
 function initEcoUiPrefs() {

@@ -271,7 +271,7 @@ a:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.55rem 0.9rem;
+  gap: 0.45rem 0.7rem;
   padding-block: 0.55rem;
 }
 
@@ -312,7 +312,7 @@ a:focus-visible {
   font-size: 0.83rem;
   font-family: inherit;
   font-weight: 600;
-  max-width: 215px;
+  max-width: 190px;
 }
 
 /* Aviso não médico */

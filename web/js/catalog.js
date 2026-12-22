@@ -33,6 +33,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Medicamentos & CMED",
     categoryId: "medicamentos-acesso",
     categoryLabel: "Medicamentos & Acesso",
+    categoryShortLabel: "Medicamentos & Acesso",
     kicker: "ANVISA · CMED · RENAME",
     description:
       "Cruza princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, componente RENAME e gratuidade na Farmácia Popular.",
@@ -66,6 +67,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Farmácia Popular",
     categoryId: "medicamentos-acesso",
     categoryLabel: "Medicamentos & Acesso",
+    categoryShortLabel: "Medicamentos & Acesso",
     kicker: "Gratuidade · Portarias MS",
     description:
       "Confere elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias), procuração e unidades credenciadas.",
@@ -96,6 +98,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "RENAME & Falta SUS",
     categoryId: "medicamentos-acesso",
     categoryLabel: "Medicamentos & Acesso",
+    categoryShortLabel: "Medicamentos & Acesso",
     kicker: "CBAF · CESAF · CEAF/LME",
     description:
       "Roteia medicamentos entre Atenção Básica, Estratégico e Alto Custo (LME/PCDT), Súmulas Vinculantes 60/61 do STF e OuvSUS 136.",
@@ -126,6 +129,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Unidades SUS (CNES)",
     categoryId: "sus-prevencao",
     categoryLabel: "Rede Pública SUS & Prevenção",
+    categoryShortLabel: "Rede SUS & Prevenção",
     kicker: "DataSUS · CNES local",
     description:
       "Localiza UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40), Farmácia SUS e hospitais por UF, município ou nome.",
@@ -153,6 +157,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Vacinas PNI 2026",
     categoryId: "sus-prevencao",
     categoryLabel: "Rede Pública SUS & Prevenção",
+    categoryShortLabel: "Rede SUS & Prevenção",
     kicker: "PNI · Ministério da Saúde",
     description:
       "Consulta vacinas oficiais do PNI 2026 por público (criança, adolescente, adulto, idoso, gestante e indígena) com exportação .ics.",
@@ -182,6 +187,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Reajuste ANS",
     categoryId: "planos-direitos",
     categoryLabel: "Planos de Saúde & Direitos",
+    categoryShortLabel: "Planos & Direitos",
     kicker: "ANS · Teto 5,11% · RN 563",
     description:
       "Audita reajuste anual individual/familiar (teto ANS 2026–2027), planos coletivos e variação por faixa etária (RN 563 e vedação 60+).",
@@ -211,6 +217,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Prazos & Rol ANS",
     categoryId: "planos-direitos",
     categoryLabel: "Planos de Saúde & Direitos",
+    categoryShortLabel: "Planos & Direitos",
     kicker: "RN 566/623 · ADI 7.265 · TUSS",
     description:
       "Verifica prazos máximos de atendimento, critérios para negativa fora do rol (ADI 7.265) e consulta procedimentos e DUT no Rol ANS.",
@@ -242,6 +249,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Carências & Portabilidade",
     categoryId: "planos-direitos",
     categoryLabel: "Planos de Saúde & Direitos",
+    categoryShortLabel: "Planos & Direitos",
     kicker: "Lei 9.656/98 · RN 438 / 585",
     description:
       "Confere prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade à portabilidade sem nova carência.",
@@ -268,6 +276,7 @@ export const TOOLS_CATALOG = [
     shortTitle: "Direitos do Paciente",
     categoryId: "planos-direitos",
     categoryLabel: "Planos de Saúde & Direitos",
+    categoryShortLabel: "Planos & Direitos",
     kicker: "Leis 12.732 · 13.896 · 14.737",
     description:
       "Calcula prazos legais de Oncologia (30 dias diagnóstico / 60 dias tratamento) e verifica direito a acompanhante no SUS e rede privada.",

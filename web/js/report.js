@@ -18,7 +18,7 @@ import {
   parseFragmentShareHash,
   sanitizeShareFields,
 } from "../vendor/ecobr/share-state-core.js";
-import { ALLOWED_NON_PII_KEYS } from "./core.js";
+import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
 
 export const LEGAL_NOTICE =
   "Esta ferramenta NÃO é serviço médico — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Use apenas informações públicas e evite inserir dados pessoais ou sensíveis de saúde.";
@@ -57,10 +57,17 @@ export function hydratePanelFields(panelEl, fields) {
   if (!panelEl || !fields || typeof fields !== "object") return 0;
   let restored = 0;
   for (const [id, rawVal] of Object.entries(fields)) {
-    const ctrl = panelEl.querySelector(`#${CSS.escape(id)}`);
-    if (!ctrl) continue;
+    const ctrl = document.getElementById(id);
+    if (!ctrl || !panelEl.contains(ctrl) || ctrl.disabled) continue;
+    if (
+      ctrl.getAttribute("data-no-persist") === "true" ||
+      ctrl.getAttribute("data-report-ignore") === "true" ||
+      ctrl.closest("[data-report-toolbar]")
+    ) {
+      continue;
+    }
     if (ctrl.type === "checkbox") {
-      ctrl.checked = Boolean(rawVal);
+      ctrl.checked = rawVal === true;
       restored += 1;
     } else if (ctrl.tagName === "SELECT") {
       const target = String(rawVal ?? "");
@@ -78,7 +85,14 @@ export function hydratePanelFields(panelEl, fields) {
 }
 
 export function parseIncomingShareHash(rawHash) {
-  return parseFragmentShareHash(rawHash, { piiOptions: PII_OPTIONS });
+  const parsed = parseFragmentShareHash(rawHash, { piiOptions: PII_OPTIONS });
+  if (!parsed?.payload) return null;
+  try {
+    assertZeroPii(parsed.payload, "compartilhamento");
+  } catch {
+    return null;
+  }
+  return parsed;
 }
 
 function collectActiveResultLines(panelEl) {
@@ -110,7 +124,9 @@ function flashButtonLabel(btnEl, message, defaultLabel) {
 
 function buildSafeShareUrl(baseUrl, tool, panelEl) {
   const rawFields = collectPanelFieldValues(panelEl);
+  assertZeroPii(rawFields, "compartilhamento");
   const cleanFields = sanitizeShareFields(rawFields, { piiOptions: PII_OPTIONS });
+  assertZeroPii(cleanFields, "compartilhamento");
   return buildFragmentShareUrl({
     baseUrl,
     slug: tool.slug,
@@ -295,10 +311,18 @@ export function createReportController({
           : "Não foi possível acessar a área de transferência.",
         !ok,
       );
-    } catch {
-      flashButtonLabel(btn, "Bloqueado (privacidade)", "Copiar link");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTooLarge = msg.includes("tamanho máximo");
+      flashButtonLabel(
+        btn,
+        isTooLarge ? "Estado muito longo" : "Bloqueado (privacidade)",
+        "Copiar link",
+      );
       setStatus(
-        "Link não gerado: remova possíveis dados pessoais (CPF, CNS, telefone, e-mail ou CID) dos campos.",
+        isTooLarge
+          ? "Estado muito longo para gerar link/QR Code. Reduza o texto preenchido."
+          : "Link não gerado: remova possíveis dados pessoais (CPF, CNS, telefone, e-mail ou CID) dos campos.",
         true,
       );
     }
@@ -311,9 +335,13 @@ export function createReportController({
     let shareUrl = "";
     try {
       shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTooLarge = msg.includes("tamanho máximo");
       setStatus(
-        "QR Code não gerado: remova possíveis dados pessoais (CPF, CNS, telefone, e-mail ou CID) dos campos.",
+        isTooLarge
+          ? "Estado muito longo para gerar link/QR Code. Reduza o texto preenchido."
+          : "QR Code não gerado: remova possíveis dados pessoais (CPF, CNS, telefone, e-mail ou CID) dos campos.",
         true,
       );
       return;
