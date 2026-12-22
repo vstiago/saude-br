@@ -703,3 +703,461 @@ export function buscarFarmaciasCredenciadasPfpb(rawInput = {}, shardData = null,
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+const TFD_MODAIS = new Set(["terrestre", "fluvial", "aereo"]);
+const TFD_ALLOWED_KEYS = new Set([
+  "distancia_km",
+  "deslocamento_regiao_metropolitana",
+  "meios_tratamento_esgotados_municipio_origem",
+  "atendimento_em_unidade_sus_ou_conveniada",
+  "possui_agendamento_ou_referencia_sus",
+  "necessita_pernoite",
+  "necessita_acompanhante",
+  "possui_justificativa_medica_acompanhante",
+  "modal_transporte_indicado",
+]);
+const TFD_STRICT_DEC_RE = /^([+-])?([0-9]+)(?:[.,]([0-9]+))?$/;
+const TFD_MIN_DIST_PARTS = { intVal: 0n, scale: 0 };
+const TFD_MAX_DIST_PARTS = { intVal: 10000n, scale: 0 };
+
+function parseStrictBoolTfd(value, fieldName, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new TypeError(
+      `'${fieldName}' deve ser booleano (recebido: ${value === null ? "null" : typeof value}).`,
+    );
+  }
+  return value;
+}
+
+function parseStrictEnumTfd(value, fieldName, allowed, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") {
+    throw new TypeError(
+      `'${fieldName}' deve ser string (recebido: ${value === null ? "null" : typeof value}).`,
+    );
+  }
+  if (!allowed.has(value)) {
+    throw new Error(`'${fieldName}' inválido: '${value}'.`);
+  }
+  return value;
+}
+
+function parseStrictDecimalPartsTfd(value, fieldName) {
+  if (value === undefined || value === null) {
+    throw new Error(`'${fieldName}' é obrigatório e não pode ser nulo.`);
+  }
+  if (typeof value === "boolean" || typeof value === "object") {
+    throw new TypeError(`'${fieldName}' deve ser decimal válido.`);
+  }
+  let rawStr;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || !Number.isSafeInteger(value)) {
+      throw new Error(
+        `'${fieldName}' deve ser string decimal ou inteiro seguro (recebido: ${value}).`,
+      );
+    }
+    rawStr = String(value);
+  } else if (typeof value === "string") {
+    rawStr = value.trim();
+    if (!rawStr) {
+      throw new Error(`'${fieldName}' decimal não pode ser vazio.`);
+    }
+  } else {
+    throw new TypeError(`'${fieldName}' deve ser decimal válido (recebido: ${typeof value}).`);
+  }
+
+  const m = TFD_STRICT_DEC_RE.exec(rawStr);
+  if (!m) {
+    throw new Error(
+      `'${fieldName}' deve seguir formato decimal ASCII simples (recebido: '${value}').`,
+    );
+  }
+  const sign = m[1] === "-" ? -1n : 1n;
+  const intPart = m[2];
+  const fracPart = m[3] ?? "";
+
+  const combined = (intPart + fracPart).replace(/^0+(?=\d)/, "") || "0";
+  return {
+    intVal: sign * BigInt(combined),
+    scale: fracPart.length,
+  };
+}
+
+function compareDecimalPartsTfd(a, b) {
+  const maxScale = Math.max(a.scale, b.scale);
+  const va = a.intVal * 10n ** BigInt(maxScale - a.scale);
+  const vb = b.intVal * 10n ** BigInt(maxScale - b.scale);
+  if (va < vb) return -1;
+  if (va > vb) return 1;
+  return 0;
+}
+
+function formatDecimalMin2Tfd(intVal, scale) {
+  if (intVal === 0n) return "0.00";
+  const neg = intVal < 0n;
+  const absStr = (neg ? -intVal : intVal).toString();
+  let intPart;
+  let fracPart;
+  if (scale <= 0) {
+    intPart = absStr + "0".repeat(-scale);
+    fracPart = "";
+  } else if (absStr.length <= scale) {
+    intPart = "0";
+    fracPart = "0".repeat(scale - absStr.length) + absStr;
+  } else {
+    intPart = absStr.slice(0, absStr.length - scale);
+    fracPart = absStr.slice(absStr.length - scale);
+  }
+  fracPart = fracPart.replace(/0+$/, "");
+  if (fracPart.length < 2) {
+    fracPart = fracPart.padEnd(2, "0");
+  }
+  intPart = intPart.replace(/^0+(?=\d)/, "") || "0";
+  return `${neg ? "-" : ""}${intPart}.${fracPart}`;
+}
+
+function validateTfdParams(params) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    throw new TypeError("Parâmetros inválidos em avaliarTfdSus: objeto 'params' ausente.");
+  }
+  const tfd = params.tfd;
+  if (!tfd || typeof tfd !== "object" || Array.isArray(tfd)) {
+    throw new TypeError("Parâmetros TFD ausentes ou inválidos em 'params.tfd'.");
+  }
+  const distMinKm = tfd.distancia_minima_km;
+  if (typeof distMinKm !== "number" || !Number.isSafeInteger(distMinKm) || distMinKm <= 0) {
+    const shown = typeof distMinKm === "symbol" ? "symbol" : String(distMinKm);
+    throw new RangeError(
+      `'params.tfd.distancia_minima_km' deve ser inteiro seguro > 0 (recebido: ${shown}).`,
+    );
+  }
+  const exigeEsgotamento = tfd.exige_esgotamento_meios_origem;
+  if (typeof exigeEsgotamento !== "boolean") {
+    throw new TypeError(
+      `'params.tfd.exige_esgotamento_meios_origem' deve ser booleano (recebido: ${exigeEsgotamento === null ? "null" : typeof exigeEsgotamento}).`,
+    );
+  }
+  const exigeRedeSus = tfd.exige_atendimento_rede_sus;
+  if (typeof exigeRedeSus !== "boolean") {
+    throw new TypeError(
+      `'params.tfd.exige_atendimento_rede_sus' deve ser booleano (recebido: ${exigeRedeSus === null ? "null" : typeof exigeRedeSus}).`,
+    );
+  }
+  const ouvidoriaTelefone = tfd.ouvidoria_sus_telefone;
+  if (typeof ouvidoriaTelefone !== "string" || !ouvidoriaTelefone.trim()) {
+    throw new TypeError("'params.tfd.ouvidoria_sus_telefone' deve ser string não vazia.");
+  }
+  return {
+    distMinKm,
+    exigeEsgotamento,
+    exigeRedeSus,
+    ouvidoriaTel: ouvidoriaTelefone.trim(),
+  };
+}
+
+export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDateIso = null) {
+  assertZeroPii(rawInput);
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    throw new TypeError("Entrada inválida para avaliarTfdSus.");
+  }
+  for (const key of Object.keys(rawInput)) {
+    if (!TFD_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Campo desconhecido em avaliarTfdSus: '${key}'.`);
+    }
+  }
+  if (
+    !paramsBundle ||
+    typeof paramsBundle !== "object" ||
+    Array.isArray(paramsBundle) ||
+    !paramsBundle.parametros ||
+    typeof paramsBundle.parametros !== "object" ||
+    Array.isArray(paramsBundle.parametros)
+  ) {
+    throw new TypeError("Pacote de parâmetros normativos inválido em avaliarTfdSus.");
+  }
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  const { distMinKm, exigeEsgotamento, exigeRedeSus } = validateTfdParams(params);
+
+  const distParts = parseStrictDecimalPartsTfd(rawInput.distancia_km, "distancia_km");
+  if (
+    compareDecimalPartsTfd(distParts, TFD_MIN_DIST_PARTS) < 0 ||
+    compareDecimalPartsTfd(distParts, TFD_MAX_DIST_PARTS) > 0
+  ) {
+    throw new RangeError(
+      `'distancia_km' deve estar entre 0 e 10000 (recebido: ${rawInput.distancia_km}).`,
+    );
+  }
+
+  const regiaoMetropolitana = parseStrictBoolTfd(
+    rawInput.deslocamento_regiao_metropolitana,
+    "deslocamento_regiao_metropolitana",
+    false,
+  );
+  const meiosEsgotados = parseStrictBoolTfd(
+    rawInput.meios_tratamento_esgotados_municipio_origem,
+    "meios_tratamento_esgotados_municipio_origem",
+    true,
+  );
+  const redeSus = parseStrictBoolTfd(
+    rawInput.atendimento_em_unidade_sus_ou_conveniada,
+    "atendimento_em_unidade_sus_ou_conveniada",
+    true,
+  );
+  const possuiAgendamento = parseStrictBoolTfd(
+    rawInput.possui_agendamento_ou_referencia_sus,
+    "possui_agendamento_ou_referencia_sus",
+    true,
+  );
+  const necessitaPernoite = parseStrictBoolTfd(
+    rawInput.necessita_pernoite,
+    "necessita_pernoite",
+    false,
+  );
+  const necessitaAcompanhante = parseStrictBoolTfd(
+    rawInput.necessita_acompanhante,
+    "necessita_acompanhante",
+    false,
+  );
+  const justificativaAcomp = parseStrictBoolTfd(
+    rawInput.possui_justificativa_medica_acompanhante,
+    "possui_justificativa_medica_acompanhante",
+    false,
+  );
+  const modal = parseStrictEnumTfd(
+    rawInput.modal_transporte_indicado,
+    "modal_transporte_indicado",
+    TFD_MODAIS,
+    "terrestre",
+  );
+
+  const distStr = formatDecimalMin2Tfd(distParts.intVal, distParts.scale);
+  const distanciaAtendida =
+    compareDecimalPartsTfd(distParts, { intVal: BigInt(distMinKm), scale: 0 }) >= 0;
+
+  const redeSusOk = !exigeRedeSus || redeSus;
+  const meiosOk = !exigeEsgotamento || meiosEsgotados;
+
+  const criterios = [];
+  const pendencias = [];
+  const alertas = [];
+
+  if (distanciaAtendida) {
+    criterios.push(
+      `Distância informada (${distStr} km) atende ao mínimo legal de ${distMinKm} km (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`,
+    );
+  } else {
+    pendencias.push(
+      `Distância informada (${distStr} km) inferior ao mínimo legal de ${distMinKm} km (vedado TFD para deslocamentos menores que ${distMinKm} km pela PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`,
+    );
+    alertas.push(
+      `Exceções para distâncias inferiores a ${distMinKm} km podem existir em normas municipais/estaduais, pactuação regional (transporte sanitário eletivo — Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021) ou via Defensoria Pública (DPE/MP).`,
+    );
+  }
+
+  if (regiaoMetropolitana) {
+    pendencias.push(
+      "Deslocamento em região metropolitana não é coberto pelo TFD federal (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).",
+    );
+    alertas.push(
+      "Para deslocamentos dentro de regiões metropolitanas, verifique o transporte sanitário eletivo municipal/regional pactuado junto à SMS/SES (Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).",
+    );
+  } else {
+    criterios.push(
+      "Deslocamento fora de região metropolitana (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).",
+    );
+  }
+
+  if (!exigeRedeSus) {
+    criterios.push(
+      "Exigência de atendimento exclusivo em rede SUS/conveniada flexibilizada pelos parâmetros da competência.",
+    );
+  } else if (redeSus) {
+    criterios.push(
+      "Atendimento previsto em unidade da rede pública SUS ou conveniada/contratada (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).",
+    );
+  } else {
+    pendencias.push(
+      "Atendimento particular fora da rede SUS/conveniada/contratada não é coberto pelo TFD (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).",
+    );
+  }
+
+  if (!exigeEsgotamento) {
+    criterios.push(
+      "Exigência de esgotamento prévio de meios no município de origem flexibilizada pelos parâmetros da competência.",
+    );
+  } else if (meiosEsgotados) {
+    criterios.push(
+      "Meios de tratamento esgotados no município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).",
+    );
+  } else {
+    pendencias.push(
+      "TFD exige esgotamento prévio de todos os meios de tratamento na rede do município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).",
+    );
+  }
+
+  if (possuiAgendamento) {
+    criterios.push("Agendamento ou referência formal em unidade SUS de destino confirmado.");
+  } else {
+    pendencias.push(
+      "Apresentar comprovante de agendamento ou encaminhamento/referência formal da rede SUS na unidade de destino.",
+    );
+  }
+
+  const criteriosMateriaisOk =
+    redeSusOk && !regiaoMetropolitana && distanciaAtendida && meiosOk;
+  const elegivel = criteriosMateriaisOk && possuiAgendamento;
+  const acompanhanteElegivel = elegivel && necessitaAcompanhante && justificativaAcomp;
+
+  if (criteriosMateriaisOk) {
+    if (necessitaAcompanhante) {
+      if (justificativaAcomp) {
+        if (elegivel) {
+          criterios.push(
+            "Acompanhante elegível: necessidade informada com indicação médica da impossibilidade de deslocamento desacompanhado (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).",
+          );
+        } else {
+          criterios.push(
+            "Indicação médica para acompanhante informada (análise condicionada à regularização do agendamento/referência SUS — Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).",
+          );
+        }
+      } else {
+        pendencias.push(
+          "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999, art. 7º (consolidada na PRC SAES/MS nº 1/2022, Capítulo II) exige indicação médica esclarecendo a impossibilidade de viajar desacompanhado.",
+        );
+        alertas.push(
+          "Atenção: crianças/adolescentes (ECA), pessoas idosas (60+ anos) e pessoas com deficiência possuem proteção legal reforçada para acompanhante; solicite o registro expresso no laudo TFD.",
+        );
+      }
+    } else if (justificativaAcomp) {
+      alertas.push(
+        "Justificativa médica para acompanhante informada, mas a indicação de necessidade de acompanhante está desmarcada.",
+      );
+    }
+
+    if (modal === "aereo") {
+      alertas.push(
+        "Modal aéreo no TFD exige justificativa médica estrita e análise/autorização rigorosa prévia do gestor estadual (PRC SAES/MS nº 1/2022, art. 138, parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
+      );
+    }
+  }
+
+  alertas.push(
+    `Nota normativa: a Lei nº 15.390/2026 (DOU 16/04/2026, vigência em 16/04/2027) incorpora o TFD à Lei nº 8.080/1990 (arts. 19-X e 19-Y), mantendo a vedação para deslocamentos inferiores a ${distMinKm} km e dentro da mesma região metropolitana (art. 19-X, § 5º).`,
+  );
+
+  const beneficios = [];
+  if (elegivel) {
+    if (modal === "terrestre") {
+      beneficios.push(
+        "Transporte de ida e volta (modal terrestre — passagens ou veículo sanitário pactuado; PRC SAES/MS nº 1/2022, art. 138; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
+      );
+    } else if (modal === "fluvial") {
+      beneficios.push(
+        "Transporte de ida e volta (modal fluvial — passagens ou embarcação pactuada; PRC SAES/MS nº 1/2022, art. 138; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
+      );
+    } else {
+      beneficios.push(
+        "Transporte de ida e volta (modal aéreo — sujeito a análise rigorosa, justificativa médica estrita e autorização prévia estadual; PRC SAES/MS nº 1/2022, art. 138, parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
+      );
+    }
+    if (necessitaPernoite) {
+      beneficios.push(
+        "Ajuda de custo para alimentação (regime com pernoite, vedada diária para paciente internado/hospitalizado — PRC SAES/MS nº 1/2022, art. 135, § 4º e art. 138; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 4º e art. 4º).",
+      );
+      beneficios.push(
+        "Ajuda de custo para pernoite/hospedagem (vedada diária para paciente internado/hospitalizado — PRC SAES/MS nº 1/2022, art. 135, § 4º e art. 138; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 4º e art. 4º).",
+      );
+    } else {
+      beneficios.push(
+        "Ajuda de custo para alimentação (regime bate-volta, apenas passagem e alimentação sem pernoite — PRC SAES/MS nº 1/2022, art. 142).",
+      );
+    }
+    if (acompanhanteElegivel) {
+      const extPernoite = necessitaPernoite ? " e pernoite" : "";
+      beneficios.push(
+        `Extensão dos benefícios de transporte, alimentação${extPernoite} para 1 acompanhante (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).`,
+      );
+    }
+  }
+
+  let documentos;
+  if (criteriosMateriaisOk) {
+    documentos = [
+      "Laudo / formulário TFD preenchido e assinado pelo médico da rede SUS",
+      "Comprovante de agendamento ou referência formal na unidade SUS de destino",
+      "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde (apresentar apenas presencialmente na SMS/SES)",
+      "Comprovante de residência no município de origem (apresentar apenas presencialmente na SMS/SES)",
+    ];
+    if (necessitaAcompanhante) {
+      documentos.push(
+        "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)",
+      );
+    }
+    if (modal === "aereo") {
+      documentos.push(
+        "Autorização prévia da comissão/gestor estadual e justificativa médica específica para modal aéreo (PRC SAES/MS nº 1/2022, art. 138, parágrafo único)",
+      );
+    }
+  } else if (regiaoMetropolitana || !distanciaAtendida) {
+    documentos = [
+      "Comprovante de agendamento ou encaminhamento da rede SUS",
+      "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde (apresentar apenas presencialmente na SMS/SES)",
+      "Comprovante de residência no município de origem (apresentar apenas presencialmente na SMS/SES)",
+    ];
+  } else {
+    documentos = [
+      "Encaminhamento ou avaliação médica da rede pública SUS",
+      "Cópia de documento oficial com foto e CPF ou Cartão Nacional de Saúde (apresentar apenas presencialmente na SMS/SES)",
+      "Comprovante de residência no município de origem (apresentar apenas presencialmente na SMS/SES)",
+    ];
+  }
+
+  let status;
+  let resumo;
+  if (!redeSusOk) {
+    status = "fora_do_elenco_ou_criterio";
+    resumo =
+      "Solicitação fora dos critérios do TFD: o programa cobre apenas atendimento em unidade da rede pública SUS ou conveniada/contratada (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).";
+  } else if (regiaoMetropolitana) {
+    status = "fora_do_elenco_ou_criterio";
+    resumo =
+      "Solicitação fora dos critérios do TFD: é vedado o pagamento de TFD em deslocamentos dentro de regiões metropolitanas (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).";
+  } else if (!distanciaAtendida) {
+    status = "fora_do_elenco_ou_criterio";
+    resumo = `Solicitação fora do critério geral de distância do TFD (${distStr} km; vedados deslocamentos < ${distMinKm} km pela PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`;
+  } else if (!meiosOk) {
+    status = "fora_do_elenco_ou_criterio";
+    resumo =
+      "Solicitação fora dos critérios do TFD: é necessário esgotar os meios de tratamento disponíveis no município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).";
+  } else if (!possuiAgendamento) {
+    status = "requer_documentacao";
+    resumo = `Requisitos materiais do TFD atendidos (${distStr} km >= ${distMinKm} km), mas há pendência documental: apresente agendamento ou referência formal da rede SUS antes de confirmar elegibilidade e benefícios.`;
+  } else if (necessitaAcompanhante && !justificativaAcomp) {
+    status = "direito_configurado";
+    resumo = `Paciente elegível ao TFD (${distStr} km >= ${distMinKm} km; modal ${modal}), porém a extensão ao acompanhante depende de justificativa médica (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).`;
+  } else {
+    status = "direito_configurado";
+    const compTxt = acompanhanteElegivel ? " com acompanhante elegível" : "";
+    resumo = `Elegível ao TFD no SUS (${distStr} km >= ${distMinKm} km; modal ${modal}${compTxt}).`;
+  }
+
+  return {
+    status,
+    elegivel,
+    distancia_km: distStr,
+    distancia_minima_km: distMinKm,
+    distancia_atendida: distanciaAtendida,
+    acompanhante_elegivel: acompanhanteElegivel,
+    beneficios_previstos: beneficios,
+    documentos_exigidos: documentos,
+    criterios_atendidos: criterios,
+    pendencias,
+    alertas,
+    resumo,
+    versao_parametros: params.meta.version,
+    provisional: Boolean(params.meta.provisional),
+    canais_emergencia: paramsBundle.canais_emergencia || [],
+    aviso_legal: paramsBundle.aviso_legal || "",
+  };
+}

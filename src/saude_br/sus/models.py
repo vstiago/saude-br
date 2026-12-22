@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -16,6 +17,11 @@ from saude_br.core.citations import (
     StatutoryDeadline,
 )
 from saude_br.core.zero_pii import StrictZeroPIIModel
+
+
+class _OutModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
 
 PfpbTipoSolicitacao = Literal[
     "medicamento_continuo",
@@ -273,9 +279,72 @@ class BuscarFarmaciasPfpbResult(BaseModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+ModalTransporteTfd = Literal["terrestre", "fluvial", "aereo"]
+
+_TFD_STRICT_DEC_RE = re.compile(r"^[+-]?[0-9]+(?:[.,][0-9]+)?$")
+
+
+class AvaliarTfdSusInput(StrictZeroPIIModel):
+    distancia_km: Decimal = Field(..., ge=Decimal("0"), le=Decimal("10000"), allow_inf_nan=False)
+    deslocamento_regiao_metropolitana: StrictBool = False
+    meios_tratamento_esgotados_municipio_origem: StrictBool = True
+    atendimento_em_unidade_sus_ou_conveniada: StrictBool = True
+    possui_agendamento_ou_referencia_sus: StrictBool = True
+    necessita_pernoite: StrictBool = False
+    necessita_acompanhante: StrictBool = False
+    possui_justificativa_medica_acompanhante: StrictBool = False
+    modal_transporte_indicado: ModalTransporteTfd = "terrestre"
+
+    @field_validator("distancia_km", mode="before")
+    @classmethod
+    def _validate_strict_distancia(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("distancia_km não aceita valor booleano.")
+        if isinstance(value, float):
+            raise ValueError("distancia_km não aceita float; use Decimal, str ou int exato.")
+        if isinstance(value, Decimal):
+            return value
+        if isinstance(value, int):
+            return Decimal(value)
+        if isinstance(value, str):
+            raw = value.strip()
+            if not _TFD_STRICT_DEC_RE.fullmatch(raw):
+                raise ValueError(
+                    "distancia_km deve seguir formato decimal ASCII simples "
+                    "(ex.: '50', '50.00' ou '50,00')."
+                )
+            return Decimal(raw.replace(",", "."))
+        raise ValueError("distancia_km deve ser Decimal, int ou str decimal válido.")
+
+
+class AvaliarTfdSusResult(_OutModel):
+    status: SusStatus
+    elegivel: bool
+    distancia_km: str
+    distancia_minima_km: int
+    distancia_atendida: bool
+    acompanhante_elegivel: bool
+    beneficios_previstos: list[str]
+    documentos_exigidos: list[str]
+    criterios_atendidos: list[str]
+    pendencias: list[str]
+    alertas: list[str]
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
+    "AvaliarTfdSusInput",
+    "AvaliarTfdSusResult",
     "BuscarFarmaciasPfpbInput",
     "BuscarFarmaciasPfpbResult",
     "ConsultarChecklistPcdtInput",
@@ -283,6 +352,7 @@ __all__ = [
     "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
+    "ModalTransporteTfd",
     "PcdtChecklistItemResult",
     "PfpbIndicacao",
     "PfpbTipoSolicitacao",

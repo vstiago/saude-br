@@ -52,11 +52,13 @@ from saude_br.medicamentos.engine import (
 from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    AvaliarTfdSusInput,
     BuscarFarmaciasPfpbInput,
     ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    avaliar_tfd_sus,
     buscar_farmacias_credenciadas_pfpb,
     consultar_checklist_lme_pcdt,
 )
@@ -2357,6 +2359,283 @@ console.log(JSON.stringify({ results, badNotThrown }));
         py_res = avaliar_reembolso_descredenciamento_ans(
             AvaliarReembolsoDescredenciamentoAnsInput.model_validate(payload)
         )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_tfd_sus() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "neg_zero": {"distancia_km": "-0"},
+        "neg_zero_dec": {"distancia_km": "-0.00"},
+        "zero": {"distancia_km": "0"},
+        "abaixo_49_99": {"distancia_km": "49.99"},
+        "abaixo_49_999": {"distancia_km": "49.999"},
+        "exato_50": {"distancia_km": "50"},
+        "exato_50_00": {"distancia_km": "50.00"},
+        "exato_50_000": {"distancia_km": "50.000"},
+        "subcent_50_001": {"distancia_km": "50.001"},
+        "acima_50_01": {"distancia_km": "50.01"},
+        "acima_50_1": {"distancia_km": "50.1"},
+        "acima_50_1000": {"distancia_km": "50.1000"},
+        "acima_51": {"distancia_km": "51"},
+        "limite_10000": {"distancia_km": "10000"},
+        "regiao_metropolitana_200km": {
+            "distancia_km": "200",
+            "deslocamento_regiao_metropolitana": True,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": False,
+            "modal_transporte_indicado": "aereo",
+        },
+        "fora_regiao_metropolitana": {
+            "distancia_km": "200",
+            "deslocamento_regiao_metropolitana": False,
+        },
+        "nao_sus": {
+            "distancia_km": "120",
+            "atendimento_em_unidade_sus_ou_conveniada": False,
+            "necessita_acompanhante": True,
+            "modal_transporte_indicado": "aereo",
+        },
+        "meios_nao_esgotados": {
+            "distancia_km": "120",
+            "meios_tratamento_esgotados_municipio_origem": False,
+            "necessita_acompanhante": True,
+            "modal_transporte_indicado": "aereo",
+        },
+        "sem_agendamento": {
+            "distancia_km": "85.5",
+            "possui_agendamento_ou_referencia_sus": False,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": True,
+        },
+        "pernoite_acomp_ok": {
+            "distancia_km": "250",
+            "necessita_pernoite": True,
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": True,
+            "modal_transporte_indicado": "fluvial",
+        },
+        "aereo_acomp_sem_just": {
+            "distancia_km": "600",
+            "necessita_acompanhante": True,
+            "possui_justificativa_medica_acompanhante": False,
+            "modal_transporte_indicado": "aereo",
+        },
+        "just_sem_flag_acomp": {
+            "distancia_km": "90",
+            "necessita_acompanhante": False,
+            "possui_justificativa_medica_acompanhante": True,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarTfdSus } from "./web/js/sus.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarTfdSus(payload, params);
+}
+const res2027 = avaliarTfdSus({ distancia_km: "75" }, params, "2027-01");
+const resComma = avaliarTfdSus({ distancia_km: "50,000" }, params);
+const resNegZeroComma = avaliarTfdSus({ distancia_km: "-0,00" }, params);
+
+const cloneParams = (overrides) => {
+  const copy = structuredClone(params);
+  copy.parametros["2026-10"].tfd = { ...copy.parametros["2026-10"].tfd, ...overrides };
+  return copy;
+};
+const resCustom80Flex = avaliarTfdSus(
+  {
+    distancia_km: "80",
+    meios_tratamento_esgotados_municipio_origem: false,
+    atendimento_em_unidade_sus_ou_conveniada: false,
+  },
+  cloneParams({
+    distancia_minima_km: 80,
+    exige_esgotamento_meios_origem: false,
+    exige_atendimento_rede_sus: false,
+    ouvidoria_sus_telefone: "999",
+  }),
+);
+const resCustom79 = avaliarTfdSus(
+  { distancia_km: "79.99" },
+  cloneParams({ distancia_minima_km: 80 }),
+);
+
+const badInputs = [
+  null,
+  [],
+  {},
+  { distancia_km: null },
+  { distancia_km: "" },
+  { distancia_km: "   " },
+  { distancia_km: "-0.01" },
+  { distancia_km: "10000.01" },
+  { distancia_km: 10001 },
+  { distancia_km: 50.01 },
+  { distancia_km: Number.NaN },
+  { distancia_km: Number.POSITIVE_INFINITY },
+  { distancia_km: Number.NEGATIVE_INFINITY },
+  { distancia_km: true },
+  { distancia_km: false },
+  { distancia_km: [50] },
+  { distancia_km: {} },
+  { distancia_km: "50abc" },
+  { distancia_km: "50." },
+  { distancia_km: "50," },
+  { distancia_km: ".5" },
+  { distancia_km: ",5" },
+  { distancia_km: "1.2.3" },
+  { distancia_km: "1.234,56" },
+  { distancia_km: "1,234.56" },
+  { distancia_km: "1_000" },
+  { distancia_km: "1_0" },
+  { distancia_km: "1e2" },
+  { distancia_km: "5E1" },
+  { distancia_km: "5000e-2" },
+  { distancia_km: "\u0665\u0660" },
+  { distancia_km: "\uff10" },
+  { distancia_km: "80", campo_inexistente: true },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "false" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "true" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "1" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "0" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "yes" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "no" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "on" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: "off" },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: null },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: [] },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: 0 },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: 1 },
+  { distancia_km: "80", deslocamento_regiao_metropolitana: {} },
+  { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: "false" },
+  { distancia_km: "80", meios_tratamento_esgotados_municipio_origem: null },
+  { distancia_km: "80", atendimento_em_unidade_sus_ou_conveniada: "true" },
+  { distancia_km: "80", possui_agendamento_ou_referencia_sus: 0 },
+  { distancia_km: "80", necessita_pernoite: "false" },
+  { distancia_km: "80", necessita_acompanhante: null },
+  { distancia_km: "80", possui_justificativa_medica_acompanhante: [true] },
+  { distancia_km: "80", modal_transporte_indicado: "trem" },
+  { distancia_km: "80", modal_transporte_indicado: null },
+  { distancia_km: "80", modal_transporte_indicado: 123 },
+  { distancia_km: "80", endereco: "Rua A, 10" },
+  { distancia_km: "80", cns: "700123456789012" },
+  { distancia_km: "80", cpf: "123.456.789-01" },
+  { distancia_km: "80", cid10: "C50.9" },
+  { distancia_km: "80", nome: "Maria Silva" },
+  { distancia_km: "80", data_nascimento: "1990-01-01" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarTfdSus(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+
+const missingTfd = structuredClone(params);
+delete missingTfd.parametros["2026-10"].tfd;
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["missing_tfd", missingTfd],
+  [
+    "null_tfd",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].tfd = null;
+      return c;
+    })(),
+  ],
+  ["dist_null", cloneParams({ distancia_minima_km: null })],
+  ["dist_false", cloneParams({ distancia_minima_km: false })],
+  ["dist_true", cloneParams({ distancia_minima_km: true })],
+  ["dist_empty", cloneParams({ distancia_minima_km: "" })],
+  ["dist_neg", cloneParams({ distancia_minima_km: -1 })],
+  ["dist_zero", cloneParams({ distancia_minima_km: 0 })],
+  ["dist_obj", cloneParams({ distancia_minima_km: {} })],
+  ["dist_str", cloneParams({ distancia_minima_km: "abc" })],
+  ["dist_float", cloneParams({ distancia_minima_km: 50.5 })],
+  ["dist_nan", cloneParams({ distancia_minima_km: Number.NaN })],
+  ["dist_inf", cloneParams({ distancia_minima_km: Number.POSITIVE_INFINITY })],
+  ["tel_empty", cloneParams({ ouvidoria_sus_telefone: "" })],
+  ["tel_ws", cloneParams({ ouvidoria_sus_telefone: "   " })],
+  ["tel_null", cloneParams({ ouvidoria_sus_telefone: null })],
+  ["tel_num", cloneParams({ ouvidoria_sus_telefone: 136 })],
+  ["esg_str", cloneParams({ exige_esgotamento_meios_origem: "true" })],
+  ["esg_num", cloneParams({ exige_esgotamento_meios_origem: 1 })],
+  ["sus_null", cloneParams({ exige_atendimento_rede_sus: null })],
+];
+const badBundlesNotThrown = [];
+for (const [label, bundle] of badBundles) {
+  try {
+    avaliarTfdSus({ distancia_km: "60" }, bundle);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resComma,
+  resNegZeroComma,
+  resCustom80Flex,
+  resCustom79,
+  badNotThrown,
+  badBundlesNotThrown,
+}));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou paramsBundle inválido: {js['badBundlesNotThrown']!r}"
+    )
+    assert js["res2027"]["versao_parametros"] == "2027-01"
+    assert js["res2027"]["provisional"] is True
+    assert js["resComma"]["distancia_km"] == "50.00"
+    assert js["resComma"]["distancia_atendida"] is True
+    assert js["resComma"]["elegivel"] is True
+    assert js["resNegZeroComma"]["distancia_km"] == "0.00"
+    assert js["resNegZeroComma"]["distancia_atendida"] is False
+    assert js["resNegZeroComma"]["elegivel"] is False
+    assert js["resCustom80Flex"]["elegivel"] is True
+    assert js["resCustom80Flex"]["distancia_minima_km"] == 80
+    assert js["resCustom79"]["elegivel"] is False
+    assert "80 km" in js["resCustom79"]["resumo"]
+
+    compare_keys = (
+        "status",
+        "elegivel",
+        "distancia_km",
+        "distancia_minima_km",
+        "distancia_atendida",
+        "acompanhante_elegivel",
+        "beneficios_previstos",
+        "documentos_exigidos",
+        "criterios_atendidos",
+        "pendencias",
+        "alertas",
+        "resumo",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_tfd_sus(AvaliarTfdSusInput.model_validate(payload))
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
         for key in compare_keys:
