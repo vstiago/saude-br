@@ -215,6 +215,9 @@ def test_prontuario_dynamic_params_no_hardcoded_136_or_deadlines(
     assert "25 anos" in cit_13787[0].resumo
     assert "20 anos" not in cit_13787[0].resumo
     cit_cfm_1821 = [c for c in res.citacoes if "1.821/2007" in c.norma]
+    assert cit_cfm_1821[0].dispositivo == "Arts. 7º e 8º"
+    assert "suporte de papel não digitalizados (art. 8º)" in cit_cfm_1821[0].resumo
+    assert "art. 7º" in cit_cfm_1821[0].resumo
     assert "25 anos" in cit_cfm_1821[0].resumo
     assert "20 anos" not in cit_cfm_1821[0].resumo
     cit_lgpd = [c for c in res.citacoes if "LGPD" in c.norma]

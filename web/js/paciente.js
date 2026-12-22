@@ -272,9 +272,9 @@ const CIT_RECOMENDACAO_CFM_3_2014 = {
 function buildCitCfm1821(guardaAnos) {
   return {
     norma: "Resolução CFM nº 1.821/2007",
-    dispositivo: "Art. 8º",
+    dispositivo: "Arts. 7º e 8º",
     url_oficial: "https://sistemas.cfm.org.br/normas/visualizar/resolucoes/BR/2007/1821",
-    resumo: `Fixa o prazo mínimo de ${guardaAnos} anos, a partir do último registro, para guarda de prontuários em papel ou digitalizados (sem prejuízo da guarda permanente de prontuários microfilmados ou eletrônicos certificados).`,
+    resumo: `Fixa o prazo mínimo de ${guardaAnos} anos, a partir do último registro, para guarda de prontuários em suporte de papel não digitalizados (art. 8º) e prevê guarda permanente para os arquivados em meio óptico, microfilmado ou digitalizado (art. 7º), regramento posteriormente harmonizado para papel e digitalizados pela Lei nº 13.787/2018, art. 6º.`,
   };
 }
 
