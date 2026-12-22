@@ -490,7 +490,16 @@ async function loadInitialData() {
   await registerSaudeBrWebMcp(runtime);
 }
 
+async function ensureMedsIndex() {
+  if (!runtime.medsManifest || runtime.medsIndex.length > 0) return;
+  const idxShard = await loadMedsShard("index", runtime.medsManifest, {
+    baseUrl: runtime.medsBaseUrl,
+  });
+  if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
+}
+
 async function ensureMedsShardsForQuery(consulta, limite = 10) {
+  await ensureMedsIndex();
   if (!runtime.medsManifest || runtime.medsIndex.length === 0) return;
   const hits = searchMedsIndex(consulta, runtime.medsIndex, limite);
   const neededKeys = new Set(hits.map((entry) => entry[1]?.[3]).filter(Boolean));
@@ -516,12 +525,6 @@ function wireMedicamentos() {
     try {
       const consulta = document.getElementById("med-consulta")?.value || "";
       const uf = document.getElementById("med-uf")?.value || "SP";
-      if (runtime.medsManifest && runtime.medsIndex.length === 0) {
-        const idxShard = await loadMedsShard("index", runtime.medsManifest, {
-          baseUrl: runtime.medsBaseUrl,
-        });
-        if (Array.isArray(idxShard?.items)) runtime.medsIndex = idxShard.items;
-      }
       await ensureMedsShardsForQuery(consulta, 10);
       const res = consultarMedicamentoUnificado(
         { consulta, uf, limite: 10 },

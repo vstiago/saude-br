@@ -117,7 +117,10 @@ export function resolvePmcForUf(pmcByIcmsCents, uf, paramsBundle) {
 }
 
 export async function loadMedsShard(shardKey, manifest, options = {}) {
-  const entry = manifest?.shards?.[shardKey];
+  const entry =
+    shardKey === "index"
+      ? (manifest?.shards?.index ?? manifest?.index)
+      : manifest?.shards?.[shardKey];
   if (!entry) {
     throw new Error(`Shard de medicamentos '${shardKey}' ausente no manifesto.`);
   }
