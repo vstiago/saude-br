@@ -1671,7 +1671,7 @@ function wireReceitas() {
       } else if (!dataVal) {
         payload.dias_desde_emissao = 0;
       }
-      const refDateIso = dataVal && diasRaw === "" ? todayIsoLocal() : null;
+      const refDateIso = payload.data_emissao ? todayIsoLocal() : null;
       const res = validarReceitaAdministrativa(payload, runtime.paramsBundle, null, refDateIso);
       const tone =
         res.status === "valida"

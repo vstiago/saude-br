@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from typing import Any
 
@@ -391,14 +392,26 @@ def create_mcp_server() -> MCPServer:
         title="Validar Regras Administrativas de Receitas e Controlados",
         annotations=READ_ONLY_ANNOTATIONS,
     )
-    def validar_receita_administrativa_tool(entrada: ValidarReceitaInput) -> dict[str, Any]:
+    def validar_receita_administrativa_tool(
+        entrada: ValidarReceitaInput,
+        data_referencia: str | None = None,
+    ) -> dict[str, Any]:
         """Valida RDC 471/2021, Portaria 344/98, RDC 58/2007, ICP-Brasil e PFPB."""
-        ref_date = (
-            date.today()
-            if (entrada.data_emissao is not None and entrada.dias_desde_emissao is None)
-            else None
-        )
         try:
+            ref_date: date | None
+            if data_referencia is not None:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_referencia):
+                    raise ValueError(
+                        "data_referencia deve seguir formato ISO estrito AAAA-MM-DD sem "
+                        "espaços extras."
+                    )
+                ref_date = date.fromisoformat(data_referencia)
+                if ref_date.year < 1900 or ref_date.year > 9998:
+                    raise ValueError("data_referencia deve estar entre os anos 1900 e 9998.")
+            elif entrada.data_emissao is not None:
+                ref_date = date.today()
+            else:
+                ref_date = None
             return validar_receita_administrativa(entrada, reference_date=ref_date).model_dump(
                 mode="json"
             )

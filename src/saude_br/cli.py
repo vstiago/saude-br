@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -66,6 +67,19 @@ from saude_br.sus import (
     consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
+
+_STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _parse_strict_iso_date_opt(raw: str, flag_name: str) -> date:
+    if not _STRICT_ISO_DATE_RE.fullmatch(raw):
+        raise ValueError(
+            f"{flag_name} deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras."
+        )
+    parsed = date.fromisoformat(raw)
+    if parsed.year < 1900 or parsed.year > 9998:
+        raise ValueError(f"{flag_name} deve estar entre os anos 1900 e 9998.")
+    return parsed
 
 
 def _emit(payload: dict[str, Any], as_json: bool) -> None:
@@ -811,6 +825,11 @@ def tfd_cmd(
     is_flag=True,
     help="Sinaliza tratamento prolongado (antimicrobiano) ou anticonvulsivante (C1).",
 )
+@click.option(
+    "--data-referencia",
+    default=None,
+    help="Data ISO (AAAA-MM-DD) de referência opcional (padrão: hoje se --data-emissao informada).",
+)
 @click.option("--json", "as_json", is_flag=True)
 def receitas_cmd(
     tipo_receita: str,
@@ -819,6 +838,7 @@ def receitas_cmd(
     formato_receita: str,
     outra_uf: bool,
     uso_prolongado: bool,
+    data_referencia: str | None,
     as_json: bool,
 ) -> None:
     """Valida receitas (RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB)."""
@@ -834,8 +854,14 @@ def receitas_cmd(
         payload["dias_desde_emissao"] = dias
     elif data_emissao is None:
         payload["dias_desde_emissao"] = 0
-    ref_date = date.today() if (data_emissao is not None and dias is None) else None
     try:
+        ref_date: date | None
+        if data_referencia is not None:
+            ref_date = _parse_strict_iso_date_opt(data_referencia, "--data-referencia")
+        elif data_emissao is not None:
+            ref_date = date.today()
+        else:
+            ref_date = None
         inp = ValidarReceitaInput.model_validate(payload)
         res = validar_receita_administrativa(inp, reference_date=ref_date)
     except (ValidationError, ValueError) as exc:

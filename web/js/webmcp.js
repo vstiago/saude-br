@@ -600,6 +600,7 @@ export function buildWebMcpTools(runtime) {
             ],
           },
           data_emissao: { type: "string" },
+          data_referencia: { type: "string" },
           dias_desde_emissao: { type: "integer", minimum: 0, maximum: 3650 },
           formato_receita: {
             type: "string",
@@ -611,10 +612,25 @@ export function buildWebMcpTools(runtime) {
       },
       execute: wrapToolExecute((input) => {
         const hasDate = input.data_emissao !== undefined && input.data_emissao !== null;
-        const hasDias =
-          input.dias_desde_emissao !== undefined && input.dias_desde_emissao !== null;
-        const refDateIso = hasDate && !hasDias ? todayIsoLocal() : null;
-        return validarReceitaAdministrativa(input, getParams(), null, refDateIso);
+        let refDateIso = hasDate ? todayIsoLocal() : null;
+        let cleanInput = input;
+        if (input && typeof input === "object" && Object.hasOwn(input, "data_referencia")) {
+          const rawRef = input.data_referencia;
+          if (rawRef !== undefined && rawRef !== null) {
+            refDateIso = rawRef;
+          }
+          cleanInput = Object.create(Object.getPrototypeOf(input));
+          for (const key of Reflect.ownKeys(input)) {
+            if (key !== "data_referencia") {
+              Object.defineProperty(
+                cleanInput,
+                key,
+                Object.getOwnPropertyDescriptor(input, key),
+              );
+            }
+          }
+        }
+        return validarReceitaAdministrativa(cleanInput, getParams(), null, refDateIso);
       }),
     },
     {
