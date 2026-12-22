@@ -452,10 +452,16 @@ const RECEITA_REQUIRED_INT_PARAMS = [
   "max_dias_tratamento_lista_a",
   "max_dias_tratamento_retinoide_c2",
   "max_dias_tratamento_lista_b",
+  "max_dias_tratamento_lista_b2",
   "max_dias_tratamento_c1",
   "max_dias_tratamento_anticonvulsivante_c1",
   "max_dias_tratamento_antimicrobiano_continuo",
 ];
+
+const RECEITA_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RECEITA_MIN_SAFE_YEAR = 1900;
+const RECEITA_MAX_SAFE_YEAR = 9998;
+const RECEITA_MS_PER_DAY = 86400000;
 
 const RECEITA_LABELS = {
   simples: "receita simples",
@@ -471,6 +477,10 @@ const RECEITA_LABELS = {
 const RECEITA_URL_PORTARIA_344 =
   "https://bvsms.saude.gov.br/bvs/saudelegis/svs/1998/prt0344_12_05_1998_rep.html";
 const RECEITA_URL_RDC_471 = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados";
+const RECEITA_URL_RDC_58_689 =
+  "https://www.gov.br/anvisa/pt-br/assuntos/noticias-anvisa/2022/anvisa-regulamenta-validade-dos-receituarios-de-anorexigenos";
+const RECEITA_URL_PFPB_LEG =
+  "https://www.gov.br/saude/pt-br/composicao/sectics/farmacia-popular/legislacao";
 const RECEITA_URL_LEI_13732 =
   "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/L13732.htm";
 const RECEITA_URL_LEI_14063 =
@@ -486,14 +496,14 @@ const RECEITAS_CITATIONS = Object.freeze([
     dispositivo: "Arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (notificações e controle especial)",
     url_oficial: RECEITA_URL_PORTARIA_344,
     resumo:
-      "Define validade de 30 dias, retenção de via e limites máximos de quantidade (5 ampolas para injetáveis) para Lista A (arts. 41 e 43: 30 dias), Lista B1/B2 (arts. 45 e 46: 60 dias; B2 sujeita à RDC ANVISA nº 58/2007, 30 dias), retinoides C2 (art. 50: 30 dias e termo de consentimento) e controle especial C1 (art. 52, § 1º e art. 59: 60 dias ou até 6 meses para anticonvulsivantes/antiparkinsonianos).",
+      "Define validade de 30 dias, retenção de via e limites máximos de quantidade (5 ampolas para injetáveis) para Lista A (arts. 41 e 43: 30 dias; em outra UF exige receita médica com justificativa do uso), Lista B1/B2 (arts. 45 e 46: 60 dias para B1; B2 sujeita à RDC ANVISA nº 58/2007, 30 dias), retinoides C2 (art. 50: notificação especial branca, 30 dias, 5 ampolas e termo de consentimento pós-informação) e controle especial C1 (art. 52, § 1º e art. 59: 60 dias ou até 6 meses para anticonvulsivantes/antiparkinsonianos).",
   },
   {
     norma: "RDC ANVISA nº 471/2021",
-    dispositivo: "Arts. 6º e 8º (receita de antimicrobianos)",
+    dispositivo: "Arts. 6º e 9º (receita de antimicrobianos)",
     url_oficial: RECEITA_URL_RDC_471,
     resumo:
-      "Fixa validade de 10 dias com retenção de via (art. 6º) e prevê tratamento prolongado de até 90 dias com dispensação parcial por período de 30 dias (art. 8º, § 1º).",
+      "Fixa validade de 10 dias com retenção de via (art. 6º) e prevê tratamento prolongado de até 90 dias com indicação de uso contínuo e dispensação para cada 30 dias (art. 9º, § 1º).",
   },
   {
     norma: "Lei nº 13.732/2018",
@@ -504,10 +514,10 @@ const RECEITAS_CITATIONS = Object.freeze([
   },
   {
     norma: "Lei nº 14.063/2020",
-    dispositivo: "Assinaturas eletrônicas em prescrições e atos de saúde",
+    dispositivo: "Arts. 13, 14 e 15 (altera Lei nº 5.991/1973, art. 35, §§ 1º a 3º)",
     url_oficial: RECEITA_URL_LEI_14063,
     resumo:
-      "Disciplina o uso de assinatura eletrônica qualificada (ICP-Brasil) em receitas digitais de medicamentos controlados e antimicrobianos.",
+      "Exige assinatura eletrônica qualificada (ICP-Brasil) em prescrições de medicamentos sujeitos a controle especial em meio eletrônico (art. 13) e disciplina assinaturas eletrônicas avançada/qualificada nos demais documentos de saúde (art. 14).",
   },
 ]);
 
@@ -534,12 +544,13 @@ function parseStrictEnumReceita(value, fieldName, allowed, fallback) {
   return value;
 }
 
-function parseStrictIntRangeReceita(value, fieldName, min, max, fallback) {
-  if (value === undefined) return fallback;
+function parseStrictOptionalIntRangeReceita(value, fieldName, min, max) {
+  if (value === undefined || value === null) return null;
   if (typeof value !== "number") {
-    throw new TypeError(
-      `'${fieldName}' deve ser inteiro seguro (recebido: ${value === null ? "null" : typeof value}).`,
-    );
+    throw new TypeError(`'${fieldName}' deve ser inteiro seguro (recebido: ${typeof value}).`);
+  }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${fieldName}' não aceita -0.`);
   }
   if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
     throw new RangeError(`'${fieldName}' deve ser inteiro seguro (recebido: ${value}).`);
@@ -550,19 +561,40 @@ function parseStrictIntRangeReceita(value, fieldName, min, max, fallback) {
   return value;
 }
 
-function parseStrictOptionalIsoDateReceita(value, fieldName) {
-  if (value === undefined || value === null) return null;
+function parseStrictIsoDateReceita(value, fieldName) {
   if (typeof value !== "string") {
     throw new TypeError(
-      `'${fieldName}' deve ser string ISO AAAA-MM-DD (recebido: ${typeof value}).`,
+      `'${fieldName}' deve ser string ISO AAAA-MM-DD (recebido: ${value === null ? "null" : typeof value}).`,
     );
   }
-  const s = value.trim();
-  if (!s) {
-    throw new Error(`'${fieldName}' inválido: string vazia.`);
+  const m = RECEITA_STRICT_ISO_DATE_RE.exec(value);
+  if (!m) {
+    throw new RangeError(
+      `'${fieldName}' deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras (recebido: '${value}').`,
+    );
   }
-  // Valida formato e existência no calendário gregoriano (UTC-safe).
-  return addDaysIso(s, 0);
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < RECEITA_MIN_SAFE_YEAR || y > RECEITA_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `'${fieldName}' deve estar entre os anos ${RECEITA_MIN_SAFE_YEAR} e ${RECEITA_MAX_SAFE_YEAR} (recebido: '${value}').`,
+    );
+  }
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${value}'.`);
+  }
+  return { iso: value, utcMs: check.getTime() };
+}
+
+function parseStrictOptionalIsoDateReceita(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  return parseStrictIsoDateReceita(value, fieldName);
+}
+
+function diffIsoDaysUtc(fromParsed, toParsed) {
+  return Math.round((toParsed.utcMs - fromParsed.utcMs) / RECEITA_MS_PER_DAY);
 }
 
 function upperFirst(text) {
@@ -570,28 +602,130 @@ function upperFirst(text) {
   return text.slice(0, 1).toUpperCase() + text.slice(1);
 }
 
-function validateReceitasParams(params) {
+function validateReceitasBundleAndParams(paramsBundle, competencia, refDateIso) {
+  if (!paramsBundle || typeof paramsBundle !== "object" || Array.isArray(paramsBundle)) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido em validarReceitaAdministrativa.",
+    );
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "parametros") ||
+    !paramsBundle.parametros ||
+    typeof paramsBundle.parametros !== "object" ||
+    Array.isArray(paramsBundle.parametros)
+  ) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido: 'parametros' ausente ou inválido.",
+    );
+  }
+  const paramMap = paramsBundle.parametros;
+  if (Object.keys(paramMap).length === 0) {
+    throw new TypeError("Pacote de parâmetros normativos vazio em validarReceitaAdministrativa.");
+  }
+
+  let compArg = null;
+  if (competencia !== undefined && competencia !== null) {
+    if (typeof competencia !== "string" || !competencia.length) {
+      throw new TypeError(
+        `'competencia' deve ser string não vazia (recebido: ${typeof competencia}).`,
+      );
+    }
+    if (!Object.hasOwn(paramMap, competencia)) {
+      throw new RangeError(`Competência normativa desconhecida: '${competencia}'.`);
+    }
+    compArg = competencia;
+  }
+
+  let refDateParsedExplicit = null;
+  if (refDateIso !== undefined && refDateIso !== null) {
+    refDateParsedExplicit = parseStrictIsoDateReceita(refDateIso, "refDateIso");
+  }
+
+  const { params, refDate } = resolveParams(
+    paramsBundle,
+    compArg,
+    refDateParsedExplicit ? refDateParsedExplicit.iso : null,
+  );
   if (!params || typeof params !== "object" || Array.isArray(params)) {
     throw new TypeError(
       "Parâmetros inválidos em validarReceitaAdministrativa: objeto 'params' ausente.",
     );
   }
-  const rp = params.receitas;
-  if (!rp || typeof rp !== "object" || Array.isArray(rp)) {
+
+  if (
+    !Object.hasOwn(params, "meta") ||
+    !params.meta ||
+    typeof params.meta !== "object" ||
+    Array.isArray(params.meta)
+  ) {
+    throw new TypeError("Metadados ausentes ou inválidos em 'params.meta'.");
+  }
+  const meta = params.meta;
+  if (!Object.hasOwn(meta, "version") || typeof meta.version !== "string" || !meta.version.trim()) {
+    throw new TypeError("'params.meta.version' deve ser string não vazia.");
+  }
+  if (!Object.hasOwn(meta, "provisional") || typeof meta.provisional !== "boolean") {
+    throw new TypeError("'params.meta.provisional' deve ser booleano.");
+  }
+  if (!Object.hasOwn(meta, "effective_from")) {
+    throw new TypeError("'params.meta.effective_from' ausente.");
+  }
+  parseStrictIsoDateReceita(meta.effective_from, "params.meta.effective_from");
+
+  const refDateParsed = refDateParsedExplicit || parseStrictIsoDateReceita(refDate, "refDate");
+
+  if (
+    !Object.hasOwn(params, "receitas") ||
+    !params.receitas ||
+    typeof params.receitas !== "object" ||
+    Array.isArray(params.receitas)
+  ) {
     throw new TypeError("Parâmetros de receitas ausentes ou inválidos em 'params.receitas'.");
   }
-  const validated = {};
+  const rpRaw = params.receitas;
+  const rp = {};
   for (const field of RECEITA_REQUIRED_INT_PARAMS) {
-    const val = rp[field];
-    if (typeof val !== "number" || !Number.isSafeInteger(val) || val <= 0) {
+    if (!Object.hasOwn(rpRaw, field)) {
+      throw new RangeError(`'params.receitas.${field}' ausente (inteiro seguro > 0 obrigatório).`);
+    }
+    const val = rpRaw[field];
+    if (
+      typeof val !== "number" ||
+      Object.is(val, -0) ||
+      !Number.isSafeInteger(val) ||
+      val <= 0
+    ) {
       const shown = typeof val === "symbol" ? "symbol" : String(val);
       throw new RangeError(
         `'params.receitas.${field}' deve ser inteiro seguro > 0 (recebido: ${shown}).`,
       );
     }
-    validated[field] = val;
+    rp[field] = val;
   }
-  return validated;
+
+  if (
+    !Object.hasOwn(params, "falta_sus") ||
+    !params.falta_sus ||
+    typeof params.falta_sus !== "object" ||
+    Array.isArray(params.falta_sus)
+  ) {
+    throw new TypeError("Parâmetros 'params.falta_sus' ausentes ou inválidos.");
+  }
+  const fsRaw = params.falta_sus;
+  if (
+    !Object.hasOwn(fsRaw, "ouvidoria_sus_telefone") ||
+    typeof fsRaw.ouvidoria_sus_telefone !== "string" ||
+    !fsRaw.ouvidoria_sus_telefone.trim()
+  ) {
+    throw new TypeError("'params.falta_sus.ouvidoria_sus_telefone' deve ser string não vazia.");
+  }
+
+  return {
+    meta,
+    rp,
+    ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+    refDateParsed,
+  };
 }
 
 export function validarReceitaAdministrativa(
@@ -604,23 +738,22 @@ export function validarReceitaAdministrativa(
   if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
     throw new TypeError("Entrada inválida para validarReceitaAdministrativa.");
   }
-  for (const key of Object.keys(rawInput)) {
+  for (const key of Reflect.ownKeys(rawInput)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(
+        `Campo Symbol não permitido em validarReceitaAdministrativa: ${String(key)}.`,
+      );
+    }
     if (!RECEITA_ALLOWED_KEYS.has(key)) {
       throw new Error(`Campo desconhecido em validarReceitaAdministrativa: '${key}'.`);
     }
   }
-  if (
-    !paramsBundle ||
-    typeof paramsBundle !== "object" ||
-    Array.isArray(paramsBundle) ||
-    !paramsBundle.parametros ||
-    typeof paramsBundle.parametros !== "object" ||
-    Array.isArray(paramsBundle.parametros)
-  ) {
-    throw new TypeError(
-      "Pacote de parâmetros normativos inválido em validarReceitaAdministrativa.",
-    );
-  }
+
+  const { meta, rp, ouvidoriaTel, refDateParsed } = validateReceitasBundleAndParams(
+    paramsBundle,
+    competencia,
+    refDateIso,
+  );
 
   const tipoReceita = parseStrictEnumReceita(
     rawInput.tipo_receita,
@@ -628,13 +761,15 @@ export function validarReceitaAdministrativa(
     RECEITA_TIPOS,
     "simples",
   );
-  const dataEmissaoIso = parseStrictOptionalIsoDateReceita(rawInput.data_emissao, "data_emissao");
-  const diasDesdeEmissao = parseStrictIntRangeReceita(
+  const dataEmissaoParsed = parseStrictOptionalIsoDateReceita(
+    rawInput.data_emissao,
+    "data_emissao",
+  );
+  const diasInformado = parseStrictOptionalIntRangeReceita(
     rawInput.dias_desde_emissao,
     "dias_desde_emissao",
     0,
     3650,
-    0,
   );
   const formatoReceita = parseStrictEnumReceita(
     rawInput.formato_receita,
@@ -653,8 +788,23 @@ export function validarReceitaAdministrativa(
     false,
   );
 
-  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
-  const rp = validateReceitasParams(params);
+  let diasEfetivos;
+  if (dataEmissaoParsed === null) {
+    diasEfetivos = diasInformado === null ? 0 : diasInformado;
+  } else {
+    const diffDays = diffIsoDaysUtc(dataEmissaoParsed, refDateParsed);
+    if (diffDays < 0) {
+      throw new RangeError(
+        `data_emissao (${dataEmissaoParsed.iso}) não pode ser futura em relação à data de referência (${refDateParsed.iso}).`,
+      );
+    }
+    if (diasInformado !== null && diasInformado !== diffDays) {
+      throw new RangeError(
+        `Inconsistência entre 'data_emissao' (${dataEmissaoParsed.iso}) e 'dias_desde_emissao' (${diasInformado}): diferença até ${refDateParsed.iso} é de ${diffDays} dia(s).`,
+      );
+    }
+    diasEfetivos = diffDays;
+  }
 
   let validadeDias = null;
   let quantidadeMaxTratamentoDias = null;
@@ -665,6 +815,7 @@ export function validarReceitaAdministrativa(
   const criterios = [];
   const alertas = [];
   const pendencias = [];
+  const citacoes = RECEITAS_CITATIONS.map((c) => ({ ...c }));
 
   if (tipoReceita === "simples") {
     validadeDias = null;
@@ -683,7 +834,7 @@ export function validarReceitaAdministrativa(
     if (usoProlongado) {
       quantidadeMaxTratamentoDias = rp.max_dias_tratamento_antimicrobiano_continuo;
       criterios.push(
-        `Uso prolongado sinalizado: até ${quantidadeMaxTratamentoDias} dias de tratamento por receita, com possibilidade de dispensação parcial a cada 30 dias (RDC ANVISA nº 471/2021, art. 8º, § 1º).`,
+        `Uso prolongado sinalizado: até ${quantidadeMaxTratamentoDias} dias de tratamento por receita, com indicação de uso contínuo e dispensação parcial para cada 30 dias (RDC ANVISA nº 471/2021, art. 9º, § 1º).`,
       );
     }
   } else if (tipoReceita === "controle_especial_c1") {
@@ -709,20 +860,26 @@ export function validarReceitaAdministrativa(
     validadeDias = rp.validade_notificacao_b_dias;
     retencaoViaObrigatoria = true;
     exigeAssinaturaIcpBrasil = true;
-    quantidadeMaxTratamentoDias = rp.max_dias_tratamento_lista_b;
+    quantidadeMaxTratamentoDias = null;
     criterios.push(
-      `Notificação de Receita B1/B2 (azul) com retenção obrigatória, validade de ${validadeDias} dias (Portaria SVS/MS nº 344/1998, art. 45) e limite geral de até ${quantidadeMaxTratamentoDias} dias de tratamento ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 46).`,
+      `Notificação de Receita B1/B2 (azul) com retenção obrigatória e validade de ${validadeDias} dias (Portaria SVS/MS nº 344/1998, art. 45). Limite de quantidade: Lista B1 até ${rp.max_dias_tratamento_lista_b} dias ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 46); Lista B2 (anorexígenos) até ${rp.max_dias_tratamento_lista_b2} dias (RDC ANVISA nº 58/2007, art. 1º, § 2º, com redação da RDC ANVISA nº 689/2022).`,
     );
     alertas.push(
-      "Atenção para Lista B2 (anorexígenos): aplicam-se regras específicas e limite administrativo de até 30 dias conforme RDC ANVISA nº 58/2007.",
+      `Atenção para Lista B2 (anorexígenos): limite administrativo de até ${rp.max_dias_tratamento_lista_b2} dias e regras específicas conforme RDC ANVISA nº 58/2007 (alterada pela RDC ANVISA nº 689/2022).`,
     );
+    citacoes.push({
+      norma: "RDC ANVISA nº 58/2007 (alterada pela RDC ANVISA nº 689/2022)",
+      dispositivo: "Art. 1º, § 2º (receituários de anorexígenos — Lista B2)",
+      url_oficial: RECEITA_URL_RDC_58_689,
+      resumo: `Dispõe sobre o controle de medicamentos anorexígenos (Lista B2), com limite administrativo de até ${rp.max_dias_tratamento_lista_b2} dias de tratamento por Notificação de Receita B2.`,
+    });
   } else if (tipoReceita === "notificacao_a_amarela") {
     validadeDias = rp.validade_notificacao_a_dias;
     retencaoViaObrigatoria = true;
     exigeAssinaturaIcpBrasil = true;
     quantidadeMaxTratamentoDias = rp.max_dias_tratamento_lista_a;
     criterios.push(
-      `Notificação de Receita A (amarela) com retenção obrigatória, validade de ${validadeDias} dias (Portaria SVS/MS nº 344/1998, art. 41) e limite máximo de até ${quantidadeMaxTratamentoDias} dias de tratamento ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 43).`,
+      `Notificação de Receita A (amarela) com retenção obrigatória, validade de ${validadeDias} dias (Portaria SVS/MS nº 344/1998, art. 41; aquisição em outra UF exige receita médica com justificativa do uso) e limite máximo de até ${quantidadeMaxTratamentoDias} dias de tratamento ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 43).`,
     );
   } else if (tipoReceita === "retinoide_c2") {
     validadeDias = rp.validade_retinoide_c2_dias;
@@ -730,10 +887,10 @@ export function validarReceitaAdministrativa(
     exigeAssinaturaIcpBrasil = true;
     quantidadeMaxTratamentoDias = rp.max_dias_tratamento_retinoide_c2;
     criterios.push(
-      `Notificação de Receita Especial para retinoides (Lista C2) com retenção obrigatória, validade de ${validadeDias} dias e limite de até ${quantidadeMaxTratamentoDias} dias de tratamento ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 50).`,
+      `Notificação de Receita Especial branca para retinoides (Lista C2) com retenção obrigatória, validade de ${validadeDias} dias e limite de até ${quantidadeMaxTratamentoDias} dias de tratamento ou 5 ampolas (Portaria SVS/MS nº 344/1998, art. 50).`,
     );
     alertas.push(
-      "Documento administrativo adicional: retinoides da Lista C2 exigem termo de consentimento pós-informação previsto na Portaria SVS/MS nº 344/1998.",
+      "Documento administrativo adicional: retinoides da Lista C2 exigem termo de consentimento pós-informação previsto na Portaria SVS/MS nº 344/1998 (art. 50).",
     );
   } else if (tipoReceita === "farmacia_popular_geral") {
     validadeDias = rp.validade_farmacia_popular_geral_dias;
@@ -742,6 +899,13 @@ export function validarReceitaAdministrativa(
     criterios.push(
       `Receita para Programa Farmácia Popular (geral) com validade de ${validadeDias} dias, sem retenção da via original (apresentação e cópia/registro no PFPB).`,
     );
+    citacoes.push({
+      norma: "Programa Farmácia Popular do Brasil (PFPB)",
+      dispositivo:
+        "PRC GM/MS nº 5/2017, Anexo LXXVII-A (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026)",
+      url_oficial: RECEITA_URL_PFPB_LEG,
+      resumo: `Estabelece prazos administrativos de validade das receitas no PFPB (${rp.validade_farmacia_popular_geral_dias} dias para uso geral e ${rp.validade_farmacia_popular_anticoncepcional_dias} dias para anticoncepcionais).`,
+    });
   } else {
     validadeDias = rp.validade_farmacia_popular_anticoncepcional_dias;
     retencaoViaObrigatoria = false;
@@ -749,6 +913,13 @@ export function validarReceitaAdministrativa(
     criterios.push(
       `Receita para Programa Farmácia Popular (anticoncepcionais) com validade de ${validadeDias} dias, sem retenção da via original (apresentação e cópia/registro no PFPB).`,
     );
+    citacoes.push({
+      norma: "Programa Farmácia Popular do Brasil (PFPB)",
+      dispositivo:
+        "PRC GM/MS nº 5/2017, Anexo LXXVII-A (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026)",
+      url_oficial: RECEITA_URL_PFPB_LEG,
+      resumo: `Estabelece prazos administrativos de validade das receitas no PFPB (${rp.validade_farmacia_popular_geral_dias} dias para uso geral e ${rp.validade_farmacia_popular_anticoncepcional_dias} dias para anticoncepcionais).`,
+    });
   }
 
   if (usoProlongado && !RECEITA_TIPOS_COM_USO_PROLONGADO.has(tipoReceita)) {
@@ -762,19 +933,19 @@ export function validarReceitaAdministrativa(
   let vencida = false;
 
   if (validadeDias !== null) {
-    if (dataEmissaoIso !== null) {
-      dataLimiteIso = addDaysIso(dataEmissaoIso, validadeDias);
+    if (dataEmissaoParsed !== null) {
+      dataLimiteIso = addDaysIso(dataEmissaoParsed.iso, validadeDias);
     }
-    diasRestantesOuVencidos = validadeDias - diasDesdeEmissao;
-    if (diasDesdeEmissao > validadeDias) {
+    diasRestantesOuVencidos = validadeDias - diasEfetivos;
+    if (diasEfetivos > validadeDias) {
       vencida = true;
       const diasAtraso = -diasRestantesOuVencidos;
       pendencias.push(
-        `Receita vencida há ${diasAtraso} dia(s): decorridos ${diasDesdeEmissao} dia(s) frente ao limite legal de ${validadeDias} dia(s).`,
+        `Receita vencida há ${diasAtraso} dia(s): decorridos ${diasEfetivos} dia(s) frente ao limite legal de ${validadeDias} dia(s).`,
       );
     } else {
       criterios.push(
-        `Dentro do prazo legal de validade (${diasDesdeEmissao} de ${validadeDias} dia(s); restam ${diasRestantesOuVencidos} dia(s)).`,
+        `Dentro do prazo legal de validade (${diasEfetivos} de ${validadeDias} dia(s); restam ${diasRestantesOuVencidos} dia(s)).`,
       );
     }
   }
@@ -783,9 +954,13 @@ export function validarReceitaAdministrativa(
   if (formatoReceita === "digital_sem_icp_brasil") {
     if (exigeAssinaturaIcpBrasil || retencaoViaObrigatoria) {
       formatoInvalido = true;
-      pendencias.push(
-        "Formato digital sem assinatura qualificada ICP-Brasil inválido para este tipo de receita (Lei nº 14.063/2020). Solicite nova via assinada com certificado ICP-Brasil (verificável em validar.iti.gov.br) ou receita física válida.",
-      );
+      let pendenciaFmt =
+        "Formato digital sem assinatura qualificada ICP-Brasil inválido para este tipo de receita (Lei nº 14.063/2020, arts. 13 e 14). Solicite nova via assinada com certificado ICP-Brasil (verificável em validar.iti.gov.br) ou receita física válida.";
+      if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
+        pendenciaFmt +=
+          " Ressalva para notificações numeradas (listas A, B1/B2 e retinoide C2): há exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA; confirme previamente a aceitação da via digital.";
+      }
+      pendencias.push(pendenciaFmt);
     } else {
       alertas.push(
         "Receita digital sem assinatura ICP-Brasil pode ser recusada por alguns estabelecimentos, pelo SUS ou pelo Farmácia Popular; recomenda-se assinatura qualificada verificável em validar.iti.gov.br.",
@@ -793,7 +968,7 @@ export function validarReceitaAdministrativa(
     }
   } else if (formatoReceita === "digital_icp_brasil") {
     criterios.push(
-      "Formato digital com assinatura qualificada ICP-Brasil informado (Lei nº 14.063/2020; validação em validar.iti.gov.br).",
+      "Formato digital com assinatura qualificada ICP-Brasil informado (Lei nº 14.063/2020, arts. 13 e 14; validação em validar.iti.gov.br).",
     );
     if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
       alertas.push(
@@ -805,12 +980,26 @@ export function validarReceitaAdministrativa(
   }
 
   if (usoEmOutraUf) {
-    criterios.push(
-      "Validade nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
-    );
-    alertas.push(
-      "Uso em outra UF: confirme previamente os procedimentos locais de escrituração e conferência na farmácia dispensadora (Lei nº 13.732/2018).",
-    );
+    if (vencida) {
+      criterios.push(
+        "Uma vez emitida nova receita válida, aplica-se a abrangência nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
+      );
+      alertas.push(
+        "Uso em outra UF: somente após emitir nova receita válida, confirme previamente os procedimentos locais de escrituração na farmácia dispensadora (Lei nº 13.732/2018).",
+      );
+    } else {
+      criterios.push(
+        "Validade nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
+      );
+      alertas.push(
+        "Uso em outra UF: confirme previamente os procedimentos locais de escrituração e conferência na farmácia dispensadora (Lei nº 13.732/2018).",
+      );
+    }
+    if (tipoReceita === "notificacao_a_amarela") {
+      alertas.push(
+        "Notificação de Receita A (amarela) em outra UF: conforme Portaria SVS/MS nº 344/1998, art. 41, a aquisição exige receita médica com justificativa do uso.",
+      );
+    }
   }
 
   let status;
@@ -851,111 +1040,94 @@ export function validarReceitaAdministrativa(
     resumo = `${label} VÁLIDA (${prazoTxt}).`;
   }
 
-  let passosPraticos;
+  const passosRaw = [];
   if (status === "formato_invalido") {
     const acaoP1 = `Solicite nova receita ao profissional prescritor em formato físico válido ou digital com assinatura qualificada ICP-Brasil${vencida ? " (a via atual também está vencida)." : "."}`;
-    passosPraticos = [
-      {
-        ordem: 1,
-        canal: "Profissional Prescritor / Unidade de Saúde",
-        acao: acaoP1,
-        documentos_sugeridos: ["Documento oficial de identificação"],
-        url_oficial: null,
-      },
-      {
-        ordem: 2,
-        canal: "Validador de Assinaturas Digitais ITI",
-        acao: "Ao receber uma nova receita digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
-        documentos_sugeridos: ["Arquivo PDF original da prescrição digital"],
-        url_oficial: RECEITA_URL_VALIDAR_ITI,
-      },
-      {
-        ordem: 3,
-        canal: "Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
-        acao: "Para dúvidas administrativas sobre exigências de validade e aceitação de receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a Vigilância Sanitária municipal/estadual ou o OuvSUS 136.",
-        documentos_sugeridos: ["Descrição administrativa do tipo de receituário"],
-        url_oficial: RECEITA_URL_OUVSUS,
-      },
-      {
-        ordem: 4,
-        canal: "ANVISA — Canais de Atendimento",
-        acao: "Consulte orientações regulatórias atualizadas sobre talonários, notificações de receita e integração ao SNCR.",
-        documentos_sugeridos: [],
-        url_oficial: RECEITA_URL_ANVISA_ATENDIMENTO,
-      },
-    ];
+    passosRaw.push([
+      "Profissional Prescritor / Unidade de Saúde",
+      acaoP1,
+      ["Documento oficial de identificação"],
+      null,
+    ]);
+    passosRaw.push([
+      "Validador de Assinaturas Digitais ITI",
+      "Ao receber uma nova receita digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+      ["Arquivo PDF original da prescrição digital"],
+      RECEITA_URL_VALIDAR_ITI,
+    ]);
+    passosRaw.push([
+      `Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel}) / Vigilância Sanitária local`,
+      `Para dúvidas administrativas sobre exigências de validade e aceitação de receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a Vigilância Sanitária municipal/estadual ou o OuvSUS ${ouvidoriaTel}.`,
+      ["Descrição administrativa do tipo de receituário"],
+      RECEITA_URL_OUVSUS,
+    ]);
   } else if (status === "vencida") {
-    passosPraticos = [
-      {
-        ordem: 1,
-        canal: "Profissional Prescritor / Unidade de Saúde",
-        acao: "A receita está vencida; solicite nova prescrição ou renovação administrativa antes de se deslocar à farmácia ou unidade SUS.",
-        documentos_sugeridos: [
-          "Documento oficial de identificação",
-          "Receita anterior apenas para consulta presencial",
-        ],
-        url_oficial: null,
-      },
-      {
-        ordem: 2,
-        canal: "Validador de Assinaturas Digitais ITI",
-        acao: "Se a nova receita for digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
-        documentos_sugeridos: ["Arquivo PDF original da prescrição digital"],
-        url_oficial: RECEITA_URL_VALIDAR_ITI,
-      },
-      {
-        ordem: 3,
-        canal: "Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
-        acao: "Para dúvidas administrativas sobre exigências de validade e aceitação de receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a Vigilância Sanitária municipal/estadual ou o OuvSUS 136.",
-        documentos_sugeridos: ["Descrição administrativa do tipo de receituário"],
-        url_oficial: RECEITA_URL_OUVSUS,
-      },
-      {
-        ordem: 4,
-        canal: "ANVISA — Canais de Atendimento",
-        acao: "Consulte orientações regulatórias atualizadas sobre talonários, notificações de receita e integração ao SNCR.",
-        documentos_sugeridos: [],
-        url_oficial: RECEITA_URL_ANVISA_ATENDIMENTO,
-      },
-    ];
+    passosRaw.push([
+      "Profissional Prescritor / Unidade de Saúde",
+      "A receita está vencida; solicite nova prescrição ou renovação administrativa antes de se deslocar à farmácia ou unidade SUS.",
+      [
+        "Documento oficial de identificação",
+        "Receita anterior apenas para consulta presencial",
+      ],
+      null,
+    ]);
+    if (formatoReceita !== "fisica") {
+      passosRaw.push([
+        "Validador de Assinaturas Digitais ITI",
+        "Se a nova receita for digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+        ["Arquivo PDF original da prescrição digital"],
+        RECEITA_URL_VALIDAR_ITI,
+      ]);
+    }
+    passosRaw.push([
+      `Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel}) / Vigilância Sanitária local`,
+      `Para dúvidas administrativas sobre exigências de validade e aceitação de receitas (inclusive de outra UF conforme Lei nº 13.732/2018), consulte a Vigilância Sanitária municipal/estadual ou o OuvSUS ${ouvidoriaTel}.`,
+      ["Descrição administrativa do tipo de receituário"],
+      RECEITA_URL_OUVSUS,
+    ]);
   } else {
-    passosPraticos = [
-      {
-        ordem: 1,
-        canal: "Farmácia / Drogaria ou Unidade Dispensadora SUS",
-        acao: "Apresente a receita completa na farmácia ou unidade SUS para conferência administrativa de validade, retenção de via e regras locais de escrituração.",
-        documentos_sugeridos: [
-          "Receita médica (física ou arquivo digital original)",
-          "Documento oficial de identificação",
-        ],
-        url_oficial: null,
-      },
-      {
-        ordem: 2,
-        canal: "Validador de Assinaturas Digitais ITI",
-        acao: "Se a receita for digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
-        documentos_sugeridos: ["Arquivo PDF original da prescrição digital"],
-        url_oficial: RECEITA_URL_VALIDAR_ITI,
-      },
-      {
-        ordem: 3,
-        canal: "Ouvidoria-Geral do SUS (Disque 136) / Vigilância Sanitária local",
-        acao: "Em caso de recusa administrativa indevida de receita válida (por exemplo, emitida em outra UF conforme Lei nº 13.732/2018), registre manifestação na Vigilância Sanitária municipal/estadual ou no OuvSUS 136.",
-        documentos_sugeridos: [
-          "Registro da data e local da recusa",
-          "Cópia ou descrição administrativa do tipo de receituário",
-        ],
-        url_oficial: RECEITA_URL_OUVSUS,
-      },
-      {
-        ordem: 4,
-        canal: "ANVISA — Canais de Atendimento",
-        acao: "Consulte orientações regulatórias atualizadas sobre talonários, notificações de receita e integração ao SNCR.",
-        documentos_sugeridos: [],
-        url_oficial: RECEITA_URL_ANVISA_ATENDIMENTO,
-      },
-    ];
+    passosRaw.push([
+      "Farmácia / Drogaria ou Unidade Dispensadora SUS",
+      "Apresente a receita completa na farmácia ou unidade SUS para conferência administrativa de validade, retenção de via e regras locais de escrituração.",
+      [
+        "Receita médica (física ou arquivo digital original)",
+        "Documento oficial de identificação",
+      ],
+      null,
+    ]);
+    if (formatoReceita !== "fisica") {
+      passosRaw.push([
+        "Validador de Assinaturas Digitais ITI",
+        "Confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+        ["Arquivo PDF original da prescrição digital"],
+        RECEITA_URL_VALIDAR_ITI,
+      ]);
+    }
+    passosRaw.push([
+      `Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel}) / Vigilância Sanitária local`,
+      `Em caso de recusa administrativa indevida de receita válida (por exemplo, emitida em outra UF conforme Lei nº 13.732/2018), registre manifestação na Vigilância Sanitária municipal/estadual ou no OuvSUS ${ouvidoriaTel}.`,
+      [
+        "Registro da data e local da recusa",
+        "Cópia ou descrição administrativa do tipo de receituário",
+      ],
+      RECEITA_URL_OUVSUS,
+    ]);
   }
+
+  passosRaw.push([
+    "ANVISA — Canais de Atendimento",
+    "Consulte orientações regulatórias atualizadas sobre talonários, notificações de receita e integração ao SNCR.",
+    [],
+    RECEITA_URL_ANVISA_ATENDIMENTO,
+  ]);
+
+  const passosPraticos = passosRaw.map(([canal, acao, docs, url], idx) => ({
+    ordem: idx + 1,
+    canal,
+    acao,
+    documentos_sugeridos: docs,
+    url_oficial: url,
+  }));
 
   return {
     status,
@@ -973,9 +1145,9 @@ export function validarReceitaAdministrativa(
     pendencias,
     resumo,
     passos_praticos: passosPraticos,
-    citacoes: RECEITAS_CITATIONS.map((c) => ({ ...c })),
-    versao_parametros: params.meta.version,
-    provisional: Boolean(params.meta.provisional),
+    citacoes,
+    versao_parametros: meta.version,
+    provisional: meta.provisional,
     canais_emergencia: paramsBundle.canais_emergencia || [],
     aviso_legal: paramsBundle.aviso_legal || "",
   };
