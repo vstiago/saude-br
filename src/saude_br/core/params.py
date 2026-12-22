@@ -167,6 +167,14 @@ class AnsParams(_FrozenStrictModel):
     reembolso_rede: AnsReembolsoRede
 
 
+class TfdParams(_FrozenStrictModel):
+    distancia_minima_km: int
+    exige_esgotamento_meios_origem: bool
+    exige_atendimento_rede_sus: bool
+    ouvidoria_sus_telefone: str
+    legal_basis: str
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -174,6 +182,7 @@ class SaudeParams(_FrozenStrictModel):
     rename: RenameParams
     falta_sus: FaltaSusParams
     ans: AnsParams
+    tfd: TfdParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -382,6 +391,7 @@ __all__ = [
     "RenameParams",
     "SalarioMinimoParams",
     "SaudeParams",
+    "TfdParams",
     "list_competencias",
     "load_calendario_pni",
     "load_farmacia_popular_elenco",
