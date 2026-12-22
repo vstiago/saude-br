@@ -35,18 +35,33 @@ from saude_br.core.params import list_competencias, load_params
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
     ConsultarMedicamentoInput,
+    ValidarReceitaInput,
     auditar_preco_cmed,
     consultar_medicamento_unificado,
+    validar_receita_administrativa,
 )
-from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
+from saude_br.paciente import (
+    AcessoProntuarioInput,
+    AvaliarGestanteRapsInput,
+    DireitosPacienteInput,
+    GerarRequerimentoInput,
+    avaliar_acesso_prontuario,
+    avaliar_direitos_paciente,
+    avaliar_gestante_e_raps,
+    gerar_requerimento_administrativo,
+)
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
+    AvaliarTfdSusInput,
     BuscarFarmaciasPfpbInput,
+    CalendarioLmeCeafInput,
     ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
+    avaliar_tfd_sus,
     buscar_farmacias_credenciadas_pfpb,
+    calcular_calendario_lme_ceaf,
     consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
@@ -683,6 +698,331 @@ def direitos_paciente_cmd(
         payload["data_solicitacao_ou_laudo"] = data_ref
     inp = DireitosPacienteInput.model_validate(payload)
     _emit(avaliar_direitos_paciente(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("tfd")
+@click.option("--distancia", required=True, type=Decimal, help="Distância em km (0..10000).")
+@click.option(
+    "--meios-nao-esgotados",
+    is_flag=True,
+    help="Indica que ainda há meios de tratamento no município de origem.",
+)
+@click.option(
+    "--fora-sus",
+    is_flag=True,
+    help="Indica atendimento particular fora da rede SUS/conveniada.",
+)
+@click.option(
+    "--sem-agendamento",
+    is_flag=True,
+    help="Indica ausência de agendamento ou referência formal na rede SUS.",
+)
+@click.option("--pernoite", is_flag=True, help="Indica necessidade de pernoite.")
+@click.option("--acompanhante", is_flag=True, help="Indica necessidade de acompanhante.")
+@click.option(
+    "--justificativa-acompanhante",
+    is_flag=True,
+    help="Indica justificativa médica expressa para acompanhante.",
+)
+@click.option(
+    "--modal",
+    default="terrestre",
+    type=click.Choice(["terrestre", "fluvial", "aereo"]),
+    show_default=True,
+)
+@click.option("--json", "as_json", is_flag=True)
+def tfd_cmd(
+    distancia: Decimal,
+    meios_nao_esgotados: bool,
+    fora_sus: bool,
+    sem_agendamento: bool,
+    pernoite: bool,
+    acompanhante: bool,
+    justificativa_acompanhante: bool,
+    modal: str,
+    as_json: bool,
+) -> None:
+    """Avalia elegibilidade ao Tratamento Fora de Domicílio — TFD (Portaria SAS/MS nº 55/1999)."""
+    payload: dict[str, Any] = {
+        "distancia_km": distancia,
+        "meios_tratamento_esgotados_municipio_origem": not meios_nao_esgotados,
+        "atendimento_em_unidade_sus_ou_conveniada": not fora_sus,
+        "possui_agendamento_ou_referencia_sus": not sem_agendamento,
+        "necessita_pernoite": pernoite,
+        "necessita_acompanhante": acompanhante,
+        "possui_justificativa_medica_acompanhante": justificativa_acompanhante,
+        "modal_transporte_indicado": modal,
+    }
+    try:
+        inp = AvaliarTfdSusInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_tfd_sus(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("receitas")
+@click.option(
+    "--tipo",
+    "tipo_receita",
+    default="simples",
+    type=click.Choice(
+        [
+            "simples",
+            "antimicrobiano",
+            "controle_especial_c1",
+            "notificacao_b1_b2_azul",
+            "notificacao_a_amarela",
+            "retinoide_c2",
+            "farmacia_popular_geral",
+            "farmacia_popular_anticoncepcional",
+        ]
+    ),
+    show_default=True,
+)
+@click.option(
+    "--data-emissao",
+    default=None,
+    help="Data ISO (AAAA-MM-DD) de emissão da receita (opcional).",
+)
+@click.option("--dias", default=0, type=int, help="Dias corridos desde a emissão.")
+@click.option(
+    "--formato",
+    "formato_receita",
+    default="fisica",
+    type=click.Choice(["fisica", "digital_icp_brasil", "digital_sem_icp_brasil"]),
+    show_default=True,
+)
+@click.option("--outra-uf", is_flag=True, help="Uso da receita em UF diferente da emissão.")
+@click.option(
+    "--uso-prolongado",
+    is_flag=True,
+    help="Sinaliza tratamento prolongado (antimicrobiano) ou anticonvulsivante (C1).",
+)
+@click.option("--json", "as_json", is_flag=True)
+def receitas_cmd(
+    tipo_receita: str,
+    data_emissao: str | None,
+    dias: int,
+    formato_receita: str,
+    outra_uf: bool,
+    uso_prolongado: bool,
+    as_json: bool,
+) -> None:
+    """Valida regras administrativas e prazos de receitas (Portaria 344/98, RDC 471/2021)."""
+    payload: dict[str, Any] = {
+        "tipo_receita": tipo_receita,
+        "dias_desde_emissao": dias,
+        "formato_receita": formato_receita,
+        "uso_em_outra_uf": outra_uf,
+        "uso_prolongado_ou_anticonvulsivante": uso_prolongado,
+    }
+    if data_emissao:
+        payload["data_emissao"] = data_emissao
+    try:
+        inp = ValidarReceitaInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(validar_receita_administrativa(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("lme-calendario")
+@click.option(
+    "--data-emissao",
+    default=None,
+    help="Data ISO (AAAA-MM-DD) de emissão do LME.",
+)
+@click.option(
+    "--data-inicio-vigencia",
+    default=None,
+    help="Data ISO (AAAA-MM-DD) de início da vigência da autorização CEAF.",
+)
+@click.option("--pcdt-slug", default=None, help="Slug opcional do PCDT (ex.: asma).")
+@click.option("--ics", "gerar_ics", is_flag=True, help="Gera arquivo .ics anônimo.")
+@click.option("--json", "as_json", is_flag=True)
+def lme_calendario_cmd(
+    data_emissao: str | None,
+    data_inicio_vigencia: str | None,
+    pcdt_slug: str | None,
+    gerar_ics: bool,
+    as_json: bool,
+) -> None:
+    """Calcula prazos administrativos do LME/CEAF e exporta lembrete .ics anônimo."""
+    payload: dict[str, Any] = {
+        "pcdt_slug": pcdt_slug,
+        "gerar_ics": gerar_ics,
+    }
+    if data_emissao:
+        payload["data_emissao_lme"] = data_emissao
+    if data_inicio_vigencia:
+        payload["data_inicio_vigencia"] = data_inicio_vigencia
+    try:
+        inp = CalendarioLmeCeafInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    res = calcular_calendario_lme_ceaf(inp)
+    if gerar_ics and not as_json and res.ics_conteudo:
+        click.echo(res.ics_conteudo, nl=False)
+        return
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("prontuario")
+@click.option(
+    "--perfil",
+    default="proprio_paciente",
+    type=click.Choice(
+        [
+            "proprio_paciente",
+            "representante_legal",
+            "familiar_paciente_falecido",
+            "terceiro_sem_procuracao",
+        ]
+    ),
+    show_default=True,
+)
+@click.option(
+    "--tipo-servico",
+    default="sus_publico",
+    type=click.Choice(["sus_publico", "privado_clinica_hospital"]),
+    show_default=True,
+)
+@click.option("--anos-ultimo-registro", default=0, type=int)
+@click.option("--dias-desde-pedido", default=0, type=int)
+@click.option("--recusa-ou-cobranca-abusiva", is_flag=True)
+@click.option("--retencao-inadimplencia", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def prontuario_cmd(
+    perfil: str,
+    tipo_servico: str,
+    anos_ultimo_registro: int,
+    dias_desde_pedido: int,
+    recusa_ou_cobranca_abusiva: bool,
+    retencao_inadimplencia: bool,
+    as_json: bool,
+) -> None:
+    """Avalia guarda mínima (20 anos) e acesso ao prontuário (Lei 13.787/2018 e LGPD)."""
+    payload: dict[str, Any] = {
+        "perfil_solicitante": perfil,
+        "tipo_servico": tipo_servico,
+        "anos_desde_ultimo_registro": anos_ultimo_registro,
+        "dias_corridos_desde_pedido": dias_desde_pedido,
+        "houve_recusa_ou_cobranca_abusiva": recusa_ou_cobranca_abusiva,
+        "retencao_por_inadimplencia": retencao_inadimplencia,
+    }
+    try:
+        inp = AcessoProntuarioInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_acesso_prontuario(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("gestante-raps")
+@click.option(
+    "--modo",
+    default="gestante_parto_neonatal",
+    type=click.Choice(["gestante_parto_neonatal", "saude_mental_raps"]),
+    show_default=True,
+)
+@click.option(
+    "--etapa",
+    default="vinculacao_maternidade",
+    type=click.Choice(
+        ["pre_natal", "vinculacao_maternidade", "parto_pos_parto", "triagem_neonatal"]
+    ),
+    show_default=True,
+)
+@click.option("--sem-maternidade-informada", is_flag=True)
+@click.option("--recusa-vaga-ou-acompanhante", is_flag=True)
+@click.option(
+    "--publico-raps",
+    default="adulto_geral",
+    type=click.Choice(
+        ["adulto_geral", "crianca_adolescente", "alcool_outras_drogas", "urgencia_crise"]
+    ),
+    show_default=True,
+)
+@click.option(
+    "--modalidade-internacao",
+    default="nenhuma_ambulatorial",
+    type=click.Choice(["nenhuma_ambulatorial", "voluntaria", "involuntaria", "compulsoria"]),
+    show_default=True,
+)
+@click.option("--horas-involuntaria", default=0, type=int)
+@click.option("--comunicacao-mp-realizada", is_flag=True)
+@click.option("--exigiu-encaminhamento-caps", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def gestante_raps_cmd(
+    modo: str,
+    etapa: str,
+    sem_maternidade_informada: bool,
+    recusa_vaga_ou_acompanhante: bool,
+    publico_raps: str,
+    modalidade_internacao: str,
+    horas_involuntaria: int,
+    comunicacao_mp_realizada: bool,
+    exigiu_encaminhamento_caps: bool,
+    as_json: bool,
+) -> None:
+    """Avalia direitos da gestante/parto/neonatal e roteador administrativo RAPS."""
+    payload: dict[str, Any] = {
+        "modo": modo,
+        "etapa_gestacao": etapa,
+        "maternidade_vinculada_informada": not sem_maternidade_informada,
+        "houve_recusa_vaga_ou_acompanhante": recusa_vaga_ou_acompanhante,
+        "publico_raps": publico_raps,
+        "modalidade_internacao": modalidade_internacao,
+        "horas_desde_internacao_involuntaria": horas_involuntaria,
+        "comunicacao_mp_realizada": comunicacao_mp_realizada,
+        "unidade_exigiu_encaminhamento_caps": exigiu_encaminhamento_caps,
+    }
+    try:
+        inp = AvaliarGestanteRapsInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(avaliar_gestante_e_raps(inp).model_dump(mode="json"), as_json)
+
+
+@main.command("requerimento")
+@click.option(
+    "--modelo",
+    required=True,
+    type=click.Choice(
+        [
+            "negativa_escrita_rn623",
+            "nip_ans",
+            "copia_prontuario_lgpd",
+            "falta_medicamento_sus",
+            "solicitacao_tfd",
+            "manutencao_plano_arts_30_31",
+        ]
+    ),
+    help="Tipo de modelo administrativo com placeholders neutros.",
+)
+@click.option(
+    "--sem-checklist",
+    is_flag=True,
+    help="Omitir a lista sugerida de anexos.",
+)
+@click.option("--json", "as_json", is_flag=True)
+def requerimento_cmd(
+    modelo: str,
+    sem_checklist: bool,
+    as_json: bool,
+) -> None:
+    """Gera modelo local de requerimento administrativo com placeholders (Zero-PII)."""
+    payload: dict[str, Any] = {
+        "tipo_modelo": modelo,
+        "incluir_checklist_anexos": not sem_checklist,
+    }
+    try:
+        inp = GerarRequerimentoInput.model_validate(payload)
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    res = gerar_requerimento_administrativo(inp)
+    if not as_json:
+        click.echo(res.texto_modelo)
+        return
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 __all__ = ["main"]
