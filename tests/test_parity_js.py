@@ -53,9 +53,11 @@ from saude_br.medicamentos.engine import (
 )
 from saude_br.paciente import (
     AcessoProntuarioInput,
+    AvaliarGestanteRapsInput,
     DireitosPacienteInput,
     avaliar_acesso_prontuario,
     avaliar_direitos_paciente,
+    avaliar_gestante_e_raps,
 )
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
@@ -3879,6 +3881,197 @@ console.log(JSON.stringify({
     )
     for name, payload in scenarios.items():
         py_res = avaliar_acesso_prontuario(AcessoProntuarioInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_gestante_raps() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "defaults": {},
+        "pre_natal": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "pre_natal",
+        },
+        "vinculacao_ok": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "vinculacao_maternidade",
+            "maternidade_vinculada_informada": True,
+        },
+        "vinculacao_ausente": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "vinculacao_maternidade",
+            "maternidade_vinculada_informada": False,
+        },
+        "parto_recusa": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "parto_pos_parto",
+            "houve_recusa_vaga_ou_acompanhante": True,
+        },
+        "triagem_neonatal": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "triagem_neonatal",
+        },
+        "triagem_neonatal_recusa": {
+            "modo": "gestante_parto_neonatal",
+            "etapa_gestacao": "triagem_neonatal",
+            "houve_recusa_vaga_ou_acompanhante": True,
+        },
+        "raps_adulto": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "adulto_geral",
+        },
+        "raps_crianca": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "crianca_adolescente",
+        },
+        "raps_ad": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "alcool_outras_drogas",
+        },
+        "raps_urgencia": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "urgencia_crise",
+        },
+        "raps_exigiu_encaminhamento": {
+            "modo": "saude_mental_raps",
+            "publico_raps": "adulto_geral",
+            "unidade_exigiu_encaminhamento_caps": True,
+        },
+        "raps_voluntaria": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "voluntaria",
+        },
+        "raps_involuntaria_71h": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 71,
+            "comunicacao_mp_realizada": False,
+        },
+        "raps_involuntaria_72h": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 72,
+            "comunicacao_mp_realizada": False,
+        },
+        "raps_involuntaria_73h_nao_comunicada": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 73,
+            "comunicacao_mp_realizada": False,
+        },
+        "raps_involuntaria_73h_comunicada": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 73,
+            "comunicacao_mp_realizada": True,
+        },
+        "raps_involuntaria_73h_e_encaminhamento": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "involuntaria",
+            "horas_desde_internacao_involuntaria": 73,
+            "comunicacao_mp_realizada": False,
+            "unidade_exigiu_encaminhamento_caps": True,
+        },
+        "raps_compulsoria": {
+            "modo": "saude_mental_raps",
+            "modalidade_internacao": "compulsoria",
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarGestanteERaps } from "./web/js/paciente.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarGestanteERaps(payload, params);
+}
+
+const badInputs = [
+  null,
+  [],
+  "gestante_parto_neonatal",
+  123,
+  new Date(),
+  { campo_extra: 1 },
+  { modo: null },
+  { modo: 123 },
+  { modo: "invalido" },
+  { etapa_gestacao: null },
+  { etapa_gestacao: [] },
+  { etapa_gestacao: "puerperio" },
+  { maternidade_vinculada_informada: "false" },
+  { maternidade_vinculada_informada: null },
+  { maternidade_vinculada_informada: 0 },
+  { houve_recusa_vaga_ou_acompanhante: "true" },
+  { houve_recusa_vaga_ou_acompanhante: null },
+  { houve_recusa_vaga_ou_acompanhante: {} },
+  { publico_raps: null },
+  { publico_raps: 42 },
+  { publico_raps: "idoso" },
+  { modalidade_internacao: null },
+  { modalidade_internacao: [] },
+  { modalidade_internacao: "judicial" },
+  { horas_desde_internacao_involuntaria: "72" },
+  { horas_desde_internacao_involuntaria: 72.5 },
+  { horas_desde_internacao_involuntaria: true },
+  { horas_desde_internacao_involuntaria: null },
+  { horas_desde_internacao_involuntaria: -1 },
+  { horas_desde_internacao_involuntaria: 8761 },
+  { comunicacao_mp_realizada: "false" },
+  { comunicacao_mp_realizada: null },
+  { comunicacao_mp_realizada: 1 },
+  { unidade_exigiu_encaminhamento_caps: "false" },
+  { unidade_exigiu_encaminhamento_caps: null },
+  { unidade_exigiu_encaminhamento_caps: [] },
+  { data_nascimento: "1990-01-01" },
+  { cid10: "F32.1" },
+  { cpf: "123.456.789-01" },
+  { nome: "Maria Silva" },
+  { cns: "700123456789012" },
+  { telefone: "(11) 98765-4321" },
+  { email: "paciente@example.com" },
+  { prontuario: "PR-123" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarGestanteERaps(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+
+    compare_keys = (
+        "modo",
+        "status",
+        "porta_entrada_recomendada",
+        "exige_encaminhamento_previo",
+        "prazo_comunicacao_mp_horas",
+        "prazo_mp_excedido",
+        "direitos_garantidos",
+        "testes_neonatais_gratuitos",
+        "alertas",
+        "passos_praticos",
+        "resumo",
+        "citacoes",
+        "canais_emergencia",
+        "aviso_legal",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_gestante_e_raps(AvaliarGestanteRapsInput.model_validate(payload))
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
         for key in compare_keys:
