@@ -30,7 +30,7 @@ from saude_br.ans import (
     avaliar_carencias_e_portabilidade_ans,
     avaliar_manutencao_rescisao_ans,
     avaliar_prazos_e_cobertura_ans,
-    avaliar_rn_urgencia_carencia_ans,
+    avaliar_rn_e_urgencia_carencia_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -1945,11 +1945,30 @@ def test_python_js_parity_ans_dependentes_urgencia() -> None:
             "dias_desde_evento": 10,
             "idade_filho_adotivo_anos": None,
         },
+        "adotivo_idade_none_31d": {
+            "modo": "inclusao_filho_adotivo",
+            "dias_desde_evento": 31,
+            "idade_filho_adotivo_anos": None,
+        },
         "urgencia_23h": {
             "modo": "urgencia_em_carencia_cpt",
             "horas_desde_contratacao": 23,
             "em_carencia_geral_ou_cpt": True,
             "motivo_urgencia": "acidente_pessoal",
+        },
+        "urgencia_dias_sem_horas": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 0,
+            "dias_desde_contratacao": 30,
+            "em_carencia_geral_ou_cpt": False,
+        },
+        "urgencia_dias_1_cpt": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 0,
+            "dias_desde_contratacao": 1,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "acidente_pessoal",
+            "possui_segmentacao_hospitalar": True,
         },
         "urgencia_acidente_hosp": {
             "modo": "urgencia_em_carencia_cpt",
@@ -1980,6 +1999,24 @@ def test_python_js_parity_ans_dependentes_urgencia() -> None:
             "em_carencia_geral_ou_cpt": True,
             "motivo_urgencia": "complicacao_gestacional",
             "possui_segmentacao_hospitalar": True,
+            "possui_segmentacao_hospitalar_obstetricia": True,
+        },
+        "urgencia_gestacional_sem_obst": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 72,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "complicacao_gestacional",
+            "possui_segmentacao_hospitalar": True,
+            "possui_segmentacao_hospitalar_obstetricia": False,
+        },
+        "urgencia_gestacional_sem_obst_negado": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 72,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "complicacao_gestacional",
+            "possui_segmentacao_hospitalar": True,
+            "possui_segmentacao_hospitalar_obstetricia": False,
+            "operadora_limitou_12h_ou_negou": True,
         },
         "urgencia_geral_cpt": {
             "modo": "urgencia_em_carencia_cpt",
@@ -2014,6 +2051,19 @@ const results = {};
 for (const [name, payload] of Object.entries(input.scenarios)) {
   results[name] = avaliarRnEUrgenciaCarenciaAns(payload, params);
 }
+const comp2027 = avaliarRnEUrgenciaCarenciaAns({ dias_desde_evento: 10 }, params, "2027-01");
+const customParams = structuredClone(params);
+customParams.parametros["2026-10"].ans.dependentes_urgencia.cobertura_rn_pos_parto_dias = 15;
+customParams.parametros["2026-10"].ans.dependentes_urgencia.inclusao_rn_prazo_dias = 30;
+const rnSplitDeadlines = avaliarRnEUrgenciaCarenciaAns(
+  {
+    modo: "inclusao_recem_nascido",
+    data_evento_parto_ou_adocao: "2026-10-01",
+    dias_desde_evento: 10,
+  },
+  customParams,
+  "2026-10",
+);
 const badInputs = [
   { modo: "invalido" },
   { modo: 123 },
@@ -2045,7 +2095,7 @@ for (const bad of badInputs) {
     // esperado
   }
 }
-console.log(JSON.stringify({ results, badNotThrown }));
+console.log(JSON.stringify({ results, comp2027, rnSplitDeadlines, badNotThrown }));
 """
     js = _run_node(script, {"scenarios": scenarios})
     assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
@@ -2067,9 +2117,11 @@ console.log(JSON.stringify({ results, badNotThrown }));
         "prazos_legais",
         "versao_parametros",
         "provisional",
+        "canais_emergencia",
+        "aviso_legal",
     )
     for name, payload in scenarios.items():
-        py_res = avaliar_rn_urgencia_carencia_ans(
+        py_res = avaliar_rn_e_urgencia_carencia_ans(
             AvaliarRnUrgenciaCarenciaAnsInput.model_validate(payload)
         )
         py_dump = py_res.model_dump(mode="json")
@@ -2078,3 +2130,13 @@ console.log(JSON.stringify({ results, badNotThrown }));
             assert js_res[key] == py_dump[key], (
                 f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
             )
+
+    py_2027 = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(dias_desde_evento=10),
+        competencia="2027-01",
+    ).model_dump(mode="json")
+    for key in ("versao_parametros", "provisional", "canais_emergencia", "aviso_legal"):
+        assert js["comp2027"][key] == py_2027[key], f"comp2027.{key} mismatch"
+
+    assert js["rnSplitDeadlines"]["prazos_legais"][0]["data_limite"] == "2026-10-16"
+    assert js["rnSplitDeadlines"]["prazos_legais"][1]["data_limite"] == "2026-10-31"

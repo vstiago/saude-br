@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from saude_br.ans import (
     AvaliarRnUrgenciaCarenciaAnsInput,
-    avaliar_rn_urgencia_carencia_ans,
+    avaliar_rn_e_urgencia_carencia_ans,
 )
 
 
@@ -21,7 +21,7 @@ from saude_br.ans import (
     ],
 )
 def test_rn_dentro_prazo_com_obstetricia_e_carencia_cumprida(dias: int, restantes: int) -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_recem_nascido",
             data_evento_parto_ou_adocao=date(2026, 10, 1),
@@ -51,7 +51,7 @@ def test_rn_dentro_prazo_com_obstetricia_e_carencia_cumprida(dias: int, restante
 
 
 def test_rn_dia_31_sem_data() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_recem_nascido",
             dias_desde_evento=31,
@@ -69,7 +69,7 @@ def test_rn_dia_31_sem_data() -> None:
 
 
 def test_rn_sem_obstetricia_nao_aplicavel() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_recem_nascido",
             dias_desde_evento=5,
@@ -83,7 +83,7 @@ def test_rn_sem_obstetricia_nao_aplicavel() -> None:
 
 
 def test_rn_sem_carencia_parto_titular_herda_remanescente() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_recem_nascido",
             dias_desde_evento=10,
@@ -99,7 +99,7 @@ def test_rn_sem_carencia_parto_titular_herda_remanescente() -> None:
 
 
 def test_filho_adotivo_11_anos_no_prazo() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_filho_adotivo",
             data_evento_parto_ou_adocao=date(2026, 2, 10),
@@ -118,7 +118,7 @@ def test_filho_adotivo_11_anos_no_prazo() -> None:
 
 
 def test_filho_adotivo_12_anos_nao_aplicavel() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_filho_adotivo",
             dias_desde_evento=5,
@@ -132,7 +132,7 @@ def test_filho_adotivo_12_anos_nao_aplicavel() -> None:
 
 
 def test_filho_adotivo_31_dias_expirado() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_filho_adotivo",
             dias_desde_evento=31,
@@ -146,7 +146,7 @@ def test_filho_adotivo_31_dias_expirado() -> None:
 
 
 def test_filho_adotivo_idade_none_pendente() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="inclusao_filho_adotivo",
             dias_desde_evento=15,
@@ -159,7 +159,7 @@ def test_filho_adotivo_idade_none_pendente() -> None:
 
 
 def test_urgencia_menor_24h_pendente_com_samu() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=23,
@@ -177,7 +177,7 @@ def test_urgencia_menor_24h_pendente_com_samu() -> None:
 
 
 def test_urgencia_acidente_pessoal_hospitalar_integral() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=24,
@@ -195,7 +195,7 @@ def test_urgencia_acidente_pessoal_hospitalar_integral() -> None:
 
 
 def test_urgencia_acidente_pessoal_hospitalar_limitou_12h_abusivo() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=36,
@@ -213,7 +213,7 @@ def test_urgencia_acidente_pessoal_hospitalar_limitou_12h_abusivo() -> None:
 
 
 def test_urgencia_acidente_pessoal_ambulatorial_12h_remocao_sus() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=48,
@@ -231,23 +231,118 @@ def test_urgencia_acidente_pessoal_ambulatorial_12h_remocao_sus() -> None:
 
 
 def test_urgencia_complicacao_gestacional_hospitalar() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=72,
             em_carencia_geral_ou_cpt=True,
             motivo_urgencia="complicacao_gestacional",
             possui_segmentacao_hospitalar=True,
+            possui_segmentacao_hospitalar_obstetricia=True,
         )
     )
     assert res.status == "direito_configurado"
     assert res.cobertura_integral_obrigatoria is True
     assert res.limite_ambulatorial_horas is None
-    assert any("obstetrícia" in a for a in res.alertas)
+    assert any("obstetrícia" in c for c in res.criterios_atendidos)
+
+
+def test_urgencia_complicacao_gestacional_sem_obstetricia() -> None:
+    res = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(
+            modo="urgencia_em_carencia_cpt",
+            horas_desde_contratacao=72,
+            em_carencia_geral_ou_cpt=True,
+            motivo_urgencia="complicacao_gestacional",
+            possui_segmentacao_hospitalar=True,
+            possui_segmentacao_hospitalar_obstetricia=False,
+        )
+    )
+    assert res.status == "elegivel_com_ressalvas"
+    assert res.direito_configurado is True
+    assert res.cobertura_integral_obrigatoria is False
+    assert res.limite_ambulatorial_horas == 12
+    assert res.obrigacao_remocao_segura_sus is True
+    assert any("risco iminente de vida" in a for a in res.alertas)
+    assert any("CONSU nº 13/1998" in a for a in res.alertas)
+
+    neg = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(
+            modo="urgencia_em_carencia_cpt",
+            horas_desde_contratacao=72,
+            em_carencia_geral_ou_cpt=True,
+            motivo_urgencia="complicacao_gestacional",
+            possui_segmentacao_hospitalar=True,
+            possui_segmentacao_hospitalar_obstetricia=False,
+            operadora_limitou_12h_ou_negou=True,
+        )
+    )
+    assert neg.status == "elegivel_com_ressalvas"
+    assert neg.cobertura_integral_obrigatoria is False
+    assert neg.limite_ambulatorial_horas == 12
+    assert neg.obrigacao_remocao_segura_sus is True
+    assert any("NIP" in a for a in neg.alertas)
+
+
+def test_urgencia_dias_desde_contratacao_sem_horas() -> None:
+    res = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(
+            modo="urgencia_em_carencia_cpt",
+            horas_desde_contratacao=0,
+            dias_desde_contratacao=30,
+            em_carencia_geral_ou_cpt=False,
+        )
+    )
+    assert res.status == "direito_configurado"
+    assert res.direito_configurado is True
+    assert res.cobertura_integral_obrigatoria is True
+    assert any("720 h" in c for c in res.criterios_atendidos)
+
+
+def test_filho_adotivo_idade_none_e_31_dias() -> None:
+    res = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(
+            modo="inclusao_filho_adotivo",
+            dias_desde_evento=31,
+            idade_filho_adotivo_anos=None,
+        )
+    )
+    assert res.status == "elegivel_com_ressalvas"
+    assert res.direito_configurado is False
+    assert res.dias_restantes_ou_excedidos == -1
+    assert len(res.pendencias) == 2
+    assert "expirado há 1 dia" in res.resumo
+
+
+def test_rn_prazos_cobertura_e_inclusao_datas_separadas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from saude_br.ans import dependentes_urgencia as mod
+    from saude_br.core.params import load_params
+
+    base = load_params("2026-10")
+    dep_mod = base.ans.dependentes_urgencia.model_copy(
+        update={"cobertura_rn_pos_parto_dias": 15, "inclusao_rn_prazo_dias": 30}
+    )
+    custom = base.model_copy(
+        update={"ans": base.ans.model_copy(update={"dependentes_urgencia": dep_mod})}
+    )
+    monkeypatch.setattr(mod, "load_params", lambda *a, **kw: custom)
+
+    res = avaliar_rn_e_urgencia_carencia_ans(
+        AvaliarRnUrgenciaCarenciaAnsInput(
+            modo="inclusao_recem_nascido",
+            data_evento_parto_ou_adocao=date(2026, 10, 1),
+            dias_desde_evento=10,
+        )
+    )
+    assert res.prazos_legais[0].data_limite == date(2026, 10, 16)
+    assert res.prazos_legais[1].data_limite == date(2026, 10, 31)
+    assert res.data_limite_iso == "2026-10-31"
 
 
 def test_urgencia_geral_em_carencia_cpt_12h_e_remocao_sus() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=48,
@@ -268,7 +363,7 @@ def test_urgencia_geral_em_carencia_cpt_12h_e_remocao_sus() -> None:
 
 
 def test_urgencia_fora_de_carencia_integral_e_negativa_abusiva() -> None:
-    ok = avaliar_rn_urgencia_carencia_ans(
+    ok = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=5000,
@@ -281,7 +376,7 @@ def test_urgencia_fora_de_carencia_integral_e_negativa_abusiva() -> None:
     assert ok.cobertura_integral_obrigatoria is True
     assert ok.limite_ambulatorial_horas is None
 
-    neg = avaliar_rn_urgencia_carencia_ans(
+    neg = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(
             modo="urgencia_em_carencia_cpt",
             horas_desde_contratacao=5000,
@@ -321,7 +416,7 @@ def test_zero_pii_rejects_forbidden_keys(pii_key: str, pii_val: str) -> None:
 
 
 def test_competencia_2027_01_provisional() -> None:
-    res = avaliar_rn_urgencia_carencia_ans(
+    res = avaliar_rn_e_urgencia_carencia_ans(
         AvaliarRnUrgenciaCarenciaAnsInput(dias_desde_evento=10),
         competencia="2027-01",
     )
