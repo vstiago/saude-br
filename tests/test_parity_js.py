@@ -51,17 +51,24 @@ from saude_br.medicamentos.engine import (
     FLAG_TEM_GENERICO,
     FLAG_TEM_PRECO_CMED,
 )
-from saude_br.paciente import DireitosPacienteInput, avaliar_direitos_paciente
+from saude_br.paciente import (
+    AcessoProntuarioInput,
+    DireitosPacienteInput,
+    avaliar_acesso_prontuario,
+    avaliar_direitos_paciente,
+)
 from saude_br.sus import (
     AcessoRenameFaltaSusInput,
     AvaliarTfdSusInput,
     BuscarFarmaciasPfpbInput,
+    CalendarioLmeCeafInput,
     ConsultarChecklistPcdtInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
     avaliar_tfd_sus,
     buscar_farmacias_credenciadas_pfpb,
+    calcular_calendario_lme_ceaf,
     consultar_checklist_lme_pcdt,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
@@ -3249,6 +3256,269 @@ console.log(JSON.stringify({
             competencia=spec.get("competencia"),
             reference_date=ref_date,
         )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_calendario_lme_ceaf() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "ambas_datas_clamp_fev": {
+            "data_emissao_lme": "2026-08-01",
+            "data_inicio_vigencia": "2026-08-31",
+            "gerar_ics": True,
+        },
+        "bissexto_2028": {
+            "data_emissao_lme": "2027-08-15",
+            "data_inicio_vigencia": "2027-08-31",
+            "gerar_ics": True,
+        },
+        "clamp_4m_out31": {
+            "data_inicio_vigencia": "2026-10-31",
+            "gerar_ics": True,
+        },
+        "somente_emissao": {
+            "data_emissao_lme": "2026-10-01",
+            "gerar_ics": True,
+        },
+        "com_pcdt_slug_sem_vazamento": {
+            "data_emissao_lme": "2026-10-01",
+            "data_inicio_vigencia": "2026-10-31",
+            "pcdt_slug": "  ARTRITE_REUMATOIDE  ",
+            "gerar_ics": True,
+        },
+        "pcdt_inexistente": {
+            "pcdt_slug": "nao_existe",
+            "gerar_ics": False,
+        },
+        "sem_datas_com_ics": {
+            "gerar_ics": True,
+        },
+        "vazio": {},
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { calcularCalendarioLmeCeaf } from "./web/js/sus.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = calcularCalendarioLmeCeaf(payload, params);
+}
+const res2027 = calcularCalendarioLmeCeaf(
+  { data_emissao_lme: "2027-01-10" },
+  params,
+  "2027-01",
+);
+const resRef2027 = calcularCalendarioLmeCeaf(
+  { data_emissao_lme: "2027-01-10" },
+  params,
+  null,
+  "2027-02-01",
+);
+
+const badInputs = [
+  null,
+  [],
+  "2026-10-01",
+  123,
+  { data_emissao_lme: "2026-02-30" },
+  { data_emissao_lme: "2026-02-29" },
+  { data_emissao_lme: "01/10/2026" },
+  { data_emissao_lme: "" },
+  { data_emissao_lme: 20261001 },
+  { data_emissao_lme: [] },
+  { data_inicio_vigencia: "2026-13-01" },
+  { data_inicio_vigencia: {} },
+  { gerar_ics: "false" },
+  { gerar_ics: null },
+  { gerar_ics: 1 },
+  { gerar_ics: [] },
+  { pcdt_slug: 123 },
+  { pcdt_slug: ["asma"] },
+  { pcdt_slug: "a".repeat(81) },
+  { pcdt_slug: "CID-10: M05.9" },
+  { cpf: "123.456.789-01" },
+  { cns: "700123456789012" },
+  { data_nascimento: "1990-01-01" },
+  { numero_lme: "LME-123" },
+  { prontuario: "PR-1" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    calcularCalendarioLmeCeaf(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["res2027"]["versao_parametros"] == "2027-01"
+    assert js["res2027"]["provisional"] is True
+    assert js["resRef2027"]["versao_parametros"] == "2027-01"
+    assert js["resRef2027"]["provisional"] is True
+
+    compare_keys = (
+        "data_emissao_lme_iso",
+        "data_limite_protocolo_iso",
+        "data_inicio_vigencia_iso",
+        "data_inicio_renovacao_sugerida_iso",
+        "data_protocolo_renovacao_sugerida_iso",
+        "data_fim_vigencia_iso",
+        "validade_exames_pcdt_meses",
+        "pcdt_encontrado",
+        "ics_conteudo",
+        "resumo",
+        "prazos_legais",
+        "passos_praticos",
+        "citacoes",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = calcular_calendario_lme_ceaf(CalendarioLmeCeafInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_acesso_prontuario() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "proprio_sus_regular": {
+            "perfil_solicitante": "proprio_paciente",
+            "tipo_servico": "sus_publico",
+            "anos_desde_ultimo_registro": 19,
+            "dias_corridos_desde_pedido": 15,
+        },
+        "proprio_guarda_20": {
+            "anos_desde_ultimo_registro": 20,
+            "dias_corridos_desde_pedido": 0,
+        },
+        "proprio_guarda_21_lgpd_16": {
+            "anos_desde_ultimo_registro": 21,
+            "dias_corridos_desde_pedido": 16,
+        },
+        "lgpd_excedido_16": {
+            "dias_corridos_desde_pedido": 16,
+        },
+        "representante_privado_retencao": {
+            "perfil_solicitante": "representante_legal",
+            "tipo_servico": "privado_clinica_hospital",
+            "retencao_por_inadimplencia": True,
+        },
+        "familiar_falecido_cobranca": {
+            "perfil_solicitante": "familiar_paciente_falecido",
+            "tipo_servico": "privado_clinica_hospital",
+            "houve_recusa_ou_cobranca_abusiva": True,
+        },
+        "terceiro_sem_procuracao": {
+            "perfil_solicitante": "terceiro_sem_procuracao",
+            "dias_corridos_desde_pedido": 30,
+            "houve_recusa_ou_cobranca_abusiva": True,
+            "retencao_por_inadimplencia": True,
+        },
+        "defaults": {},
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarAcessoProntuario } from "./web/js/paciente.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarAcessoProntuario(payload, params);
+}
+const res2027 = avaliarAcessoProntuario({}, params, "2027-01");
+const resRef2027 = avaliarAcessoProntuario({}, params, null, "2027-02-01");
+
+const badInputs = [
+  null,
+  [],
+  "proprio_paciente",
+  123,
+  { perfil_solicitante: null },
+  { perfil_solicitante: 123 },
+  { perfil_solicitante: "amigo" },
+  { tipo_servico: null },
+  { tipo_servico: [] },
+  { tipo_servico: "particular" },
+  { anos_desde_ultimo_registro: "20" },
+  { anos_desde_ultimo_registro: 10.5 },
+  { anos_desde_ultimo_registro: true },
+  { anos_desde_ultimo_registro: null },
+  { anos_desde_ultimo_registro: -1 },
+  { anos_desde_ultimo_registro: 101 },
+  { dias_corridos_desde_pedido: "15" },
+  { dias_corridos_desde_pedido: 15.2 },
+  { dias_corridos_desde_pedido: false },
+  { dias_corridos_desde_pedido: null },
+  { dias_corridos_desde_pedido: -1 },
+  { dias_corridos_desde_pedido: 3651 },
+  { houve_recusa_ou_cobranca_abusiva: "false" },
+  { houve_recusa_ou_cobranca_abusiva: null },
+  { houve_recusa_ou_cobranca_abusiva: 0 },
+  { retencao_por_inadimplencia: "true" },
+  { retencao_por_inadimplencia: null },
+  { retencao_por_inadimplencia: {} },
+  { prontuario: "PR-999" },
+  { prontuario_numero: "123" },
+  { data_nascimento: "1990-01-01" },
+  { cpf: "123.456.789-01" },
+  { cns: "700123456789012" },
+  { cid10: "E11.9" },
+  { nome: "Maria Silva" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarAcessoProntuario(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, res2027, resRef2027, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["res2027"]["versao_parametros"] == "2027-01"
+    assert js["res2027"]["provisional"] is True
+    assert js["resRef2027"]["versao_parametros"] == "2027-01"
+    assert js["resRef2027"]["provisional"] is True
+
+    compare_keys = (
+        "status",
+        "acesso_garantido",
+        "guarda_minima_anos",
+        "dentro_prazo_guarda",
+        "lgpd_prazo_dias",
+        "prazo_lgpd_excedido",
+        "criterios_atendidos",
+        "alertas",
+        "passos_praticos",
+        "resumo",
+        "citacoes",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_acesso_prontuario(AcessoProntuarioInput.model_validate(payload))
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
         for key in compare_keys:
