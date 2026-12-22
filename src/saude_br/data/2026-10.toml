@@ -185,6 +185,7 @@ validade_retinoide_c2_dias = 30
 validade_farmacia_popular_geral_dias = 180
 validade_farmacia_popular_anticoncepcional_dias = 365
 max_dias_tratamento_lista_a = 30
+max_dias_tratamento_retinoide_c2 = 30
 max_dias_tratamento_lista_b = 60
 max_dias_tratamento_c1 = 60
 max_dias_tratamento_anticonvulsivante_c1 = 180

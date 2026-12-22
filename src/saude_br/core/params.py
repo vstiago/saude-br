@@ -184,6 +184,7 @@ class ReceitasParams(_FrozenStrictModel):
     validade_farmacia_popular_geral_dias: int
     validade_farmacia_popular_anticoncepcional_dias: int
     max_dias_tratamento_lista_a: int
+    max_dias_tratamento_retinoide_c2: int
     max_dias_tratamento_lista_b: int
     max_dias_tratamento_c1: int
     max_dias_tratamento_anticonvulsivante_c1: int
