@@ -18,10 +18,12 @@ from typing import Any
 import pytest
 
 from saude_br.ans import (
+    AuditarFaixasEtariasAnsInput,
     CarenciasPortabilidadeAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
+    auditar_faixas_etarias_ans,
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
     avaliar_prazos_e_cobertura_ans,
@@ -1499,3 +1501,170 @@ console.log(JSON.stringify({ deleted, kept, claimed }));
         "saude-br-ans-rol-v1",
         "outro-app-v1",
     ]
+
+
+def test_python_js_parity_faixas_etarias_ans() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "rn563_regular": {
+            "valores_faixas": [
+                "200.00",
+                "240.00",
+                "280.00",
+                "320.00",
+                "370.00",
+                "430.00",
+                "500.00",
+                "650.00",
+                "900.00",
+                "1200.00",
+            ]
+        },
+        "rn563_geom_only": {
+            "valores_faixas": [
+                "200.00",
+                "230.00",
+                "260.00",
+                "290.00",
+                "320.00",
+                "360.00",
+                "400.00",
+                "550.00",
+                "750.00",
+                "1000.00",
+            ]
+        },
+        "rn563_exact_cent_6x": {
+            "valores_faixas": [
+                "200.00",
+                "240.00",
+                "280.00",
+                "320.00",
+                "370.00",
+                "430.00",
+                "500.00",
+                "650.00",
+                "900.00",
+                "1200.01",
+            ]
+        },
+        "rn563_mid_nonmono_60": {
+            "valores_faixas": [
+                "200.00",
+                "240.00",
+                "280.00",
+                "320.00",
+                "300.00",
+                "430.00",
+                "500.00",
+                "650.00",
+                "900.00",
+                "1400.00",
+            ],
+            "faixa_atual_indice": 5,
+            "idade_beneficiario": 62,
+            "reajuste_por_idade_aplicado": True,
+        },
+        "rn563_rounding_half_up": {
+            "valores_faixas": [
+                "200.555",
+                "240.00",
+                "280.00",
+                "320.00",
+                "370.00",
+                "430.00",
+                "500.125",
+                "650.00",
+                "900.00",
+                "1203.33",
+            ]
+        },
+        "consu6_regular": {
+            "regime": "consu6_7_faixas",
+            "valores_faixas": [
+                "300.00",
+                "420.00",
+                "550.00",
+                "700.00",
+                "950.00",
+                "1300.00",
+                "1800.00",
+            ],
+        },
+        "consu6_violation_60_15y": {
+            "regime": "consu6_7_faixas",
+            "valores_faixas": [
+                "300.00",
+                "420.00",
+                "550.00",
+                "700.00",
+                "950.00",
+                "1300.00",
+                "1950.00",
+            ],
+            "idade_beneficiario": 65,
+            "reajuste_por_idade_aplicado": True,
+            "anos_no_plano_pre2004": 15,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { auditarFaixasEtariasAns } from "./web/js/ans.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = auditarFaixasEtariasAns(payload, params);
+}
+const badInputs = [
+  { valores_faixas: ["200.00"] },
+  { regime: "consu6_7_faixas", valores_faixas: ["100.00", "200.00"] },
+  { regime: "invalido", valores_faixas: ["100.00"] },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, faixa_atual_indice: 11 },
+  { valores_faixas: input.scenarios.rn563_regular.valores_faixas, cpf: "123.456.789-01" },
+  {
+    valores_faixas: ["0.001", ...input.scenarios.rn563_regular.valores_faixas.slice(1)],
+  },
+  {
+    valores_faixas: ["0.00", ...input.scenarios.rn563_regular.valores_faixas.slice(1)],
+  },
+];
+const allBadThrew = badInputs.every((bad) => {
+  try {
+    auditarFaixasEtariasAns(bad, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+console.log(JSON.stringify({ results, allBadThrew }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["allBadThrew"] is True
+
+    compare_keys = (
+        "status",
+        "regime",
+        "razao_ultima_primeira",
+        "limite_razao_ultima_primeira",
+        "variacao_1a_7a_pct",
+        "variacao_7a_10a_pct",
+        "teto_ultima_faixa_brl",
+        "excesso_mensal_estimado_brl",
+        "excesso_anual_estimado_brl",
+        "violacoes_detectadas",
+        "resumo",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = auditar_faixas_etarias_ans(AuditarFaixasEtariasAnsInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+        assert js_res["tabela_faixas"] == py_dump["tabela_faixas"], f"{name}.tabela_faixas mismatch"
