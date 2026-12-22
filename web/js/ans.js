@@ -1428,7 +1428,13 @@ export function avaliarRnEUrgenciaCarenciaAns(
     20000,
     0,
   );
-  parseStrictBoundedInt(rawInput.dias_desde_contratacao, "dias_desde_contratacao", 0, 36500, 0);
+  const diasDesdeCont = parseStrictBoundedInt(
+    rawInput.dias_desde_contratacao,
+    "dias_desde_contratacao",
+    0,
+    36500,
+    0,
+  );
   const emCarenciaOuCpt = parseStrictBool(
     rawInput.em_carencia_geral_ou_cpt,
     "em_carencia_geral_ou_cpt",
@@ -1468,6 +1474,7 @@ export function avaliarRnEUrgenciaCarenciaAns(
   if (modo === "inclusao_recem_nascido") {
     prazoLimiteDias = cfg.inclusao_rn_prazo_dias;
     const cobDias = cfg.cobertura_rn_pos_parto_dias;
+    const dataLimiteCobIso = dataEventoIso !== null ? addDaysIso(dataEventoIso, cobDias) : null;
     dataLimiteIso = dataEventoIso !== null ? addDaysIso(dataEventoIso, prazoLimiteDias) : null;
     diasRestantes = prazoLimiteDias - diasDesdeEvento;
 
@@ -1476,7 +1483,7 @@ export function avaliarRnEUrgenciaCarenciaAns(
         descricao: "Cobertura assistencial automática do recém-nascido pós-parto",
         prazo_quantidade: cobDias,
         unidade: "dias_corridos",
-        data_limite: dataLimiteIso,
+        data_limite: dataLimiteCobIso,
         base_legal: "Lei nº 9.656/1998, art. 12, III, 'a'",
       },
       {
@@ -1626,8 +1633,9 @@ export function avaliarRnEUrgenciaCarenciaAns(
       base_legal: "Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597",
     });
 
-    if (horasDesdeCont < carUrgHoras) {
-      const faltam = carUrgHoras - horasDesdeCont;
+    const horasEfetivas = Math.max(horasDesdeCont, diasDesdeCont * 24);
+    if (horasEfetivas < carUrgHoras) {
+      const faltam = carUrgHoras - horasEfetivas;
       pendencias.push(
         `Carência máxima de ${carUrgHoras} horas para urgência/emergência ainda em curso (faltam ${faltam} hora(s)).`,
       );
@@ -1645,7 +1653,7 @@ export function avaliarRnEUrgenciaCarenciaAns(
       resumo = `Carência inicial de ${carUrgHoras}h em curso (faltam ${faltam}h). Em emergência real, acione o SAMU 192 imediatamente.`;
     } else {
       criterios.push(
-        `Carência máxima de ${carUrgHoras} horas para urgência/emergência já cumprida (Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597).`,
+        `Carência máxima de ${carUrgHoras} horas para urgência/emergência já cumprida (tempo efetivo considerado: ${horasEfetivas} h; Lei nº 9.656/1998, art. 12, V, 'c'; STJ Súmula nº 597).`,
       );
 
       if (!emCarenciaOuCpt) {
@@ -1672,17 +1680,14 @@ export function avaliarRnEUrgenciaCarenciaAns(
         motivoUrgencia === "acidente_pessoal" ||
         motivoUrgencia === "complicacao_gestacional"
       ) {
-        const motivoLabel =
-          motivoUrgencia === "acidente_pessoal" ? "acidente pessoal" : "complicação gestacional";
-        if (possuiHosp) {
+        const isGestacional = motivoUrgencia === "complicacao_gestacional";
+        const motivoLabel = isGestacional ? "complicação gestacional" : "acidente pessoal";
+        const temSegmentacaoIntegral = possuiHosp && (isGestacional ? possuiObst : true);
+        const segLabel = isGestacional ? "plano hospitalar com obstetrícia" : "plano hospitalar";
+        if (temSegmentacaoIntegral) {
           criterios.push(
-            `Art. 35-C da Lei nº 9.656/1998: ${motivoLabel} após 24h em plano hospitalar tem cobertura integral obrigatória, sem limite de ${limite12h} horas.`,
+            `Art. 35-C da Lei nº 9.656/1998: ${motivoLabel} após 24h em ${segLabel} tem cobertura integral obrigatória, sem limite de ${limite12h} horas.`,
           );
-          if (motivoUrgencia === "complicacao_gestacional") {
-            alertas.push(
-              "Para complicações no processo gestacional, a cobertura obstétrica/internação integral exige segmentação hospitalar com obstetrícia.",
-            );
-          }
           coberturaIntegral = true;
           limiteAmbHoras = null;
           remocaoSus = false;
@@ -1692,7 +1697,7 @@ export function avaliarRnEUrgenciaCarenciaAns(
               `INDÍCIO DE ABUSIVIDADE: operadora limitou a ${limite12h}h ou negou cobertura em caso de ${motivoLabel} com direito à cobertura integral (art. 35-C / STJ Súmula nº 597).`,
             );
             status = "atencao_ou_indicio_abusividade";
-            resumo = `Indício de abusividade: ${motivoLabel} em plano hospitalar após 24h exige cobertura integral, sem teto de ${limite12h}h.`;
+            resumo = `Indício de abusividade: ${motivoLabel} em ${segLabel} após 24h exige cobertura integral, sem teto de ${limite12h}h.`;
           } else {
             status = "direito_configurado";
             resumo = `Cobertura integral obrigatória configurada para ${motivoLabel} (art. 35-C, Lei nº 9.656/1998; sem limite de ${limite12h}h).`;
@@ -1705,9 +1710,23 @@ export function avaliarRnEUrgenciaCarenciaAns(
             data_limite: null,
             base_legal: "Resolução CONSU nº 13/1998",
           });
-          criterios.push(
-            `Plano sem segmentação hospitalar (ambulatorial): atendimento garantido por até ${limite12h} horas para estabilização clínica.`,
-          );
+          let resumoParcial;
+          if (!possuiHosp) {
+            criterios.push(
+              `Plano sem segmentação hospitalar (ambulatorial): atendimento garantido por até ${limite12h} horas para estabilização clínica.`,
+            );
+            resumoParcial = `Plano sem segmentação hospitalar: garantia de estabilização por até ${limite12h}h e obrigação de remoção segura para o SUS (CONSU nº 13/1998).`;
+          } else {
+            criterios.push(
+              `Plano hospitalar sem segmentação obstétrica: em complicação gestacional durante carência/CPT, há garantia de estabilização por até ${limite12h} horas (Resolução CONSU nº 13/1998).`,
+            );
+            resumoParcial = `Plano sem segmentação obstétrica: em complicação gestacional, garantia de estabilização por até ${limite12h}h e obrigação de remoção segura para o SUS (CONSU nº 13/1998).`;
+          }
+          if (isGestacional) {
+            alertas.push(
+              "ATENÇÃO (urgência obstétrica / risco iminente de vida): em emergência obstétrica com risco à gestante ou ao bebê, o atendimento imediato para estabilização não pode ser recusado; havendo necessidade de internação obstétrica não coberta, a operadora deve garantir remoção segura ao SUS ou, na impossibilidade clínica de transferência, manter suporte vital até estabilização.",
+            );
+          }
           alertas.push(
             `Resolução CONSU nº 13/1998: encerradas as ${limite12h} horas ou havendo necessidade de internação, a operadora tem obrigação de remoção segura (ambulância e equipe habilitada) para unidade pública (SUS).`,
           );
@@ -1724,7 +1743,7 @@ export function avaliarRnEUrgenciaCarenciaAns(
           coberturaIntegral = false;
           limiteAmbHoras = limite12h;
           remocaoSus = true;
-          resumo = `Plano sem segmentação hospitalar: garantia de estabilização por até ${limite12h}h e obrigação de remoção segura para o SUS (CONSU nº 13/1998).`;
+          resumo = resumoParcial;
         }
       } else {
         prazos.push({
