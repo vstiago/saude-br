@@ -19,6 +19,7 @@ import pytest
 
 from saude_br.ans import (
     AuditarFaixasEtariasAnsInput,
+    AvaliarManutencaoRescisaoAnsInput,
     CarenciasPortabilidadeAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
@@ -26,6 +27,7 @@ from saude_br.ans import (
     auditar_faixas_etarias_ans,
     auditar_reajuste_plano_saude,
     avaliar_carencias_e_portabilidade_ans,
+    avaliar_manutencao_rescisao_ans,
     avaliar_prazos_e_cobertura_ans,
     consultar_rol_ans_tuss,
 )
@@ -1705,3 +1707,172 @@ console.log(JSON.stringify({ results, allBadThrew }));
                 f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
             )
         assert js_res["tabela_faixas"] == py_dump["tabela_faixas"], f"{name}.tabela_faixas mismatch"
+
+
+def test_python_js_parity_ans_manutencao() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "demitido_19m": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 19,
+            "dias_desde_comunicacao_empregador": 10,
+        },
+        "demitido_20m": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 20,
+            "dias_desde_comunicacao_empregador": 30,
+        },
+        "demitido_expirado": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 36,
+            "dias_desde_comunicacao_empregador": 31,
+        },
+        "demitido_sem_comunicacao": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 120,
+            "houve_comunicacao_inequivoca": False,
+        },
+        "demitido_justa_causa": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_justa_causa",
+            "meses_contribuicao_titular": 48,
+        },
+        "demitido_tema_989": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 48,
+            "contribuicao_apenas_coparticipacao_ou_franquia": True,
+        },
+        "demitido_novo_emprego": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 48,
+            "admitido_novo_emprego_com_plano": True,
+        },
+        "demitido_sem_integral": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "demissao_sem_justa_causa",
+            "meses_contribuicao_titular": 36,
+            "assume_pagamento_integral": False,
+        },
+        "aposentado_119m": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "aposentadoria",
+            "meses_contribuicao_titular": 119,
+        },
+        "aposentado_120m_vitalicio": {
+            "modo": "demitido_aposentado",
+            "tipo_desligamento": "aposentadoria",
+            "meses_contribuicao_titular": 120,
+        },
+        "inadimplencia_60d_ind": {
+            "modo": "inadimplencia_rescisao",
+            "tipo_contrato_rescisao": "individual_familiar",
+            "dias_inadimplencia_ultimos_12m": 60,
+            "notificacao_previa_valida": True,
+            "notificacao_ate_50_dia": True,
+        },
+        "inadimplencia_60d_col": {
+            "modo": "inadimplencia_rescisao",
+            "tipo_contrato_rescisao": "coletivo_adesao",
+            "dias_inadimplencia_ultimos_12m": 60,
+        },
+        "inadimplencia_61d_sem_notif": {
+            "modo": "inadimplencia_rescisao",
+            "tipo_contrato_rescisao": "individual_familiar",
+            "dias_inadimplencia_ultimos_12m": 61,
+            "notificacao_previa_valida": False,
+            "notificacao_ate_50_dia": False,
+        },
+        "inadimplencia_61d_regular": {
+            "modo": "inadimplencia_rescisao",
+            "tipo_contrato_rescisao": "individual_familiar",
+            "dias_inadimplencia_ultimos_12m": 61,
+            "notificacao_previa_valida": True,
+            "notificacao_ate_50_dia": True,
+        },
+        "inadimplencia_tema_1082": {
+            "modo": "inadimplencia_rescisao",
+            "tipo_contrato_rescisao": "coletivo_empresarial",
+            "dias_inadimplencia_ultimos_12m": 90,
+            "notificacao_previa_valida": True,
+            "notificacao_ate_50_dia": True,
+            "em_internacao_ou_tratamento_doenca_grave": True,
+        },
+        "cancelamento_regular": {
+            "modo": "cancelamento_pedido",
+            "canal_solicitacao": "digital",
+            "operadora_emitiu_comprovante": True,
+            "operadora_condicionou_a_quitacao": False,
+        },
+        "cancelamento_abusivo": {
+            "modo": "cancelamento_pedido",
+            "canal_solicitacao": "presencial",
+            "operadora_emitiu_comprovante": False,
+            "operadora_condicionou_a_quitacao": True,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarManutencaoRescisaoAns } from "./web/js/ans.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarManutencaoRescisaoAns(payload, params);
+}
+const badInputs = [
+  { modo: "invalido" },
+  { tipo_desligamento: "invalido" },
+  { tipo_contrato_rescisao: "invalido" },
+  { canal_solicitacao: "invalido" },
+  { meses_contribuicao_titular: -1 },
+  { meses_contribuicao_titular: 721 },
+  { dias_inadimplencia_ultimos_12m: 366 },
+  { cpf: "123.456.789-01" },
+];
+const allBadThrew = badInputs.every((bad) => {
+  try {
+    avaliarManutencaoRescisaoAns(bad, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+console.log(JSON.stringify({ results, allBadThrew }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["allBadThrew"] is True
+
+    compare_keys = (
+        "status",
+        "modo",
+        "elegivel_ou_regular",
+        "tempo_permanencia_meses",
+        "permanencia_vitalicia",
+        "prazo_opcao_dias",
+        "dias_restantes_opcao",
+        "alertas",
+        "criterios_atendidos",
+        "pendencias",
+        "resumo",
+        "prazos_legais",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_manutencao_rescisao_ans(
+            AvaliarManutencaoRescisaoAnsInput.model_validate(payload)
+        )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
