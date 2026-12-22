@@ -16,6 +16,7 @@ legal_sources = [
   "ANS RN nº 563/2022 (faixas etárias), RN nº 566/2022 (prazos), RN nº 623/2024 (resposta), RN nº 438/2018 e RN nº 585/2023 (portabilidade)",
   "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)",
   "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
+  "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
 ]
 
 [salario_minimo]
@@ -174,3 +175,20 @@ exige_esgotamento_meios_origem = true
 exige_atendimento_rede_sus = true
 ouvidoria_sus_telefone = "136"
 legal_basis = "PRC SAES/MS nº 1/2022, Capítulo II, arts. 135, 138 e 142 (origem: Portaria SAS/MS nº 55/1999, incl. art. 7º); Lei nº 15.390/2026; CF/1988, art. 196; Lei nº 8.080/1990; Resolução CIT nº 13/2017"
+
+[receitas]
+validade_antimicrobiano_dias = 10
+validade_controle_especial_c1_dias = 30
+validade_notificacao_b_dias = 30
+validade_notificacao_a_dias = 30
+validade_retinoide_c2_dias = 30
+validade_farmacia_popular_geral_dias = 180
+validade_farmacia_popular_anticoncepcional_dias = 365
+max_dias_tratamento_lista_a = 30
+max_dias_tratamento_retinoide_c2 = 30
+max_dias_tratamento_lista_b = 60
+max_dias_tratamento_lista_b2 = 30
+max_dias_tratamento_c1 = 60
+max_dias_tratamento_anticonvulsivante_c1 = 180
+max_dias_tratamento_antimicrobiano_continuo = 90
+legal_basis = "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022); RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020"

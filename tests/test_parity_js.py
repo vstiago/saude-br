@@ -40,8 +40,10 @@ from saude_br.mcp_server import TOOL_NAMES
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
     ConsultarMedicamentoInput,
+    ValidarReceitaInput,
     auditar_preco_cmed,
     consultar_medicamento_unificado,
+    validar_receita_administrativa,
 )
 from saude_br.medicamentos.engine import (
     FLAG_FARMACIA_POPULAR,
@@ -2636,6 +2638,617 @@ console.log(JSON.stringify({
     )
     for name, payload in scenarios.items():
         py_res = avaliar_tfd_sus(AvaliarTfdSusInput.model_validate(payload))
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_validar_receita() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "simples_fisica": {"payload": {"tipo_receita": "simples"}},
+        "simples_sem_icp": {
+            "payload": {
+                "tipo_receita": "simples",
+                "formato_receita": "digital_sem_icp_brasil",
+            }
+        },
+        "simples_com_data": {
+            "payload": {
+                "tipo_receita": "simples",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 20,
+            },
+            "reference_date": "2026-10-21",
+        },
+        "antimicro_limite_10": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-10-25",
+                "dias_desde_emissao": 10,
+            },
+            "reference_date": "2026-11-04",
+        },
+        "antimicro_vencida_11": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-10-25",
+                "dias_desde_emissao": 11,
+            },
+            "reference_date": "2026-11-05",
+        },
+        "antimicro_derivado_2020": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2020-01-01",
+            },
+            "reference_date": "2026-10-15",
+        },
+        "antimicro_sem_ref_com_dias": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-10-15",
+                "dias_desde_emissao": 0,
+            }
+        },
+        "antimicro_dez_com_ref": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "data_emissao": "2026-12-20",
+            },
+            "reference_date": "2026-12-22",
+        },
+        "c1_formato_invalido_outra_uf": {
+            "payload": {
+                "tipo_receita": "controle_especial_c1",
+                "dias_desde_emissao": 2,
+                "formato_receita": "digital_sem_icp_brasil",
+                "uso_em_outra_uf": True,
+            }
+        },
+        "antimicro_dias_null": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "dias_desde_emissao": None,
+            }
+        },
+        "antimicro_continuo": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "uso_prolongado_ou_anticonvulsivante": True,
+                "dias_desde_emissao": 3,
+            }
+        },
+        "antimicro_sem_icp_vencida": {
+            "payload": {
+                "tipo_receita": "antimicrobiano",
+                "dias_desde_emissao": 12,
+                "formato_receita": "digital_sem_icp_brasil",
+            }
+        },
+        "c1_padrao_30": {
+            "payload": {
+                "tipo_receita": "controle_especial_c1",
+                "dias_desde_emissao": 30,
+            }
+        },
+        "c1_vencida_31": {
+            "payload": {
+                "tipo_receita": "controle_especial_c1",
+                "dias_desde_emissao": 31,
+            }
+        },
+        "c1_anticonvulsivante_icp": {
+            "payload": {
+                "tipo_receita": "controle_especial_c1",
+                "uso_prolongado_ou_anticonvulsivante": True,
+                "formato_receita": "digital_icp_brasil",
+                "uso_em_outra_uf": True,
+                "data_emissao": "2026-12-10",
+                "dias_desde_emissao": 5,
+            },
+            "reference_date": "2026-12-15",
+        },
+        "b_azul_fisica": {
+            "payload": {
+                "tipo_receita": "notificacao_b1_b2_azul",
+                "dias_desde_emissao": 10,
+            }
+        },
+        "b_azul_digital_icp": {
+            "payload": {
+                "tipo_receita": "notificacao_b1_b2_azul",
+                "formato_receita": "digital_icp_brasil",
+                "uso_em_outra_uf": True,
+            }
+        },
+        "b_azul_sem_icp": {
+            "payload": {
+                "tipo_receita": "notificacao_b1_b2_azul",
+                "formato_receita": "digital_sem_icp_brasil",
+            }
+        },
+        "a_amarela_fisica": {
+            "payload": {
+                "tipo_receita": "notificacao_a_amarela",
+                "dias_desde_emissao": 15,
+            }
+        },
+        "a_amarela_outra_uf_vencida": {
+            "payload": {
+                "tipo_receita": "notificacao_a_amarela",
+                "dias_desde_emissao": 40,
+                "uso_em_outra_uf": True,
+            }
+        },
+        "a_amarela_digital_icp": {
+            "payload": {
+                "tipo_receita": "notificacao_a_amarela",
+                "formato_receita": "digital_icp_brasil",
+            }
+        },
+        "a_amarela_sem_icp": {
+            "payload": {
+                "tipo_receita": "notificacao_a_amarela",
+                "formato_receita": "digital_sem_icp_brasil",
+            }
+        },
+        "retinoide_c2_fisica": {
+            "payload": {
+                "tipo_receita": "retinoide_c2",
+                "dias_desde_emissao": 29,
+            }
+        },
+        "retinoide_c2_digital_icp": {
+            "payload": {
+                "tipo_receita": "retinoide_c2",
+                "formato_receita": "digital_icp_brasil",
+            }
+        },
+        "pfpb_geral_180": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_geral",
+                "data_emissao": "2026-04-01",
+                "dias_desde_emissao": 180,
+            },
+            "reference_date": "2026-09-28",
+        },
+        "pfpb_geral_181": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_geral",
+                "dias_desde_emissao": 181,
+            }
+        },
+        "pfpb_anticoncepcional_365": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_anticoncepcional",
+                "data_emissao": "2028-02-29",
+                "dias_desde_emissao": 365,
+            },
+            "competencia": "2026-10",
+            "reference_date": "2029-02-28",
+        },
+        "pfpb_anticoncepcional_366": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_anticoncepcional",
+                "dias_desde_emissao": 366,
+                "formato_receita": "digital_icp_brasil",
+            }
+        },
+        "pfpb_sem_icp": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_geral",
+                "formato_receita": "digital_sem_icp_brasil",
+            }
+        },
+        "simples_uso_prolongado_ignorado": {
+            "payload": {
+                "tipo_receita": "simples",
+                "uso_prolongado_ou_anticonvulsivante": True,
+            }
+        },
+        "a_amarela_uso_prolongado_ignorado": {
+            "payload": {
+                "tipo_receita": "notificacao_a_amarela",
+                "uso_prolongado_ou_anticonvulsivante": True,
+            }
+        },
+        "retinoide_c2_uso_prolongado_ignorado": {
+            "payload": {
+                "tipo_receita": "retinoide_c2",
+                "uso_prolongado_ou_anticonvulsivante": True,
+            }
+        },
+        "pfpb_uso_prolongado_ignorado": {
+            "payload": {
+                "tipo_receita": "farmacia_popular_geral",
+                "uso_prolongado_ou_anticonvulsivante": True,
+            }
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { validarReceitaAdministrativa } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, spec] of Object.entries(input.scenarios)) {
+  results[name] = validarReceitaAdministrativa(
+    spec.payload,
+    params,
+    spec.competencia ?? null,
+    spec.reference_date ?? null,
+  );
+}
+const res2027 = validarReceitaAdministrativa({ tipo_receita: "antimicrobiano" }, params, "2027-01");
+const resRef2027 = validarReceitaAdministrativa(
+  { tipo_receita: "antimicrobiano" },
+  params,
+  null,
+  "2027-02-01",
+);
+
+const cloneParams = (override, faltaOverride = {}) => {
+  const c = structuredClone(params);
+  Object.assign(c.parametros["2026-10"].receitas, override);
+  Object.assign(c.parametros["2026-10"].falta_sus, faltaOverride);
+  return c;
+};
+const customParams = cloneParams(
+  { max_dias_tratamento_retinoide_c2: 45, max_dias_tratamento_lista_b2: 20 },
+  { ouvidoria_sus_telefone: "0800-TEST" },
+);
+const resCustomC2 = validarReceitaAdministrativa({ tipo_receita: "retinoide_c2" }, customParams);
+const resCustomA = validarReceitaAdministrativa(
+  { tipo_receita: "notificacao_a_amarela" },
+  customParams,
+);
+const resCustomB = validarReceitaAdministrativa(
+  { tipo_receita: "notificacao_b1_b2_azul" },
+  customParams,
+);
+
+const symInput = { tipo_receita: "antimicrobiano", [Symbol("s")]: 1 };
+const badInputs = [
+  null,
+  [],
+  "simples",
+  123,
+  symInput,
+  { tipo_receita: null },
+  { tipo_receita: 123 },
+  { tipo_receita: [] },
+  { tipo_receita: {} },
+  { tipo_receita: "receita_azul" },
+  { formato_receita: null },
+  { formato_receita: 1 },
+  { formato_receita: ["fisica"] },
+  { formato_receita: "pdf" },
+  { uso_em_outra_uf: "false" },
+  { uso_em_outra_uf: "true" },
+  { uso_em_outra_uf: null },
+  { uso_em_outra_uf: 0 },
+  { uso_em_outra_uf: 1 },
+  { uso_em_outra_uf: [] },
+  { uso_prolongado_ou_anticonvulsivante: "true" },
+  { uso_prolongado_ou_anticonvulsivante: "false" },
+  { uso_prolongado_ou_anticonvulsivante: 0 },
+  { uso_prolongado_ou_anticonvulsivante: 1 },
+  { uso_prolongado_ou_anticonvulsivante: null },
+  { uso_prolongado_ou_anticonvulsivante: {} },
+  { dias_desde_emissao: "10" },
+  { dias_desde_emissao: 10.5 },
+  { dias_desde_emissao: true },
+  { dias_desde_emissao: false },
+  { dias_desde_emissao: -0 },
+  { dias_desde_emissao: -1 },
+  { dias_desde_emissao: 3651 },
+  { dias_desde_emissao: Number.NaN },
+  { dias_desde_emissao: Number.POSITIVE_INFINITY },
+  { dias_desde_emissao: Number.NEGATIVE_INFINITY },
+  { data_emissao: "2026-02-30" },
+  { data_emissao: "2026-02-29" },
+  { data_emissao: " 2026-10-01 " },
+  { data_emissao: "2026-10-01\n" },
+  { data_emissao: "1899-12-31" },
+  { data_emissao: "9999-12-31" },
+  { data_emissao: "2030-01-01" },
+  { data_emissao: "2010-01-01" },
+  { tipo_receita: "antimicrobiano", data_emissao: "2020-01-01", dias_desde_emissao: 0 },
+  { tipo_receita: "simples", data_emissao: "2026-02-30" },
+  { data_emissao: "" },
+  { data_emissao: "01/10/2026" },
+  { data_emissao: 20261001 },
+  { data_emissao: [] },
+  { data_emissao: {} },
+  { campo_desconhecido: 123 },
+  { tipo_receita: "antimicrobiano", extra: true },
+  { tipo_receita: "antimicrobiano", numero_receita: "RX-123" },
+  { tipo_receita: "antimicrobiano", crm: "12345-SP" },
+  { tipo_receita: "antimicrobiano", cro: "999-RJ" },
+  { tipo_receita: "antimicrobiano", coren: "888-MG" },
+  { tipo_receita: "antimicrobiano", data_nascimento: "1990-01-01" },
+  { tipo_receita: "antimicrobiano", cpf: "123.456.789-01" },
+  { tipo_receita: "antimicrobiano", cid10: "F32.1" },
+  { tipo_receita: "antimicrobiano", nome: "Maria Silva" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    validarReceitaAdministrativa(bad, params, null, "2026-10-15");
+    badNotThrown.push(String(bad?.data_emissao ?? bad?.dias_desde_emissao ?? typeof bad));
+  } catch {
+    // esperado
+  }
+}
+
+try {
+  validarReceitaAdministrativa(
+    { tipo_receita: "antimicrobiano", data_emissao: "2026-10-15" },
+    params,
+  );
+  badNotThrown.push("data_emissao_sem_ref_e_sem_dias");
+} catch (err) {
+  if (!(err instanceof RangeError)) {
+    badNotThrown.push(`data_emissao_sem_ref_e_sem_dias:wrong_type:${err?.name}`);
+  }
+}
+
+const badCompRef = [
+  ["comp_2099", "2099-01", null],
+  ["comp_toString", "toString", null],
+  ["comp_constructor", "constructor", null],
+  ["comp_empty", "", null],
+  ["ref_bad_cal", null, "2026-02-30"],
+  ["ref_ws", null, " 2026-10-01 "],
+  ["ref_1899", null, "1899-12-31"],
+  ["ref_9999", null, "9999-01-01"],
+  ["ref_num", null, 20261001],
+];
+const badCompRefNotThrown = [];
+for (const [label, comp, ref] of badCompRef) {
+  try {
+    validarReceitaAdministrativa({ tipo_receita: "antimicrobiano" }, params, comp, ref);
+    badCompRefNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badCompRefNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+const missingReceitas = structuredClone(params);
+delete missingReceitas.parametros["2026-10"].receitas;
+const protoReceitas = structuredClone(params);
+const baseProto = { validade_antimicrobiano_dias: 10 };
+const inheritedRp = Object.create(baseProto);
+Object.assign(inheritedRp, protoReceitas.parametros["2026-10"].receitas);
+delete inheritedRp.validade_antimicrobiano_dias;
+protoReceitas.parametros["2026-10"].receitas = inheritedRp;
+const intFields = [
+  "validade_antimicrobiano_dias",
+  "validade_controle_especial_c1_dias",
+  "validade_notificacao_b_dias",
+  "validade_notificacao_a_dias",
+  "validade_retinoide_c2_dias",
+  "validade_farmacia_popular_geral_dias",
+  "validade_farmacia_popular_anticoncepcional_dias",
+  "max_dias_tratamento_lista_a",
+  "max_dias_tratamento_retinoide_c2",
+  "max_dias_tratamento_lista_b",
+  "max_dias_tratamento_lista_b2",
+  "max_dias_tratamento_c1",
+  "max_dias_tratamento_anticonvulsivante_c1",
+  "max_dias_tratamento_antimicrobiano_continuo",
+];
+const badBundles = [
+  ["null", null],
+  ["empty", {}],
+  ["missing_parametros", { parametros: null }],
+  ["empty_parametros", { parametros: {} }],
+  ["missing_receitas", missingReceitas],
+  ["proto_inherited_field", protoReceitas],
+  [
+    "bad_bundle_meta_null",
+    (() => {
+      const c = structuredClone(params);
+      c.meta = null;
+      return c;
+    })(),
+  ],
+  [
+    "bad_bundle_meta_str",
+    (() => {
+      const c = structuredClone(params);
+      c.meta = "invalid";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_toString",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "toString";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_constructor",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "constructor";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_unknown",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "2099-01";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_empty",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = "";
+      return c;
+    })(),
+  ],
+  [
+    "bad_default_comp_num",
+    (() => {
+      const c = structuredClone(params);
+      c.default_competencia = 123;
+      return c;
+    })(),
+  ],
+  [
+    "missing_meta",
+    (() => {
+      const c = structuredClone(params);
+      delete c.parametros["2026-10"].meta;
+      return c;
+    })(),
+  ],
+  [
+    "bad_meta_version",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].meta.version = "   ";
+      return c;
+    })(),
+  ],
+  [
+    "bad_meta_provisional",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].meta.provisional = "false";
+      return c;
+    })(),
+  ],
+  [
+    "bad_meta_effective",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].meta.effective_from = "2026-02-30";
+      return c;
+    })(),
+  ],
+  [
+    "missing_falta_sus",
+    (() => {
+      const c = structuredClone(params);
+      delete c.parametros["2026-10"].falta_sus;
+      return c;
+    })(),
+  ],
+  [
+    "empty_ouvidoria",
+    cloneParams({}, { ouvidoria_sus_telefone: "   " }),
+  ],
+  [
+    "null_receitas",
+    (() => {
+      const c = structuredClone(params);
+      c.parametros["2026-10"].receitas = null;
+      return c;
+    })(),
+  ],
+];
+for (const field of intFields) {
+  const partial = structuredClone(params);
+  delete partial.parametros["2026-10"].receitas[field];
+  badBundles.push([`${field}:missing`, partial]);
+  for (const [tag, badVal] of [
+    ["null", null],
+    ["zero", 0],
+    ["neg_zero", -0],
+    ["neg", -1],
+    ["float", 10.5],
+    ["str", "30"],
+    ["bool", true],
+    ["nan", Number.NaN],
+    ["inf", Number.POSITIVE_INFINITY],
+  ]) {
+    badBundles.push([`${field}:${tag}`, cloneParams({ [field]: badVal })]);
+  }
+}
+const badBundlesNotThrown = [];
+for (const [label, bundle] of badBundles) {
+  try {
+    validarReceitaAdministrativa({ tipo_receita: "antimicrobiano" }, bundle);
+    badBundlesNotThrown.push(label);
+  } catch (err) {
+    if (!(err instanceof TypeError) && !(err instanceof RangeError)) {
+      badBundlesNotThrown.push(`${label}:wrong_type:${err?.name}`);
+    }
+  }
+}
+
+console.log(JSON.stringify({
+  results,
+  res2027,
+  resRef2027,
+  resCustomC2,
+  resCustomA,
+  resCustomB,
+  badNotThrown,
+  badCompRefNotThrown,
+  badBundlesNotThrown,
+}));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+    assert js["badCompRefNotThrown"] == [], (
+        f"JS aceitou competencia/refDateIso inválido: {js['badCompRefNotThrown']!r}"
+    )
+    assert js["badBundlesNotThrown"] == [], (
+        f"JS aceitou paramsBundle inválido: {js['badBundlesNotThrown']!r}"
+    )
+    assert js["res2027"]["versao_parametros"] == "2027-01"
+    assert js["res2027"]["provisional"] is True
+    assert js["resRef2027"]["versao_parametros"] == "2027-01"
+    assert js["resRef2027"]["provisional"] is True
+    assert js["resCustomC2"]["quantidade_maxima_tratamento_dias"] == 45
+    assert js["resCustomA"]["quantidade_maxima_tratamento_dias"] == 30
+    assert js["resCustomB"]["quantidade_maxima_tratamento_dias"] is None
+    assert any("20 dias" in c for c in js["resCustomB"]["criterios_atendidos"])
+    assert any("0800-TEST" in p["canal"] for p in js["resCustomB"]["passos_praticos"])
+
+    compare_keys = (
+        "status",
+        "tipo_receita",
+        "receita_valida",
+        "validade_dias",
+        "dias_restantes_ou_vencidos",
+        "data_limite_iso",
+        "quantidade_maxima_tratamento_dias",
+        "retencao_via_obrigatoria",
+        "validade_nacional_outra_uf",
+        "exige_assinatura_icp_brasil",
+        "criterios_atendidos",
+        "alertas",
+        "pendencias",
+        "resumo",
+        "passos_praticos",
+        "citacoes",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, spec in scenarios.items():
+        ref_date = date.fromisoformat(spec["reference_date"]) if "reference_date" in spec else None
+        py_res = validar_receita_administrativa(
+            ValidarReceitaInput.model_validate(spec["payload"]),
+            competencia=spec.get("competencia"),
+            reference_date=ref_date,
+        )
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
         for key in compare_keys:
