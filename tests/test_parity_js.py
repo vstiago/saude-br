@@ -2988,7 +2988,10 @@ for (const bad of badInputs) {
 }
 
 try {
-  validarReceitaAdministrativa({ tipo_receita: "antimicrobiano", data_emissao: "2026-10-15" }, params);
+  validarReceitaAdministrativa(
+    { tipo_receita: "antimicrobiano", data_emissao: "2026-10-15" },
+    params,
+  );
   badNotThrown.push("data_emissao_sem_ref_e_sem_dias");
 } catch (err) {
   if (!(err instanceof RangeError)) {
