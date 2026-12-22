@@ -20,6 +20,7 @@ import pytest
 from saude_br.ans import (
     AuditarFaixasEtariasAnsInput,
     AvaliarManutencaoRescisaoAnsInput,
+    AvaliarRnUrgenciaCarenciaAnsInput,
     CarenciasPortabilidadeAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
@@ -29,6 +30,7 @@ from saude_br.ans import (
     avaliar_carencias_e_portabilidade_ans,
     avaliar_manutencao_rescisao_ans,
     avaliar_prazos_e_cobertura_ans,
+    avaliar_rn_urgencia_carencia_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -1882,6 +1884,193 @@ console.log(JSON.stringify({ results, allBadThrew }));
     for name, payload in scenarios.items():
         py_res = avaliar_manutencao_rescisao_ans(
             AvaliarManutencaoRescisaoAnsInput.model_validate(payload)
+        )
+        py_dump = py_res.model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_dump[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_dump[key]!r}"
+            )
+
+
+def test_python_js_parity_ans_dependentes_urgencia() -> None:
+    scenarios: dict[str, dict[str, Any]] = {
+        "rn_29d_com_data": {
+            "modo": "inclusao_recem_nascido",
+            "data_evento_parto_ou_adocao": "2026-10-01",
+            "dias_desde_evento": 29,
+            "possui_segmentacao_hospitalar_obstetricia": True,
+            "carencia_parto_titular_cumprida": True,
+        },
+        "rn_30d_leap_year": {
+            "modo": "inclusao_recem_nascido",
+            "data_evento_parto_ou_adocao": "2028-02-01",
+            "dias_desde_evento": 30,
+        },
+        "rn_31d_expirado": {
+            "modo": "inclusao_recem_nascido",
+            "dias_desde_evento": 31,
+            "possui_segmentacao_hospitalar_obstetricia": True,
+            "carencia_parto_titular_cumprida": True,
+        },
+        "rn_sem_obstetricia": {
+            "modo": "inclusao_recem_nascido",
+            "dias_desde_evento": 5,
+            "possui_segmentacao_hospitalar_obstetricia": False,
+        },
+        "rn_sem_carencia_parto": {
+            "modo": "inclusao_recem_nascido",
+            "dias_desde_evento": 10,
+            "possui_segmentacao_hospitalar_obstetricia": True,
+            "carencia_parto_titular_cumprida": False,
+        },
+        "adotivo_11a_30d": {
+            "modo": "inclusao_filho_adotivo",
+            "data_evento_parto_ou_adocao": "2026-10-15",
+            "dias_desde_evento": 30,
+            "idade_filho_adotivo_anos": 11,
+        },
+        "adotivo_12a": {
+            "modo": "inclusao_filho_adotivo",
+            "dias_desde_evento": 5,
+            "idade_filho_adotivo_anos": 12,
+        },
+        "adotivo_31d": {
+            "modo": "inclusao_filho_adotivo",
+            "dias_desde_evento": 31,
+            "idade_filho_adotivo_anos": 8,
+        },
+        "adotivo_idade_none": {
+            "modo": "inclusao_filho_adotivo",
+            "dias_desde_evento": 10,
+            "idade_filho_adotivo_anos": None,
+        },
+        "urgencia_23h": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 23,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "acidente_pessoal",
+        },
+        "urgencia_acidente_hosp": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 24,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "acidente_pessoal",
+            "possui_segmentacao_hospitalar": True,
+        },
+        "urgencia_acidente_hosp_negado": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 36,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "acidente_pessoal",
+            "possui_segmentacao_hospitalar": True,
+            "operadora_limitou_12h_ou_negou": True,
+        },
+        "urgencia_acidente_amb": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 48,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "acidente_pessoal",
+            "possui_segmentacao_hospitalar": False,
+            "operadora_limitou_12h_ou_negou": True,
+        },
+        "urgencia_gestacional_hosp": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 72,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "complicacao_gestacional",
+            "possui_segmentacao_hospitalar": True,
+        },
+        "urgencia_geral_cpt": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 48,
+            "em_carencia_geral_ou_cpt": True,
+            "motivo_urgencia": "urgencia_emergencia_geral",
+            "operadora_limitou_12h_ou_negou": True,
+        },
+        "urgencia_fora_carencia_ok": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 5000,
+            "dias_desde_contratacao": 200,
+            "em_carencia_geral_ou_cpt": False,
+        },
+        "urgencia_fora_carencia_negado": {
+            "modo": "urgencia_em_carencia_cpt",
+            "horas_desde_contratacao": 5000,
+            "dias_desde_contratacao": 200,
+            "em_carencia_geral_ou_cpt": False,
+            "operadora_limitou_12h_ou_negou": True,
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { avaliarRnEUrgenciaCarenciaAns } from "./web/js/ans.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = avaliarRnEUrgenciaCarenciaAns(payload, params);
+}
+const badInputs = [
+  { modo: "invalido" },
+  { modo: 123 },
+  { motivo_urgencia: "invalido" },
+  { dias_desde_evento: -1 },
+  { dias_desde_evento: 3651 },
+  { dias_desde_evento: [10] },
+  { dias_desde_evento: 10.5 },
+  { dias_desde_evento: "" },
+  { dias_desde_evento: true },
+  { idade_filho_adotivo_anos: 18 },
+  { horas_desde_contratacao: 20001 },
+  { possui_segmentacao_hospitalar_obstetricia: "false" },
+  { carencia_parto_titular_cumprida: 0 },
+  { em_carencia_geral_ou_cpt: "true" },
+  { operadora_limitou_12h_ou_negou: "false" },
+  { data_evento_parto_ou_adocao: "2026-02-30" },
+  { data_evento_parto_ou_adocao: "" },
+  { data_evento_parto_ou_adocao: 20261001 },
+  { data_nascimento: "2026-10-01" },
+  { cpf: "123.456.789-01" },
+];
+const badNotThrown = [];
+for (const bad of badInputs) {
+  try {
+    avaliarRnEUrgenciaCarenciaAns(bad, params);
+    badNotThrown.push(bad);
+  } catch {
+    // esperado
+  }
+}
+console.log(JSON.stringify({ results, badNotThrown }));
+"""
+    js = _run_node(script, {"scenarios": scenarios})
+    assert js["badNotThrown"] == [], f"JS aceitou entrada inválida: {js['badNotThrown']!r}"
+
+    compare_keys = (
+        "status",
+        "modo",
+        "direito_configurado",
+        "prazo_limite_dias",
+        "dias_restantes_ou_excedidos",
+        "data_limite_iso",
+        "cobertura_integral_obrigatoria",
+        "limite_ambulatorial_horas",
+        "obrigacao_remocao_segura_sus",
+        "criterios_atendidos",
+        "alertas",
+        "pendencias",
+        "resumo",
+        "prazos_legais",
+        "versao_parametros",
+        "provisional",
+    )
+    for name, payload in scenarios.items():
+        py_res = avaliar_rn_urgencia_carencia_ans(
+            AvaliarRnUrgenciaCarenciaAnsInput.model_validate(payload)
         )
         py_dump = py_res.model_dump(mode="json")
         js_res = js["results"][name]
