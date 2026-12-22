@@ -249,30 +249,47 @@ export function avaliarDireitosPaciente(rawInput = {}, paramsBundle = {}) {
   };
 }
 
-const CIT_LEI_13787 = {
-  norma: "Lei nº 13.787/2018",
-  dispositivo: "Art. 6º",
-  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13787.htm",
-  resumo:
-    "Estabelece o prazo mínimo de 20 anos, a partir do último registro, para guarda obrigatória de prontuários de paciente (em meio físico ou eletrônico).",
-};
-
-const CIT_LGPD = {
-  norma: "LGPD — Lei nº 13.709/2018",
-  dispositivo: "Art. 19, incisos I e II",
-  url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
-  resumo:
-    "Assegura acesso aos dados pessoais mediante declaração simplificada (formato imediato) ou declaração completa em até 15 dias contados da data do requerimento.",
-};
+const PRONTUARIO_MIN_SAFE_YEAR = 1900;
+const PRONTUARIO_MAX_SAFE_YEAR = 9998;
+const PRONTUARIO_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const CIT_CFM = {
   norma: "Resolução CFM nº 1.821/2007 e Parecer CFM nº 3/2014",
   dispositivo: "Guarda, sigilo e acesso por sucessores/familiares",
   url_oficial: "https://portal.cfm.org.br/",
   resumo:
-    "Regulamenta a guarda de prontuários e a liberação de cópias ao paciente, representante legal ou, após óbito, a sucessores/parentes até o 4º grau na ordem de vocação hereditária.",
+    "Regulamenta a guarda de prontuários, o dever de sigilo médico e a liberação de cópias ao paciente, representante legal ou, após óbito, a sucessores/parentes até o 4º grau na ordem de vocação hereditária.",
 };
 
+function buildCitLei13787(guardaAnos) {
+  return {
+    norma: "Lei nº 13.787/2018",
+    dispositivo: "Art. 6º",
+    url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13787.htm",
+    resumo: `Estabelece o prazo mínimo de ${guardaAnos} anos, a partir do último registro, para guarda obrigatória de prontuários de paciente (em meio físico ou eletrônico); após esse prazo, eventual eliminação segue regras legais e, se o registro ainda existir, mantém-se o acesso ao titular ou autorizado.`,
+  };
+}
+
+function buildCitLgpd(lgpdDias, acessoGarantido) {
+  const resumo = acessoGarantido
+    ? `Assegura ao titular (ou representante legal autorizado) acesso aos dados pessoais mediante declaração simplificada (formato imediato) ou declaração completa em até ${lgpdDias} dias contados da data do requerimento.`
+    : `Assegura exclusivamente ao titular (ou representante legal com procuração/vínculo formal) o direito de acesso aos dados pessoais mediante declaração simplificada (imediata) ou completa em até ${lgpdDias} dias; não confere prazo ou acesso a terceiro sem autorização.`;
+  return {
+    norma: "LGPD — Lei nº 13.709/2018",
+    dispositivo: "Art. 19, incisos I e II",
+    url_oficial: "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+    resumo,
+  };
+}
+
+const PRONTUARIO_ALLOWED_KEYS = new Set([
+  "perfil_solicitante",
+  "tipo_servico",
+  "anos_desde_ultimo_registro",
+  "dias_corridos_desde_pedido",
+  "houve_recusa_ou_cobranca_abusiva",
+  "retencao_por_inadimplencia",
+]);
 const PRONTUARIO_PERFIS = new Set([
   "proprio_paciente",
   "representante_legal",
@@ -281,10 +298,54 @@ const PRONTUARIO_PERFIS = new Set([
 ]);
 const PRONTUARIO_SERVICOS = new Set(["sus_publico", "privado_clinica_hospital"]);
 
+function isPlainObjectProntuario(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function formatValueForErrorProntuario(value) {
+  if (value === null) return "null";
+  if (typeof value === "symbol") return "symbol";
+  if (typeof value === "object") return "object";
+  if (typeof value === "bigint") return `${value}n`;
+  return String(value);
+}
+
+function parseStrictIsoDateProntuario(value, fieldName) {
+  if (typeof value !== "string") {
+    throw new TypeError(
+      `'${fieldName}' deve ser string ISO AAAA-MM-DD (recebido: ${formatValueForErrorProntuario(value)}).`,
+    );
+  }
+  const m = PRONTUARIO_STRICT_ISO_DATE_RE.exec(value);
+  if (!m) {
+    throw new RangeError(
+      `'${fieldName}' deve seguir formato ISO estrito AAAA-MM-DD sem espaços extras (recebido: '${value}').`,
+    );
+  }
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < PRONTUARIO_MIN_SAFE_YEAR || y > PRONTUARIO_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `'${fieldName}' deve estar entre os anos ${PRONTUARIO_MIN_SAFE_YEAR} e ${PRONTUARIO_MAX_SAFE_YEAR} (recebido: '${value}').`,
+    );
+  }
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${value}'.`);
+  }
+  return value;
+}
+
 function parseStrictBoolProntuario(value, fieldName, fallback) {
   if (value === undefined) return fallback;
   if (typeof value !== "boolean") {
-    throw new Error(
+    throw new TypeError(
       `'${fieldName}' deve ser booleano (recebido: ${value === null ? "null" : typeof value}).`,
     );
   }
@@ -294,7 +355,7 @@ function parseStrictBoolProntuario(value, fieldName, fallback) {
 function parseStrictEnumProntuario(value, fieldName, allowed, fallback) {
   if (value === undefined) return fallback;
   if (typeof value !== "string") {
-    throw new Error(
+    throw new TypeError(
       `'${fieldName}' deve ser string (recebido: ${value === null ? "null" : typeof value}).`,
     );
   }
@@ -306,12 +367,153 @@ function parseStrictEnumProntuario(value, fieldName, allowed, fallback) {
 
 function parseStrictIntProntuario(value, fieldName, minVal, maxVal, fallback) {
   if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < minVal || value > maxVal) {
-    throw new Error(
-      `'${fieldName}' deve ser inteiro entre ${minVal} e ${maxVal} (recebido: ${value}).`,
+  if (typeof value !== "number") {
+    throw new TypeError(
+      `'${fieldName}' deve ser inteiro seguro (recebido: ${formatValueForErrorProntuario(value)}).`,
     );
   }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${fieldName}' não aceita -0.`);
+  }
+  if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(
+      `'${fieldName}' deve ser inteiro seguro (recebido: ${formatValueForErrorProntuario(value)}).`,
+    );
+  }
+  if (value < minVal || value > maxVal) {
+    throw new RangeError(`'${fieldName}' deve estar entre ${minVal} e ${maxVal} (recebido: ${value}).`);
+  }
   return value;
+}
+
+function parseStrictPosSafeIntParam(obj, fieldName, label) {
+  if (!Object.hasOwn(obj, fieldName)) {
+    throw new RangeError(`'${label}.${fieldName}' ausente (inteiro seguro > 0 obrigatório).`);
+  }
+  const val = obj[fieldName];
+  if (
+    typeof val !== "number" ||
+    Object.is(val, -0) ||
+    !Number.isFinite(val) ||
+    !Number.isSafeInteger(val) ||
+    val <= 0
+  ) {
+    throw new RangeError(
+      `'${label}.${fieldName}' deve ser inteiro seguro > 0 (recebido: ${formatValueForErrorProntuario(val)}).`,
+    );
+  }
+  return val;
+}
+
+function validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso) {
+  if (!isPlainObjectProntuario(paramsBundle)) {
+    throw new TypeError("Pacote de parâmetros normativos inválido em avaliarAcessoProntuario.");
+  }
+  if (!Object.hasOwn(paramsBundle, "parametros") || !isPlainObjectProntuario(paramsBundle.parametros)) {
+    throw new TypeError(
+      "Pacote de parâmetros normativos inválido: 'parametros' ausente ou inválido.",
+    );
+  }
+  const paramMap = paramsBundle.parametros;
+  if (Object.keys(paramMap).length === 0) {
+    throw new TypeError("Pacote de parâmetros normativos vazio em avaliarAcessoProntuario.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "meta") &&
+    paramsBundle.meta !== undefined &&
+    !isPlainObjectProntuario(paramsBundle.meta)
+  ) {
+    throw new TypeError("Metadados inválidos em 'paramsBundle.meta'.");
+  }
+  if (
+    Object.hasOwn(paramsBundle, "default_competencia") &&
+    paramsBundle.default_competencia !== undefined &&
+    paramsBundle.default_competencia !== null
+  ) {
+    if (
+      typeof paramsBundle.default_competencia !== "string" ||
+      !paramsBundle.default_competencia.length
+    ) {
+      throw new TypeError("'paramsBundle.default_competencia' deve ser string não vazia.");
+    }
+    if (!Object.hasOwn(paramMap, paramsBundle.default_competencia)) {
+      throw new RangeError(
+        `Competência padrão desconhecida em 'paramsBundle.default_competencia': '${paramsBundle.default_competencia}'.`,
+      );
+    }
+  }
+
+  let compArg = null;
+  if (competencia !== undefined && competencia !== null) {
+    if (typeof competencia !== "string" || !competencia.length) {
+      throw new TypeError(
+        `'competencia' deve ser string não vazia (recebido: ${formatValueForErrorProntuario(competencia)}).`,
+      );
+    }
+    if (!Object.hasOwn(paramMap, competencia)) {
+      throw new RangeError(`Competência normativa desconhecida: '${competencia}'.`);
+    }
+    compArg = competencia;
+  }
+
+  let refDateArg = null;
+  if (refDateIso !== undefined && refDateIso !== null) {
+    refDateArg = parseStrictIsoDateProntuario(refDateIso, "refDateIso");
+  }
+
+  const { params } = resolveParams(paramsBundle, compArg, refDateArg);
+  if (!isPlainObjectProntuario(params)) {
+    throw new TypeError(
+      "Parâmetros inválidos em avaliarAcessoProntuario: objeto 'params' ausente.",
+    );
+  }
+  if (!Object.hasOwn(params, "meta") || !isPlainObjectProntuario(params.meta)) {
+    throw new TypeError("Metadados ausentes ou inválidos em 'params.meta'.");
+  }
+  const meta = params.meta;
+  if (!Object.hasOwn(meta, "version") || typeof meta.version !== "string" || !meta.version.trim()) {
+    throw new TypeError("'params.meta.version' deve ser string não vazia.");
+  }
+  if (!Object.hasOwn(meta, "provisional") || typeof meta.provisional !== "boolean") {
+    throw new TypeError("'params.meta.provisional' deve ser booleano.");
+  }
+  if (!Object.hasOwn(meta, "effective_from")) {
+    throw new TypeError("'params.meta.effective_from' ausente.");
+  }
+  parseStrictIsoDateProntuario(meta.effective_from, "params.meta.effective_from");
+
+  if (!Object.hasOwn(params, "prontuario") || !isPlainObjectProntuario(params.prontuario)) {
+    throw new TypeError("Parâmetros de prontuário ausentes ou inválidos em 'params.prontuario'.");
+  }
+  const guardaAnos = parseStrictPosSafeIntParam(
+    params.prontuario,
+    "guarda_minima_anos",
+    "params.prontuario",
+  );
+  const lgpdDias = parseStrictPosSafeIntParam(
+    params.prontuario,
+    "lgpd_prazo_declaracao_completa_dias",
+    "params.prontuario",
+  );
+
+  if (!Object.hasOwn(params, "falta_sus") || !isPlainObjectProntuario(params.falta_sus)) {
+    throw new TypeError("Parâmetros 'params.falta_sus' ausentes ou inválidos.");
+  }
+  const fsRaw = params.falta_sus;
+  if (
+    !Object.hasOwn(fsRaw, "ouvidoria_sus_telefone") ||
+    typeof fsRaw.ouvidoria_sus_telefone !== "string" ||
+    !fsRaw.ouvidoria_sus_telefone.trim()
+  ) {
+    throw new TypeError("'params.falta_sus.ouvidoria_sus_telefone' deve ser string não vazia.");
+  }
+
+  return {
+    meta,
+    guardaAnos,
+    lgpdDias,
+    ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+  };
 }
 
 export function avaliarAcessoProntuario(
@@ -320,14 +522,26 @@ export function avaliarAcessoProntuario(
   competencia = null,
   refDateIso = null,
 ) {
-  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
-    throw new Error("Entrada inválida para avaliarAcessoProntuario.");
+  if (!isPlainObjectProntuario(rawInput)) {
+    throw new TypeError("Entrada inválida para avaliarAcessoProntuario.");
   }
   assertZeroPii(rawInput);
-  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
-  const pr = params.prontuario;
-  const guardaAnos = Number(pr.guarda_minima_anos);
-  const lgpdDias = Number(pr.lgpd_prazo_declaracao_completa_dias);
+  for (const key of Reflect.ownKeys(rawInput)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(
+        `Campo Symbol não permitido em avaliarAcessoProntuario: ${String(key)}.`,
+      );
+    }
+    if (!PRONTUARIO_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Campo desconhecido em avaliarAcessoProntuario: '${key}'.`);
+    }
+  }
+
+  const { meta, guardaAnos, lgpdDias, ouvidoriaTel } = validateProntuarioBundleAndParams(
+    paramsBundle,
+    competencia,
+    refDateIso,
+  );
 
   const perfil = parseStrictEnumProntuario(
     rawInput.perfil_solicitante,
@@ -419,16 +633,20 @@ export function avaliarAcessoProntuario(
         `Pedido dentro do prazo legal da LGPD para declaração completa (${diasPedido}/${lgpdDias} dias — art. 19, II; formato simplificado é imediato).`,
       );
     }
-  }
 
-  if (retencaoInadimplencia) {
+    if (retencaoInadimplencia) {
+      alertas.push(
+        "RECUSA GRAVE: é vedada a retenção de prontuário, laudos ou exames por dívida ou inadimplência financeira do paciente.",
+      );
+    }
+    if (recusaAbusiva) {
+      alertas.push(
+        "Recusa injustificada ou cobrança abusiva é irregular: admite-se apenas ressarcimento de custo razoável de reprodução em cópia física, nunca cobrança impeditiva ou bloqueio da via digital.",
+      );
+    }
+  } else if (retencaoInadimplencia || recusaAbusiva) {
     alertas.push(
-      "RECUSA GRAVE: é vedada a retenção de prontuário, laudos ou exames por dívida ou inadimplência financeira do paciente.",
-    );
-  }
-  if (recusaAbusiva) {
-    alertas.push(
-      "Recusa injustificada ou cobrança abusiva é irregular: admite-se apenas ressarcimento de custo razoável de reprodução em cópia física, nunca cobrança impeditiva ou bloqueio da via digital.",
+      "Observação: as indicações de retenção por inadimplência ou recusa/cobrança abusiva não afastam o impedimento de sigilo médico para terceiro sem procuração ou vínculo legal comprovado.",
     );
   }
 
@@ -462,7 +680,7 @@ export function avaliarAcessoProntuario(
     passos.push(
       "Formalize o pedido por escrito ao setor de prontuários/SAME ou ao Encarregado de Dados (DPO) da unidade, guardando o número de protocolo e a data da solicitação.",
       tipoServico === "sus_publico"
-        ? `Em caso de atraso ou negativa no SUS, registre reclamação na Ouvidoria da unidade e no Disque Saúde / OuvSUS ${params.falta_sus.ouvidoria_sus_telefone}.`
+        ? `Em caso de atraso ou negativa no SUS, registre reclamação na Ouvidoria da unidade e no Disque Saúde / OuvSUS ${ouvidoriaTel}.`
         : "Em clínica ou hospital privado, registre reclamação na Ouvidoria da instituição e no Procon (em especial diante de cobrança abusiva ou retenção por dívida).",
       "Diante de recusa injustificada ou impedimento ético, protocole denúncia no Conselho Regional de Medicina (CRM) da UF com cópia do protocolo do pedido.",
       "Em descumprimento dos prazos ou direitos do titular pela LGPD, registre demanda junto à Autoridade Nacional de Proteção de Dados (ANPD).",
@@ -470,11 +688,15 @@ export function avaliarAcessoProntuario(
     );
   }
 
-  const citacoes = [CIT_LEI_13787, CIT_LGPD, CIT_CFM];
+  const citacoes = [
+    buildCitLei13787(guardaAnos),
+    buildCitLgpd(lgpdDias, acessoGarantido),
+    CIT_CFM,
+  ];
   if (tipoServico === "sus_publico") {
     citacoes.push({
       norma: "Lei nº 13.460/2017",
-      dispositivo: "Art. 16 — Ouvidoria-Geral do SUS (Disque 136)",
+      dispositivo: `Arts. 13 e 16 — Ouvidoria-Geral do SUS (Disque ${ouvidoriaTel})`,
       url_oficial:
         "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus",
       resumo: "Canal oficial de reclamação, acompanhamento e resposta ao usuário do SUS.",
@@ -493,8 +715,8 @@ export function avaliarAcessoProntuario(
     passos_praticos: passos,
     resumo,
     citacoes,
-    versao_parametros: params.meta.version,
-    provisional: Boolean(params.meta.provisional),
+    versao_parametros: meta.version,
+    provisional: Boolean(meta.provisional),
     canais_emergencia: paramsBundle.canais_emergencia || [],
     aviso_legal: paramsBundle.aviso_legal || "",
   };
