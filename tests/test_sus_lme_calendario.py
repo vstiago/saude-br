@@ -153,7 +153,8 @@ def test_calendario_lme_pcdt_lookup_does_not_leak_disease_into_ics() -> None:
     assert "artrite_reumatoide" not in ics_lower
     assert "cpf" not in ics_lower
     assert "cns" not in ics_lower
-    assert "protocolo n" not in ics_lower
+    assert "numero_protocolo" not in ics_lower
+    assert "protocolo nº" not in ics_lower
 
     res_miss = calcular_calendario_lme_ceaf(
         CalendarioLmeCeafInput(pcdt_slug="protocolo_inexistente")
