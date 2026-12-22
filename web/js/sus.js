@@ -832,6 +832,11 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
     throw new Error(`'distancia_km' deve estar entre 0 e 10000 (recebido: ${rawInput.distancia_km}).`);
   }
 
+  const regiaoMetropolitana = parseStrictBoolTfd(
+    rawInput.deslocamento_regiao_metropolitana,
+    "deslocamento_regiao_metropolitana",
+    false,
+  );
   const meiosEsgotados = parseStrictBoolTfd(
     rawInput.meios_tratamento_esgotados_municipio_origem,
     "meios_tratamento_esgotados_municipio_origem",
@@ -871,7 +876,7 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
 
   const distStr = formatDecimalMin2Tfd(distParts.intVal, distParts.scale);
   const distanciaAtendida =
-    compareDecimalPartsTfd(distParts, { intVal: BigInt(distMinKm), scale: 0 }) > 0;
+    compareDecimalPartsTfd(distParts, { intVal: BigInt(distMinKm), scale: 0 }) >= 0;
 
   const criterios = [];
   const pendencias = [];
@@ -879,34 +884,47 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
 
   if (distanciaAtendida) {
     criterios.push(
-      `Distância informada (${distStr} km) superior ao mínimo legal de ${distMinKm} km (Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`,
+      `Distância informada (${distStr} km) atende ao mínimo legal de ${distMinKm} km (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`,
     );
   } else {
     pendencias.push(
-      `Distância informada (${distStr} km) não supera o mínimo legal de ${distMinKm} km (exige-se estritamente > ${distMinKm} km pela Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`,
+      `Distância informada (${distStr} km) inferior ao mínimo legal de ${distMinKm} km (vedado TFD para deslocamentos menores que ${distMinKm} km pela PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`,
     );
     alertas.push(
-      "Exceções para distâncias iguais ou inferiores a 50 km podem existir em normas municipais/estaduais, pactuação regional ou via Defensoria Pública (DPE/MP).",
+      `Exceções para distâncias inferiores a ${distMinKm} km podem existir em normas municipais/estaduais, pactuação regional (transporte sanitário eletivo — Resolução CIT nº 13/2017) ou via Defensoria Pública (DPE/MP).`,
+    );
+  }
+
+  if (regiaoMetropolitana) {
+    pendencias.push(
+      "Deslocamento em região metropolitana não é coberto pelo TFD federal (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).",
+    );
+    alertas.push(
+      "Para deslocamentos dentro de regiões metropolitanas, verifique o transporte sanitário eletivo municipal/regional pactuado junto à SMS/SES (Resolução CIT nº 13/2017).",
+    );
+  } else {
+    criterios.push(
+      "Deslocamento fora de região metropolitana (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).",
     );
   }
 
   if (redeSus) {
     criterios.push(
-      "Atendimento previsto em unidade da rede pública SUS ou conveniada/contratada (Portaria SAS/MS nº 55/1999).",
+      "Atendimento previsto em unidade da rede pública SUS ou conveniada/contratada (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).",
     );
   } else {
     pendencias.push(
-      "Atendimento particular fora da rede SUS/conveniada não é coberto pelo TFD (Portaria SAS/MS nº 55/1999, art. 1º).",
+      "Atendimento particular fora da rede SUS/conveniada/contratada não é coberto pelo TFD (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).",
     );
   }
 
   if (meiosEsgotados) {
     criterios.push(
-      "Meios de tratamento esgotados no município de origem (Portaria SAS/MS nº 55/1999, art. 1º).",
+      "Meios de tratamento esgotados no município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).",
     );
   } else {
     pendencias.push(
-      "TFD exige esgotamento prévio de todos os meios de tratamento na rede do município de origem (Portaria SAS/MS nº 55/1999, art. 1º).",
+      "TFD exige esgotamento prévio de todos os meios de tratamento na rede do município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).",
     );
   }
 
@@ -918,15 +936,24 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
     );
   }
 
-  const acompanhanteElegivel = necessitaAcompanhante && justificativaAcomp;
+  const criteriosMateriaisOk =
+    redeSus && !regiaoMetropolitana && distanciaAtendida && meiosEsgotados;
+  const acompanhanteElegivel =
+    criteriosMateriaisOk && necessitaAcompanhante && justificativaAcomp;
   if (necessitaAcompanhante) {
     if (justificativaAcomp) {
-      criterios.push(
-        "Acompanhante elegível: necessidade informada com justificativa médica da impossibilidade de deslocamento desacompanhado (Portaria SAS/MS nº 55/1999, art. 7º).",
-      );
+      if (criteriosMateriaisOk) {
+        criterios.push(
+          "Acompanhante elegível: necessidade informada com indicação médica da impossibilidade de deslocamento desacompanhado (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).",
+        );
+      } else {
+        criterios.push(
+          "Indicação médica para acompanhante informada (análise condicionada ao atendimento dos critérios principais do TFD — Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).",
+        );
+      }
     } else {
       pendencias.push(
-        "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999 (art. 7º) exige indicação médica da impossibilidade de viagem desacompanhada.",
+        "Acompanhante sem justificativa médica: a Portaria SAS/MS nº 55/1999, art. 7º (consolidada na PRC SAES/MS nº 1/2022, Capítulo II) exige indicação médica esclarecendo a impossibilidade de viajar desacompanhado.",
       );
       alertas.push(
         "Atenção: crianças/adolescentes (ECA), pessoas idosas (60+ anos) e pessoas com deficiência possuem proteção legal reforçada para acompanhante; solicite o registro expresso no laudo TFD.",
@@ -940,42 +967,45 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
 
   if (modal === "aereo") {
     alertas.push(
-      "Modal aéreo no TFD exige justificativa médica estrita e autorização prévia da comissão/gestor estadual (Portaria SAS/MS nº 55/1999).",
+      "Modal aéreo no TFD exige justificativa médica estrita e análise/autorização rigorosa prévia do gestor estadual (PRC SAES/MS nº 1/2022, art. 138, parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
     );
   }
 
-  const criteriosMateriaisOk = redeSus && distanciaAtendida && meiosEsgotados;
+  alertas.push(
+    `Nota normativa: a Lei nº 15.390/2026 incorporou o TFD à Lei nº 8.080/1990 em transição para 2027, mantendo a vedação para deslocamentos inferiores a ${distMinKm} km e em regiões metropolitanas.`,
+  );
+
   const beneficios = [];
   if (criteriosMateriaisOk) {
     if (modal === "terrestre") {
       beneficios.push(
-        "Transporte de ida e volta (modal terrestre — passagens ou veículo sanitário pactuado).",
+        "Transporte de ida e volta (modal terrestre — passagens ou veículo sanitário pactuado; PRC SAES/MS nº 1/2022, art. 138; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
       );
     } else if (modal === "fluvial") {
       beneficios.push(
-        "Transporte de ida e volta (modal fluvial — passagens ou embarcação pactuada).",
+        "Transporte de ida e volta (modal fluvial — passagens ou embarcação pactuada; PRC SAES/MS nº 1/2022, art. 138; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
       );
     } else {
       beneficios.push(
-        "Transporte de ida e volta (modal aéreo — sujeito a justificativa médica estrita e autorização prévia estadual/comissão).",
+        "Transporte de ida e volta (modal aéreo — sujeito a análise rigorosa, justificativa médica estrita e autorização prévia estadual; PRC SAES/MS nº 1/2022, art. 138, parágrafo único; origem: Portaria SAS/MS nº 55/1999, art. 4º).",
       );
     }
     if (necessitaPernoite) {
       beneficios.push(
-        "Ajuda de custo para alimentação (regime com pernoite, conforme tabela municipal/estadual pactuada).",
+        "Ajuda de custo para alimentação (regime com pernoite, vedada diária para paciente internado/hospitalizado — PRC SAES/MS nº 1/2022, art. 135, § 4º e art. 138; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 4º e art. 4º).",
       );
       beneficios.push(
-        "Ajuda de custo para pernoite/hospedagem (conforme tabela municipal/estadual pactuada).",
+        "Ajuda de custo para pernoite/hospedagem (vedada diária para paciente internado/hospitalizado — PRC SAES/MS nº 1/2022, art. 135, § 4º e art. 138; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 4º e art. 4º).",
       );
     } else {
       beneficios.push(
-        "Ajuda de custo para alimentação (regime bate-volta, sem pernoite, conforme tabela municipal/estadual pactuada).",
+        "Ajuda de custo para alimentação (regime bate-volta, apenas passagem e alimentação sem pernoite — PRC SAES/MS nº 1/2022, art. 142).",
       );
     }
     if (acompanhanteElegivel) {
       const extPernoite = necessitaPernoite ? " e pernoite" : "";
       beneficios.push(
-        `Extensão dos benefícios de transporte, alimentação${extPernoite} para 1 acompanhante (Portaria SAS/MS nº 55/1999, art. 7º).`,
+        `Extensão dos benefícios de transporte, alimentação${extPernoite} para 1 acompanhante (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).`,
       );
     }
   }
@@ -988,12 +1018,12 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
   ];
   if (necessitaAcompanhante) {
     documentos.push(
-      "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante (Portaria SAS/MS nº 55/1999, art. 7º)",
+      "Justificativa médica atestando a impossibilidade de deslocamento sem acompanhante (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II)",
     );
   }
   if (modal === "aereo") {
     documentos.push(
-      "Autorização prévia da comissão/gestor estadual e justificativa médica específica para modal aéreo",
+      "Autorização prévia da comissão/gestor estadual e justificativa médica específica para modal aéreo (PRC SAES/MS nº 1/2022, art. 138, parágrafo único)",
     );
   }
 
@@ -1004,29 +1034,34 @@ export function avaliarTfdSus(rawInput, paramsBundle, competencia = null, refDat
     status = "fora_do_elenco_ou_criterio";
     elegivel = false;
     resumo =
-      "Solicitação fora dos critérios do TFD: o programa cobre apenas atendimento em unidade da rede pública SUS ou conveniada (Portaria SAS/MS nº 55/1999).";
+      "Solicitação fora dos critérios do TFD: o programa cobre apenas atendimento em unidade da rede pública SUS ou conveniada/contratada (PRC SAES/MS nº 1/2022, art. 135, § 2º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 2º).";
+  } else if (regiaoMetropolitana) {
+    status = "fora_do_elenco_ou_criterio";
+    elegivel = false;
+    resumo =
+      "Solicitação fora dos critérios do TFD: é vedado o pagamento de TFD em deslocamentos dentro de regiões metropolitanas (PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º). Verifique transporte sanitário eletivo municipal/regional (Resolução CIT nº 13/2017).";
   } else if (!distanciaAtendida) {
     status = "fora_do_elenco_ou_criterio";
     elegivel = false;
-    resumo = `Solicitação fora do critério geral de distância do TFD (${distStr} km; exige-se estritamente > ${distMinKm} km pela Portaria SAS/MS nº 55/1999, art. 1º, § 1º).`;
+    resumo = `Solicitação fora do critério geral de distância do TFD (${distStr} km; vedados deslocamentos < ${distMinKm} km pela PRC SAES/MS nº 1/2022, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 5º).`;
   } else if (!meiosEsgotados) {
     status = "fora_do_elenco_ou_criterio";
     elegivel = false;
     resumo =
-      "Solicitação fora dos critérios do TFD: é necessário esgotar os meios de tratamento disponíveis no município de origem (Portaria SAS/MS nº 55/1999, art. 1º).";
+      "Solicitação fora dos critérios do TFD: é necessário esgotar os meios de tratamento disponíveis no município de origem (PRC SAES/MS nº 1/2022, art. 135, § 1º; origem: Portaria SAS/MS nº 55/1999, art. 1º, § 1º).";
   } else if (!possuiAgendamento) {
     status = "requer_documentacao";
     elegivel = false;
-    resumo = `Requisitos materiais do TFD atendidos (${distStr} km > ${distMinKm} km), mas há pendência documental: apresente agendamento ou referência formal da rede SUS.`;
+    resumo = `Requisitos materiais do TFD atendidos (${distStr} km >= ${distMinKm} km), mas há pendência documental: apresente agendamento ou referência formal da rede SUS.`;
   } else if (necessitaAcompanhante && !justificativaAcomp) {
     status = "direito_configurado";
     elegivel = true;
-    resumo = `Paciente elegível ao TFD (${distStr} km > ${distMinKm} km; modal ${modal}), porém a extensão ao acompanhante depende de justificativa médica (art. 7º).`;
+    resumo = `Paciente elegível ao TFD (${distStr} km >= ${distMinKm} km; modal ${modal}), porém a extensão ao acompanhante depende de justificativa médica (Portaria SAS/MS nº 55/1999, art. 7º, consolidada na PRC SAES/MS nº 1/2022, Capítulo II).`;
   } else {
     status = "direito_configurado";
     elegivel = true;
     const compTxt = acompanhanteElegivel ? " com acompanhante elegível" : "";
-    resumo = `Elegível ao TFD no SUS (${distStr} km > ${distMinKm} km; modal ${modal}${compTxt}).`;
+    resumo = `Elegível ao TFD no SUS (${distStr} km >= ${distMinKm} km; modal ${modal}${compTxt}).`;
   }
 
   return {
