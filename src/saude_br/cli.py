@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -730,6 +731,11 @@ def direitos_paciente_cmd(
     type=click.Choice(["terrestre", "fluvial", "aereo"]),
     show_default=True,
 )
+@click.option(
+    "--regiao-metropolitana",
+    is_flag=True,
+    help="Indica deslocamento em região metropolitana (vedado no TFD federal).",
+)
 @click.option("--json", "as_json", is_flag=True)
 def tfd_cmd(
     distancia: Decimal,
@@ -740,11 +746,13 @@ def tfd_cmd(
     acompanhante: bool,
     justificativa_acompanhante: bool,
     modal: str,
+    regiao_metropolitana: bool,
     as_json: bool,
 ) -> None:
-    """Avalia elegibilidade ao Tratamento Fora de Domicílio — TFD (Portaria SAS/MS nº 55/1999)."""
+    """Avalia TFD (PRC SAES/MS nº 1/2022, Cap. II, art. 135, § 5º; origem: Portaria 55/1999)."""
     payload: dict[str, Any] = {
         "distancia_km": distancia,
+        "deslocamento_regiao_metropolitana": regiao_metropolitana,
         "meios_tratamento_esgotados_municipio_origem": not meios_nao_esgotados,
         "atendimento_em_unidade_sus_ou_conveniada": not fora_sus,
         "possui_agendamento_ou_referencia_sus": not sem_agendamento,
@@ -755,9 +763,9 @@ def tfd_cmd(
     }
     try:
         inp = AvaliarTfdSusInput.model_validate(payload)
-    except ValidationError as exc:
+        _emit(avaliar_tfd_sus(inp).model_dump(mode="json"), as_json)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_tfd_sus(inp).model_dump(mode="json"), as_json)
 
 
 @main.command("receitas")
@@ -784,7 +792,12 @@ def tfd_cmd(
     default=None,
     help="Data ISO (AAAA-MM-DD) de emissão da receita (opcional).",
 )
-@click.option("--dias", default=0, type=int, help="Dias corridos desde a emissão.")
+@click.option(
+    "--dias",
+    default=None,
+    type=int,
+    help="Dias corridos desde a emissão (opcional se --data-emissao for informada).",
+)
 @click.option(
     "--formato",
     "formato_receita",
@@ -802,27 +815,32 @@ def tfd_cmd(
 def receitas_cmd(
     tipo_receita: str,
     data_emissao: str | None,
-    dias: int,
+    dias: int | None,
     formato_receita: str,
     outra_uf: bool,
     uso_prolongado: bool,
     as_json: bool,
 ) -> None:
-    """Valida regras administrativas e prazos de receitas (Portaria 344/98, RDC 471/2021)."""
+    """Valida receitas (RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB)."""
     payload: dict[str, Any] = {
         "tipo_receita": tipo_receita,
-        "dias_desde_emissao": dias,
         "formato_receita": formato_receita,
         "uso_em_outra_uf": outra_uf,
         "uso_prolongado_ou_anticonvulsivante": uso_prolongado,
     }
-    if data_emissao:
+    if data_emissao is not None:
         payload["data_emissao"] = data_emissao
+    if dias is not None:
+        payload["dias_desde_emissao"] = dias
+    elif data_emissao is None:
+        payload["dias_desde_emissao"] = 0
+    ref_date = date.today() if (data_emissao is not None and dias is None) else None
     try:
         inp = ValidarReceitaInput.model_validate(payload)
-    except ValidationError as exc:
+        res = validar_receita_administrativa(inp, reference_date=ref_date)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(validar_receita_administrativa(inp).model_dump(mode="json"), as_json)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("lme-calendario")
@@ -851,15 +869,15 @@ def lme_calendario_cmd(
         "pcdt_slug": pcdt_slug,
         "gerar_ics": gerar_ics,
     }
-    if data_emissao:
+    if data_emissao is not None:
         payload["data_emissao_lme"] = data_emissao
-    if data_inicio_vigencia:
+    if data_inicio_vigencia is not None:
         payload["data_inicio_vigencia"] = data_inicio_vigencia
     try:
         inp = CalendarioLmeCeafInput.model_validate(payload)
-    except ValidationError as exc:
+        res = calcular_calendario_lme_ceaf(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    res = calcular_calendario_lme_ceaf(inp)
     if gerar_ics and not as_json and res.ics_conteudo:
         click.echo(res.ics_conteudo, nl=False)
         return
@@ -900,7 +918,7 @@ def prontuario_cmd(
     retencao_inadimplencia: bool,
     as_json: bool,
 ) -> None:
-    """Avalia guarda mínima (20 anos) e acesso ao prontuário (Lei 13.787/2018 e LGPD)."""
+    """Avalia prontuário (Lei 13.787, LGPD art. 19, CFM 1.821, CEM 2.217 e Rec. CFM 3/2014)."""
     payload: dict[str, Any] = {
         "perfil_solicitante": perfil,
         "tipo_servico": tipo_servico,
@@ -911,9 +929,9 @@ def prontuario_cmd(
     }
     try:
         inp = AcessoProntuarioInput.model_validate(payload)
-    except ValidationError as exc:
+        _emit(avaliar_acesso_prontuario(inp).model_dump(mode="json"), as_json)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_acesso_prontuario(inp).model_dump(mode="json"), as_json)
 
 
 @main.command("gestante-raps")
@@ -963,7 +981,7 @@ def gestante_raps_cmd(
     exigiu_encaminhamento_caps: bool,
     as_json: bool,
 ) -> None:
-    """Avalia direitos da gestante/parto/neonatal e roteador administrativo RAPS."""
+    """Avalia gestante/neonatal (Leis 11.634/14.721/14.737/14.154, Rede Alyne) e RAPS."""
     payload: dict[str, Any] = {
         "modo": modo,
         "etapa_gestacao": etapa,
@@ -977,9 +995,9 @@ def gestante_raps_cmd(
     }
     try:
         inp = AvaliarGestanteRapsInput.model_validate(payload)
-    except ValidationError as exc:
+        _emit(avaliar_gestante_e_raps(inp).model_dump(mode="json"), as_json)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_gestante_e_raps(inp).model_dump(mode="json"), as_json)
 
 
 @main.command("requerimento")
@@ -1016,9 +1034,9 @@ def requerimento_cmd(
     }
     try:
         inp = GerarRequerimentoInput.model_validate(payload)
-    except ValidationError as exc:
+        res = gerar_requerimento_administrativo(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    res = gerar_requerimento_administrativo(inp)
     if not as_json:
         click.echo(res.texto_modelo)
         return

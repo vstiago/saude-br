@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 from mcp.server import MCPServer
@@ -375,11 +376,11 @@ def create_mcp_server() -> MCPServer:
 
     @server.tool(
         name="avaliar_tfd_sus",
-        title="Avaliar Elegibilidade ao TFD no SUS (Portaria SAS/MS nº 55/1999)",
+        title="Avaliar Elegibilidade ao TFD no SUS (PRC SAES/MS nº 1/2022)",
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def avaliar_tfd_sus_tool(entrada: AvaliarTfdSusInput) -> dict[str, Any]:
-        """Avalia critério de distância (>50 km), benefícios e acompanhante no TFD."""
+        """Avalia TFD: >= 50 km, região metropolitana, ajuda de custo e acompanhante."""
         try:
             return avaliar_tfd_sus(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
@@ -391,9 +392,16 @@ def create_mcp_server() -> MCPServer:
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def validar_receita_administrativa_tool(entrada: ValidarReceitaInput) -> dict[str, Any]:
-        """Valida prazos, retenção, assinatura ICP-Brasil e validade nacional (Lei 13.732/18)."""
+        """Valida RDC 471/2021, Portaria 344/98, RDC 58/2007, ICP-Brasil e PFPB."""
+        ref_date = (
+            date.today()
+            if (entrada.data_emissao is not None and entrada.dias_desde_emissao is None)
+            else None
+        )
         try:
-            return validar_receita_administrativa(entrada).model_dump(mode="json")
+            return validar_receita_administrativa(entrada, reference_date=ref_date).model_dump(
+                mode="json"
+            )
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 
@@ -415,7 +423,7 @@ def create_mcp_server() -> MCPServer:
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def avaliar_acesso_prontuario_tool(entrada: AcessoProntuarioInput) -> dict[str, Any]:
-        """Avalia guarda mínima (20 anos), prazo LGPD (15 dias), sigilo e vedação de retenção."""
+        """Avalia guarda (20 anos), LGPD (15d), CFM 1.821, CEM 2.217 e Rec. CFM nº 3/2014."""
         try:
             return avaliar_acesso_prontuario(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
@@ -427,7 +435,7 @@ def create_mcp_server() -> MCPServer:
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def avaliar_gestante_e_raps_tool(entrada: AvaliarGestanteRapsInput) -> dict[str, Any]:
-        """Informa direitos da gestante, 5 testes neonatais e porta aberta RAPS (zero triagem)."""
+        """Direitos da gestante (Leis 11.634/14.721/14.737), Rede Alyne, neonatal e RAPS."""
         try:
             return avaliar_gestante_e_raps(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
@@ -555,8 +563,8 @@ def create_mcp_server() -> MCPServer:
             "2. Peça apenas UF e município (nunca endereço residencial exato).\n"
             "3. Execute `buscar_unidades_sus_cnes` e oriente a confirmar horário "
             "de funcionamento.\n"
-            "4. Para deslocamento > 50 km, use `avaliar_tfd_sus`; para saúde mental/gestante, "
-            "use `avaliar_gestante_e_raps` (sem triagem clínica)."
+            "4. Para deslocamento >= 50 km fora de região metropolitana, use `avaliar_tfd_sus`; "
+            "para saúde mental/gestante, use `avaliar_gestante_e_raps` (sem triagem clínica)."
         )
 
     @server.prompt(
