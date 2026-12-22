@@ -175,6 +175,22 @@ class TfdParams(_FrozenStrictModel):
     legal_basis: str
 
 
+class ReceitasParams(_FrozenStrictModel):
+    validade_antimicrobiano_dias: int
+    validade_controle_especial_c1_dias: int
+    validade_notificacao_b_dias: int
+    validade_notificacao_a_dias: int
+    validade_retinoide_c2_dias: int
+    validade_farmacia_popular_geral_dias: int
+    validade_farmacia_popular_anticoncepcional_dias: int
+    max_dias_tratamento_lista_a: int
+    max_dias_tratamento_lista_b: int
+    max_dias_tratamento_c1: int
+    max_dias_tratamento_anticonvulsivante_c1: int
+    max_dias_tratamento_antimicrobiano_continuo: int
+    legal_basis: str
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -183,6 +199,7 @@ class SaudeParams(_FrozenStrictModel):
     falta_sus: FaltaSusParams
     ans: AnsParams
     tfd: TfdParams
+    receitas: ReceitasParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -388,6 +405,7 @@ __all__ = [
     "PniGrupo",
     "PniMeta",
     "PniVacina",
+    "ReceitasParams",
     "RenameParams",
     "SalarioMinimoParams",
     "SaudeParams",

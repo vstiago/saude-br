@@ -1061,10 +1061,26 @@
           "Lei nº 9.656/1998, Lei nº 14.454/2022 e STF ADI 7.265 (planos de saúde privados)",
           "ANS RN nº 563/2022 (faixas etárias), RN nº 566/2022 (prazos), RN nº 623/2024 (resposta), RN nº 438/2018 e RN nº 585/2023 (portabilidade)",
           "STJ Tema 952 e Tema 1.016 (reajuste por faixa etária); STF Tema 381 e Lei nº 10.741/2003 (Estatuto da Pessoa Idosa)",
-          "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)"
+          "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
+          "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)"
         ],
         "provisional": false,
         "version": "2026-10"
+      },
+      "receitas": {
+        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
+        "max_dias_tratamento_anticonvulsivante_c1": 180,
+        "max_dias_tratamento_antimicrobiano_continuo": 90,
+        "max_dias_tratamento_c1": 60,
+        "max_dias_tratamento_lista_a": 30,
+        "max_dias_tratamento_lista_b": 60,
+        "validade_antimicrobiano_dias": 10,
+        "validade_controle_especial_c1_dias": 30,
+        "validade_farmacia_popular_anticoncepcional_dias": 365,
+        "validade_farmacia_popular_geral_dias": 180,
+        "validade_notificacao_a_dias": 30,
+        "validade_notificacao_b_dias": 30,
+        "validade_retinoide_c2_dias": 30
       },
       "rename": {
         "conitec_prazo_analise_dias": 180,
@@ -1235,10 +1251,26 @@
           "Portarias de Consolidação GM/MS nº 2/2017 e nº 6/2017, Portaria GM/MS nº 13/2020 e Portaria GM/MS nº 6.212/2024 (RENAME 2024 — provisório para 2027)",
           "STF SVs nº 60 (Tema 1.234) e nº 61 (Tema 6) e Tema 500",
           "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023",
-          "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)"
+          "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
+          "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)"
         ],
         "provisional": true,
         "version": "2027-01"
+      },
+      "receitas": {
+        "legal_basis": "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020",
+        "max_dias_tratamento_anticonvulsivante_c1": 180,
+        "max_dias_tratamento_antimicrobiano_continuo": 90,
+        "max_dias_tratamento_c1": 60,
+        "max_dias_tratamento_lista_a": 30,
+        "max_dias_tratamento_lista_b": 60,
+        "validade_antimicrobiano_dias": 10,
+        "validade_controle_especial_c1_dias": 30,
+        "validade_farmacia_popular_anticoncepcional_dias": 365,
+        "validade_farmacia_popular_geral_dias": 180,
+        "validade_notificacao_a_dias": 30,
+        "validade_notificacao_b_dias": 30,
+        "validade_retinoide_c2_dias": 30
       },
       "rename": {
         "conitec_prazo_analise_dias": 180,
