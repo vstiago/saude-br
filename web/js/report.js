@@ -108,12 +108,16 @@ export function resolveReportScope(panelEl, activeForm = null) {
     activeForm &&
     panelEl.contains?.(activeForm) &&
     activeForm.isConnected !== false &&
+    !activeForm.closest?.('[data-report-ignore="true"]') &&
     !isHiddenWithin(activeForm, panelEl)
   ) {
     return { scope: activeForm, form: activeForm };
   }
   const forms = Array.from(panelEl.querySelectorAll?.("form") || []).filter(
-    (f) => !f.closest?.("[data-report-toolbar]") && !isHiddenWithin(f, panelEl),
+    (f) =>
+      !f.closest?.("[data-report-toolbar]") &&
+      !f.closest?.('[data-report-ignore="true"]') &&
+      !isHiddenWithin(f, panelEl),
   );
   if (forms.length === 1) {
     return { scope: forms[0], form: forms[0] };

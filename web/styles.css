@@ -748,6 +748,21 @@ body.is-tool-mode .privacy-pill {
   margin-top: 0.75rem;
 }
 
+.pfpb-locator-disclosure {
+  margin-top: 1rem;
+}
+
+.pfpb-locator-disclosure > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-size: 0.96rem;
+}
+
+.pfpb-locator-disclosure[open] > summary {
+  margin-bottom: 0.65rem;
+}
+
 .preset-row {
   display: flex;
   flex-wrap: wrap;

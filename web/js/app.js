@@ -59,12 +59,14 @@ import {
 } from "./report.js";
 import {
   bindPresetButtons,
+  bindProgressiveDisclosure,
   captureReportToolbarAnchor,
   createJumpResultIndicator,
   createMemoryStorageAdapter,
   mountResultSheet,
   registerReactiveTool,
   restoreReportToolbar,
+  validateNumericInput,
 } from "./shell.js";
 import {
   avaliarAcessoRenameEFaltaSus,
@@ -1974,13 +1976,55 @@ function wireCnes() {
 }
 
 function wireSus() {
+  const panelPfpb = document.getElementById("panel-farmacia-popular");
   const formPfpb = document.getElementById("form-pfpb");
   const outPfpb = document.getElementById("result-pfpb");
-  formPfpb?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPfpb) return;
+  const pfpbDisclosure = bindProgressiveDisclosure(formPfpb);
+
+  const runPfpb = () => {
+    if (!outPfpb || !runtime.paramsBundle) return;
     try {
       const indicacao = document.getElementById("pfpb-indicacao")?.value || "hipertensao";
+      const idade = validateNumericInput(document.getElementById("pfpb-idade"), "Idade", {
+        min: 0,
+        max: 120,
+        integer: true,
+        allowEmpty: true,
+        emptyDefault: 45,
+      });
+      const diasReceita = validateNumericInput(
+        document.getElementById("pfpb-dias-receita"),
+        "Dias desde emissão da receita",
+        {
+          min: 0,
+          max: 900,
+          integer: true,
+          allowEmpty: true,
+          emptyDefault: 15,
+        },
+      );
+      const rendaParsed = validateNumericInput(
+        document.getElementById("pfpb-renda"),
+        "Renda familiar mensal",
+        {
+          min: 0,
+          max: 10000000,
+          integer: false,
+          allowEmpty: true,
+          emptyDefault: "0",
+        },
+      );
+      const membros = validateNumericInput(
+        document.getElementById("pfpb-membros"),
+        "Membros na família",
+        {
+          min: 1,
+          max: 30,
+          integer: true,
+          allowEmpty: true,
+          emptyDefault: 1,
+        },
+      );
       const tipoSolicitacao =
         indicacao === "dignidade_menstrual"
           ? "dignidade_menstrual"
@@ -1995,11 +2039,11 @@ function wireSus() {
         {
           tipo_solicitacao: tipoSolicitacao,
           indicacao_clinica: indicacao,
-          idade: Number(document.getElementById("pfpb-idade")?.value || 45),
+          idade,
           origem_receita: document.getElementById("pfpb-origem")?.value || "sus",
-          dias_desde_emissao_receita: Number(document.getElementById("pfpb-dias-receita")?.value || 15),
-          renda_familiar_total: parseBrDecimal(document.getElementById("pfpb-renda")?.value || "0"),
-          numero_membros_familia: Number(document.getElementById("pfpb-membros")?.value || 1),
+          dias_desde_emissao_receita: diasReceita,
+          renda_familiar_total: rendaParsed,
+          numero_membros_familia: membros,
           possui_receita_valida: Boolean(document.getElementById("pfpb-receita-ok")?.checked),
           cpf_regular: Boolean(document.getElementById("pfpb-cpf-ok")?.checked),
           retirada_por_terceiro: Boolean(document.getElementById("pfpb-terceiro")?.checked),
@@ -2020,6 +2064,36 @@ function wireSus() {
           `Gratuidade: ${res.gratuidade_percentual ?? 100}% · Total de itens gratuitos do programa: ${res.total_itens_gratuitos_programa ?? 41} · Validade do documento: ${res.validade_documento_dias ?? "-"} dias`,
         ),
       );
+      const validadeMax = Number(res.validade_documento_dias || 0);
+      if (
+        indicacao !== "dignidade_menstrual" &&
+        res.documento_dentro_validade === false &&
+        validadeMax > 0 &&
+        diasReceita > validadeMax
+      ) {
+        const recTipoTarget =
+          indicacao === "anticoncepcao"
+            ? "farmacia_popular_anticoncepcional"
+            : "farmacia_popular_geral";
+        const ctaNote = el("p", { class: "status-note no-print" });
+        ctaNote.appendChild(
+          document.createTextNode(
+            `Receita acima do prazo de ${validadeMax} dias da Farmácia Popular. `,
+          ),
+        );
+        const recLink = el(
+          "a",
+          { href: "./validador-receitas/", "data-handoff": "validador-receitas" },
+          "Conferir regras no Validador de Receitas →",
+        );
+        recLink.addEventListener("click", (ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+          ev.preventDefault();
+          navigateWithHandoff("validador-receitas", { tipo_receita: recTipoTarget });
+        });
+        ctaNote.appendChild(recLink);
+        outPfpb.appendChild(ctaNote);
+      }
       appendList(outPfpb, "Critérios atendidos", res.criterios_atendidos || []);
       appendList(outPfpb, "Pendências", res.pendencias || []);
       appendList(outPfpb, "Prazos legais", res.prazos_legais || []);
@@ -2027,22 +2101,35 @@ function wireSus() {
     } catch (err) {
       renderError(outPfpb, err);
     }
+  };
+
+  const pfpbReactive = registerReactiveTool({
+    slug: "farmacia-popular",
+    mode: "instant",
+    formEl: formPfpb,
+    startActive: false,
+    onRun: () => {
+      pfpbDisclosure.update();
+      runPfpb();
+    },
   });
 
+  const locatorDetails = document.getElementById("pfpb-locator-details");
   const formPfpbFarm = document.getElementById("form-pfpb-farmacias");
   const outPfpbFarm = document.getElementById("result-pfpb-farmacias");
-  formPfpbFarm?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const runPfpbFarm = async ({ isStale = () => false } = {}) => {
     if (!outPfpbFarm) return;
     try {
       const uf = document.getElementById("pfpb-uf")?.value || "SP";
       const municipio = document.getElementById("pfpb-municipio")?.value || "";
       const buscaNome = document.getElementById("pfpb-busca")?.value || "";
       await ensureManifestLoaded("pfpb");
+      if (isStale()) return;
       if (runtime.pfpbManifest?.ufs?.[uf] && !runtime.pfpbShards[uf]) {
         runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
           baseUrl: runtime.pfpbBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = buscarFarmaciasCredenciadasPfpb(
         {
@@ -2054,6 +2141,7 @@ function wireSus() {
         runtime.pfpbShards[uf] || null,
         runtime.paramsBundle,
       );
+      if (isStale()) return;
       clearAndShow(outPfpbFarm, res.total_encontradas > 0 ? "ok" : "warn");
       outPfpbFarm.appendChild(
         el(
@@ -2095,8 +2183,74 @@ function wireSus() {
       }
       appendCitations(outPfpbFarm, res.citacoes);
     } catch (err) {
-      renderError(outPfpbFarm, err);
+      if (!isStale()) renderError(outPfpbFarm, err);
     }
+  };
+
+  const pfpbLocatorReactive = registerReactiveTool({
+    slug: "farmacia-popular-locator",
+    mode: "hybrid",
+    formEl: formPfpbFarm,
+    debounceMs: 300,
+    hybridInstantIds: ["pfpb-uf"],
+    hybridDebouncedIds: ["pfpb-municipio", "pfpb-busca"],
+    startActive: false,
+    guard: () => Boolean(locatorDetails?.open && runtime.pfpbManifest),
+    onRun: ({ isStale }) => {
+      void runPfpbFarm({ isStale });
+    },
+  });
+
+  locatorDetails?.addEventListener("toggle", () => {
+    if (locatorDetails.open) {
+      pfpbLocatorReactive.runNow("open-locator", { force: true });
+    }
+  });
+
+  navState.reactiveTools.set("farmacia-popular", {
+    activate: ({ runInitial = true } = {}) => {
+      pfpbDisclosure.update();
+      pfpbReactive.activate({ runInitial });
+      pfpbLocatorReactive.activate({ runInitial: Boolean(locatorDetails?.open && runtime.pfpbManifest) });
+    },
+    deactivate: () => {
+      pfpbReactive.deactivate();
+      pfpbLocatorReactive.deactivate();
+    },
+    runNow: (reason, opts) => {
+      pfpbDisclosure.update();
+      pfpbReactive.runNow(reason, opts);
+    },
+    cancel: () => {
+      pfpbReactive.cancel();
+      pfpbLocatorReactive.cancel();
+    },
+  });
+
+  bindPresetButtons(panelPfpb, {
+    onApply: () => {
+      pfpbDisclosure.update();
+      pfpbReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("farmacia-popular", () => {
+    pfpbDisclosure.update();
+    for (const chip of panelPfpb?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outPfpb);
+    clearResultBox(outPfpbFarm);
+  });
+
+  navState.handoffHandlers.set("farmacia-popular", (handoff) => {
+    const ind = String(handoff?.indicacao || "").trim();
+    const sel = document.getElementById("pfpb-indicacao");
+    if (ind && sel && Array.from(sel.options || []).some((opt) => opt.value === ind)) {
+      sel.value = ind;
+    }
+    pfpbDisclosure.update();
   });
 
   const formFalta = document.getElementById("form-falta-sus");
@@ -3720,6 +3874,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = target.closest("section.panel form");
     const panel = form?.closest("section.panel");
     if (!form || !panel?.id) return;
+    if (form.closest('[data-report-ignore="true"]')) return;
     // Em cesta-medicamentos, manter #form-cesta-calcular como escopo de relatório ao editar itens.
     if (form.id === "form-cesta-add") {
       const calcForm = document.getElementById("form-cesta-calcular");
@@ -3899,6 +4054,14 @@ document.addEventListener("DOMContentLoaded", () => {
   wireFilasRegulacao();
   wireDoacaoSangueMedula();
   initialDataPromise = loadInitialData();
+  void initialDataPromise.then(() => {
+    if (
+      runtime.paramsBundle &&
+      (navState.activeTool === "farmacia-popular" || navState.activeTool === "falta-sus")
+    ) {
+      navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+    }
+  });
 
   const handledHash = applyRouteFromHash(window.location.hash, { scrollTop: false });
   if (!handledHash) {
