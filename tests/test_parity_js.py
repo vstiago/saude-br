@@ -43,14 +43,18 @@ from saude_br.mcp_server import TOOL_NAMES
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
     ConsultarMedicamentoInput,
+    PlanejarCestaMedicamentosInput,
     ValidarReceitaInput,
     auditar_preco_cmed,
     consultar_medicamento_unificado,
+    planejar_cesta_medicamentos,
     validar_receita_administrativa,
 )
 from saude_br.medicamentos.engine import (
     FLAG_FARMACIA_POPULAR,
     FLAG_RENAME_CBAF,
+    FLAG_RENAME_CEAF,
+    FLAG_RENAME_CESAF,
     FLAG_TEM_GENERICO,
     FLAG_TEM_PRECO_CMED,
 )
@@ -5086,3 +5090,507 @@ console.log(JSON.stringify({{
             assert js_res[key] == py_res[key], (
                 f"{name}.{key}: js={js_res[key]!r} py={py_res[key]!r}"
             )
+
+
+def test_cesta_medicamentos_python_js_parity() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("Node.js não disponível no ambiente.")
+
+    cesta_index: list[list[Any]] = [
+        [
+            "LOSARTANA POTASSICA",
+            "Losartana potássica",
+            ["COZAAR"],
+            "L",
+            FLAG_FARMACIA_POPULAR | FLAG_RENAME_CBAF | FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "AMOXICILINA",
+            "Amoxicilina",
+            ["AMOXIL"],
+            "A",
+            FLAG_RENAME_CBAF | FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "ADALIMUMABE",
+            "Adalimumabe",
+            ["HUMIRA"],
+            "A",
+            FLAG_RENAME_CEAF | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "OSELTAMIVIR",
+            "Oseltamivir",
+            ["TAMIFLU"],
+            "O",
+            FLAG_RENAME_CESAF | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "VAREJO COM GENERICO",
+            "Varejo com genérico",
+            ["MARCA REF"],
+            "V",
+            FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "VAREJO SO MARCA",
+            "Varejo só marca",
+            ["MARCA UNICA"],
+            "V",
+            FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "MULTI SUS",
+            "Multi SUS",
+            [],
+            "M",
+            FLAG_RENAME_CESAF | FLAG_RENAME_CEAF,
+        ],
+        [
+            "VALSARTANA",
+            "Valsartana",
+            [],
+            "V",
+            FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ],
+        [
+            "TESTE FLOAT",
+            "Teste Float",
+            [],
+            "T",
+            FLAG_TEM_PRECO_CMED,
+        ],
+    ]
+    cesta_shards: dict[str, dict[str, Any]] = {
+        "L": {
+            "items": {
+                "LOSARTANA POTASSICA": {
+                    "a": [
+                        ["LOSARTANA GEN", "Genérico", "1001", "EMS", "C9A", "Válido"],
+                        ["COZAAR", "Novo", "1002", "MSD", "C9A", "Válido"],
+                    ],
+                    "c": [
+                        [
+                            "COZAAR",
+                            "50 MG COM X 30",
+                            "MSD",
+                            "1002",
+                            3000,
+                            {"17": 4300, "18": 4500, "20": 4700, "20.5": 4750, "22": 4900},
+                            2000,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                        [
+                            "LOSARTANA GEN",
+                            "50 MG COM X 30",
+                            "EMS",
+                            "1001",
+                            900,
+                            {"17": 1500, "18": 1686, "20": 1728, "20.5": 1750, "22": 1800},
+                            700,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                        [
+                            "LOSARTANA 100",
+                            "100 MG COM X 30",
+                            "MSD",
+                            "1003",
+                            4000,
+                            {"18": 6000},
+                            3000,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                    ],
+                    "r": [["CBAF", "50 mg", "Anexo I"]],
+                }
+            }
+        },
+        "A": {
+            "items": {
+                "AMOXICILINA": {
+                    "a": [["AMOXICILINA", "Genérico", "2001", "MEDLEY", "J1C", "Válido"]],
+                    "c": [
+                        [
+                            "AMOXIL",
+                            "500 MG CAP X 21",
+                            "GSK",
+                            "2002",
+                            2000,
+                            {"17": 3100, "18": 3200, "22": 3500},
+                            1500,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                        [
+                            "AMOXICILINA",
+                            "500 MG CAP X 21",
+                            "MEDLEY",
+                            "2001",
+                            1000,
+                            {"17": 1900, "18": 1999, "22": 2150},
+                            900,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                    ],
+                },
+                "ADALIMUMABE": {
+                    "a": [["HUMIRA", "Biológico", "3001", "ABBVIE", "L4A", "Ativo"]],
+                    "c": [
+                        [
+                            "HUMIRA",
+                            "40 MG SOL INJ",
+                            "ABBVIE",
+                            "3001",
+                            400000,
+                            {"18": 500000, "22": 525000},
+                            380000,
+                            1,
+                            1,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                },
+            }
+        },
+        "O": {
+            "items": {
+                "OSELTAMIVIR": {
+                    "a": [["TAMIFLU", "Novo", "4001", "ROCHE", "J5B", "Válido"]],
+                    "c": [
+                        [
+                            "TAMIFLU",
+                            "75 MG CAP X 10",
+                            "ROCHE",
+                            "4001",
+                            15000,
+                            {"18": 20000, "22": 21000},
+                            12000,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                }
+            }
+        },
+        "V": {
+            "items": {
+                "VAREJO COM GENERICO": {
+                    "a": [
+                        ["GENERICO BETA", "Genérico", "5001", "LAB B", "X1", "Válido"],
+                        ["GENERICO ALFA", "Genérico", "5002", "LAB A", "X1", "Válido"],
+                        ["MARCA REF", "Novo", "5003", "LAB M", "X1", "Válido"],
+                    ],
+                    "c": [
+                        [
+                            "MARCA REF",
+                            "10 MG COM X 30",
+                            "LAB M",
+                            "5003",
+                            2000,
+                            {"18": 3000, "22": 3200},
+                            1500,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                        [
+                            "GENERICO BETA",
+                            "10 MG COM X 30",
+                            "LAB B",
+                            "5001",
+                            1000,
+                            {"18": 1500, "22": 1600},
+                            800,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                        [
+                            "GENERICO ALFA",
+                            "10 MG COM X 30",
+                            "LAB A",
+                            "5002",
+                            900,
+                            {"18": 1200, "22": 1280},
+                            700,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
+                    ],
+                },
+                "VAREJO SO MARCA": {
+                    "a": [["MARCA UNICA", "Novo", "6001", "LAB U", "X2", "Válido"]],
+                    "c": [
+                        [
+                            "MARCA UNICA",
+                            "20 MG COM X 30",
+                            "LAB U",
+                            "6001",
+                            3000,
+                            {"18": 4000, "22": 4200},
+                            2500,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                },
+                "VALSARTANA": {
+                    "a": [["VALSARTANA GEN", "Genérico", "7001", "EMS", "C9", "Válido"]],
+                    "c": [
+                        [
+                            "VALSARTANA GEN",
+                            "50 MG COM X 30",
+                            "EMS",
+                            "7001",
+                            500,
+                            {"18": 1000},
+                            400,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                },
+            }
+        },
+        "T": {
+            "items": {
+                "TESTE FLOAT": {
+                    "a": [["TESTE", "Novo", "8001", "LAB", "X", "Válido"]],
+                    "c": [
+                        [
+                            "TESTE",
+                            "10 MG",
+                            "LAB",
+                            "8001",
+                            10,
+                            {"18": 1999},
+                            10,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                }
+            }
+        },
+    }
+
+    scenarios: dict[str, dict[str, Any]] = {
+        "mixed_sp": {
+            "uf": "SP",
+            "meses_projecao": 12,
+            "itens": [
+                {"consulta": "losartana", "caixas_por_mes": 2},
+                {"consulta": "amoxicilina", "caixas_por_mes": 1},
+                {"consulta": "adalimumabe", "caixas_por_mes": 1},
+                {"consulta": "oseltamivir", "caixas_por_mes": 1},
+                {"consulta": "varejo com generico", "caixas_por_mes": 1},
+                {"consulta": "varejo so marca", "caixas_por_mes": 1},
+                {"consulta": "multi sus", "caixas_por_mes": 1},
+                {"consulta": "inexistente xyz", "caixas_por_mes": 1},
+            ],
+        },
+        "uf_rj": {
+            "uf": "RJ",
+            "meses_projecao": 6,
+            "itens": [
+                {"consulta": "losartana 50 mg", "caixas_por_mes": 2},
+                {"consulta": "varejo com generico", "caixas_por_mes": 1},
+            ],
+        },
+        "uf_al": {
+            "uf": "AL",
+            "meses_projecao": 12,
+            "itens": [{"consulta": "losartana 50 mg", "caixas_por_mes": 1}],
+        },
+        "uf_ma_nearest": {
+            "uf": "MA",
+            "meses_projecao": 12,
+            "itens": [{"consulta": "losartana 50 mg", "caixas_por_mes": 1}],
+        },
+        "paid_mixed_and_precision": {
+            "uf": "SP",
+            "meses_projecao": 12,
+            "itens": [
+                {
+                    "consulta": "varejo com generico",
+                    "caixas_por_mes": 2,
+                    "preco_referencia_pago_brl": "35.00",
+                },
+                {
+                    "consulta": "varejo so marca",
+                    "caixas_por_mes": 1,
+                    "preco_referencia_pago_brl": "+40,00",
+                },
+                {
+                    "consulta": "amoxicilina",
+                    "caixas_por_mes": 1,
+                    "preco_referencia_pago_brl": "10.00",
+                },
+                {
+                    "consulta": "teste float",
+                    "caixas_por_mes": 3,
+                    "preco_referencia_pago_brl": "0,10",
+                },
+                {
+                    "consulta": "inexistente abc",
+                    "caixas_por_mes": 1,
+                    "preco_referencia_pago_brl": "0.20",
+                },
+                {"consulta": "losartana", "caixas_por_mes": 1},
+            ],
+        },
+        "cross_ingredient_and_missing_dose": {
+            "uf": "SP",
+            "itens": [
+                {"consulta": "sartana", "caixas_por_mes": 1},
+                {"consulta": "losartana 250 mg", "caixas_por_mes": 1},
+            ],
+        },
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { planejarCestaMedicamentos } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const results = {};
+for (const [name, payload] of Object.entries(input.scenarios)) {
+  results[name] = planejarCestaMedicamentos(payload, {
+    paramsBundle: params,
+    indexItems: input.index,
+    shardByKey: input.shards,
+  });
+}
+
+const throws = (fn) => {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const nullProtoInput = Object.create(null);
+nullProtoInput.uf = "SP";
+nullProtoInput.itens = [{ consulta: "losartana", caixas_por_mes: 1 }];
+
+const symInput = {
+  uf: "SP",
+  itens: [{ consulta: "losartana", caixas_por_mes: 1 }],
+  [Symbol("x")]: 1,
+};
+const symItem = {
+  consulta: "losartana",
+  caixas_por_mes: 1,
+  [Symbol("y")]: 2,
+};
+const symOpts = {
+  paramsBundle: params,
+  [Symbol("z")]: 3,
+};
+
+const okItem = { consulta: "losartana", caixas_por_mes: 1 };
+const okIn = { uf: "SP", itens: [okItem] };
+const call = (inp, opts = { paramsBundle: params }) =>
+  () => planejarCestaMedicamentos(inp, opts);
+
+const badAllThrew = [
+  call(null),
+  call([]),
+  call(nullProtoInput),
+  call(symInput),
+  call({ uf: "SP", itens: [symItem] }),
+  call(okIn, symOpts),
+  call(okIn, {}),
+  call(okIn, { paramsBundle: {} }),
+  call({ uf: "SP", itens: [{ consulta: "losartana", caixas_por_mes: -0 }] }),
+  call({ uf: "SP", meses_projecao: -0, itens: [okItem] }),
+  call({ uf: "SP", meses_projecao: null, itens: [okItem] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: -0 }] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: "-0.00" }] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: 12.5 }] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: true }] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: "1e2" }] }),
+  call({
+    uf: "SP",
+    itens: [{ ...okItem, preco_referencia_pago_brl: "\u0661\u0660.\u0660\u0660" }],
+  }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: "10.123" }] }),
+  call({ uf: "SP", itens: [{ ...okItem, preco_referencia_pago_brl: "1000000.01" }] }),
+  call({ uf: "sp", itens: [okItem] }),
+  call({ uf: "SP", extra: 1, itens: [okItem] }),
+  call({ uf: "SP", cpf: "123.456.789-01", itens: [okItem] }),
+  call({ uf: "SP", itens: [{ consulta: "losartana\n", caixas_por_mes: 1 }] }),
+  call(okIn, {
+    paramsBundle: params,
+    indexItems: [["LOSARTANA POTASSICA", "Losartana potássica", [], "L", 32]],
+    shardByKey: {
+      L: {
+        items: {
+          "LOSARTANA POTASSICA": {
+            a: [],
+            c: [["COZAAR", "50 MG", "MSD", "1", 1000, { abc: 100 }, 500, 0, 0, ""]],
+          },
+        },
+      },
+    },
+  }),
+  call(okIn, {
+    paramsBundle: params,
+    indexItems: [["LOSARTANA POTASSICA", "Losartana potássica", [], "L", 32]],
+    shardByKey: {
+      L: {
+        items: {
+          "LOSARTANA POTASSICA": {
+            a: [],
+            c: [["COZAAR", "50 MG", "MSD", "1", 1000, { "18": 12.5 }, 500, 0, 0, ""]],
+          },
+        },
+      },
+    },
+  }),
+].every(throws);
+
+const protoSafe = planejarCestaMedicamentos(
+  { uf: "SP", itens: [{ consulta: "proto", caixas_por_mes: 1 }] },
+  {
+    paramsBundle: params,
+    indexItems: [["PROTO", "Proto", [], "toString", 32]],
+    shardByKey: {},
+  },
+);
+
+process.stdout.write(JSON.stringify({ results, badAllThrew, protoSafe }));
+"""
+    js = _run_node(
+        script,
+        {"scenarios": scenarios, "index": cesta_index, "shards": cesta_shards},
+    )
+    assert js["badAllThrew"] is True
+    assert js["protoSafe"]["itens"][0]["pmc_unitario_brl"] is None
+
+    for name, payload in scenarios.items():
+        py_res = planejar_cesta_medicamentos(
+            PlanejarCestaMedicamentosInput.model_validate(payload),
+            index_items=cesta_index,
+            shard_loader=lambda key: cesta_shards.get(key),
+        ).model_dump(mode="json")
+        js_res = js["results"][name]
+        assert js_res == py_res, f"Divergência Python↔JS no cenário '{name}'!"
