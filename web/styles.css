@@ -778,13 +778,26 @@ body.is-tool-mode .privacy-pill {
   margin-bottom: 0.65rem;
 }
 
+.cesta-form-grid {
+  align-items: start;
+}
+
 .cesta-ac-wrap {
   position: relative;
 }
 
+.cesta-ac-anchor {
+  position: relative;
+}
+
 .cesta-ac-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
   list-style: none;
-  margin: 0.25rem 0 0;
+  margin: 0.2rem 0 0;
   padding: 0.25rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -797,15 +810,13 @@ body.is-tool-mode .privacy-pill {
 }
 
 .cesta-ac-option {
-  appearance: none;
   width: 100%;
   text-align: left;
-  border: 0;
   background: transparent;
   color: var(--ink-primary);
   font-family: inherit;
   font-size: 0.86rem;
-  padding: 0.42rem 0.55rem;
+  padding: 0.45rem 0.55rem;
   border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
@@ -815,11 +826,11 @@ body.is-tool-mode .privacy-pill {
 }
 
 .cesta-ac-option:hover,
-.cesta-ac-option:focus-visible {
+.cesta-ac-option.is-active,
+.cesta-ac-option[aria-selected="true"] {
   background: var(--accent-soft);
   color: var(--accent-ink);
-  outline: 2px solid transparent;
-  box-shadow: var(--focus-ring);
+  box-shadow: inset var(--focus-ring);
 }
 
 .cesta-items-list {
@@ -834,6 +845,7 @@ body.is-tool-mode .privacy-pill {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
+  color: var(--ink-primary);
   padding: 0.5rem 0.6rem;
   display: grid;
   gap: 0.4rem;
@@ -880,6 +892,9 @@ body.is-tool-mode .privacy-pill {
   background: var(--accent-soft);
   color: var(--accent-ink);
   outline: 2px solid transparent;
+  box-shadow: inset var(--focus-ring);
+  position: relative;
+  z-index: 1;
 }
 
 .cesta-stepper-btn:disabled {
@@ -1748,6 +1763,19 @@ th {
 @media (max-width: 959px) {
   .split-grid {
     grid-template-columns: 1fr;
+  }
+
+  .cesta-stepper-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .handoff-link-btn {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
   }
 
   body.is-tool-mode .eco-header-inner {

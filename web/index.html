@@ -1806,7 +1806,7 @@
       <p class="panel-lead">Compare até 25 medicamentos por UF com projeção financeira em centavos e roteiro de retirada. <strong>Privacidade total:</strong> a cesta fica apenas na memória da aba aberta e é descartada ao recarregar a página (nada é gravado no navegador).</p>
 
       <div class="split-grid">
-        <div class="split-grid-form">
+        <div class="split-grid-form no-print">
           <div class="card-subtle">
             <h3>Montar cesta em memória</h3>
             <div class="preset-row" role="group" aria-label="Exemplos de cesta de medicamentos">
@@ -1814,11 +1814,13 @@
               <button type="button" class="preset-chip" aria-pressed="false" data-preset='{}' data-cesta-preset="hipertensao-diabetes">Exemplo: Hipertensão + Diabetes</button>
             </div>
             <form id="form-cesta-add">
-              <div class="form-grid">
+              <div class="form-grid cesta-form-grid">
                 <div class="field cesta-ac-wrap">
                   <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
-                  <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cesta-autocomplete-list" aria-expanded="false" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
-                  <ul id="cesta-autocomplete-list" class="cesta-ac-list" role="listbox" aria-label="Sugestões de princípio ativo e sal" hidden></ul>
+                  <div class="cesta-ac-anchor">
+                    <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cesta-autocomplete-list" aria-expanded="false" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
+                    <ul id="cesta-autocomplete-list" class="cesta-ac-list" role="listbox" aria-label="Sugestões de princípio ativo e sal" hidden></ul>
+                  </div>
                   <p id="cesta-autocomplete-status" class="status-note" role="status" aria-live="polite" hidden></p>
                 </div>
                 <div class="field">
