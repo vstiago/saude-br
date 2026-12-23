@@ -463,7 +463,8 @@ class _SafeAllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
         self._hops += 1
         if self._hops > self._max_redirects:
             raise LiveSourceError(
-                f"Limite máximo de redirecionamentos ({self._max_redirects}) excedido para {newurl}."
+                f"Limite máximo de redirecionamentos ({self._max_redirects}) excedido "
+                f"para {newurl}."
             )
         validate_safe_remote_url(
             newurl,

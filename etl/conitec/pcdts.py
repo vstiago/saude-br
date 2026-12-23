@@ -1021,7 +1021,8 @@ def discover_conitec_pcdts_live(
             path_lower = urllib.parse.urlsplit(safe_url).path.lower()
             if not path_lower.endswith((".json", ".csv")):
                 continue
-            if not _CONITEC_DATA_HINT_RE.search(path_lower):
+            filename_lower = path_lower.rsplit("/", 1)[-1]
+            if not _CONITEC_DATA_HINT_RE.search(filename_lower):
                 continue
             seen_urls.add(safe_url)
             # Prefere JSON estruturado (prioridade 0) sobre CSV tabular (prioridade 1).
@@ -1118,10 +1119,7 @@ def fetch_conitec_pcdts_live(
                 f"Resposta HTML de erro recebida no lugar de índice CONITEC: {resolved_url}."
             )
 
-        if suffix == ".json":
-            rows = parse_conitec_json(dest_path)
-        else:
-            rows = parse_conitec_csv(dest_path)
+        rows = parse_conitec_json(dest_path) if suffix == ".json" else parse_conitec_csv(dest_path)
 
         if len(rows) < min_rows:
             raise LiveSourceError(
