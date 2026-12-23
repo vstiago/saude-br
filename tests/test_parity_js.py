@@ -6531,13 +6531,14 @@ const badInputsAllThrew = [
   { uf: "PI", extra_key: 1 },
   { uf: "PI", habilitacao: "invalida" },
   { uf: "PI", categoria: "invalida" },
+  { uf: "PI", municipio: "  " },
+  { uf: "PI", busca_nome: "  " },
+  { uf: "PI", busca_nome: " a" },
   { uf: "PI", limite: true },
   { uf: "PI", limite: -0 },
   { uf: "PI", limite: "10" },
   { uf: "PI", raio_km: -0 },
   { uf: "PI", raio_km: "10" },
-  { uf: "PI", latitude: -0, longitude: -42.8 },
-  { uf: "PI", latitude: -5.09, longitude: -0 },
   { uf: "PI", latitude: -5.09 },
 ].every((bad) => {
   try {
@@ -6548,10 +6549,51 @@ const badInputsAllThrew = [
   }
 });
 
+// Trim parity (Python str_strip_whitespace=True) e -0 em coordenadas (Equador: AP/RR/AM/PA)
+const trimIbgeOk =
+  buscarUnidadesSusCnes({ codigo_ibge: " 221100 " }, input.shard14, params).total_encontradas === 4;
+const trimMun80Ok =
+  buscarUnidadesSusCnes(
+    { uf: "PI", municipio: " " + "A".repeat(80) + " " },
+    input.shard14,
+    params,
+  ).total_encontradas === 0;
+const negZeroCoordOk =
+  buscarUnidadesSusCnes({ uf: "AP", latitude: -0, longitude: -51.06 }, null, params)
+    .precisao_coordenadas !== null;
+
+// Ordenação por codepoint (paridade exata com Python sort)
+const sortRes = buscarUnidadesSusCnes({ uf: "PI" }, input.sortShard, params);
+const sortNames = sortRes.unidades.map((u) => u.nome_fantasia);
+
+// Validação estrita de campos da linha do shard
+const badRowTypesAllThrew = [
+  [...input.shard14.rows[0].slice(0, 2), true, ...input.shard14.rows[0].slice(3)],
+  [...input.shard14.rows[0].slice(0, 6), 1.5, ...input.shard14.rows[0].slice(7)],
+  [...input.shard14.rows[0].slice(0, 6), -1, ...input.shard14.rows[0].slice(7)],
+  [...input.shard14.rows[0].slice(0, 11), "", ...input.shard14.rows[0].slice(12)],
+  [...input.shard14.rows[0].slice(0, 12), false, ...input.shard14.rows[0].slice(13)],
+].every((badRow) => {
+  try {
+    buscarUnidadesSusCnes({ uf: "PI" }, { ...input.shard14, rows: [badRow] }, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+
 const sha = "a".repeat(64);
 const badBaseUrls = [
   "http://example.test/data/cnes",
   "//example.test/data/cnes",
+  "/\\evil.test/cnes",
+  "\\evil.test/cnes",
+  "https://",
+  "https://user:pass@evil.test/cnes",
+  "https://evil.test/a/../b",
+  "./data/cnes?foo=bar",
+  "./data/cnes#frag",
+  "./a/../b",
   "javascript:alert(1)",
   "data:text/plain,abc",
   "",
@@ -6597,12 +6639,32 @@ process.stdout.write(JSON.stringify({
   legacyFiltered,
   badMasksAllThrew,
   badInputsAllThrew,
+  trimIbgeOk,
+  trimMun80Ok,
+  negZeroCoordOk,
+  sortNames,
+  badRowTypesAllThrew,
   badBaseUrlsAllThrew: baseUrlResults.every(Boolean),
   badOptsThrew,
   symOptsThrew,
 }));
 """
-    js = _run_node(script, {"shard14": shard_14, "legacyShard": _CNES_SHARD_PI})
+    sort_shard: dict[str, Any] = {
+        "uf": "PI",
+        "municipios": ["TERESINA"],
+        "bairros": ["CENTRO"],
+        "tipos": ["UBS"],
+        "rows": [
+            ["1", "ÁGUA CLIN", 1, "02", 0, "221100", 0, 0, "R", "64000000", "86", -5.09, -42.8, 0],
+            ["2", "BETA CLIN", 1, "02", 0, "221100", 0, 0, "R", "64000000", "86", -5.09, -42.8, 0],
+            ["3", "HOSPITAL A", 1, "02", 0, "221100", 0, 0, "R", "64000000", "86", -5.09, -42.8, 0],
+            ["4", "ubs b", 1, "02", 0, "221100", 0, 0, "R", "64000000", "86", -5.09, -42.8, 0],
+        ],
+    }
+    js = _run_node(
+        script,
+        {"shard14": shard_14, "legacyShard": _CNES_SHARD_PI, "sortShard": sort_shard},
+    )
 
     for hab in ("todas", "cacon_unacon", "cer", "hemocentro", "crie"):
         py_res = buscar_unidades_sus_cnes(
@@ -6615,6 +6677,7 @@ process.stdout.write(JSON.stringify({
         assert j["resumo"] == py_res.resumo
         assert j["alerta_emergencia"] == py_res.alerta_emergencia
         assert j["uf_filtrada"] == py_res.uf_filtrada
+        assert len(j["citacoes"]) == 6
         assert j["citacoes"] == [c.model_dump() for c in py_res.citacoes]
         assert [u["co_cnes"] for u in j["unidades"]] == [u.co_cnes for u in py_res.unidades]
         assert [u["habilitacoes"] for u in j["unidades"]] == [
@@ -6628,6 +6691,9 @@ process.stdout.write(JSON.stringify({
         u.co_cnes for u in py_hemo.unidades
     ]
 
+    py_sort = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=sort_shard)
+    assert js["sortNames"] == [u.nome_fantasia for u in py_sort.unidades]
+
     py_leg = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=_CNES_SHARD_PI)
     assert js["legacy"]["total_encontradas"] == py_leg.total_encontradas
     assert all(u["habilitacoes"] == [] for u in js["legacy"]["unidades"])
@@ -6635,6 +6701,10 @@ process.stdout.write(JSON.stringify({
 
     assert js["badMasksAllThrew"] is True
     assert js["badInputsAllThrew"] is True
+    assert js["trimIbgeOk"] is True
+    assert js["trimMun80Ok"] is True
+    assert js["negZeroCoordOk"] is True
+    assert js["badRowTypesAllThrew"] is True
     assert js["badBaseUrlsAllThrew"] is True
     assert js["badOptsThrew"] is True
     assert js["symOptsThrew"] is True

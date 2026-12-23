@@ -160,6 +160,14 @@ def test_cnes_quantizes_coords_to_0_01_deg() -> None:
     assert res.unidades[0].habilitacoes == []
     assert res.precisao_coordenadas is not None
 
+    # -0.0 na linha do Equador deve normalizar para 0.0
+    eq = CnesUnidadesInput(uf="AP", latitude=-0.0, longitude=-51.06)
+    assert eq.latitude == 0.0
+
+    # ROUND_HALF_UP em coordenadas (1.005 -> 1.01)
+    half = CnesUnidadesInput(uf="AM", latitude=1.005, longitude=-60.0)
+    assert half.latitude == 1.01
+
 
 def test_cnes_filter_ceo_and_caps_cvv_alert() -> None:
     ceo = buscar_unidades_sus_cnes(
@@ -183,9 +191,12 @@ def test_cnes_filter_habilitacoes_and_citations() -> None:
     assert res_all.total_encontradas == 4
     assert res_all.habilitacao_filtrada == "todas"
     normas = " | ".join(c.norma for c in res_all.citacoes)
+    urls = " | ".join(c.url_oficial for c in res_all.citacoes)
     assert "CNES / DataSUS" in normas
-    assert "12.732/2012" in normas and "13.896/2019" in normas
+    assert "12.732/2012" in normas and "l12732.htm" in urls
+    assert "13.896/2019" in normas and "l13896.htm" in urls
     assert "3/2017" in normas
+    assert "2211" in " | ".join(c.dispositivo for c in res_all.citacoes)
     assert "5/2017" in normas
     assert "PNI" in normas
 
@@ -218,6 +229,36 @@ def test_cnes_rejects_invalid_4bit_mask_in_shard(bad_mask: Any) -> None:
     }
     with pytest.raises(ValueError, match="Máscara de habilitações"):
         buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=bad_shard)
+
+
+def test_cnes_rejects_negative_indices_and_invalid_row_types() -> None:
+    # Índice negativo de município não pode fazer wrap-around para o último item
+    row_neg_mun = list(_SHARD_PI_HAB["rows"][0])
+    row_neg_mun[6] = -1
+    with pytest.raises(ValueError, match="Índice inválido"):
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI"), shard_data={**_SHARD_PI_HAB, "rows": [row_neg_mun]}
+        )
+
+    row_bad_cat = list(_SHARD_PI_HAB["rows"][0])
+    row_bad_cat[2] = True
+    with pytest.raises(ValueError, match="categoria"):
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI"), shard_data={**_SHARD_PI_HAB, "rows": [row_bad_cat]}
+        )
+
+    row_bad_coord = list(_SHARD_PI_HAB["rows"][0])
+    row_bad_coord[11] = ""
+    with pytest.raises(ValueError, match="Coordenada"):
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI"), shard_data={**_SHARD_PI_HAB, "rows": [row_bad_coord]}
+        )
+
+    # uf=None / minúsculo no shard cai com segurança para inp.uf
+    res_none_uf = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI"), shard_data={**_SHARD_PI_HAB, "uf": None}
+    )
+    assert res_none_uf.unidades[0].uf == "PI"
 
 
 def test_cnes_sqlite_habilitacoes_like_escape_and_legacy_db(tmp_path: Path) -> None:
@@ -312,6 +353,81 @@ def test_cnes_sqlite_habilitacoes_like_escape_and_legacy_db(tmp_path: Path) -> N
         CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=legacy_db
     )
     assert leg_cer.total_encontradas == 0
+
+
+def test_cnes_sqlite_no_premature_limit_before_municipio_and_haversine(tmp_path: Path) -> None:
+    db_path = tmp_path / "large.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    rows = [
+        (
+            f"5{i:06d}",
+            f"UBS ABADIA {i}",
+            f"UBS ABADIA {i}",
+            "02",
+            "ubs",
+            "UBS",
+            "SP",
+            "350010",
+            "ABADIA",
+            "CENTRO",
+            "RUA A",
+            "1",
+            "01001000",
+            "11",
+            1,
+            -23.50,
+            -46.63,
+            0,
+        )
+        for i in range(1501)
+    ]
+    rows.append(
+        (
+            "9999999",
+            "HOSP EXATO",
+            "HOSP EXATO",
+            "05",
+            "hospital",
+            "Hospital Geral",
+            "SP",
+            "355030",
+            "SAO PAULO",
+            "SE",
+            "RUA EXATA",
+            "1",
+            "01001000",
+            "11",
+            1,
+            -23.55,
+            -46.63,
+            1,
+        )
+    )
+    conn.executemany(
+        "INSERT INTO cnes_estabelecimentos ("
+        "co_cnes, nome_fantasia, nome_norm, tp_unidade, categoria, descricao_tipo, "
+        "uf, codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, "
+        "telefone_unidade, atende_sus, latitude, longitude, habilitacoes_mask"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    conn.close()
+
+    by_mun = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", municipio="SAO PAULO"), sqlite_path=db_path
+    )
+    assert by_mun.total_encontradas == 1
+    assert by_mun.unidades[0].co_cnes == "9999999"
+
+    by_geo = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", latitude=-23.55, longitude=-46.63, raio_km=10.0, limite=5),
+        sqlite_path=db_path,
+    )
+    assert by_geo.unidades[0].co_cnes == "9999999"
+    assert by_geo.unidades[0].nome_fantasia == "HOSP EXATO"
+    assert str(by_geo.unidades[0].distancia_km) == "0.00"
 
 
 def test_cnes_validation_and_zero_pii() -> None:
