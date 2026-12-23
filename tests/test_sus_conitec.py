@@ -132,9 +132,9 @@ def test_search_filters_empty_fold_and_deterministic_sort() -> None:
     )
     assert [r.id_registro for r in filt.registros] == ["PCDT-ASMA-02"]
 
-    # Busca por portaria
+    # Busca por portaria (NFKD dobra "º" -> "o", idêntico em Python e JS)
     port = consultar_conitec_pcdts(
-        ConsultarConitecPcdtsInput(consulta="portaria conjunta saes/sctie/ms n 43"),
+        ConsultarConitecPcdtsInput(consulta="portaria conjunta saes/sctie/ms nº 43"),
         payload=payload,
     )
     assert [r.id_registro for r in port.registros] == ["PCDT-ASMA-01"]

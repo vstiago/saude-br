@@ -7169,7 +7169,7 @@ def test_parity_conitec_pcdts_engine_and_rename_integration() -> None:
         {"consulta": "asma"},
         {"consulta": "asma", "status": "incorporado", "tipo_documento": "pcdt"},
         {"consulta": "asma", "limite": 2},
-        {"consulta": "portaria conjunta saes/sctie/ms n 43"},
+        {"consulta": "portaria conjunta saes/sctie/ms nº 43"},
         {"consulta": "€€"},
         {"consulta": "  plasmaferese  "},
     ]
