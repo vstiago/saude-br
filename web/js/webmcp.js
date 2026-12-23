@@ -119,6 +119,7 @@ export function buildWebMcpTools(runtime) {
         "Cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME (CBAF/CESAF/CEAF) e Farmácia Popular (41 itens gratuitos). Não fornece diagnóstico nem posologia.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta"],
         properties: {
           consulta: {
@@ -153,6 +154,7 @@ export function buildWebMcpTools(runtime) {
         "Compara preço cobrado em farmácia com o teto legal CMED (PMC por UF/ICMS ou PMVG) em aritmética exata.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta", "preco_cobrado"],
         properties: {
           consulta: { type: "string", minLength: 2, maxLength: 120 },
@@ -184,6 +186,7 @@ export function buildWebMcpTools(runtime) {
         "Localiza unidades SUS no CNES (UBS, UPA 24h, CAPS, CEO, CACON/UNACON, CER, Hemocentro, CRIE) por UF, município, IBGE, habilitação ou raio aproximado (0,01°).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           uf: { type: "string", minLength: 2, maxLength: 2 },
           codigo_ibge: { type: "string", pattern: "^\\d{6,7}$" },
@@ -237,6 +240,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia elegibilidade aos 41 itens gratuitos do Farmácia Popular, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           tipo_solicitacao: {
             type: "string",
@@ -292,6 +296,7 @@ export function buildWebMcpTools(runtime) {
         "Localiza drogarias e farmácias privadas credenciadas no Aqui Tem Farmácia Popular por UF e município (Zero-PII).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["uf"],
         properties: {
           uf: { type: "string", minLength: 2, maxLength: 2 },
@@ -320,6 +325,7 @@ export function buildWebMcpTools(runtime) {
         "Roteia retirada de medicamentos no SUS (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60d e orientações diante de falta ou negativa (OuvSUS 136 e STF Temas 1.234/6/500).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           componente_suspeito: {
             type: "string",
@@ -378,6 +384,7 @@ export function buildWebMcpTools(runtime) {
         "Consulta checklists estritamente administrativos de documentos e exames (LME/TCLE) para abertura ou renovação no CEAF/Alto Custo em 12 PCDTs oficiais do MS/CONITEC.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           pcdt_slug: { type: "string", maxLength: 64 },
           consulta: { type: "string", maxLength: 120 },
@@ -392,6 +399,7 @@ export function buildWebMcpTools(runtime) {
         "Audita reajuste anual de plano individual/familiar (teto ANS 5,11% 2026/2027), faixas etárias (RN 563 / Tema 1.016 STJ) e vedação após 60 anos.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["percentual_aplicado"],
         properties: {
           tipo_plano: {
@@ -417,6 +425,7 @@ export function buildWebMcpTools(runtime) {
         "Audita tabela completa de 10 faixas (RN 563/2022) ou 7 faixas (CONSU nº 6/1998), razão 6x, regra geométrica (Tema 1.016 STJ) e vedação 60+.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["valores_faixas"],
         properties: {
           regime: { type: "string", enum: ["rn563_10_faixas", "consu6_7_faixas"] },
@@ -438,6 +447,7 @@ export function buildWebMcpTools(runtime) {
         "Audita prazos máximos de atendimento (RN 566), prazos de resposta a negativa (RN 623) e 5 critérios cumulativos extra-rol do STF (ADI 7.265).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           categoria_atendimento: {
             type: "string",
@@ -495,6 +505,7 @@ export function buildWebMcpTools(runtime) {
         "Pesquisa offline por nome ou código TUSS no Rol de Procedimentos ANS (segmentações e DUT).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta"],
         properties: {
           consulta: { type: "string", minLength: 2, maxLength: 120 },
@@ -521,6 +532,7 @@ export function buildWebMcpTools(runtime) {
         "Verifica tetos legais de carência (Lei 9.656/98) e elegibilidade à portabilidade sem nova carência (RN 438 e RN 585).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: { type: "string", enum: ["carencia", "portabilidade"] },
           tipo_procedimento_carencia: {
@@ -554,6 +566,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia manutenção de demitido/aposentado (Lei 9.656/98 arts. 30–31 / RN 488), rescisão por inadimplência (RN 593 / STJ Tema 1.082) e cancelamento a pedido (RN 561).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: {
             type: "string",
@@ -595,12 +608,13 @@ export function buildWebMcpTools(runtime) {
         "Verifica prazo de 30 dias para inclusão de recém-nascido/filho adotivo (Lei 9.656/98 art. 12, III/VII) e urgência/emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: {
             type: "string",
             enum: ["inclusao_recem_nascido", "inclusao_filho_adotivo", "urgencia_em_carencia_cpt"],
           },
-          data_evento_parto_ou_adocao: { type: "string" },
+          data_evento_parto_ou_adocao: { type: "string", format: "date" },
           dias_desde_evento: { type: "integer", minimum: 0, maximum: 3650 },
           possui_segmentacao_hospitalar_obstetricia: { type: "boolean" },
           carencia_parto_titular_cumprida: { type: "boolean" },
@@ -624,6 +638,7 @@ export function buildWebMcpTools(runtime) {
         "Audita reembolso (30d corridos / integral por indisponibilidade ou urgência), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: {
             type: "string",
@@ -661,6 +676,7 @@ export function buildWebMcpTools(runtime) {
         "Lista vacinas oficiais do Calendário Nacional PNI/MS 2026 por grupo (criança, adolescente, adulto, idoso, gestante, povos indígenas) e gera .ics anônimo opcional.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           grupo: {
             type: "string",
@@ -679,6 +695,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia prazos legais da oncologia (30 dias diagnóstico / 60 dias tratamento no SUS) e direito a acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: { type: "string", enum: ["oncologia_30_60", "direito_acompanhante"] },
           etapa_oncologia: {
@@ -686,7 +703,7 @@ export function buildWebMcpTools(runtime) {
             enum: ["suspeita_diagnostico_30d", "pos_laudo_tratamento_60d"],
           },
           dias_corridos_espera: { type: "integer", minimum: 0, maximum: 3650 },
-          data_solicitacao_ou_laudo: { type: "string" },
+          data_solicitacao_ou_laudo: { type: "string", format: "date" },
           rede_atendimento: { type: "string", enum: ["sus", "plano_saude"] },
           perfil_acompanhante: {
             type: "string",
@@ -712,6 +729,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia elegibilidade administrativa ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º; origem: Portaria SAS/MS nº 55/1999: distância >= 50 km, vedação em região metropolitana, ajuda de custo, acompanhante e Lei nº 15.390/2026).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["distancia_km"],
         properties: {
           distancia_km: { type: ["string", "number"], minimum: 0, maximum: 10000 },
@@ -733,6 +751,7 @@ export function buildWebMcpTools(runtime) {
         "Valida prazos administrativos, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998; RDC nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020 e PFPB), sem orientação posológica.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           tipo_receita: {
             type: "string",
@@ -747,7 +766,7 @@ export function buildWebMcpTools(runtime) {
               "farmacia_popular_anticoncepcional",
             ],
           },
-          data_emissao: { type: "string" },
+          data_emissao: { type: "string", format: "date" },
           data_referencia: { type: "string" },
           dias_desde_emissao: { type: "integer", minimum: 0, maximum: 3650 },
           formato_receita: {
@@ -787,9 +806,10 @@ export function buildWebMcpTools(runtime) {
         "Calcula prazos administrativos do LME/CEAF (90 dias para protocolo, janela de renovação e fim de vigência em 6 meses) e gera arquivo .ics anônimo opcional.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
-          data_emissao_lme: { type: "string" },
-          data_inicio_vigencia: { type: "string" },
+          data_emissao_lme: { type: "string", format: "date" },
+          data_inicio_vigencia: { type: "string", format: "date" },
           pcdt_slug: { type: "string", maxLength: 80 },
           gerar_ics: { type: "boolean" },
         },
@@ -802,6 +822,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia direitos de guarda mínima (20 anos — Lei nº 13.787/2018, art. 6º), acesso ao prontuário (15 dias — LGPD art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; CEM — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014), sigilo e vedação de retenção por dívida.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           perfil_solicitante: {
             type: "string",
@@ -827,6 +848,7 @@ export function buildWebMcpTools(runtime) {
         "Informa direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021, Portaria SCTIE/MS nº 20/2014) e roteador administrativo RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         properties: {
           modo: { type: "string", enum: ["gestante_parto_neonatal", "saude_mental_raps"] },
           etapa_gestacao: {
@@ -856,6 +878,7 @@ export function buildWebMcpTools(runtime) {
         "Gera localmente 6 modelos de requerimento administrativo com placeholders neutros (negativa RN 623, NIP ANS, prontuário LGPD, falta de medicamento SUS, TFD e manutenção arts. 30–31), sem coletar dados pessoais.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["tipo_modelo"],
         properties: {
           tipo_modelo: {
@@ -880,6 +903,7 @@ export function buildWebMcpTools(runtime) {
         "Consulta offline indicadores públicos de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta"],
         properties: {
           consulta: { type: "string", description: "Nome fantasia, razão social ou registro ANS." },
@@ -910,6 +934,7 @@ export function buildWebMcpTools(runtime) {
         "Planeja cesta anônima de medicamentos (1 a 25 itens) com projeção financeira exata em centavos, roteiro gratuito SUS/PFPB/genéricos e aviso de não substituição.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["itens", "uf"],
         properties: {
           itens: {
@@ -918,6 +943,7 @@ export function buildWebMcpTools(runtime) {
             maxItems: 25,
             items: {
               type: "object",
+              additionalProperties: false,
               required: ["consulta", "caixas_por_mes"],
               properties: {
                 consulta: { type: "string" },
@@ -951,6 +977,7 @@ export function buildWebMcpTools(runtime) {
         "Avalia regras burocráticas e aduaneiras de importação excepcional (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998 e Receita Federal / Fala.BR).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["categoria_produto", "modalidade_transporte"],
         properties: {
           categoria_produto: {
@@ -985,6 +1012,7 @@ export function buildWebMcpTools(runtime) {
         "Consulta procedimentos do Grupo 07 da Tabela SIGTAP (OPM), valores de referência federal SA/SH/SP e roteiro administrativo CER/Oficina Ortopédica.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta"],
         properties: {
           consulta: { type: "string", minLength: 2, maxLength: 120 },
@@ -1007,6 +1035,7 @@ export function buildWebMcpTools(runtime) {
         "Consulta o índice oficial de PCDTs e recomendações CONITEC (portarias vigentes, status de incorporação e links oficiais gov.br).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["consulta"],
         properties: {
           consulta: { type: "string", minLength: 2, maxLength: 120 },
@@ -1050,6 +1079,7 @@ export function buildWebMcpTools(runtime) {
         "Calcula prazos legais de transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e alerta oncológico (30/60d).",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["tipo_demanda", "data_referencia"],
         properties: {
           competencia: { type: "string" },
@@ -1077,6 +1107,7 @@ export function buildWebMcpTools(runtime) {
         "Consulta intervalos administrativos, limites anuais, folga remunerada (CLT art. 473 IV / Lei 8.112), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.",
       inputSchema: {
         type: "object",
+        additionalProperties: false,
         required: ["categoria_intervalo", "idade_anos", "data_referencia"],
         properties: {
           competencia: { type: "string" },
