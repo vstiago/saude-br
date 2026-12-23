@@ -347,6 +347,13 @@ def test_mixed_basket_all_channels_and_exact_totals() -> None:
     assert "6.212/2024" in normas
     assert "6.613/2025" in normas and "12.091/2026" in normas
     assert "9.787/1999" in normas
+    pfpb_cit = next(c for c in res.citacoes if "6.613/2025" in c.norma)
+    assert "Anexo LXXVII-A da PRC GM/MS nº 5/2017" in pfpb_cit.dispositivo
+    lei_cit = next(c for c in res.citacoes if "9.787/1999" in c.norma)
+    assert "Art. 1º" in lei_cit.dispositivo
+    assert "6.360/1976" in lei_cit.dispositivo
+    assert "XX a XXV" in lei_cit.dispositivo
+    assert "DCB/DCI" in lei_cit.dispositivo
 
 
 def test_different_icms_uf_rates_and_nearest_column() -> None:
@@ -441,6 +448,13 @@ def test_cross_ingredient_never_substituted() -> None:
             FLAG_TEM_PRECO_CMED,
         ],
         [
+            "LOSARTANA POTASSICA + HIDROCLOROTIAZIDA",
+            "Losartana potássica + hidroclorotiazida",
+            [],
+            "L",
+            FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ],
+        [
             "VALSARTANA",
             "Valsartana",
             [],
@@ -467,7 +481,24 @@ def test_cross_ingredient_never_substituted() -> None:
                             "Tarja Vermelha",
                         ]
                     ],
-                }
+                },
+                "LOSARTANA POTASSICA + HIDROCLOROTIAZIDA": {
+                    "a": [["COMBO GEN", "Genérico", "30", "EMS", "C9", "Válido"]],
+                    "c": [
+                        [
+                            "COMBO GEN",
+                            "50 MG + 12,5 MG COM X 30",
+                            "EMS",
+                            "30",
+                            500,
+                            {"18": 1000},
+                            400,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                },
             }
         },
         "V": {
@@ -492,7 +523,8 @@ def test_cross_ingredient_never_substituted() -> None:
             }
         },
     }
-    res = planejar_cesta_medicamentos(
+    # Radical parcial não casa fármaco diferente
+    res_stem = planejar_cesta_medicamentos(
         PlanejarCestaMedicamentosInput(
             uf="SP",
             itens=[ItemCestaMedicamentoInput(consulta="sartana", caixas_por_mes=1)],
@@ -500,19 +532,63 @@ def test_cross_ingredient_never_substituted() -> None:
         index_items=index,
         shard_loader=lambda key: shards.get(key),
     )
-    item = res.itens[0]
+    assert res_stem.itens[0].status == "nao_encontrado"
+    assert res_stem.itens[0].eh_gratuito_sus_pfpb is False
+
+    # Monofármaco sem sal casa apenas núcleo monofármaco (nunca combo ou outro princípio ativo)
+    res_mono = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[ItemCestaMedicamentoInput(consulta="losartana", caixas_por_mes=1)],
+        ),
+        index_items=index,
+        shard_loader=lambda key: shards.get(key),
+    )
+    item = res_mono.itens[0]
     assert item.principio_ativo_norm == "LOSARTANA POTASSICA"
     assert item.menor_generico_produto is None
     assert item.menor_generico_unitario_brl is None
-    assert item.outros_principios_encontrados == ["Valsartana"]
-    assert any("não houve substituição" in obs for obs in item.observacoes)
+    assert any("Sal não especificado" in obs for obs in item.observacoes)
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "dipirona",
+        "cloridrato de sertralina",
+        "fluoxetina",
+        "venlafaxina",
+        "sulfato de morfina",
+        "maleato de dexclorfeniramina",
+        "besilato de levamlodipino",
+        "insulina glargina",
+        "insulina lispro",
+        "tartarato de metoprolol",
+        "losartana + hidroclorotiazida",
+        "losartana potassica 100 mg",
+        "cloridrato de metformina 1000 mg",
+    ],
+)
+def test_builtin_pfpb_never_false_positives_on_other_drugs_or_doses(consulta: str) -> None:
+    res = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[ItemCestaMedicamentoInput(consulta=consulta, caixas_por_mes=1)],
+        )
+    )
+    item = res.itens[0]
+    assert item.farmacia_popular_gratuito is False, (
+        f"Falso positivo PFPB para '{consulta}' -> {item.principio_ativo!r}"
+    )
+    assert item.eh_gratuito_sus_pfpb is False
 
 
 def test_concentration_matching_and_no_cross_dose_comparison() -> None:
     index = [
         ["LOSARTANA POTASSICA", "Losartana potássica", [], "L", FLAG_TEM_PRECO_CMED],
+        ["AMOXICILINA", "Amoxicilina", [], "A", FLAG_TEM_PRECO_CMED],
     ]
-    shards = {
+    shards: dict[str, dict[str, Any]] = {
         "L": {
             "items": {
                 "LOSARTANA POTASSICA": {
@@ -542,10 +618,43 @@ def test_concentration_matching_and_no_cross_dose_comparison() -> None:
                             0,
                             "Tarja Vermelha",
                         ],
+                        [
+                            "COZAAR COMBO",
+                            "50 MG + 12,5 MG COM REV CT BL X 30",
+                            "MSD",
+                            "12",
+                            3200,
+                            {"18": 4800},
+                            2200,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ],
                     ],
                 }
             }
-        }
+        },
+        "A": {
+            "items": {
+                "AMOXICILINA": {
+                    "a": [["AMOX SUSP", "Novo", "20", "GSK", "J1", "Válido"]],
+                    "c": [
+                        [
+                            "AMOX SUSP",
+                            "500 MG/5 ML SUSP OR FR 150 ML",
+                            "GSK",
+                            "20",
+                            2000,
+                            {"18": 3500},
+                            1500,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                }
+            }
+        },
     }
     res_50 = planejar_cesta_medicamentos(
         PlanejarCestaMedicamentosInput(
@@ -556,8 +665,55 @@ def test_concentration_matching_and_no_cross_dose_comparison() -> None:
         shard_loader=lambda key: shards.get(key),
     )
     assert res_50.itens[0].apresentacao_correspondencia == "exata_concentracao"
+    assert res_50.itens[0].apresentacao_referencia == "50 MG COM X 30"
     assert res_50.itens[0].pmc_unitario_brl == "R$ 45,00"
     assert res_50.itens[0].menor_generico_unitario_brl is None
+
+    res_combo_only = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[ItemCestaMedicamentoInput(consulta="losartana 50 mg", caixas_por_mes=1)],
+        ),
+        index_items=index,
+        shard_loader=lambda key: (
+            {
+                "items": {
+                    "LOSARTANA POTASSICA": {
+                        "a": [],
+                        "c": [shards["L"]["items"]["LOSARTANA POTASSICA"]["c"][2]],
+                    }
+                }
+            }
+            if key == "L"
+            else None
+        ),
+    )
+    assert res_combo_only.itens[0].apresentacao_correspondencia == "concentracao_nao_encontrada"
+    assert res_combo_only.itens[0].pmc_unitario_brl is None
+
+    # 500 mg sólido NÃO casa 500 MG/5 ML suspensão oral
+    res_amox_solid = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[ItemCestaMedicamentoInput(consulta="amoxicilina 500 mg", caixas_por_mes=1)],
+        ),
+        index_items=index,
+        shard_loader=lambda key: shards.get(key),
+    )
+    assert res_amox_solid.itens[0].apresentacao_correspondencia == "concentracao_nao_encontrada"
+    assert res_amox_solid.itens[0].pmc_unitario_brl is None
+
+    # 500 mg/5 mL casa exatamente (ignorando FR 150 ML)
+    res_amox_susp = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[ItemCestaMedicamentoInput(consulta="amoxicilina 500 mg/5 ml", caixas_por_mes=1)],
+        ),
+        index_items=index,
+        shard_loader=lambda key: shards.get(key),
+    )
+    assert res_amox_susp.itens[0].apresentacao_correspondencia == "exata_concentracao"
+    assert res_amox_susp.itens[0].pmc_unitario_brl == "R$ 35,00"
 
     res_missing_dose = planejar_cesta_medicamentos(
         PlanejarCestaMedicamentosInput(
@@ -649,7 +805,84 @@ def test_multichannel_priority_cesaf_over_ceaf() -> None:
     assert res.itens[1].canais_disponiveis == ["UBS / CBAF", "CESAF"]
 
 
-def test_sqlite_catalog_lookup_with_tipo_produto_and_rename(tmp_path: Path) -> None:
+def test_accounting_invariant_when_paid_below_pmc_and_generic() -> None:
+    res_no_gen = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput.model_validate(
+            {
+                "uf": "SP",
+                "meses_projecao": 12,
+                "itens": [
+                    {
+                        "consulta": "varejo so marca",
+                        "caixas_por_mes": 1,
+                        "preco_referencia_pago_brl": "10.00",
+                    }
+                ],
+            }
+        ),
+        index_items=_MIXED_INDEX,
+        shard_loader=lambda key: _MIXED_SHARDS.get(key),
+    )
+    assert res_no_gen.total_mensal_referencia_base_brl == "R$ 10,00"
+    assert res_no_gen.total_mensal_menor_generico_brl == "R$ 10,00"
+    assert res_no_gen.total_mensal_sus_pfpb_brl == "R$ 10,00"
+    assert res_no_gen.economia_mensal_generico_brl == "R$ 0,00"
+    assert res_no_gen.economia_mensal_sus_pfpb_brl == "R$ 0,00"
+
+    res_below_gen = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput.model_validate(
+            {
+                "uf": "SP",
+                "meses_projecao": 12,
+                "itens": [
+                    {
+                        "consulta": "varejo com generico",
+                        "caixas_por_mes": 1,
+                        "preco_referencia_pago_brl": "8.00",  # abaixo genérico 12.00 e PMC 30.00
+                    }
+                ],
+            }
+        ),
+        index_items=_MIXED_INDEX,
+        shard_loader=lambda key: _MIXED_SHARDS.get(key),
+    )
+    assert res_below_gen.total_mensal_referencia_base_brl == "R$ 8,00"
+    assert res_below_gen.total_mensal_menor_generico_brl == "R$ 8,00"
+    assert res_below_gen.total_mensal_sus_pfpb_brl == "R$ 8,00"
+    assert res_below_gen.economia_mensal_generico_brl == "R$ 0,00"
+    assert res_below_gen.economia_mensal_sus_pfpb_brl == "R$ 0,00"
+
+
+def test_generic_flag_reconciliation_and_deduplicated_roteiro() -> None:
+    index = [
+        [
+            "LOSARTANA POTASSICA",
+            "Losartana potássica",
+            [],
+            "L",
+            FLAG_FARMACIA_POPULAR | FLAG_TEM_GENERICO,
+        ]
+    ]
+    res = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput(
+            uf="SP",
+            itens=[
+                ItemCestaMedicamentoInput(consulta="losartana", caixas_por_mes=1),
+                ItemCestaMedicamentoInput(consulta="losartana potassica", caixas_por_mes=2),
+            ],
+        ),
+        index_items=index,
+    )
+    assert res.itens_com_generico_registrado == 2
+    assert res.itens_com_generico == 0
+    assert res.itens_sem_generico == 2
+    assert "genérico registrado na ANVISA sem preço genérico" in res.nota_economia
+    assert len(res.roteiro_canais) == 1
+    assert res.roteiro_canais[0].itens == ["Losartana potássica"]
+    assert res.roteiro_canais[0].quantidade_itens == 1
+
+
+def test_sqlite_matches_10_element_shard_and_escapes_like(tmp_path: Path) -> None:
     db_path = tmp_path / "saude.sqlite"
     conn = sqlite3.connect(str(db_path))
     conn.executescript(
@@ -671,6 +904,22 @@ def test_sqlite_catalog_lookup_with_tipo_produto_and_rename(tmp_path: Path) -> N
             dcb TEXT, dcb_norm TEXT, apresentacao TEXT, componente TEXT, anexo TEXT
         );
         """
+    )
+    conn.execute(
+        "INSERT INTO anvisa_medicamentos VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "LOSARTANA GEN",
+            "LOSARTANA GEN",
+            "Losartana potássica",
+            "LOSARTANA POTASSICA",
+            "Genérico",
+            "GENERICO",
+            "9999",
+            "Válido",
+            "C9A",
+            "EMS",
+            "10/2030",
+        ),
     )
     conn.execute(
         "INSERT INTO cmed_precos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -701,19 +950,73 @@ def test_sqlite_catalog_lookup_with_tipo_produto_and_rename(tmp_path: Path) -> N
     conn.commit()
     conn.close()
 
-    res = planejar_cesta_medicamentos(
+    inp = PlanejarCestaMedicamentosInput(
+        uf="SP",
+        itens=[ItemCestaMedicamentoInput(consulta="losartana", caixas_por_mes=2)],
+    )
+    res_sqlite = planejar_cesta_medicamentos(inp, sqlite_path=db_path)
+
+    shard_index = [
+        [
+            "LOSARTANA POTASSICA",
+            "Losartana potássica",
+            ["LOSARTANA GEN"],
+            "L",
+            FLAG_FARMACIA_POPULAR | FLAG_RENAME_CBAF | FLAG_TEM_GENERICO | FLAG_TEM_PRECO_CMED,
+        ]
+    ]
+    shard_data = {
+        "L": {
+            "items": {
+                "LOSARTANA POTASSICA": {
+                    "a": [
+                        [
+                            "LOSARTANA GEN",
+                            "Genérico",
+                            "9999",
+                            "EMS",
+                            "C9A",
+                            "Válido",
+                        ]
+                    ],
+                    "c": [
+                        [
+                            "LOSARTANA GEN",
+                            "50 MG COM X 30",
+                            "EMS",
+                            "9999",
+                            900,
+                            {"18": 1686},
+                            700,
+                            0,
+                            0,
+                            "Tarja Vermelha",
+                        ]
+                    ],
+                }
+            }
+        }
+    }
+    res_shard = planejar_cesta_medicamentos(
+        inp,
+        index_items=shard_index,
+        shard_loader=lambda key: shard_data.get(key),
+    )
+    assert res_sqlite.model_dump(mode="json") == res_shard.model_dump(mode="json")
+
+    # LIKE wildcard escapado: "%" e "LOSARTANA_" não casam "LOSARTANA POTASSICA"
+    res_like = planejar_cesta_medicamentos(
         PlanejarCestaMedicamentosInput(
             uf="SP",
-            itens=[ItemCestaMedicamentoInput(consulta="losartana", caixas_por_mes=2)],
+            itens=[
+                ItemCestaMedicamentoInput(consulta="%%", caixas_por_mes=1),
+                ItemCestaMedicamentoInput(consulta="LOSARTANA_", caixas_por_mes=1),
+            ],
         ),
         sqlite_path=db_path,
     )
-    item = res.itens[0]
-    assert item.status == "encontrado"
-    assert item.farmacia_popular_gratuito is True
-    assert item.rename_cbaf is True
-    assert item.menor_generico_unitario_brl == "R$ 16,86"
-    assert item.economia_mensal_sus_pfpb_brl == "R$ 33,72"
+    assert res_like.itens[0].status == "nao_encontrado"
+    assert res_like.itens[1].status == "nao_encontrado"
 
 
 @pytest.mark.parametrize(

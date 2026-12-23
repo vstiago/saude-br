@@ -5577,13 +5577,45 @@ const protoSafe = planejarCestaMedicamentos(
   },
 );
 
-process.stdout.write(JSON.stringify({ results, badAllThrew, protoSafe }));
+const missingAvisoThrew = throws(() =>
+  planejarCestaMedicamentos(okIn, {
+    paramsBundle: { ...params, aviso_legal: "   " },
+  }),
+);
+const missingCanaisThrew = throws(() =>
+  planejarCestaMedicamentos(okIn, {
+    paramsBundle: { ...params, canais_emergencia: [] },
+  }),
+);
+let nullProtoItemErr = "";
+try {
+  const npItem = Object.create(null);
+  npItem.consulta = "losartana";
+  npItem.caixas_por_mes = 1;
+  planejarCestaMedicamentos({ uf: "SP", itens: [npItem] }, { paramsBundle: params });
+} catch (err) {
+  nullProtoItemErr = String(err && err.message ? err.message : err);
+}
+
+process.stdout.write(
+  JSON.stringify({
+    results,
+    badAllThrew,
+    protoSafe,
+    missingAvisoThrew,
+    missingCanaisThrew,
+    nullProtoItemErr,
+  }),
+);
 """
     js = _run_node(
         script,
         {"scenarios": scenarios, "index": cesta_index, "shards": cesta_shards},
     )
     assert js["badAllThrew"] is True
+    assert js["missingAvisoThrew"] is True
+    assert js["missingCanaisThrew"] is True
+    assert "Item 0 inválido em 'itens'" in js["nullProtoItemErr"]
     assert js["protoSafe"]["itens"][0]["pmc_unitario_brl"] is None
 
     for name, payload in scenarios.items():
@@ -5594,3 +5626,92 @@ process.stdout.write(JSON.stringify({ results, badAllThrew, protoSafe }));
         ).model_dump(mode="json")
         js_res = js["results"][name]
         assert js_res == py_res, f"Divergência Python↔JS no cenário '{name}'!"
+
+
+def test_cesta_review_regressions_python_js_parity() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("Node.js não disponível no ambiente.")
+
+    # Non-ASCII folding parity (Finding #5) + duplicate roteiro (Finding #12)
+    unicode_index: list[list[Any]] = [
+        ["\u0391\u0392", "Greek AB", [], "0", FLAG_TEM_PRECO_CMED],
+        ["50G LEVOTIROXINA", "Levotiroxina 50", [], "0", FLAG_TEM_PRECO_CMED],
+        ["-BLOQUEADOR", "Bloqueador", [], "0", FLAG_TEM_PRECO_CMED],
+        ["-TESTE", "Teste", [], "0", FLAG_TEM_PRECO_CMED],
+        ["LOSARTANA POTASSICA", "Losartana potássica", [], "L", FLAG_FARMACIA_POPULAR],
+    ]
+    unicode_payload: dict[str, Any] = {
+        "uf": "SP",
+        "meses_projecao": 12,
+        "itens": [
+            {"consulta": "\u03b1\u03b2", "caixas_por_mes": 1},
+            {"consulta": "50\u00b5g levotiroxina", "caixas_por_mes": 1},
+            {"consulta": "\u03b2-bloqueador", "caixas_por_mes": 1},
+            {"consulta": "\u00df-teste", "caixas_por_mes": 1},
+            {"consulta": "losartana", "caixas_por_mes": 1},
+            {"consulta": "losartana potassica", "caixas_por_mes": 2},
+        ],
+    }
+
+    # Built-in PFPB false-positive guard (Finding #1)
+    pfpb_guard_queries = [
+        "dipirona",
+        "cloridrato de sertralina",
+        "fluoxetina",
+        "venlafaxina",
+        "sulfato de morfina",
+        "maleato de dexclorfeniramina",
+        "besilato de levamlodipino",
+        "insulina glargina",
+        "insulina lispro",
+        "tartarato de metoprolol",
+        "losartana + hidroclorotiazida",
+        "losartana potassica 100 mg",
+        "cloridrato de metformina 1000 mg",
+    ]
+    pfpb_payload: dict[str, Any] = {
+        "uf": "SP",
+        "meses_projecao": 12,
+        "itens": [{"consulta": q, "caixas_por_mes": 1} for q in pfpb_guard_queries],
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { planejarCestaMedicamentos } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const unicodeRes = planejarCestaMedicamentos(input.unicodePayload, {
+  paramsBundle: params,
+  indexItems: input.unicodeIndex,
+});
+const pfpbRes = planejarCestaMedicamentos(input.pfpbPayload, {
+  paramsBundle: params,
+});
+process.stdout.write(JSON.stringify({ unicodeRes, pfpbRes }));
+"""
+    js = _run_node(
+        script,
+        {
+            "unicodeIndex": unicode_index,
+            "unicodePayload": unicode_payload,
+            "pfpbPayload": pfpb_payload,
+        },
+    )
+
+    py_unicode = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput.model_validate(unicode_payload),
+        index_items=unicode_index,
+    ).model_dump(mode="json")
+    assert js["unicodeRes"] == py_unicode
+    assert py_unicode["itens"][0]["status"] == "nao_encontrado"
+    assert py_unicode["itens"][1]["score"] == 100
+    assert py_unicode["itens"][2]["score"] == 100
+    assert py_unicode["itens"][3]["score"] == 100
+
+    py_pfpb = planejar_cesta_medicamentos(
+        PlanejarCestaMedicamentosInput.model_validate(pfpb_payload)
+    ).model_dump(mode="json")
+    assert js["pfpbRes"] == py_pfpb
+    assert py_pfpb["itens_gratuitos_sus_pfpb"] == 0
