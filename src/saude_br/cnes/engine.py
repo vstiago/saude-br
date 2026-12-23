@@ -63,7 +63,7 @@ _CNES_CITATIONS: list[LegalCitation] = [
     ),
     LegalCitation(
         norma="PRC GM/MS nº 3/2017",
-        dispositivo="Rede de Cuidados à Pessoa com Deficiência (CER II–IV e Oficina Ortopédica)",
+        dispositivo="Rede de Cuidados à Pessoa com Deficiência (CER II-IV e Oficina Ortopédica)",
         url_oficial="https://www.gov.br/saude/pt-br",
         resumo="Consolidação das normas sobre redes de atenção, incluindo reabilitação CER.",
     ),
@@ -77,7 +77,10 @@ _CNES_CITATIONS: list[LegalCitation] = [
         norma="PNI / Ministério da Saúde",
         dispositivo="Centros de Referência para Imunobiológicos Especiais (CRIE)",
         url_oficial="https://www.gov.br/saude/pt-br",
-        resumo="Rede pública de imunobiológicos especiais vinculada ao Programa Nacional de Imunizações.",
+        resumo=(
+            "Rede pública de imunobiológicos especiais vinculada ao Programa Nacional de "
+            "Imunizações."
+        ),
     ),
 ]
 
@@ -99,9 +102,7 @@ def _parse_habilitacoes_mask(raw: Any) -> int:
             "Esperado inteiro estrito entre 0 e 15."
         )
     if raw < 0 or raw > MAX_HABILITACOES_MASK:
-        raise ValueError(
-            f"Máscara de habilitações CNES fora da faixa de 4 bits (0..15): {raw}."
-        )
+        raise ValueError(f"Máscara de habilitações CNES fora da faixa de 4 bits (0..15): {raw}.")
     return raw
 
 

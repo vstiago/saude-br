@@ -33,7 +33,9 @@ CATEGORY_CODES: dict[str, int] = {
 
 CODE_TO_CATEGORY: dict[int, str] = {v: k for k, v in CATEGORY_CODES.items()}
 
-HABILITACAO_FLAGS: dict[str, str] = {str(bit): label for bit, label in HABILITACAO_FLAG_LABELS.items()}
+HABILITACAO_FLAGS: dict[str, str] = {
+    str(bit): label for bit, label in HABILITACAO_FLAG_LABELS.items()
+}
 
 SORTED_UFS: tuple[str, ...] = tuple(sorted(VALID_UFS))
 

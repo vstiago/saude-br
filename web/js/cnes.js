@@ -136,7 +136,7 @@ const CNES_CITATIONS = Object.freeze([
   }),
   Object.freeze({
     norma: "PRC GM/MS nº 3/2017",
-    dispositivo: "Rede de Cuidados à Pessoa com Deficiência (CER II–IV e Oficina Ortopédica)",
+    dispositivo: "Rede de Cuidados à Pessoa com Deficiência (CER II-IV e Oficina Ortopédica)",
     url_oficial: "https://www.gov.br/saude/pt-br",
     resumo: "Consolidação das normas sobre redes de atenção, incluindo reabilitação CER.",
   }),

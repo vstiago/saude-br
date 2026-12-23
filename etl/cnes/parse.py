@@ -72,7 +72,7 @@ CACON_UNACON_HABILITACAO_CODES: frozenset[str] = frozenset(
 #    - 2210: Centro Especializado em Reabilitação (CER) IV
 #    - 2211: Oficina Ortopédica
 #    Nota de escopo: 2201..2207 representam modalidades únicas de reabilitação fora da
-#    composição multiprofissional CER II–IV e permanecem escopadas separadamente (FORA
+#    composição multiprofissional CER II-IV e permanecem escopadas separadamente (FORA
 #    de FLAG_CNES_CER).
 CER_HABILITACAO_CODES: frozenset[str] = frozenset({"2208", "2209", "2210", "2211"})
 
