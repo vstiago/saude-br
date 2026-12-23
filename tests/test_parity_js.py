@@ -11168,6 +11168,9 @@ console.log(
         "manutencao-rescisao-ans",
         "dependentes-urgencia-ans",
         "reembolso-rede-ans",
+        "direitos-paciente",
+        "prontuario-lme",
+        "gestante-raps",
     }
     assert js["legacyRoutes"] == {
         "manInad": "inadimplencia-rescisao-ans",
@@ -11502,3 +11505,302 @@ console.log(
         "VEDAÇÃO JUDICIAL (STJ Tema 1.082): proibido rescindir durante internação.",
         "Teto ANS: 5,11%",
     ]
+
+
+def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (ROOT / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+    sw_js = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # Invariantes globais WBS 9.5
+    assert 'type="date"' not in html_src.lower()
+    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
+        assert "localStorage" not in src, fname
+        assert "sessionStorage" not in src, fname
+
+    # Zero vazamento clínico em SESSION_FIELD_LINKS
+    session_links = app_js.split("const SESSION_FIELD_LINKS =")[1].split("});")[0]
+    for forbidden_key in (
+        "pcdt_slug",
+        "indicacao_clinica",
+        "etapa_oncologia",
+        "publico_raps",
+        "modalidade_internacao",
+        "lme-pcdt-slug",
+        "pac-etapa",
+        "raps-publico",
+        "raps-modalidade",
+    ):
+        assert forbidden_key not in session_links, forbidden_key
+
+    # Isolamento de conteúdo entre rotas separadas
+    gest_block = html_src.split('id="panel-gestante-neonatal"')[1].split("</section>")[0]
+    gest_low = gest_block.lower()
+    for bad in ("cvv", "188", "internação involuntária", "internacao involuntaria"):
+        assert bad not in gest_low, bad
+    assert 'data-show-when="gest-etapa=pre_natal|vinculacao_maternidade"' in gest_block
+
+    raps_block = html_src.split('id="panel-saude-mental-raps"')[1].split("</section>")[0]
+    assert "CVV 188" in raps_block
+    assert 'class="alert-box" data-share-highlight="true" role="note"' in raps_block
+    assert 'data-show-when="raps-modalidade=involuntaria"' in raps_block
+    assert 'data-open-cnes-cat="caps"' in raps_block
+    assert "CAPS AD porta aberta" in raps_block
+    assert "Internação involuntária 80h sem aviso ao MP" in raps_block
+
+    pront_block = html_src.split('id="panel-acesso-prontuario"')[1].split("</section>")[0]
+    assert 'data-show-when="pront-perfil!=terceiro_sem_procuracao"' in pront_block
+    for bad in ("lme-", "ceaf", ".ics"):
+        assert bad not in pront_block.lower(), bad
+
+    lme_block = html_src.split('id="panel-calendario-lme"')[1].split("</section>")[0]
+    for bad in ("pront-", "prontuário", "prontuario"):
+        assert bad not in lme_block.lower(), bad
+    assert 'data-show-when="lme-pcdt-slug!="' in lme_block
+    assert 'href="./falta-sus/"' in lme_block
+    assert 'href="./prontuario-lme/"' not in app_js
+    assert 'href: "./calendario-lme/"' in app_js
+
+    onco_block = html_src.split('id="panel-oncologia-prazos"')[1].split("</section>")[0]
+    assert "direitos-br" in onco_block
+    assert "data-handoff-filas-onco" in onco_block
+    assert 'data-open-cnes-hab="cacon_unacon"' in onco_block
+
+    acomp_block = html_src.split('id="panel-direito-acompanhante"')[1].split("</section>")[0]
+    assert 'data-show-when="pac-perfil=mulher_lei_14737"' in acomp_block
+    for bad in ("direitos-br", "inss", "fgts", "7.713"):
+        assert bad not in acomp_block.lower(), bad
+
+    filas_block = html_src.split('id="panel-filas-regulacao"')[1].split("</section>")[0]
+    assert 'data-show-when="fila-canal!=nenhum"' in filas_block
+    assert 'href="./oncologia-prazos/"' in filas_block
+    assert "Consulta especializada 90d s/ pedido" in filas_block
+    assert "LAI vencido há 5d" in filas_block
+    assert "Oncologia 45d" in filas_block
+
+    auto_rerun_block = app_js.split("const AUTO_RERUN_ON_PARAMS_READY =")[1].split("]);")[0]
+    for slug in (
+        "oncologia-prazos",
+        "direito-acompanhante",
+        "acesso-prontuario",
+        "calendario-lme",
+        "gestante-neonatal",
+        "saude-mental-raps",
+        "requerimentos",
+        "filas-regulacao",
+    ):
+        assert f'"{slug}"' in auto_rerun_block, slug
+
+    # Hooks literais de paridade preservados
+    assert 'readOptionalNonNegIntInput("pac-dias"' in app_js
+    assert '"pront-anos"' in app_js
+    assert '"pront-dias"' in app_js
+    assert '"raps-horas"' in app_js
+    assert 'p.unidade === "dias_corridos" ? "dias corridos" : p.unidade' in app_js
+    assert "solicitacao_tfd" in app_js
+
+    # Testes comportamentais em Node: LEGACY_HASH_MAP, deep-link, enum labels e formatação
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+    citizen_src = app_js[
+        app_js.index("const FIELD_DISPLAY_NAMES =") : app_js.index("function formatUserError(")
+    ]
+    enum_src = app_js[
+        app_js.index("const ENUM_LABELS =") : app_js.index(
+            "function appendConsolidatedResultFooter("
+        )
+    ]
+    deep_src = app_js[
+        app_js.index("const VALID_REQ_MODELOS =") : app_js.index("const LEGACY_HASH_MAP =")
+    ]
+    legacy_src = app_js[
+        app_js.index("const LEGACY_HASH_MAP =") : app_js.index("const applyRouteFromHash =")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { formatIsoToBrDate } from "./web/js/core.js";
+import { buildToolShareHash, parseIncomingShareHash } from "./web/js/report.js";
+import { avaliarGestanteERaps } from "./web/js/paciente.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const { formatPctPtBr, formatCitizenText, formatEnumLabel } = new Function(
+  "formatIsoToBrDate",
+  `${input.fmtPctSrc}\n${input.citizenSrc}\n${input.enumSrc}\n` +
+    "return { formatPctPtBr, formatCitizenText, formatEnumLabel };",
+)(formatIsoToBrDate);
+const { parseRequerimentosDeepLink } = new Function(
+  `${input.deepSrc}\nreturn { parseRequerimentosDeepLink };`,
+)();
+const { LEGACY_HASH_MAP, resolveLegacyHashTarget, applyTriggerControl } = new Function(
+  `${input.legacySrc}\nreturn { LEGACY_HASH_MAP, resolveLegacyHashTarget, applyTriggerControl };`,
+)();
+
+const paramsBundle = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+
+// 1. ZERO CVV/188/internação involuntária no retorno de gestante_parto_neonatal
+const gestRes = avaliarGestanteERaps(
+  {
+    modo: "gestante_parto_neonatal",
+    etapa_gestacao: "triagem_neonatal",
+    maternidade_vinculada_informada: true,
+    houve_recusa_vaga_ou_acompanhante: false,
+  },
+  paramsBundle,
+);
+const gestBlob = JSON.stringify({
+  resumo: gestRes.resumo,
+  direitos: gestRes.direitos_garantidos,
+  testes: gestRes.testes_neonatais_gratuitos,
+  alertas: gestRes.alertas,
+  passos: gestRes.passos_praticos,
+}).toLowerCase();
+
+// 2. Human labels de filas_regulacao
+const laiLabels = {
+  nao_aplicavel: formatEnumLabel("status_lai", "nao_aplicavel"),
+  no_prazo: formatEnumLabel("status_lai", "no_prazo"),
+  vencido: formatEnumLabel("status_lai", "vencido"),
+};
+
+// 3. Unit-safe formatPctPtBr + formatCitizenText
+const lawText = formatPctPtBr(
+  formatCitizenText(
+    "Lei nº 13.896/2019, Lei nº 12.732/2012 e Lei nº 14.737/2023; R$ 1.250,00; " +
+      "etapa_oncologia e modalidade 'nenhuma_ambulatorial' " +
+      "(maternidade_vinculada_informada=False).",
+  ),
+);
+
+// 4. Requerimentos deep-link
+const reqLinks = {
+  hashModelo: parseRequerimentosDeepLink("#requerimentos&modelo=solicitacao_tfd", ""),
+  hashReqTipo: parseRequerimentosDeepLink("#requerimentos&req-tipo=copia_prontuario_lgpd", ""),
+  hashShareIgnored: parseRequerimentosDeepLink("#requerimentos&s=abc", ""),
+  hashInvalid: parseRequerimentosDeepLink("#requerimentos&modelo=invalido_xyz", ""),
+  queryModelo: parseRequerimentosDeepLink("", "?modelo=falta_medicamento_sus"),
+};
+
+// 5. LEGACY_HASH_MAP para as 3 rotas legadas
+const legacyRoutes = {
+  gestBare: resolveLegacyHashTarget("gestante-raps"),
+  gestRaps: resolveLegacyHashTarget("gestante-raps", { "raps-publico": "alcool_outras_drogas" }),
+  prontBare: resolveLegacyHashTarget("prontuario-lme"),
+  prontLme: resolveLegacyHashTarget("prontuario-lme", { "lme-data-emissao": "01/10/2026" }),
+  dirBare: resolveLegacyHashTarget("direitos-paciente"),
+  dirOnco: resolveLegacyHashTarget("direitos-paciente", { "pac-dias": "40" }),
+  dirOncoData: resolveLegacyHashTarget("direitos-paciente", { "pac-data": "01/10/2026" }),
+  dirOncoEtapa: resolveLegacyHashTarget("direitos-paciente", {
+    "pac-etapa": "suspeita_diagnostico_30d",
+  }),
+  dirAcomp: resolveLegacyHashTarget("direitos-paciente", {
+    "pac-perfil": "pessoa_idosa_60_mais",
+  }),
+  dirSedacao: resolveLegacyHashTarget("direitos-paciente", { "pac-sedacao": true }),
+  hasAll:
+    Object.hasOwn(LEGACY_HASH_MAP, "gestante-raps") &&
+    Object.hasOwn(LEGACY_HASH_MAP, "prontuario-lme") &&
+    Object.hasOwn(LEGACY_HASH_MAP, "direitos-paciente"),
+};
+
+// 6. Trigger <select> inválido é rejeitado e hash redirect vazio fica limpo (#slug)
+const selCtrl = {
+  tagName: "SELECT",
+  type: "select-one",
+  value: "pre_natal",
+  options: [{ value: "pre_natal" }, { value: "parto_pos_parto" }],
+  dispatchEvent() {},
+};
+const prevDoc = globalThis.document;
+globalThis.document = { getElementById: (id) => (id === "gest-etapa" ? selCtrl : null) };
+let invalidTriggerOk;
+try {
+  invalidTriggerOk = applyTriggerControl(
+    { contains: (el) => el === selCtrl },
+    "gest-etapa",
+    "opcao_inexistente",
+  );
+} finally {
+  globalThis.document = prevDoc;
+}
+const emptyShare = buildToolShareHash(
+  "https://vstiago.github.io/saude-br/",
+  "saude-mental-raps",
+  {},
+);
+const parsedLmeShare = parseIncomingShareHash(
+  buildToolShareHash("https://vstiago.github.io/saude-br/", "calendario-lme", {
+    "lme-data-emissao": "01/10/2026",
+  }),
+);
+
+console.log(
+  JSON.stringify({
+    gestBlob,
+    laiLabels,
+    lawText,
+    reqLinks,
+    legacyRoutes,
+    invalidTriggerOk,
+    selValueAfter: selCtrl.value,
+    emptyShare,
+    parsedLmeSlug: parsedLmeShare?.slug || null,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "fmtPctSrc": fmt_pct_src,
+            "citizenSrc": citizen_src,
+            "enumSrc": enum_src,
+            "deepSrc": deep_src,
+            "legacySrc": legacy_src,
+        },
+    )
+
+    for bad in ("cvv", "188", "involunt"):
+        assert bad not in js["gestBlob"], bad
+    assert js["laiLabels"] == {
+        "nao_aplicavel": "Não iniciado",
+        "no_prazo": "No prazo",
+        "vencido": "Vencido",
+    }
+    assert "Lei nº 13.896/2019" in js["lawText"]
+    assert "Lei nº 12.732/2012" in js["lawText"]
+    assert "Lei nº 14.737/2023" in js["lawText"]
+    assert "R$ 1.250,00" in js["lawText"]
+    for raw_tok in ("etapa_oncologia", "nenhuma_ambulatorial", "maternidade_vinculada_informada"):
+        assert raw_tok not in js["lawText"], raw_tok
+    assert js["reqLinks"] == {
+        "hashModelo": "solicitacao_tfd",
+        "hashReqTipo": "copia_prontuario_lgpd",
+        "hashShareIgnored": "",
+        "hashInvalid": "",
+        "queryModelo": "falta_medicamento_sus",
+    }
+    assert js["legacyRoutes"] == {
+        "gestBare": "gestante-neonatal",
+        "gestRaps": "saude-mental-raps",
+        "prontBare": "acesso-prontuario",
+        "prontLme": "calendario-lme",
+        "dirBare": "oncologia-prazos",
+        "dirOnco": "oncologia-prazos",
+        "dirOncoData": "oncologia-prazos",
+        "dirOncoEtapa": "oncologia-prazos",
+        "dirAcomp": "direito-acompanhante",
+        "dirSedacao": "direito-acompanhante",
+        "hasAll": True,
+    }
+    assert js["invalidTriggerOk"] is False
+    assert js["selValueAfter"] == "pre_natal"
+    assert js["parsedLmeSlug"] == "calendario-lme"
+    # Redirect legado sem campos seguros gera "#<slug>" limpo (sem "&s=")
+    assert "hasSafeRedirectFields" in app_js
+    assert ": `#${resolvedSharedSlug}`" in app_js

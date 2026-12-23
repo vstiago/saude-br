@@ -67,8 +67,8 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert root_types["WebApplication"].get("description")
     assert len(root_types["FAQPage"]["mainEntity"]) == 3
 
-    # Todas as 29 rotas
-    assert len(MODULE_SPECS) == 29
+    # Todas as 32 rotas
+    assert len(MODULE_SPECS) == 32
     for spec in MODULE_SPECS:
         page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
         expected_url = f"{BASE_URL}/{spec.slug}/"
@@ -111,6 +111,12 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         "reembolso-ans",
         "coparticipacao-ans",
         "descredenciamento-hospitalar-ans",
+        "oncologia-prazos",
+        "direito-acompanhante",
+        "acesso-prontuario",
+        "calendario-lme",
+        "gestante-neonatal",
+        "saude-mental-raps",
     ):
         assert f"/{slug}/" in sitemap
         assert f"/{slug}/" in llms
@@ -118,6 +124,9 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         "manutencao-rescisao-ans",
         "dependentes-urgencia-ans",
         "reembolso-rede-ans",
+        "direitos-paciente",
+        "prontuario-lme",
+        "gestante-raps",
     ):
         assert f"/{removed}/" not in sitemap
         assert f"/{removed}/" not in llms
@@ -139,15 +148,15 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert "Oficina Ortopédica" in root_html
     assert "20 ferramentas" not in root_html
     assert "Exibindo 20 de 20" not in root_html
-    assert "Exibindo 29 de 29 ferramentas" in root_html
+    assert "Exibindo 32 de 32 ferramentas" in root_html
     meta_desc = _extract_meta(
         root_html, r'<meta name="description" content="([^"]+)">', "meta desc"
     )
-    assert "29 ferramentas" in meta_desc
-    assert "29 ferramentas" in root_types["WebApplication"]["description"]
-    assert len(root_types["WebApplication"]["featureList"]) == 29
+    assert "32 ferramentas" in meta_desc
+    assert "32 ferramentas" in root_types["WebApplication"]["description"]
+    assert len(root_types["WebApplication"]["featureList"]) == 32
 
-    # #quick-calc-select deve listar os 29 MODULE_SPECS com optgroups (7), (5), (17)
+    # #quick-calc-select deve listar os 32 MODULE_SPECS com optgroups (8), (6), (18)
     from html.parser import HTMLParser
 
     class _QuickSelectParser(HTMLParser):
@@ -173,12 +182,12 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     parser = _QuickSelectParser()
     parser.feed(root_html)
     assert parser.optgroups == [
-        "Medicamentos & Acesso (7)",
-        "Rede Pública SUS & Prevenção (5)",
-        "Planos de Saúde & Direitos (17)",
+        "Medicamentos & Acesso (8)",
+        "Rede Pública SUS & Prevenção (6)",
+        "Planos de Saúde & Direitos (18)",
     ]
     assert set(parser.values) == {s.slug for s in MODULE_SPECS}
-    assert len(parser.values) == 29
+    assert len(parser.values) == 32
 
 
 def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None:
@@ -925,10 +934,52 @@ def test_wbs94_ans_integration_split_dom_and_privacy() -> None:
     assert "SAMU 192" in urg_block
     assert "carencias-portabilidade-ans" in urg_block
 
-    # 29 rotas registradas em catalog.js e footer directory
+    # 32 rotas registradas em catalog.js e footer directory
     catalog_js = (root / "web" / "js" / "catalog.js").read_text(encoding="utf-8")
     for slug in ans_slugs:
         assert f'slug: "{slug}"' in catalog_js, slug
-    assert "Mapa das 29 ferramentas" in html_src
-    assert "Planos &amp; Direitos (17)" in html_src
-    assert "Todas (29)" in html_src
+    assert "Mapa das 32 ferramentas" in html_src
+    assert "Medicamentos &amp; Acesso (8)" in html_src
+    assert "Rede SUS &amp; Prevenção (6)" in html_src
+    assert "Planos &amp; Direitos (18)" in html_src
+    assert "Todas (32)" in html_src
+
+
+def test_wbs95_paciente_split_requerimentos_filas_dom() -> None:
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    catalog_js = (root / "web" / "js" / "catalog.js").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+
+    new_slugs = (
+        "oncologia-prazos",
+        "direito-acompanhante",
+        "acesso-prontuario",
+        "calendario-lme",
+        "gestante-neonatal",
+        "saude-mental-raps",
+    )
+    for removed in (
+        "panel-direitos-paciente",
+        "panel-prontuario-lme",
+        "panel-gestante-raps",
+    ):
+        assert f'id="{removed}"' not in html_src, removed
+
+    for slug in (*new_slugs, "requerimentos", "filas-regulacao"):
+        pid = f"panel-{slug}"
+        block = html_src.split(f'id="{pid}"')[1].split("</section>")[0]
+        assert 'class="split-grid"' in block, pid
+        assert 'class="split-grid-form no-print"' in block, pid
+        assert 'class="result-sheet"' in block, pid
+        assert 'class="preset-row"' in block, pid
+    for slug in new_slugs:
+        assert f'slug: "{slug}"' in catalog_js, slug
+
+    # Requerimentos: optgroups agrupados por órgão e regras de impressão preservadas
+    req_block = html_src.split('id="panel-requerimentos"')[1].split("</section>")[0]
+    for grp in ("Plano de Saúde (ANS)", "SUS", "Prontuário"):
+        assert f'<optgroup label="{grp}">' in req_block, grp
+    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" in styles_css
+    assert 'class="no-print" data-result-target="result-requerimentos"' in req_block
+    assert 'type="date"' not in html_src.lower()
