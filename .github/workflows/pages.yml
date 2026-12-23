@@ -45,13 +45,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p /tmp/meds_shards /tmp/cnes_shards /tmp/ans_data
+          mkdir -p /tmp/meds_shards /tmp/cnes_shards /tmp/ans_data /tmp/sigtap_data /tmp/conitec_data
           TAG=$(gh release list --limit 20 --json tagName --jq '[.[].tagName | select(startswith("data-saude-"))] | sort | last // empty')
           if [ -n "$TAG" ]; then
             echo "Baixando snapshot $TAG..."
             gh release download "$TAG" -p 'meds-*.json.gz' -p 'meds-manifest.json' -D /tmp/meds_shards || true
             gh release download "$TAG" -p 'cnes-*.json.gz' -p 'cnes-manifest.json' -D /tmp/cnes_shards || true
             gh release download "$TAG" -p 'operadoras-ans.json.gz' -p 'operadoras-ans-manifest.json' -D /tmp/ans_data || true
+            gh release download "$TAG" -p 'opm-sigtap.json.gz' -p 'opm-sigtap-manifest.json' -D /tmp/sigtap_data || true
+            gh release download "$TAG" -p 'conitec-pcdts.json.gz' -p 'conitec-pcdts-manifest.json' -D /tmp/conitec_data || true
           else
             echo "Nenhuma release data-saude-* publicada ainda; publicando PWA com parâmetros normativos locais."
           fi
@@ -60,7 +62,7 @@ jobs:
         run: |
           uv run ecobr-kit sync-web --dest web/vendor/ecobr --profile core --check
           uv run python scripts/build_web_pages.py --check-sitemap
-          uv run python scripts/build_web_pages.py --output-dir _site --meds-dir /tmp/meds_shards --cnes-dir /tmp/cnes_shards --ans-dir /tmp/ans_data --check-audit
+          uv run python scripts/build_web_pages.py --output-dir _site --meds-dir /tmp/meds_shards --cnes-dir /tmp/cnes_shards --ans-dir /tmp/ans_data --sigtap-dir /tmp/sigtap_data --conitec-dir /tmp/conitec_data --check-audit
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

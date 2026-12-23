@@ -25,6 +25,8 @@ _SUBMANIFEST_NAMES = (
     "cnes-manifest.json",
     "pfpb-manifest.json",
     "operadoras-ans-manifest.json",
+    "opm-sigtap-manifest.json",
+    "conitec-pcdts-manifest.json",
 )
 
 

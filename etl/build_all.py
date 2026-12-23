@@ -29,10 +29,12 @@ from etl.ans.pack import build_rol_ans_artifacts
 from etl.cnes.build import build_cnes_artifacts
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
 from etl.common import SCHEMA_VERSION, download_file, init_saude_sqlite_schema, sha256_file
+from etl.conitec.pcdts import build_conitec_pcdts_artifacts
 from etl.meds.anvisa import ANVISA_DEFAULT_URL
 from etl.meds.build import build_meds_artifacts
 from etl.meds.cmed import CMED_DEFAULT_URL
 from etl.pfpb.build import build_pfpb_artifacts
+from etl.sigtap.opm import build_sigtap_opm_artifacts
 
 
 def build_all_snapshots(
@@ -42,6 +44,8 @@ def build_all_snapshots(
     anvisa_csv: Path | None = None,
     cmed_file: Path | None = None,
     cnes_input: Path | None = None,
+    cnes_habilitacoes_input: Path | None = None,
+    cnes_habilitacoes_url: str | None = None,
     rename_file: Path | None = None,
     pfpb_file: Path | None = None,
     rol_ans_file: Path | None = None,
@@ -58,6 +62,12 @@ def build_all_snapshots(
     idss_url: str | None = IDSS_HISTORICO_URL,
     igr_url: str | None = IGR_URL,
     nip_url: str | None = NIP_TR_URL,
+    sigtap_opm_file: Path | None = None,
+    sigtap_opm_url: str | None = None,
+    sigtap_opm_competencia: str | None = None,
+    conitec_pcdts_file: Path | None = None,
+    conitec_pcdts_url: str | None = None,
+    conitec_data_atualizacao: str | None = None,
     anvisa_url: str = ANVISA_DEFAULT_URL,
     cmed_url: str = CMED_DEFAULT_URL,
     cnes_url: str = CNES_DEFAULT_URL,
@@ -68,7 +78,10 @@ def build_all_snapshots(
     min_cmed_rows: int = 0,
     min_cnes_rows: int = 0,
 ) -> dict[str, Any]:
-    """Compila SQLite (`saude.sqlite.gz`), `meds/`, `cnes/` e opcionais `pfpb/`/`ans/`."""
+    """Compila SQLite (`saude.sqlite.gz`), `meds/`, `cnes/` e opcionais.
+
+    Suporta `pfpb/`, `ans/`, `sigtap/` e `conitec/` conforme entradas informadas.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     built_at_utc = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -130,6 +143,58 @@ def build_all_snapshots(
             pfpb_sha256 = download_file(clean_pfpb_url, resolved_pfpb)
             pfpb_origin = clean_pfpb_url
 
+        resolved_cnes_hab: Path | None = None
+        cnes_hab_sha256: str | None = None
+        cnes_hab_origin: str | None = None
+        clean_cnes_hab_url = (cnes_habilitacoes_url or "").strip()
+        if cnes_habilitacoes_input is not None:
+            resolved_cnes_hab = cnes_habilitacoes_input
+            cnes_hab_sha256 = sha256_file(resolved_cnes_hab)
+            cnes_hab_origin = str(cnes_habilitacoes_input)
+        elif clean_cnes_hab_url:
+            hab_ext = (
+                ".zip" if urlparse(clean_cnes_hab_url).path.lower().endswith(".zip") else ".csv"
+            )
+            resolved_cnes_hab = tmp_dir / f"cnes_habilitacoes{hab_ext}"
+            cnes_hab_sha256 = download_file(clean_cnes_hab_url, resolved_cnes_hab)
+            cnes_hab_origin = clean_cnes_hab_url
+
+        resolved_sigtap_opm: Path | None = None
+        sigtap_opm_sha256: str | None = None
+        sigtap_opm_origin: str | None = None
+        clean_sigtap_opm_url = (sigtap_opm_url or "").strip()
+        if sigtap_opm_file is not None:
+            resolved_sigtap_opm = sigtap_opm_file
+            sigtap_opm_sha256 = sha256_file(resolved_sigtap_opm)
+            sigtap_opm_origin = str(sigtap_opm_file)
+        elif clean_sigtap_opm_url:
+            sigtap_ext = (
+                ".csv" if urlparse(clean_sigtap_opm_url).path.lower().endswith(".csv") else ".zip"
+            )
+            resolved_sigtap_opm = tmp_dir / f"sigtap_opm{sigtap_ext}"
+            sigtap_opm_sha256 = download_file(clean_sigtap_opm_url, resolved_sigtap_opm)
+            sigtap_opm_origin = clean_sigtap_opm_url
+
+        resolved_conitec: Path | None = None
+        conitec_sha256: str | None = None
+        conitec_origin: str | None = None
+        clean_conitec_url = (conitec_pcdts_url or "").strip()
+        if conitec_pcdts_file is not None:
+            resolved_conitec = conitec_pcdts_file
+            conitec_sha256 = sha256_file(resolved_conitec)
+            conitec_origin = str(conitec_pcdts_file)
+        elif clean_conitec_url:
+            conitec_ext = urlparse(clean_conitec_url).path.lower()
+            if conitec_ext.endswith(".json"):
+                suffix = ".json"
+            elif conitec_ext.endswith(".csv"):
+                suffix = ".csv"
+            else:
+                raise ValueError("URL CONITEC PCDTs deve apontar para arquivo '.json' ou '.csv'.")
+            resolved_conitec = tmp_dir / f"conitec_pcdts{suffix}"
+            conitec_sha256 = download_file(clean_conitec_url, resolved_conitec)
+            conitec_origin = clean_conitec_url
+
         tmp_db = tmp_dir / "saude.sqlite.tmp"
         conn = sqlite3.connect(str(tmp_db))
         try:
@@ -149,6 +214,7 @@ def build_all_snapshots(
                 output_dir=output_dir,
                 snapshot_tag=snapshot_tag,
                 sqlite_conn=conn,
+                habilitacoes_input=resolved_cnes_hab,
             )
             pfpb_manifest: dict[str, Any] | None = None
             pfpb_count = 0
@@ -208,6 +274,30 @@ def build_all_snapshots(
                 )
                 operadoras_count = int(operadoras_manifest["record_count"])
 
+            sigtap_opm_manifest: dict[str, Any] | None = None
+            sigtap_opm_count = 0
+            if resolved_sigtap_opm is not None:
+                sigtap_opm_manifest = build_sigtap_opm_artifacts(
+                    input_path=resolved_sigtap_opm,
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    default_competencia=sigtap_opm_competencia,
+                    sqlite_conn=conn,
+                )
+                sigtap_opm_count = int(sigtap_opm_manifest["record_count"])
+
+            conitec_pcdts_manifest: dict[str, Any] | None = None
+            conitec_pcdts_count = 0
+            if resolved_conitec is not None:
+                conitec_pcdts_manifest = build_conitec_pcdts_artifacts(
+                    input_path=resolved_conitec,
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    data_atualizacao=conitec_data_atualizacao,
+                    sqlite_conn=conn,
+                )
+                conitec_pcdts_count = int(conitec_pcdts_manifest["record_count"])
+
             anvisa_count = int(meds_manifest["counts"]["anvisa_medicamentos"])
             cmed_count = int(meds_manifest["counts"]["cmed_precos"])
             cnes_count = int(cnes_manifest["total_unidades"])
@@ -244,7 +334,16 @@ def build_all_snapshots(
                 ("total_procedimentos_rol_ans", str(rol_ans_count)),
                 ("total_operadoras_ans", str(operadoras_count)),
                 ("total_anvisa_controlados", str(controlados_count)),
+                ("total_sigtap_opm", str(sigtap_opm_count)),
+                ("total_conitec_pcdts", str(conitec_pcdts_count)),
             ]
+            if cnes_hab_origin is not None and cnes_hab_sha256 is not None:
+                meta_rows.extend(
+                    [
+                        ("cnes_habilitacoes_source", cnes_hab_origin),
+                        ("cnes_habilitacoes_source_sha256", cnes_hab_sha256),
+                    ]
+                )
             if pfpb_origin is not None and pfpb_sha256 is not None:
                 meta_rows.extend(
                     [
@@ -264,6 +363,20 @@ def build_all_snapshots(
                 meta_rows.append(("cadop_ativas_source", cadop_ativas_origin))
             if cadop_ativas_sha256 is not None:
                 meta_rows.append(("cadop_ativas_source_sha256", cadop_ativas_sha256))
+            if sigtap_opm_origin is not None and sigtap_opm_sha256 is not None:
+                meta_rows.extend(
+                    [
+                        ("sigtap_opm_source", sigtap_opm_origin),
+                        ("sigtap_opm_source_sha256", sigtap_opm_sha256),
+                    ]
+                )
+            if conitec_origin is not None and conitec_sha256 is not None:
+                meta_rows.extend(
+                    [
+                        ("conitec_pcdts_source", conitec_origin),
+                        ("conitec_pcdts_source_sha256", conitec_sha256),
+                    ]
+                )
             with conn:
                 conn.executemany(
                     "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
@@ -331,6 +444,9 @@ def build_all_snapshots(
             if rol_ans_file is not None and rol_ans_sha256 is not None:
                 sources_map["rol_ans"] = str(rol_ans_file)
                 sources_map["rol_ans_sha256"] = rol_ans_sha256
+        if cnes_hab_origin is not None and cnes_hab_sha256 is not None:
+            sources_map["cnes_habilitacoes"] = cnes_hab_origin
+            sources_map["cnes_habilitacoes_sha256"] = cnes_hab_sha256
         if operadoras_manifest is not None:
             manifests_map["operadoras_ans"] = "ans/operadoras-ans-manifest.json"
             counts_map["ans_operadoras"] = operadoras_count
@@ -338,6 +454,18 @@ def build_all_snapshots(
                 sources_map["operadoras_ans"] = cadop_ativas_origin
             if cadop_ativas_sha256 is not None:
                 sources_map["operadoras_ans_sha256"] = cadop_ativas_sha256
+        if sigtap_opm_manifest is not None:
+            manifests_map["sigtap_opm"] = "sigtap/opm-sigtap-manifest.json"
+            counts_map["sigtap_opm"] = sigtap_opm_count
+            if sigtap_opm_origin is not None and sigtap_opm_sha256 is not None:
+                sources_map["sigtap_opm"] = sigtap_opm_origin
+                sources_map["sigtap_opm_sha256"] = sigtap_opm_sha256
+        if conitec_pcdts_manifest is not None:
+            manifests_map["conitec_pcdts"] = "conitec/conitec-pcdts-manifest.json"
+            counts_map["conitec_pcdts"] = conitec_pcdts_count
+            if conitec_origin is not None and conitec_sha256 is not None:
+                sources_map["conitec_pcdts"] = conitec_origin
+                sources_map["conitec_pcdts_sha256"] = conitec_sha256
 
         manifest: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -353,6 +481,9 @@ def build_all_snapshots(
             "counts": counts_map,
             "sources": sources_map,
             "manifests": manifests_map,
+            "has_cnes_habilitacoes": resolved_cnes_hab is not None,
+            "has_sigtap_opm": sigtap_opm_manifest is not None,
+            "has_conitec_pcdts": conitec_pcdts_manifest is not None,
         }
         if pfpb_manifest is not None:
             manifest["pfpb"] = pfpb_manifest
@@ -360,6 +491,10 @@ def build_all_snapshots(
             manifest["rol_ans"] = rol_ans_manifest
         if operadoras_manifest is not None:
             manifest["operadoras_ans"] = operadoras_manifest
+        if sigtap_opm_manifest is not None:
+            manifest["sigtap_opm"] = sigtap_opm_manifest
+        if conitec_pcdts_manifest is not None:
+            manifest["conitec_pcdts"] = conitec_pcdts_manifest
         manifest_path = output_dir / "manifest.json"
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -384,6 +519,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--anvisa-csv", type=Path, default=None)
     parser.add_argument("--cmed-file", type=Path, default=None)
     parser.add_argument("--cnes-input", type=Path, default=None)
+    parser.add_argument("--cnes-habilitacoes", type=Path, default=None)
+    parser.add_argument("--cnes-habilitacoes-url", default="")
     parser.add_argument("--rename-file", type=Path, default=None)
     parser.add_argument("--pfpb-file", type=Path, default=None)
     parser.add_argument("--rol-ans", type=Path, default=None)
@@ -395,6 +532,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--idss-file", type=Path, default=None)
     parser.add_argument("--igr-file", type=Path, default=None)
     parser.add_argument("--nip-file", type=Path, default=None)
+    parser.add_argument("--sigtap-opm-file", type=Path, default=None)
+    parser.add_argument("--sigtap-opm-url", default="")
+    parser.add_argument("--sigtap-opm-competencia", default=None)
+    parser.add_argument("--conitec-pcdts-file", type=Path, default=None)
+    parser.add_argument("--conitec-pcdts-url", default="")
+    parser.add_argument("--conitec-data-atualizacao", default=None)
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
@@ -413,6 +556,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         anvisa_csv=args.anvisa_csv,
         cmed_file=args.cmed_file,
         cnes_input=args.cnes_input,
+        cnes_habilitacoes_input=args.cnes_habilitacoes,
+        cnes_habilitacoes_url=args.cnes_habilitacoes_url.strip() or None,
         rename_file=args.rename_file,
         pfpb_file=args.pfpb_file,
         rol_ans_file=args.rol_ans,
@@ -424,6 +569,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         idss_file=args.idss_file,
         igr_file=args.igr_file,
         nip_file=args.nip_file,
+        sigtap_opm_file=args.sigtap_opm_file,
+        sigtap_opm_url=args.sigtap_opm_url.strip() or None,
+        sigtap_opm_competencia=args.sigtap_opm_competencia,
+        conitec_pcdts_file=args.conitec_pcdts_file,
+        conitec_pcdts_url=args.conitec_pcdts_url.strip() or None,
+        conitec_data_atualizacao=args.conitec_data_atualizacao,
         anvisa_url=args.anvisa_url,
         cmed_url=effective_cmed_url,
         cnes_url=args.cnes_url,
