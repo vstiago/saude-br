@@ -314,7 +314,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         category="Planos & Direitos",
         description=(
             "Consulte legitimidade, guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo "
-            "LGPD (15 dias), CFM 1.821/2007, CEM 2.217/2018 e vedação de retenção por dívida."
+            "LGPD (15 dias), CFM 1.821/2007, CEM 2.217/2018 e Recomendação CFM nº 3/2014."
         ),
         pills=("Lei 13.787/2018", "LGPD 15 dias", "Sigilo médico"),
     ),
@@ -390,8 +390,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Filas de Regulação SUS",
         category="Planos & Direitos",
         description=(
-            "Calcule prazos legais de transparência em filas (Lei 12.527/2011 e Decreto "
-            "9.492/2018), referência PMAE e cruzamento com prazos oncológicos (30/60 dias)."
+            "Calcule prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, "
+            "art. 16), referência PMAE e cruzamento com prazos oncológicos (30/60 dias)."
         ),
         pills=("LAI 20+10d", "OuvSUS 30+30d", "Oncologia 30/60d"),
     ),

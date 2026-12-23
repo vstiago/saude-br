@@ -525,7 +525,7 @@
           <a class="hub-card" href="./filas-regulacao/" data-tool="filas-regulacao" data-category="planos-direitos">
             <span class="hub-card-kicker">LAI 20+10d · OuvSUS 30+30d · PMAE</span>
             <h4 class="hub-card-title">Filas de Regulação SUS</h4>
-            <p class="hub-card-desc">Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Decreto 9.492/2018), alerta oncológico 30/60d e referência PMAE.</p>
+            <p class="hub-card-desc">Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, art. 16), alerta oncológico 30/60d e referência PMAE.</p>
             <span class="hub-card-cta">Avaliar prazos da fila →</span>
           </a>
         </div>
@@ -1797,10 +1797,10 @@
             <h3>Calcular prazo oncológico</h3>
             <div class="preset-row" role="group" aria-label="Exemplos rápidos de prazos oncológicos">
               <span class="preset-row-label">Exemplos:</span>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"suspeita_diagnostico_30d","pac-data":"","pac-dias":"20","pac-rede":"sus"}'>Suspeita 20d (no prazo)</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"suspeita_diagnostico_30d","pac-data":"","pac-dias":"40","pac-rede":"sus"}'>Suspeita 40d (excedido)</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"pos_laudo_tratamento_60d","pac-data":"","pac-dias":"45","pac-rede":"sus"}'>Tratamento 45d</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"pos_laudo_tratamento_60d","pac-data":"","pac-dias":"75","pac-rede":"sus"}'>Tratamento 75d (excedido)</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"suspeita_diagnostico_30d","pac-data":"","pac-dias":"20","pac-rede":"sus"}'>Suspeita 20d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"suspeita_diagnostico_30d","pac-data":"","pac-dias":"40","pac-rede":"sus"}'>Suspeita 40d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"pos_laudo_tratamento_60d","pac-data":"","pac-dias":"45","pac-rede":"sus"}'>Trat. 45d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pac-etapa":"pos_laudo_tratamento_60d","pac-data":"","pac-dias":"75","pac-rede":"sus"}'>Trat. 75d</button>
             </div>
             <form id="form-paciente-onco" data-result-target="result-paciente-onco">
               <div class="form-grid">
@@ -1843,7 +1843,7 @@
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
             <div class="result-empty no-print">
-              <p class="result-empty-title">Calculando prazo</p>
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Ajuste a etapa e os dias corridos ou informe a data do pedido/laudo ao lado.</p>
             </div>
             <div id="result-paciente-onco" class="result-box" hidden aria-live="polite"></div>
@@ -1920,7 +1920,7 @@
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
             <div class="result-empty no-print">
-              <p class="result-empty-title">Verificando direito</p>
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Selecione o perfil legal e o tipo de serviço ao lado.</p>
             </div>
             <div id="result-paciente-acomp" class="result-box" hidden aria-live="polite"></div>
@@ -2025,7 +2025,7 @@
     <!-- 15a. Acesso ao Prontuário Médico (LGPD / 20 anos) -->
     <section id="panel-acesso-prontuario" class="panel" hidden aria-label="Acesso ao Prontuário Médico">
       <h2>Acesso ao Prontuário Médico (LGPD / 20 anos)</h2>
-      <p class="panel-lead">Confere direitos de legitimidade, guarda mínima e entrega de cópia de prontuário (Lei nº 13.787/2018, art. 6º; LGPD — Lei nº 13.709/2018, art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; e Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89).</p>
+      <p class="panel-lead">Confere direitos de legitimidade, guarda mínima e entrega de cópia de prontuário (Lei nº 13.787/2018, art. 6º; LGPD — Lei nº 13.709/2018, art. 19, I e II; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; e Recomendação CFM nº 3/2014).</p>
 
       <div class="split-grid">
         <div class="split-grid-form no-print">
@@ -2083,7 +2083,7 @@
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
             <div class="result-empty no-print">
-              <p class="result-empty-title">Avaliando acesso</p>
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Selecione o solicitante e o tempo desde o último registro ou pedido ao lado.</p>
             </div>
             <div id="result-prontuario" class="result-box" hidden aria-live="polite"></div>
@@ -2198,7 +2198,7 @@
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
             <div class="result-empty no-print">
-              <p class="result-empty-title">Consultando direitos</p>
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Escolha a etapa da gestação ou triagem neonatal ao lado.</p>
             </div>
             <div id="result-gestante" class="result-box" hidden aria-live="polite"></div>
@@ -2274,7 +2274,7 @@
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
             <div class="result-empty no-print">
-              <p class="result-empty-title">Consultando RAPS</p>
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Escolha o público e o contexto administrativo ao lado.</p>
             </div>
             <div id="result-raps" class="result-box" hidden aria-live="polite"></div>
@@ -2599,7 +2599,7 @@
     <!-- 23. Filas de Regulação SUS -->
     <section id="panel-filas-regulacao" class="panel" hidden aria-label="Filas de Regulação SUS">
       <h2>Filas de Regulação SUS (LAI, OuvSUS 136 e Oncologia)</h2>
-      <p class="panel-lead">Calcula prazos legais de transparência em filas de espera (Lei nº 12.527/2011 — LAI 20+10 dias; Decreto nº 9.492/2018 — OuvSUS 136 30+30 dias), referência PMAE e cruzamento com a Lei da Oncologia (30/60 dias). Não recebe número de protocolo, CNS ou CPF.</p>
+      <p class="panel-lead">Calcula prazos legais de transparência em filas de espera (Lei nº 12.527/2011 — LAI 20+10 dias; Lei nº 13.460/2017, art. 16 — OuvSUS 136 30+30 dias), referência PMAE e cruzamento com a Lei da Oncologia (30/60 dias). Não recebe número de protocolo, CNS ou CPF.</p>
       <div class="split-grid">
         <div class="split-grid-form no-print">
           <div class="card-subtle">
@@ -2634,7 +2634,7 @@
                   <input id="fila-data-sol" name="data_solicitacao_fila" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
                 </div>
                 <div class="field" data-show-when="fila-canal!=nenhum" hidden>
-                  <label for="fila-data-prot">Data do protocolo LAI/OuvSUS (dd/mm/aaaa, se houver)</label>
+                  <label for="fila-data-prot">Data do protocolo LAI/OuvSUS (dd/mm/aaaa, obrigatória para calcular o prazo)</label>
                   <input id="fila-data-prot" name="data_protocolo_pedido_info" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
                 </div>
                 <div class="field">

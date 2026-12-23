@@ -906,7 +906,7 @@ export const TOOLS_CATALOG = [
     categoryShortLabel: "Planos & Direitos",
     kicker: "LAI 20+10d · OuvSUS 30+30d · PMAE",
     description:
-      "Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Decreto 9.492/2018), cruzando prazos oncológicos (30/60d) e referência PMAE sem coletar dados pessoais.",
+      "Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, art. 16), cruzando prazos oncológicos (30/60d) e referência PMAE sem coletar dados pessoais.",
     cta: "Avaliar prazos da fila →",
     keywords: [
       "fila",

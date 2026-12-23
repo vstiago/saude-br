@@ -2293,8 +2293,9 @@ th {
   }
 
   .disclaimer-summary {
-    flex-wrap: wrap;
-    row-gap: 0.18rem;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    font-size: 0.78rem;
     padding: 0.4rem 0.65rem;
   }
 
