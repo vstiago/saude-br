@@ -3,6 +3,18 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.6.0] — 2026-12-23
+
+### Adicionado
+- **Operadoras ANS — CADOP, IDSS, IGR e TR/NIP (`WBS 6.1`, `#63`):** pipeline ETL streaming (`etl/ans/operadoras.py`) gerando `ans/operadoras-ans.json.gz`, manifesto SHA-256 e tabela SQLite `ans_operadoras`, motor Python ↔ JS (`consultar_operadora_ans` / `consultarOperadoraAns`) mantendo `competencia_igr` e `competencia_nip` estritamente separados, escala IGR por 100 mil beneficiários e aviso não comercial.
+- **Planejador de Cesta de Medicamentos (`WBS 6.2`, `#64`):** motor determinístico em centavos inteiros Python ↔ JS (`planejar_cesta_medicamentos` / `planejarCestaMedicamentos`) para até 25 itens por UF, roteiro gratuito SUS/PFPB/genéricos, detecção de ambiguidade de sal (`outros_principios_encontrados`), aviso de não substituição e estado PWA estritamente em memória (zero `localStorage`).
+- **Controlados, Antimicrobianos e GLP-1 (`WBS 6.3`, `#65`, PR #84):** catálogo TOML versionado (`controlados_antimicrobianos.toml`), flags 15-bit em `meds/`, tabela SQLite `anvisa_controlados`, `classificacao_receita` em `consultar_medicamento_unificado` com `versao_lista_regulatoria` e link contextual para `/validador-receitas/`, além de follow-ups da revisão (`nome e endereço do paciente` em `lista_c5` conforme Lei nº 9.965/2000 e validação densa em `validateControladosTable`).
+- **Importação Excepcional PF, ETL Mensal & Integração `v0.6.0` (`WBS 6.4`, `#66`):**
+  - Seção `[importacao_pf]` em `2026-10.toml` e `2027-01.toml` (`validade_autorizacao_cannabis_anos = 2`, `limite_aliquota_zero_ii_usd = 10000`) exportada em `web/data/params.json`.
+  - Motor Python ↔ JS (`avaliar_importacao_excepcional_pf` / `avaliarImportacaoExcepcionalPf`) cobrindo **RDC ANVISA nº 81/2008 Cap. XII** (com nota sobre **CP nº 1.439/2026** como proposta não vigente), redirecionamento PJ (**RDC nº 488/2021**), **Portaria SVS/MS nº 344/1998**, **RDC nº 660/2022** (arts. 5º § 3º e 8º, regra bissexto `29/02 → 28/02`, vedação a planta *in natura*/flores), remessa postal/expressa (alíquota 0% de II até US\$ 10.000, ICMS/courier, **Fala.BR**) e bagagem acompanhada (**IN RFB nº 1.059/2010**).
+  - Orquestração opcional de Operadoras ANS em `etl/build_all.py`, publicação em `.github/workflows/etl-saude-monthly.yml` e cópia tolerante em `.github/workflows/pages.yml` (`--ans-dir`).
+  - Integração completa: CLI (`operadoras-ans`, `cesta-medicamentos`, `importacao-pf`), **26 ferramentas MCP e WebMCP `readOnlyHint=True`** com paridade 1:1 de schema e **20 rotas estáticas SEO** no PWA (`/operadoras-ans/`, `/cesta-medicamentos/`, `/importacao-pf/`).
+
 ## [0.5.0] — 2026-12-22
 
 ### Adicionado

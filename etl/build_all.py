@@ -16,6 +16,15 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlparse
 
+from etl.ans.operadoras import (
+    CADOP_ATIVAS_URL,
+    CADOP_CANCELADAS_URL,
+    IDSS_HISTORICO_URL,
+    IGR_URL,
+    NIP_TR_URL,
+    build_operadoras_ans_artifacts,
+    download_and_build_operadoras_ans,
+)
 from etl.ans.pack import build_rol_ans_artifacts
 from etl.cnes.build import build_cnes_artifacts
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
@@ -38,6 +47,17 @@ def build_all_snapshots(
     rol_ans_file: Path | None = None,
     rol_ans_tuss_file: Path | None = None,
     versao_rol: str = "RN 465/2021 (atualizado)",
+    include_operadoras_ans: bool = False,
+    cadop_ativas_file: Path | None = None,
+    cadop_canceladas_file: Path | None = None,
+    idss_file: Path | None = None,
+    igr_file: Path | None = None,
+    nip_file: Path | None = None,
+    cadop_ativas_url: str = CADOP_ATIVAS_URL,
+    cadop_canceladas_url: str | None = CADOP_CANCELADAS_URL,
+    idss_url: str | None = IDSS_HISTORICO_URL,
+    igr_url: str | None = IGR_URL,
+    nip_url: str | None = NIP_TR_URL,
     anvisa_url: str = ANVISA_DEFAULT_URL,
     cmed_url: str = CMED_DEFAULT_URL,
     cnes_url: str = CNES_DEFAULT_URL,
@@ -48,7 +68,7 @@ def build_all_snapshots(
     min_cmed_rows: int = 0,
     min_cnes_rows: int = 0,
 ) -> dict[str, Any]:
-    """Compila SQLite (`saude.sqlite.gz`), shards `meds/`, `cnes/` e opcionais `pfpb/`/`ans/`."""
+    """Compila SQLite (`saude.sqlite.gz`), `meds/`, `cnes/` e opcionais `pfpb/`/`ans/`."""
     output_dir.mkdir(parents=True, exist_ok=True)
     built_at_utc = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -156,9 +176,42 @@ def build_all_snapshots(
                 )
                 rol_ans_count = int(rol_ans_manifest["total_procedimentos"])
 
+            operadoras_manifest: dict[str, Any] | None = None
+            operadoras_count = 0
+            cadop_ativas_sha256: str | None = None
+            cadop_ativas_origin: str | None = None
+            if cadop_ativas_file is not None:
+                cadop_ativas_sha256 = sha256_file(cadop_ativas_file)
+                cadop_ativas_origin = str(cadop_ativas_file)
+                operadoras_manifest = build_operadoras_ans_artifacts(
+                    cadop_ativas_input=cadop_ativas_file,
+                    cadop_canceladas_input=cadop_canceladas_file,
+                    idss_input=idss_file,
+                    igr_input=igr_file,
+                    nip_input=nip_file,
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    sqlite_conn=conn,
+                )
+                operadoras_count = int(operadoras_manifest["record_count"])
+            elif include_operadoras_ans:
+                cadop_ativas_origin = cadop_ativas_url
+                operadoras_manifest = download_and_build_operadoras_ans(
+                    output_dir=output_dir,
+                    snapshot_tag=snapshot_tag,
+                    cadop_ativas_url=cadop_ativas_url,
+                    cadop_canceladas_url=cadop_canceladas_url,
+                    idss_url=idss_url,
+                    igr_url=igr_url,
+                    nip_url=nip_url,
+                    sqlite_conn=conn,
+                )
+                operadoras_count = int(operadoras_manifest["record_count"])
+
             anvisa_count = int(meds_manifest["counts"]["anvisa_medicamentos"])
             cmed_count = int(meds_manifest["counts"]["cmed_precos"])
             cnes_count = int(cnes_manifest["total_unidades"])
+            controlados_count = int(meds_manifest["counts"].get("anvisa_controlados", 0))
 
             if anvisa_count < min_anvisa_rows:
                 raise RuntimeError(
@@ -189,6 +242,8 @@ def build_all_snapshots(
                 ("total_unidades_cnes", str(cnes_count)),
                 ("total_farmacias_pfpb", str(pfpb_count)),
                 ("total_procedimentos_rol_ans", str(rol_ans_count)),
+                ("total_operadoras_ans", str(operadoras_count)),
+                ("total_anvisa_controlados", str(controlados_count)),
             ]
             if pfpb_origin is not None and pfpb_sha256 is not None:
                 meta_rows.extend(
@@ -205,6 +260,10 @@ def build_all_snapshots(
                         ("versao_rol", versao_rol),
                     ]
                 )
+            if cadop_ativas_origin is not None:
+                meta_rows.append(("cadop_ativas_source", cadop_ativas_origin))
+            if cadop_ativas_sha256 is not None:
+                meta_rows.append(("cadop_ativas_source_sha256", cadop_ativas_sha256))
             with conn:
                 conn.executemany(
                     "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
@@ -254,6 +313,7 @@ def build_all_snapshots(
         }
         counts_map: dict[str, int] = {
             "anvisa_medicamentos": anvisa_count,
+            "anvisa_controlados": controlados_count,
             "cmed_precos": cmed_count,
             "rename_itens": int(meds_manifest["counts"]["rename_itens"]),
             "principios_ativos": int(meds_manifest["counts"]["principios_ativos"]),
@@ -271,6 +331,13 @@ def build_all_snapshots(
             if rol_ans_file is not None and rol_ans_sha256 is not None:
                 sources_map["rol_ans"] = str(rol_ans_file)
                 sources_map["rol_ans_sha256"] = rol_ans_sha256
+        if operadoras_manifest is not None:
+            manifests_map["operadoras_ans"] = "ans/operadoras-ans-manifest.json"
+            counts_map["ans_operadoras"] = operadoras_count
+            if cadop_ativas_origin is not None:
+                sources_map["operadoras_ans"] = cadop_ativas_origin
+            if cadop_ativas_sha256 is not None:
+                sources_map["operadoras_ans_sha256"] = cadop_ativas_sha256
 
         manifest: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -291,6 +358,8 @@ def build_all_snapshots(
             manifest["pfpb"] = pfpb_manifest
         if rol_ans_manifest is not None:
             manifest["rol_ans"] = rol_ans_manifest
+        if operadoras_manifest is not None:
+            manifest["operadoras_ans"] = operadoras_manifest
         manifest_path = output_dir / "manifest.json"
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -320,6 +389,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--rol-ans", type=Path, default=None)
     parser.add_argument("--rol-ans-tuss", type=Path, default=None)
     parser.add_argument("--versao-rol", default="RN 465/2021 (atualizado)")
+    parser.add_argument("--include-operadoras-ans", action="store_true")
+    parser.add_argument("--cadop-ativas", type=Path, default=None)
+    parser.add_argument("--cadop-canceladas", type=Path, default=None)
+    parser.add_argument("--idss-file", type=Path, default=None)
+    parser.add_argument("--igr-file", type=Path, default=None)
+    parser.add_argument("--nip-file", type=Path, default=None)
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
@@ -343,6 +418,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         rol_ans_file=args.rol_ans,
         rol_ans_tuss_file=args.rol_ans_tuss,
         versao_rol=args.versao_rol,
+        include_operadoras_ans=args.include_operadoras_ans,
+        cadop_ativas_file=args.cadop_ativas,
+        cadop_canceladas_file=args.cadop_canceladas,
+        idss_file=args.idss_file,
+        igr_file=args.igr_file,
+        nip_file=args.nip_file,
         anvisa_url=args.anvisa_url,
         cmed_url=effective_cmed_url,
         cnes_url=args.cnes_url,

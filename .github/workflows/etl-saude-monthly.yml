@@ -63,6 +63,7 @@ jobs:
             --snapshot-tag "${TAG}" \
             --cmed-xls-url "${CMED_XLS_URL}" \
             --pfpb-url "${PFPB_URL}" \
+            --include-operadoras-ans \
             --min-anvisa-rows 50000 \
             --min-cmed-rows 15000 \
             --min-cnes-rows 80000
@@ -86,12 +87,18 @@ jobs:
               etl_out/pfpb/pfpb-*.json.gz
             )
           fi
+          if [ -f etl_out/ans/operadoras-ans-manifest.json ]; then
+            ASSETS+=(
+              etl_out/ans/operadoras-ans-manifest.json
+              etl_out/ans/operadoras-ans.json.gz
+            )
+          fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${ASSETS[@]}" --clobber
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
-              --title "${TAG} (ANVISA + CMED + RENAME + CNES Offline Snapshot)" \
-              --notes "Snapshot mensal compilado de ANVISA, CMED, RENAME 2024 e CNES/SUS (incl. CEO tipo 40) e camada opcional PFPB. Verifique os manifestos JSON para hashes SHA-256." \
+              --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS Operadoras Offline Snapshot)" \
+              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camada opcional PFPB. Verifique os manifestos JSON para hashes SHA-256." \
               --latest=false
           fi
 

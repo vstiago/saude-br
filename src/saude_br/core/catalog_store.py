@@ -20,7 +20,12 @@ MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_SUBMANIFEST_NAMES = ("meds-manifest.json", "cnes-manifest.json", "pfpb-manifest.json")
+_SUBMANIFEST_NAMES = (
+    "meds-manifest.json",
+    "cnes-manifest.json",
+    "pfpb-manifest.json",
+    "operadoras-ans-manifest.json",
+)
 
 
 def get_data_dir() -> Path:
@@ -107,7 +112,7 @@ def _download_bytes_or_file(
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.part")
-    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.5.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.6.0"})
     digest = hashlib.sha256()
     total = 0
     try:

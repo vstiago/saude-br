@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 23 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 26 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -17,15 +17,19 @@ import {
   avaliarPrazosECoberturaAns,
   avaliarReembolsoEDescredenciamentoAns,
   avaliarRnEUrgenciaCarenciaAns,
+  consultarOperadoraAns,
   consultarRolAnsTuss,
+  loadOperadorasAns,
   loadRolAns,
 } from "./ans.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
 import {
   auditarPrecoCmed,
+  avaliarImportacaoExcepcionalPf,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
+  planejarCestaMedicamentos,
   validarReceitaAdministrativa,
 } from "./medicamentos.js";
 import {
@@ -87,6 +91,12 @@ function todayIsoLocal() {
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+const WEBMCP_VALID_UFS = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
+  "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+  "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+];
 
 export function buildWebMcpTools(runtime) {
   const getParams = () => {
@@ -725,6 +735,111 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => gerarRequerimentoAdministrativo(input, getParams())),
+    },
+    {
+      name: "consultar_operadora_ans",
+      description:
+        "Consulta offline indicadores públicos de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).",
+      inputSchema: {
+        type: "object",
+        required: ["consulta"],
+        properties: {
+          consulta: { type: "string", description: "Nome fantasia, razão social ou registro ANS." },
+          uf: {
+            type: "string",
+            enum: [...WEBMCP_VALID_UFS],
+            description: "Sigla oficial da UF (maiúsculas).",
+          },
+          situacao: { type: "string", enum: ["todas", "ativa", "cancelada"] },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        if (!runtime?.operadorasAnsData && runtime?.operadorasAnsManifest) {
+          runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
+            baseUrl: runtime.operadorasAnsBaseUrl || "./data/ans/",
+          });
+        }
+        return consultarOperadoraAns(input, {
+          payload: runtime?.operadorasAnsData || null,
+          paramsBundle: getParams(),
+        });
+      }),
+    },
+    {
+      name: "planejar_cesta_medicamentos",
+      description:
+        "Planeja cesta anônima de medicamentos (1 a 25 itens) com projeção financeira exata em centavos, roteiro gratuito SUS/PFPB/genéricos e aviso de não substituição.",
+      inputSchema: {
+        type: "object",
+        required: ["itens", "uf"],
+        properties: {
+          itens: {
+            type: "array",
+            minItems: 1,
+            maxItems: 25,
+            items: {
+              type: "object",
+              required: ["consulta", "caixas_por_mes"],
+              properties: {
+                consulta: { type: "string" },
+                caixas_por_mes: { type: "integer", minimum: 1, maximum: 30 },
+                preco_referencia_pago_brl: { type: ["string", "number"] },
+              },
+            },
+          },
+          uf: { type: "string", enum: [...WEBMCP_VALID_UFS] },
+          meses_projecao: { type: "integer", minimum: 1, maximum: 24 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        if (Array.isArray(input.itens)) {
+          for (const item of input.itens) {
+            if (item && typeof item.consulta === "string") {
+              await ensureMedsShardsForQuery(runtime, item.consulta, 10);
+            }
+          }
+        }
+        return planejarCestaMedicamentos(input, {
+          paramsBundle: getParams(),
+          indexItems: runtime?.medsIndex || null,
+          shardByKey: runtime?.medsShards || null,
+        });
+      }),
+    },
+    {
+      name: "avaliar_importacao_excepcional_pf",
+      description:
+        "Avalia regras burocráticas e aduaneiras de importação excepcional (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998 e Receita Federal / Fala.BR).",
+      inputSchema: {
+        type: "object",
+        required: ["categoria_produto", "modalidade_transporte"],
+        properties: {
+          categoria_produto: {
+            type: "string",
+            enum: [
+              "medicamento_sem_registro",
+              "substancia_controlada_344",
+              "derivado_cannabis_rdc660",
+            ],
+          },
+          modalidade_transporte: {
+            type: "string",
+            enum: ["remessa_expressa_ou_postal", "bagagem_acompanhada"],
+          },
+          valor_estimado_usd: { type: ["string", "number"] },
+          destino_uso: {
+            type: "string",
+            enum: ["uso_proprio_ou_individual", "unidade_saude_pj"],
+          },
+          possui_prescricao_valida: { type: "boolean" },
+          possui_autorizacao_anvisa: { type: "boolean" },
+          data_emissao_autorizacao_cannabis: { type: "string" },
+          data_referencia: { type: "string" },
+          competencia: { type: "string" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarImportacaoExcepcionalPf(input, getParams())),
     },
   ];
 

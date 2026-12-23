@@ -334,6 +334,17 @@ function candidateDcbForms(componentNorm) {
   return candidates;
 }
 
+function isNonEmptyStringArrayDense(arr, allowEmpty = false) {
+  if (!Array.isArray(arr)) return false;
+  if (!allowEmpty && arr.length === 0) return false;
+  for (let i = 0; i < arr.length; i += 1) {
+    if (!Object.hasOwn(arr, i)) return false;
+    const item = arr[i];
+    if (typeof item !== "string" || item.trim().length === 0) return false;
+  }
+  return true;
+}
+
 function validateControladosTable(paramsBundle) {
   if (
     !isStrictPlainObject(paramsBundle) ||
@@ -388,11 +399,7 @@ function validateControladosTable(paramsBundle) {
   if (typeof meta.nota_isento_ou_simples !== "string" || !meta.nota_isento_ou_simples.trim()) {
     throw new Error("controlados_antimicrobianos.meta.nota_isento_ou_simples inválida.");
   }
-  if (
-    !Array.isArray(meta.fontes_oficiais) ||
-    meta.fontes_oficiais.length === 0 ||
-    !meta.fontes_oficiais.every((s) => typeof s === "string" && s.trim().length > 0)
-  ) {
+  if (!isNonEmptyStringArrayDense(meta.fontes_oficiais, false)) {
     throw new Error("controlados_antimicrobianos.meta.fontes_oficiais inválida.");
   }
   if (!Array.isArray(meta.precedencia_classes)) {
@@ -462,8 +469,7 @@ function validateControladosTable(paramsBundle) {
     }
     if (
       rule.observacoes_adendo !== undefined &&
-      (!Array.isArray(rule.observacoes_adendo) ||
-        !rule.observacoes_adendo.every((x) => typeof x === "string" && x.trim().length > 0))
+      !isNonEmptyStringArrayDense(rule.observacoes_adendo, true)
     ) {
       throw new Error(`observacoes_adendo inválido para classe '${clsName}'.`);
     }
@@ -517,11 +523,7 @@ function validateControladosTable(paramsBundle) {
       throw new Error(`observacoes_substancias referencia DCB inexistente: '${obsDcb}'.`);
     }
     const obsList = obsSubstancias[obsDcb];
-    if (
-      !Array.isArray(obsList) ||
-      obsList.length === 0 ||
-      !obsList.every((s) => typeof s === "string" && s.trim().length > 0)
-    ) {
+    if (!isNonEmptyStringArrayDense(obsList, false)) {
       throw new Error(`observacoes_substancias inválida para '${obsDcb}'.`);
     }
   }
@@ -3135,5 +3137,843 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     citacoes: CESTA_CITATIONS,
     canais_emergencia: canaisEmergencia,
     aviso_legal: avisoLegal,
+  };
+}
+
+// ============================================================================
+// Importação Excepcional PF (WBS 6.4 — RDC 81/2008, 488/2021, 660/2022, RFB)
+// ============================================================================
+
+export const AVISO_ETICO_IMPORTACAO_PF =
+  "Aviso ético: este resultado tem caráter estritamente administrativo e aduaneiro. " +
+  "Não recomenda uso de medicamento ou substância, terapia, marca, fabricante, " +
+  "fornecedor, intermediário ou importador comercial.";
+
+const IMPORTACAO_URL_ANVISA_IMP =
+  "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/importacao-de-medicamentos";
+const IMPORTACAO_URL_ANVISA_CANNABIS =
+  "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/cannabis";
+const IMPORTACAO_URL_ANVISA_CTRL =
+  "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados";
+const IMPORTACAO_URL_GOVBR_CANNABIS =
+  "https://www.gov.br/pt-br/servicos/solicitar-autorizacao-para-importacao-excepcional-" +
+  "de-produtos-a-base-de-canabidiol";
+const IMPORTACAO_URL_RFB =
+  "https://www.gov.br/receitafederal/pt-br/assuntos/aduana-e-comercio-exterior/" +
+  "manuais/remessas-postal-e-expressa/como-importar-medicamentos";
+const IMPORTACAO_URL_FALABR = "https://falabr.cgu.gov.br/";
+const IMPORTACAO_URL_DL1804 = "https://www.planalto.gov.br/ccivil_03/decreto-lei/del1804.htm";
+
+const IMPORTACAO_ALLOWED_KEYS = new Set([
+  "categoria_produto",
+  "modalidade_transporte",
+  "valor_estimado_usd",
+  "destino_uso",
+  "possui_prescricao_valida",
+  "possui_autorizacao_anvisa",
+  "data_emissao_autorizacao_cannabis",
+  "data_referencia",
+  "competencia",
+]);
+const IMPORTACAO_CATEGORIAS = new Set([
+  "medicamento_sem_registro",
+  "substancia_controlada_344",
+  "derivado_cannabis_rdc660",
+]);
+const IMPORTACAO_MODALIDADES = new Set(["remessa_expressa_ou_postal", "bagagem_acompanhada"]);
+const IMPORTACAO_DESTINOS = new Set(["uso_proprio_ou_individual", "unidade_saude_pj"]);
+const IMPORTACAO_CTRL_RE = /[\x00-\x1f\x7f]/;
+const IMPORTACAO_ASCII_DEC_RE = /^[+-]?[0-9]+(?:[.,][0-9]+)?$/;
+const IMPORTACAO_ISO_DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const IMPORTACAO_BR_DATE_RE = /^([0-9]{2})\/([0-9]{2})\/([0-9]{4})$/;
+const IMPORTACAO_MAX_USD_CENTS = 100000000n; // US$ 1.000.000,00
+const IMPORTACAO_MIN_YEAR = 1900;
+const IMPORTACAO_MAX_YEAR = 9998;
+
+function isObjectProtoOnly(val) {
+  if (val === null || typeof val !== "object" || Array.isArray(val)) return false;
+  return Object.getPrototypeOf(val) === Object.prototype;
+}
+
+function assertObjectProtoKeys(obj, allowedSet, label) {
+  if (!isObjectProtoOnly(obj)) {
+    throw new TypeError(`${label} deve ser objeto simples com Object.prototype.`);
+  }
+  const ownKeys = Reflect.ownKeys(obj);
+  for (let i = 0; i < ownKeys.length; i += 1) {
+    const key = ownKeys[i];
+    if (typeof key === "symbol") {
+      throw new TypeError(`Chave Symbol não permitida em ${label}: ${String(key)}.`);
+    }
+    if (!allowedSet.has(key)) {
+      throw new Error(`Campo desconhecido em ${label}: '${key}'.`);
+    }
+  }
+}
+
+function isLeapYearImp(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInMonthImp(year, month) {
+  if (month === 2) return isLeapYearImp(year) ? 29 : 28;
+  if (month === 4 || month === 6 || month === 9 || month === 11) return 30;
+  return 31;
+}
+
+function parseStrictIsoOrBrDateImp(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new TypeError(`'${fieldName}' deve ser string no formato AAAA-MM-DD ou dd/mm/aaaa.`);
+  }
+  if (IMPORTACAO_CTRL_RE.test(value)) {
+    throw new ValueErrorImp(`'${fieldName}' não pode conter caracteres de controle ASCII.`);
+  }
+  let yyyyStr;
+  let mmStr;
+  let ddStr;
+  const isoM = IMPORTACAO_ISO_DATE_RE.exec(value);
+  if (isoM) {
+    [, yyyyStr, mmStr, ddStr] = isoM;
+  } else {
+    const brM = IMPORTACAO_BR_DATE_RE.exec(value);
+    if (!brM) {
+      throw new RangeError(
+        `'${fieldName}' deve seguir formato estrito AAAA-MM-DD ou dd/mm/aaaa sem espaços extras.`,
+      );
+    }
+    [, ddStr, mmStr, yyyyStr] = brM;
+  }
+  const year = Number(yyyyStr);
+  const month = Number(mmStr);
+  const day = Number(ddStr);
+  if (year < IMPORTACAO_MIN_YEAR || year > IMPORTACAO_MAX_YEAR) {
+    throw new RangeError(
+      `'${fieldName}' deve estar entre os anos ${IMPORTACAO_MIN_YEAR} e ${IMPORTACAO_MAX_YEAR}.`,
+    );
+  }
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonthImp(year, month)) {
+    throw new RangeError(`Data civil inválida em '${fieldName}': '${value}'.`);
+  }
+  const iso = `${yyyyStr}-${mmStr}-${ddStr}`;
+  const epochDays = Math.floor(Date.UTC(year, month - 1, day) / 86400000);
+  return { year, month, day, iso, epochDays };
+}
+
+function ValueErrorImp(msg) {
+  return new RangeError(msg);
+}
+
+function addYearsFeb29ToFeb28Imp(origin, years) {
+  const targetYear = origin.year + years;
+  const targetDay =
+    origin.month === 2 && origin.day === 29 && !isLeapYearImp(targetYear) ? 28 : origin.day;
+  const yyyy = String(targetYear).padStart(4, "0");
+  const mm = String(origin.month).padStart(2, "0");
+  const dd = String(targetDay).padStart(2, "0");
+  const epochDays = Math.floor(Date.UTC(targetYear, origin.month - 1, targetDay) / 86400000);
+  return { year: targetYear, month: origin.month, day: targetDay, iso: `${yyyy}-${mm}-${dd}`, epochDays };
+}
+
+function parseStrictUsdCentsImp(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean") {
+    throw new TypeError("'valor_estimado_usd' não aceita valor booleano.");
+  }
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || !Number.isSafeInteger(value)) {
+      throw new TypeError(
+        "'valor_estimado_usd' não aceita float/não-inteiro; use inteiro exato ou string ASCII.",
+      );
+    }
+    if (Object.is(value, -0) || value < 0) {
+      throw new RangeError("'valor_estimado_usd' não aceita valor negativo ou -0.");
+    }
+    const cents = BigInt(value) * 100n;
+    if (cents > IMPORTACAO_MAX_USD_CENTS) {
+      throw new RangeError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.");
+    }
+    return cents;
+  }
+  if (typeof value === "bigint") {
+    if (value < 0n) {
+      throw new RangeError("'valor_estimado_usd' não pode ser negativo.");
+    }
+    const cents = value * 100n;
+    if (cents > IMPORTACAO_MAX_USD_CENTS) {
+      throw new RangeError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.");
+    }
+    return cents;
+  }
+  if (typeof value === "string") {
+    if (IMPORTACAO_CTRL_RE.test(value)) {
+      throw new RangeError("'valor_estimado_usd' não pode conter caracteres de controle ASCII.");
+    }
+    if (!IMPORTACAO_ASCII_DEC_RE.test(value)) {
+      throw new RangeError(
+        "'valor_estimado_usd' deve seguir formato decimal ASCII estrito (ex.: '150.00' ou '150,00').",
+      );
+    }
+    if (value.startsWith("-")) {
+      throw new RangeError("'valor_estimado_usd' não aceita valor negativo ou -0.");
+    }
+    const unsigned = value.startsWith("+") ? value.slice(1) : value;
+    const normalized = unsigned.replace(",", ".");
+    const parts = normalized.split(".");
+    const intPart = parts[0];
+    const fracPart = parts.length > 1 ? parts[1] : "";
+    if (fracPart.length > 2) {
+      throw new RangeError(
+        "'valor_estimado_usd' aceita no máximo 2 casas decimais (centavos exatos).",
+      );
+    }
+    const cents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+    if (cents > IMPORTACAO_MAX_USD_CENTS) {
+      throw new RangeError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.");
+    }
+    return cents;
+  }
+  throw new TypeError("'valor_estimado_usd' deve ser inteiro, string ASCII ou null.");
+}
+
+function formatUsdFromCentsImp(cents) {
+  const neg = cents < 0n;
+  const absCents = neg ? -cents : cents;
+  const whole = absCents / 100n;
+  const frac = absCents % 100n;
+  const wholeFormatted = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fracStr = frac.toString().padStart(2, "0");
+  return `${neg ? "-" : ""}US$ ${wholeFormatted},${fracStr}`;
+}
+
+function parseStrictBoolImp(obj, key, defaultVal) {
+  if (!Object.hasOwn(obj, key) || obj[key] === undefined) return defaultVal;
+  if (typeof obj[key] !== "boolean") {
+    throw new TypeError(`'${key}' deve ser booleano (true/false).`);
+  }
+  return obj[key];
+}
+
+function parseStrictPosIntImp(val, label) {
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val <= 0 || Object.is(val, -0)) {
+    throw new RangeError(`${label} deve ser inteiro estritamente positivo.`);
+  }
+  return val;
+}
+
+function resolveImportacaoParamsStrict(paramsBundle, competenciaInput) {
+  if (!isObjectProtoOnly(paramsBundle)) {
+    throw new TypeError("'paramsBundle' inválido: esperado objeto simples com Object.prototype.");
+  }
+  if (!Object.hasOwn(paramsBundle, "parametros") || !isObjectProtoOnly(paramsBundle.parametros)) {
+    throw new TypeError("'paramsBundle.parametros' obrigatório e deve ser objeto simples.");
+  }
+  let targetComp;
+  if (competenciaInput !== undefined && competenciaInput !== null) {
+    if (
+      typeof competenciaInput !== "string" ||
+      !competenciaInput ||
+      IMPORTACAO_CTRL_RE.test(competenciaInput)
+    ) {
+      throw new RangeError("'competencia' inválida; informe uma versão normativa válida.");
+    }
+    if (!Object.hasOwn(paramsBundle.parametros, competenciaInput)) {
+      const avail = Object.keys(paramsBundle.parametros).sort().join(", ");
+      throw new RangeError(
+        `Competência normativa inválida: '${competenciaInput}'. Disponíveis: ${avail}.`,
+      );
+    }
+    targetComp = competenciaInput;
+  } else {
+    if (
+      !Object.hasOwn(paramsBundle, "default_competencia") ||
+      typeof paramsBundle.default_competencia !== "string" ||
+      !Object.hasOwn(paramsBundle.parametros, paramsBundle.default_competencia)
+    ) {
+      throw new TypeError("'paramsBundle.default_competencia' ausente ou inválida.");
+    }
+    targetComp = paramsBundle.default_competencia;
+  }
+
+  const compObj = paramsBundle.parametros[targetComp];
+  if (!isObjectProtoOnly(compObj)) {
+    throw new TypeError(`Parâmetros para competência '${targetComp}' inválidos.`);
+  }
+  if (!Object.hasOwn(compObj, "meta") || !isObjectProtoOnly(compObj.meta)) {
+    throw new TypeError(`'meta' ausente para competência '${targetComp}'.`);
+  }
+  const meta = compObj.meta;
+  if (
+    !Object.hasOwn(meta, "version") ||
+    typeof meta.version !== "string" ||
+    !meta.version.trim()
+  ) {
+    throw new TypeError(`'meta.version' inválida para competência '${targetComp}'.`);
+  }
+  if (!Object.hasOwn(meta, "provisional") || typeof meta.provisional !== "boolean") {
+    throw new TypeError(`'meta.provisional' deve ser booleano para competência '${targetComp}'.`);
+  }
+  if (!Object.hasOwn(compObj, "importacao_pf") || !isObjectProtoOnly(compObj.importacao_pf)) {
+    throw new TypeError(
+      `'importacao_pf' ausente ou inválido nos parâmetros da competência '${targetComp}'.`,
+    );
+  }
+  const ip = compObj.importacao_pf;
+  if (
+    !Object.hasOwn(ip, "validade_autorizacao_cannabis_anos") ||
+    !Object.hasOwn(ip, "limite_aliquota_zero_ii_usd") ||
+    !Object.hasOwn(ip, "legal_basis")
+  ) {
+    throw new TypeError(`Seção 'importacao_pf' incompleta para competência '${targetComp}'.`);
+  }
+  const validadeAnos = parseStrictPosIntImp(
+    ip.validade_autorizacao_cannabis_anos,
+    "importacao_pf.validade_autorizacao_cannabis_anos",
+  );
+  const limiteUsd = parseStrictPosIntImp(
+    ip.limite_aliquota_zero_ii_usd,
+    "importacao_pf.limite_aliquota_zero_ii_usd",
+  );
+  if (typeof ip.legal_basis !== "string" || !ip.legal_basis.trim()) {
+    throw new TypeError("importacao_pf.legal_basis deve ser string não vazia.");
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError("'paramsBundle.canais_emergencia' deve ser lista não vazia.");
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+
+  return {
+    versaoParametros: meta.version,
+    provisional: meta.provisional,
+    validadeAnos,
+    limiteUsd,
+    canaisEmergencia: paramsBundle.canais_emergencia,
+    avisoLegal: paramsBundle.aviso_legal,
+  };
+}
+
+function buildImportacaoCitations(validadeAnos) {
+  const unidadeAnos = validadeAnos === 1 ? "ano" : "anos";
+  return [
+    {
+      norma: "RDC ANVISA nº 81/2008",
+      dispositivo: "Capítulo XII (Importação excepcional por pessoa física para uso próprio)",
+      url_oficial: IMPORTACAO_URL_ANVISA_IMP,
+      resumo:
+        "Regulamento técnico de bens e produtos importados para fins de vigilância sanitária; Capítulo XII disciplina a importação para uso próprio/individual por pessoa física. Em 30/11/2026 foi aberta a Consulta Pública ANVISA nº 1.439/2026 (proposta ainda em consulta pública, não vigente).",
+    },
+    {
+      norma: "RDC ANVISA nº 488/2021",
+      dispositivo: "Importação por unidade de saúde / pessoa jurídica",
+      url_oficial: IMPORTACAO_URL_ANVISA_IMP,
+      resumo:
+        "Disciplina importação excepcional de produtos sem registro por unidades de saúde e pessoas jurídicas; não pode ser roteada indistintamente pelo canal PF.",
+    },
+    {
+      norma: "RDC ANVISA nº 660/2022",
+      dispositivo: `Art. 5º, § 3º (lista simplificada) e art. 8º (cadastro válido por ${validadeAnos} ${unidadeAnos})`,
+      url_oficial: IMPORTACAO_URL_ANVISA_CANNABIS,
+      resumo:
+        "Define critérios para importação excepcional de produto derivado de Cannabis por pessoa física para uso próprio, com cadastro eletrônico gov.br e vedação à importação de planta in natura, partes da planta ou flores.",
+    },
+    {
+      norma: "Portaria SVS/MS nº 344/1998",
+      dispositivo: "Controle especial e autorização prévia sanitária",
+      url_oficial: IMPORTACAO_URL_ANVISA_CTRL,
+      resumo:
+        "Exige autorização prévia excepcional da ANVISA antes do embarque para substâncias e medicamentos sujeitos a controle especial.",
+    },
+    {
+      norma: "Decreto-Lei nº 1.804/1980",
+      dispositivo: "Art. 2º, II (Regime de Tributação Simplificada — RTS)",
+      url_oficial: IMPORTACAO_URL_DL1804,
+      resumo:
+        "Base legal do Regime de Tributação Simplificada para remessas postais e expressas destinadas a pessoa física.",
+    },
+    {
+      norma: "Portaria MF nº 156/1999",
+      dispositivo: "Redação das Portarias MF nº 1.086/2024 e nº 1.342/2026",
+      url_oficial: IMPORTACAO_URL_RFB,
+      resumo:
+        "Prevê alíquota de 0% de Imposto de Importação (II) para medicamentos importados por remessa postal ou expressa para uso humano próprio/individual.",
+    },
+    {
+      norma: "IN RFB nº 1.737/2017",
+      dispositivo: "Tratamento tributário e controle aduaneiro de remessas internacionais",
+      url_oficial: IMPORTACAO_URL_RFB,
+      resumo:
+        "Regulamenta despacho aduaneiro de remessas expressas e postais, incluindo apresentação de receita médica e comprovação de uso individual.",
+    },
+    {
+      norma: "IN RFB nº 1.059/2010",
+      dispositivo: "Bagagem acompanhada de viajante",
+      url_oficial: IMPORTACAO_URL_RFB,
+      resumo:
+        "Disciplina controles aduaneiros sobre bens trazidos em bagagem acompanhada, distintos da regra postal/aérea de alíquota zero para remessas.",
+    },
+    {
+      norma: "Receita Federal — Como importar medicamentos?",
+      dispositivo: "Guia oficial e canal Fala.BR (Ouvidoria RFB)",
+      url_oficial: IMPORTACAO_URL_RFB,
+      resumo:
+        "Orienta comprovação de uso próprio/individual, exclusões (veterinário, suplementos e cosméticos) e contestação no Fala.BR em caso de devolução indevida antes da reexportação física.",
+    },
+  ];
+}
+
+export function avaliarImportacaoExcepcionalPf(rawInput, paramsBundle) {
+  assertObjectProtoKeys(rawInput, IMPORTACAO_ALLOWED_KEYS, "avaliarImportacaoExcepcionalPf");
+  assertZeroPii(rawInput);
+
+  const compRaw = Object.hasOwn(rawInput, "competencia") ? rawInput.competencia : null;
+  const p = resolveImportacaoParamsStrict(paramsBundle, compRaw);
+
+  if (
+    !Object.hasOwn(rawInput, "categoria_produto") ||
+    typeof rawInput.categoria_produto !== "string" ||
+    !IMPORTACAO_CATEGORIAS.has(rawInput.categoria_produto)
+  ) {
+    throw new RangeError(
+      "'categoria_produto' inválida. Use 'medicamento_sem_registro', 'substancia_controlada_344' ou 'derivado_cannabis_rdc660'.",
+    );
+  }
+  const categoriaProduto = rawInput.categoria_produto;
+
+  if (
+    !Object.hasOwn(rawInput, "modalidade_transporte") ||
+    typeof rawInput.modalidade_transporte !== "string" ||
+    !IMPORTACAO_MODALIDADES.has(rawInput.modalidade_transporte)
+  ) {
+    throw new RangeError(
+      "'modalidade_transporte' inválida. Use 'remessa_expressa_ou_postal' ou 'bagagem_acompanhada'.",
+    );
+  }
+  const modalidadeTransporte = rawInput.modalidade_transporte;
+
+  let destinoUso = "uso_proprio_ou_individual";
+  if (Object.hasOwn(rawInput, "destino_uso") && rawInput.destino_uso !== undefined) {
+    if (typeof rawInput.destino_uso !== "string" || !IMPORTACAO_DESTINOS.has(rawInput.destino_uso)) {
+      throw new RangeError(
+        "'destino_uso' inválido. Use 'uso_proprio_ou_individual' ou 'unidade_saude_pj'.",
+      );
+    }
+    destinoUso = rawInput.destino_uso;
+  }
+
+  const valorCents = Object.hasOwn(rawInput, "valor_estimado_usd")
+    ? parseStrictUsdCentsImp(rawInput.valor_estimado_usd)
+    : null;
+  const valorFmt = valorCents !== null ? formatUsdFromCentsImp(valorCents) : null;
+
+  const possuiPrescricao = parseStrictBoolImp(rawInput, "possui_prescricao_valida", true);
+  const possuiAutorizacao = parseStrictBoolImp(rawInput, "possui_autorizacao_anvisa", false);
+
+  const emissaoParsed = Object.hasOwn(rawInput, "data_emissao_autorizacao_cannabis")
+    ? parseStrictIsoOrBrDateImp(
+        rawInput.data_emissao_autorizacao_cannabis,
+        "data_emissao_autorizacao_cannabis",
+      )
+    : null;
+  const refParsed = Object.hasOwn(rawInput, "data_referencia")
+    ? parseStrictIsoOrBrDateImp(rawInput.data_referencia, "data_referencia")
+    : null;
+
+  if (emissaoParsed !== null) {
+    if (refParsed === null) {
+      throw new RangeError(
+        "'data_referencia' é obrigatória quando 'data_emissao_autorizacao_cannabis' é informada (zero deriva de relógio do sistema).",
+      );
+    }
+    if (emissaoParsed.epochDays > refParsed.epochDays) {
+      throw new RangeError(
+        `'data_emissao_autorizacao_cannabis' (${emissaoParsed.iso}) não pode ser futura em relação a 'data_referencia' (${refParsed.iso}).`,
+      );
+    }
+  }
+
+  const limiteUsdCents = BigInt(p.limiteUsd) * 100n;
+  const limiteUsdFmt = formatUsdFromCentsImp(limiteUsdCents);
+
+  const documentos = [];
+  const passos = [];
+  const alertas = [];
+  const pendencias = [];
+  const citacoes = buildImportacaoCitations(p.validadeAnos);
+
+  let regimeRegulatorio;
+  let regimeAduaneiro;
+  let aliquotaZeroIiAplicavel = false;
+  let excedeLimiteZeroIi = null;
+  let statusCannabis = "nao_aplicavel";
+  const dataEmissaoIso = emissaoParsed ? emissaoParsed.iso : null;
+  let dataValidadeIso = null;
+  const dataReferenciaIso = refParsed ? refParsed.iso : null;
+  let diasRestantes = null;
+
+  if (destinoUso === "unidade_saude_pj") {
+    regimeRegulatorio = "RDC ANVISA nº 488/2021 (unidade de saúde / pessoa jurídica)";
+    regimeAduaneiro =
+      "Não aplicável a alíquota zero de II de pessoa física (operações PJ seguem " +
+      "despacho comum/siscomex conforme enquadramento sanitário).";
+    aliquotaZeroIiAplicavel = false;
+    excedeLimiteZeroIi = null;
+    alertas.push(
+      "Conforme orientação oficial da ANVISA (14/11/2026), importações destinadas a " +
+        "unidades de saúde ou pessoas jurídicas (RDC ANVISA nº 488/2021) NÃO podem ser " +
+        "roteadas indistintamente pelo canal de pessoa física (RDC nº 81/2008 Cap. XII " +
+        "ou RDC nº 660/2022).",
+    );
+    alertas.push(
+      `A regra aduaneira de alíquota 0% de II até ${limiteUsdFmt} destina-se ` +
+        "exclusivamente a pessoa física para uso humano próprio/individual e NÃO se " +
+        "aplica a pessoa jurídica ou estoque institucional.",
+    );
+    if (dataEmissaoIso !== null) {
+      alertas.push(
+        `A validade de ${p.validadeAnos} ano(s) da RDC ANVISA nº 660/2022 aplica-se ` +
+          "apenas ao cadastro eletrônico PF para uso próprio; para PJ, confirme os " +
+          "requisitos e prazos da autorização específica da RDC nº 488/2021.",
+      );
+    }
+    pendencias.push(
+      "Reenquadrar a operação no fluxo institucional da RDC ANVISA nº 488/2021 " +
+        "(responsável técnico/habilitação PJ), vedado o uso do canal simplificado PF.",
+    );
+    documentos.push(
+      "Habilitação institucional / documentação da unidade de saúde solicitante (PJ).",
+      "Dossiê técnico-administrativo exigido pela RDC ANVISA nº 488/2021.",
+      "Comprovação de ausência de registro/disponibilidade quando aplicável pela norma.",
+      "Declaração/licenciamento de importação no Siscomex/Portal Único.",
+    );
+    passos.push(
+      {
+        ordem: 1,
+        canal: "ANVISA — Importação por Unidade de Saúde (RDC nº 488/2021)",
+        acao:
+          "Protocolar a solicitação pelo canal específico de pessoa jurídica / " +
+          "unidade de saúde, e não pelo formulário de importação individual PF.",
+        documentos_sugeridos: [
+          "Protocolo institucional conforme RDC nº 488/2021",
+          "Documentação do responsável técnico legalmente habilitado",
+        ],
+        url_oficial: IMPORTACAO_URL_ANVISA_IMP,
+      },
+      {
+        ordem: 2,
+        canal: "Receita Federal / Portal Único de Comércio Exterior",
+        acao:
+          "Verificar o regime tributário e aduaneiro aplicável a pessoa jurídica " +
+          "(a isenção/alíquota zero PF não se aplica).",
+        documentos_sugeridos: ["Fatura comercial e licenciamento sanitário"],
+        url_oficial: IMPORTACAO_URL_RFB,
+      },
+    );
+  } else {
+    if (categoriaProduto === "medicamento_sem_registro") {
+      regimeRegulatorio =
+        "RDC ANVISA nº 81/2008, Capítulo XII (uso próprio/individual — pessoa física)";
+      documentos.push(
+        "Receita ou prescrição médica legível compatível com a quantidade importada.",
+        "Relatório/laudo médico justificando o uso individual (quando solicitado).",
+        "Comprovante de compra/fatura comercial (invoice) e conhecimento de embarque.",
+        "Documento oficial de identificação na conferência aduaneira/courier.",
+      );
+      alertas.push(
+        "Nota normativa: a Consulta Pública ANVISA nº 1.439/2026 (publicada em " +
+          "30/11/2026) apresenta proposta de revisão da importação excepcional para uso " +
+          "próprio, mas ainda é proposta em consulta pública e NÃO está vigente.",
+      );
+      if (!possuiAutorizacao) {
+        alertas.push(
+          "Embora parte das importações de medicamentos sem registro para uso próprio " +
+            "siga rito simplificado pela RDC nº 81/2008 Cap. XII, confirme previamente " +
+            "no portal da ANVISA se o item exige autorização prévia específica antes " +
+            "do embarque (especialmente se contiver substância controlada).",
+        );
+      }
+      passos.push({
+        ordem: 1,
+        canal: "ANVISA — Importação Excepcional PF",
+        acao:
+          "Confirmar se a substância exige autorização prévia ou se enquadra no " +
+          "rito simplificado do Capítulo XII da RDC ANVISA nº 81/2008.",
+        documentos_sugeridos: [
+          "Receita médica válida",
+          "Relatório médico (se solicitado pela fiscalização)",
+        ],
+        url_oficial: IMPORTACAO_URL_ANVISA_IMP,
+      });
+    } else if (categoriaProduto === "substancia_controlada_344") {
+      regimeRegulatorio =
+        "Portaria SVS/MS nº 344/1998 + RDC ANVISA nº 81/2008 " +
+        "(autorização prévia excepcional obrigatória)";
+      documentos.push(
+        "Autorização prévia excepcional da ANVISA emitida ANTES do embarque.",
+        "Receita médica válida e laudo/relatório médico detalhando o tratamento.",
+        "Fatura comercial (invoice) e documentação de transporte compatível.",
+        "Identificação do responsável pela importação individual na liberação.",
+      );
+      alertas.push(
+        "Substâncias sujeitas à Portaria SVS/MS nº 344/1998 exigem autorização prévia " +
+          "excepcional da ANVISA emitida ANTES do embarque; remessa sem autorização pode " +
+          "ser retida, devolvida ou destruída.",
+      );
+      if (!possuiAutorizacao) {
+        pendencias.push(
+          "Obter autorização prévia excepcional da ANVISA antes do embarque " +
+            "(Portaria SVS/MS nº 344/1998 + RDC ANVISA nº 81/2008).",
+        );
+      }
+      passos.push({
+        ordem: 1,
+        canal: "ANVISA — Substâncias Controladas (Portaria nº 344/1998)",
+        acao:
+          "Solicitar e aguardar a autorização prévia excepcional da ANVISA " +
+          "antes de autorizar o embarque ou viajar com a substância controlada.",
+        documentos_sugeridos: [
+          "Receita médica válida",
+          "Laudo/relatório médico",
+          "Formulário oficial ANVISA",
+        ],
+        url_oficial: IMPORTACAO_URL_ANVISA_CTRL,
+      });
+    } else {
+      regimeRegulatorio =
+        "RDC ANVISA nº 660/2022 (art. 5º, § 3º, lista simplificada; " +
+        `art. 8º, cadastro gov.br válido por ${p.validadeAnos} anos)`;
+      documentos.push(
+        "Autorização/cadastro eletrônico gov.br da ANVISA (RDC nº 660/2022, art. 8º).",
+        "Prescrição médica válida compatível com o produto derivado de Cannabis.",
+        "Fatura comercial (invoice) e conhecimento de transporte em nome do titular " +
+          "ou responsável legal cadastrado.",
+        "Em caso de produto fora da lista simplificada (art. 5º, § 3º), documentação " +
+          "técnica adicional exigida no peticionamento eletrônico.",
+      );
+      alertas.push(
+        "Vedação expressa (RDC ANVISA nº 660/2022): é proibida a importação de planta " +
+          "de Cannabis in natura, partes da planta ou flores.",
+      );
+      alertas.push(
+        `O cadastro/autorização eletrônica gov.br (RDC nº 660/2022, art. 8º) tem ` +
+          `validade de ${p.validadeAnos} ano(s) a partir da emissão (regra de ano ` +
+          "bissexto: 29/02 vence em 28/02 no ano não bissexto correspondente).",
+      );
+      if (emissaoParsed !== null && refParsed !== null) {
+        const validadeDt = addYearsFeb29ToFeb28Imp(emissaoParsed, p.validadeAnos);
+        dataValidadeIso = validadeDt.iso;
+        diasRestantes = validadeDt.epochDays - refParsed.epochDays;
+        if (diasRestantes >= 0) {
+          statusCannabis = "vigente";
+          if (!possuiAutorizacao) {
+            pendencias.push(
+              "Confirmar o deferimento do cadastro/autorização gov.br na ANVISA " +
+                "(possui_autorizacao_anvisa está marcado como falso).",
+            );
+          }
+        } else {
+          statusCannabis = "expirada";
+          pendencias.push(
+            `Autorização RDC nº 660/2022 expirada em ${dataValidadeIso} ` +
+              `(${Math.abs(diasRestantes)} dia(s) vencido(s)); renovar cadastro eletrônico ` +
+              "no portal gov.br antes de nova importação.",
+          );
+        }
+      } else if (possuiAutorizacao) {
+        statusCannabis = "sem_data_emissao";
+        alertas.push(
+          "Informe 'data_emissao_autorizacao_cannabis' e 'data_referencia' para " +
+            `calcular o vencimento exato de ${p.validadeAnos} ano(s) da autorização.`,
+        );
+      } else {
+        statusCannabis = "ausente";
+        pendencias.push(
+          "Solicitar previamente o cadastro eletrônico gov.br da ANVISA " +
+            `(RDC nº 660/2022, art. 8º, validade de ${p.validadeAnos} anos).`,
+        );
+      }
+      passos.push({
+        ordem: 1,
+        canal: "Portal gov.br — ANVISA (RDC nº 660/2022)",
+        acao:
+          "Solicitar ou verificar a vigência do cadastro eletrônico para " +
+          "importação excepcional de produto derivado de Cannabis.",
+        documentos_sugeridos: [
+          "Prescrição médica válida",
+          "Dados do produto (não é permitida planta in natura ou flores)",
+        ],
+        url_oficial: IMPORTACAO_URL_GOVBR_CANNABIS,
+      });
+    }
+
+    if (dataEmissaoIso !== null && categoriaProduto !== "derivado_cannabis_rdc660") {
+      alertas.push(
+        `A validade de ${p.validadeAnos} ano(s) informada para ` +
+          "'data_emissao_autorizacao_cannabis' aplica-se somente à categoria " +
+          "'derivado_cannabis_rdc660' (RDC ANVISA nº 660/2022, art. 8º).",
+      );
+    }
+
+    if (!possuiPrescricao) {
+      pendencias.push(
+        "Obter prescrição médica válida antes de iniciar a importação excepcional.",
+      );
+    }
+
+    if (modalidadeTransporte === "remessa_expressa_ou_postal") {
+      regimeAduaneiro =
+        "Remessa expressa ou postal (RTS — Decreto-Lei nº 1.804/1980, Portaria MF " +
+        `nº 156/1999 e IN RFB nº 1.737/2017): alíquota 0% de II até ${limiteUsdFmt} ` +
+        "para uso humano próprio/individual.";
+      alertas.push(
+        "A alíquota 0% de II abrange uso humano próprio/individual (incluindo importação " +
+          "por outra pessoa física para uso individual, ex.: pais para filhos, e casos de " +
+          "doenças raras/negligenciadas sem similar nacional). NÃO abrange produtos de uso " +
+          "veterinário, suplementos alimentares nem cosméticos.",
+      );
+      alertas.push(
+        "Atenção a custos locais: mesmo com alíquota 0% de Imposto de Importação (II), " +
+          "podem incidir ICMS estadual e taxas de despacho postal/courier.",
+      );
+      alertas.push(
+        "Em caso de devolução indevida da remessa pela fiscalização, registre " +
+          "manifestação urgente no Fala.BR (Ouvidoria da Receita Federal) ANTES da " +
+          "reexportação física do pacote.",
+      );
+      if (valorCents === null) {
+        aliquotaZeroIiAplicavel = null;
+        excedeLimiteZeroIi = null;
+        alertas.push(
+          `Valor estimado em USD não informado: confirme se a remessa respeita o ` +
+            `teto de ${limiteUsdFmt} para enquadramento na alíquota 0% de II.`,
+        );
+      } else if (valorCents <= limiteUsdCents) {
+        aliquotaZeroIiAplicavel = true;
+        excedeLimiteZeroIi = false;
+      } else {
+        aliquotaZeroIiAplicavel = false;
+        excedeLimiteZeroIi = true;
+        pendencias.push(
+          `Valor estimado (${valorFmt}) excede o limite de ${limiteUsdFmt} para ` +
+            "alíquota 0% de II em remessa expressa/postal; verificar regime comum de " +
+            "importação junto à Receita Federal.",
+        );
+      }
+      passos.push(
+        {
+          ordem: 2,
+          canal: "Receita Federal — Remessas Expressas/Postais",
+          acao:
+            `Apresentar receita e comprovação de uso individual; conferir ` +
+            `enquadramento até ${limiteUsdFmt} (alíquota 0% de II) e eventual ` +
+            "incidência de ICMS estadual/taxas de courier.",
+          documentos_sugeridos: [
+            "Receita médica",
+            "Fatura comercial (invoice)",
+            "Autorização ANVISA (quando exigida)",
+          ],
+          url_oficial: IMPORTACAO_URL_RFB,
+        },
+        {
+          ordem: 3,
+          canal: "Fala.BR — Ouvidoria da Receita Federal",
+          acao:
+            "Caso ocorra retenção ou indicação de devolução indevida, protocolar " +
+            "contestação no Fala.BR antes da reexportação física da remessa.",
+          documentos_sugeridos: [
+            "Comprovante de rastreamento",
+            "Receita e autorização ANVISA",
+          ],
+          url_oficial: IMPORTACAO_URL_FALABR,
+        },
+      );
+    } else {
+      regimeAduaneiro =
+        "Bagagem acompanhada de viajante (IN RFB nº 1.059/2010): a regra de alíquota " +
+        `0% de II até ${limiteUsdFmt} de remessa postal/expressa NÃO se aplica.`;
+      aliquotaZeroIiAplicavel = false;
+      excedeLimiteZeroIi = null;
+      alertas.push(
+        `A regra de alíquota 0% de II até ${limiteUsdFmt} vale apenas para remessa ` +
+          "postal/expressa e NÃO se aplica à bagagem acompanhada de viajante " +
+          "(IN RFB nº 1.059/2010).",
+      );
+      alertas.push(
+        "Em viagem internacional, transporte medicamentos na embalagem original com " +
+          "prescrição/relatório médico compatível e confira limites para substâncias " +
+          "controladas antes do embarque (e regras do país de origem/trânsito).",
+      );
+      passos.push({
+        ordem: 2,
+        canal: "Receita Federal — Bagagem Acompanhada (IN RFB nº 1.059/2010)",
+        acao:
+          "Portar receita/relatório médico e manter o produto na embalagem original " +
+          "durante a fiscalização de bagagem; verificar se exige autorização prévia.",
+        documentos_sugeridos: [
+          "Receita/relatório médico",
+          "Embalagem original",
+          "Autorização ANVISA (se controlado ou derivado de Cannabis)",
+        ],
+        url_oficial: IMPORTACAO_URL_RFB,
+      });
+    }
+  }
+
+  let status;
+  let resumo;
+  if (destinoUso === "unidade_saude_pj") {
+    status = "redirecionar_pj_rdc488";
+    resumo =
+      "Destino unidade de saúde/PJ: redirecionar para o regime da RDC ANVISA nº 488/2021 " +
+      "(vedado rotear pelo canal PF e sem aplicação da alíquota 0% de II de pessoa física).";
+  } else if (pendencias.length > 0) {
+    status = "atencao_pendencias";
+    resumo =
+      `${regimeRegulatorio} — há ${pendencias.length} pendência(s) administrativa(s) ou ` +
+      "aduaneira(s) antes da importação.";
+  } else {
+    status = "regular_checklist_completo";
+    resumo =
+      `${regimeRegulatorio} — checklist administrativo inicial atendido; ` +
+      "confira alertas aduaneiros e exigências sanitárias antes do embarque.";
+  }
+
+  return {
+    status,
+    categoria_produto: categoriaProduto,
+    modalidade_transporte: modalidadeTransporte,
+    destino_uso: destinoUso,
+    regime_regulatorio: regimeRegulatorio,
+    regime_aduaneiro: regimeAduaneiro,
+    aliquota_zero_ii_aplicavel: aliquotaZeroIiAplicavel,
+    excede_limite_aliquota_zero_ii: excedeLimiteZeroIi,
+    valor_estimado_usd: valorFmt,
+    limite_aliquota_zero_ii_usd: limiteUsdFmt,
+    validade_autorizacao_cannabis_anos: p.validadeAnos,
+    status_autorizacao_cannabis: statusCannabis,
+    data_emissao_autorizacao_cannabis_iso: dataEmissaoIso,
+    data_validade_autorizacao_cannabis_iso: dataValidadeIso,
+    data_referencia_iso: dataReferenciaIso,
+    dias_restantes_ou_vencidos_cannabis: diasRestantes,
+    documentos_exigidos: documentos,
+    passos_administrativos: passos,
+    alertas,
+    pendencias,
+    resumo,
+    aviso_etico: AVISO_ETICO_IMPORTACAO_PF,
+    citacoes,
+    versao_parametros: p.versaoParametros,
+    provisional: p.provisional,
+    canais_emergencia: p.canaisEmergencia,
+    aviso_legal: p.avisoLegal,
   };
 }

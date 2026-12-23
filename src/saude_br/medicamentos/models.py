@@ -7,7 +7,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -16,7 +25,7 @@ from saude_br.core.citations import (
     EmergencyChannel,
     LegalCitation,
 )
-from saude_br.core.params import ClasseRegulatoriaControlado, load_icms_uf
+from saude_br.core.params import ClasseRegulatoriaControlado, list_competencias, load_icms_uf
 from saude_br.core.zero_pii import StrictZeroPIIModel
 
 
@@ -514,26 +523,240 @@ class PlanejarCestaMedicamentosResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+CategoriaImportacaoPf = Literal[
+    "medicamento_sem_registro",
+    "substancia_controlada_344",
+    "derivado_cannabis_rdc660",
+]
+
+ModalidadeTransporteImportacaoPf = Literal[
+    "remessa_expressa_ou_postal",
+    "bagagem_acompanhada",
+]
+
+DestinoUsoImportacaoPf = Literal[
+    "uso_proprio_ou_individual",
+    "unidade_saude_pj",
+]
+
+StatusImportacaoPf = Literal[
+    "regular_checklist_completo",
+    "atencao_pendencias",
+    "redirecionar_pj_rdc488",
+]
+
+StatusAutorizacaoCannabis = Literal[
+    "nao_aplicavel",
+    "ausente",
+    "sem_data_emissao",
+    "vigente",
+    "expirada",
+]
+
+_STRICT_BR_DATE_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+_MAX_VALOR_USD = Decimal("1000000")
+
+
+def _parse_strict_valor_usd(value: Any) -> Decimal | None:
+    """Valida valor estimado em USD (ASCII estrito, 0 <= val <= 1.000.000, até 2 casas)."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("'valor_estimado_usd' não aceita valor booleano.")
+    if isinstance(value, float):
+        raise ValueError("'valor_estimado_usd' não aceita float; use Decimal ou string ASCII.")
+    if isinstance(value, int):
+        if value < 0:
+            raise ValueError("'valor_estimado_usd' não pode ser negativo.")
+        dec = Decimal(value)
+        if dec > _MAX_VALOR_USD:
+            raise ValueError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.")
+        return dec
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("'valor_estimado_usd' deve ser número finito.")
+        if value.is_signed():
+            raise ValueError("'valor_estimado_usd' não aceita valor negativo ou -0.")
+        exp = value.as_tuple().exponent
+        if isinstance(exp, int) and exp < -2:
+            raise ValueError(
+                "'valor_estimado_usd' aceita no máximo 2 casas decimais (centavos exatos)."
+            )
+        if value > _MAX_VALOR_USD:
+            raise ValueError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.")
+        return value
+    if isinstance(value, str):
+        if _CTRL_CHAR_RE.search(value):
+            raise ValueError("'valor_estimado_usd' não pode conter caracteres de controle ASCII.")
+        if not _STRICT_ASCII_DECIMAL_RE.fullmatch(value):
+            raise ValueError(
+                "'valor_estimado_usd' deve seguir formato decimal ASCII estrito "
+                "(ex.: '150.00' ou '150,00')."
+            )
+        if value.startswith("-"):
+            raise ValueError("'valor_estimado_usd' não aceita valor negativo ou -0.")
+        normalized = value.replace(",", ".")
+        if "." in normalized and len(normalized.split(".", 1)[1]) > 2:
+            raise ValueError(
+                "'valor_estimado_usd' aceita no máximo 2 casas decimais (centavos exatos)."
+            )
+        dec = Decimal(normalized)
+        if not dec.is_finite() or dec > _MAX_VALOR_USD:
+            raise ValueError("'valor_estimado_usd' não pode exceder US$ 1.000.000,00.")
+        return dec
+    raise ValueError("'valor_estimado_usd' deve ser Decimal, int, string ASCII ou None.")
+
+
+def _parse_strict_iso_or_br_date(value: Any, field_name: str) -> str | None:
+    """Aceita apenas ISO AAAA-MM-DD ou BR dd/mm/aaaa válido (anos 1900..9998) e retorna ISO."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"'{field_name}' deve ser string no formato AAAA-MM-DD ou dd/mm/aaaa.")
+    if _CTRL_CHAR_RE.search(value):
+        raise ValueError(f"'{field_name}' não pode conter caracteres de controle ASCII.")
+    iso_candidate: str
+    if _STRICT_ISO_DATE_RE.fullmatch(value):
+        iso_candidate = value
+    else:
+        br_match = _STRICT_BR_DATE_RE.fullmatch(value)
+        if not br_match:
+            raise ValueError(
+                f"'{field_name}' deve seguir formato estrito AAAA-MM-DD ou dd/mm/aaaa "
+                "sem espaços extras."
+            )
+        dd, mm, yyyy = br_match.groups()
+        iso_candidate = f"{yyyy}-{mm}-{dd}"
+    parsed = date.fromisoformat(iso_candidate)
+    if parsed.year < _MIN_SAFE_YEAR or parsed.year > _MAX_SAFE_YEAR:
+        raise ValueError(
+            f"'{field_name}' deve estar entre os anos {_MIN_SAFE_YEAR} e {_MAX_SAFE_YEAR}."
+        )
+    return parsed.isoformat()
+
+
+class AvaliarImportacaoPfInput(StrictZeroPIIModel):
+    """Entrada anônima para avaliação regulatória e aduaneira de importação excepcional PF."""
+
+    categoria_produto: CategoriaImportacaoPf
+    modalidade_transporte: ModalidadeTransporteImportacaoPf
+    valor_estimado_usd: Decimal | None = None
+    destino_uso: DestinoUsoImportacaoPf = "uso_proprio_ou_individual"
+    possui_prescricao_valida: StrictBool = True
+    possui_autorizacao_anvisa: StrictBool = False
+    data_emissao_autorizacao_cannabis: StrictStr | None = None
+    data_referencia: StrictStr | None = None
+    competencia: StrictStr | None = None
+
+    @field_validator("valor_estimado_usd", mode="before")
+    @classmethod
+    def _validate_usd(cls, value: Any) -> Decimal | None:
+        return _parse_strict_valor_usd(value)
+
+    @field_validator("data_emissao_autorizacao_cannabis", mode="before")
+    @classmethod
+    def _validate_emissao_cannabis(cls, value: Any) -> str | None:
+        return _parse_strict_iso_or_br_date(value, "data_emissao_autorizacao_cannabis")
+
+    @field_validator("data_referencia", mode="before")
+    @classmethod
+    def _validate_data_referencia(cls, value: Any) -> str | None:
+        return _parse_strict_iso_or_br_date(value, "data_referencia")
+
+    @field_validator("competencia", mode="before")
+    @classmethod
+    def _validate_competencia(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value or _CTRL_CHAR_RE.search(value):
+            raise ValueError("'competencia' inválida; informe uma versão normativa válida.")
+        available = list_competencias()
+        if value not in available:
+            avail_str = ", ".join(available)
+            raise ValueError(
+                f"Competência normativa inválida: '{value}'. Disponíveis: {avail_str}."
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _validate_dates_consistency(self) -> AvaliarImportacaoPfInput:
+        if self.data_emissao_autorizacao_cannabis is not None:
+            if self.data_referencia is None:
+                raise ValueError(
+                    "'data_referencia' é obrigatória quando 'data_emissao_autorizacao_cannabis' "
+                    "é informada (zero deriva de relógio do sistema)."
+                )
+            emissao = date.fromisoformat(self.data_emissao_autorizacao_cannabis)
+            referencia = date.fromisoformat(self.data_referencia)
+            if emissao > referencia:
+                raise ValueError(
+                    f"'data_emissao_autorizacao_cannabis' ({emissao.isoformat()}) não pode ser "
+                    f"futura em relação a 'data_referencia' ({referencia.isoformat()})."
+                )
+        return self
+
+
+class AvaliarImportacaoPfResult(_OutModel):
+    """Resultado determinístico burocrático e aduaneiro da importação excepcional PF."""
+
+    status: StatusImportacaoPf
+    categoria_produto: CategoriaImportacaoPf
+    modalidade_transporte: ModalidadeTransporteImportacaoPf
+    destino_uso: DestinoUsoImportacaoPf
+    regime_regulatorio: str
+    regime_aduaneiro: str
+    aliquota_zero_ii_aplicavel: bool | None = None
+    excede_limite_aliquota_zero_ii: bool | None = None
+    valor_estimado_usd: str | None = None
+    limite_aliquota_zero_ii_usd: str
+    validade_autorizacao_cannabis_anos: int = Field(gt=0)
+    status_autorizacao_cannabis: StatusAutorizacaoCannabis
+    data_emissao_autorizacao_cannabis_iso: str | None = None
+    data_validade_autorizacao_cannabis_iso: str | None = None
+    data_referencia_iso: str | None = None
+    dias_restantes_ou_vencidos_cannabis: int | None = None
+    documentos_exigidos: list[str]
+    passos_administrativos: list[ActionStep]
+    alertas: list[str]
+    pendencias: list[str]
+    resumo: str
+    aviso_etico: str
+    citacoes: list[LegalCitation]
+    versao_parametros: str
+    provisional: bool
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "UF",
     "VALID_UF_SET",
     "AuditarPrecoCmedInput",
     "AuditarPrecoCmedResult",
+    "AvaliarImportacaoPfInput",
+    "AvaliarImportacaoPfResult",
     "BaseCalculoEconomiaCesta",
     "CanalRetirada",
+    "CategoriaImportacaoPf",
     "ClasseRegulatoriaControlado",
     "ClassificacaoReceitaInfo",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
     "CorrespondenciaApresentacaoCesta",
+    "DestinoUsoImportacaoPf",
     "FormatoReceita",
     "ItemCestaMedicamentoInput",
     "ItemCestaMedicamentoResult",
     "MedicamentoMatchItem",
+    "ModalidadeTransporteImportacaoPf",
     "PlanejarCestaMedicamentosInput",
     "PlanejarCestaMedicamentosResult",
     "ReferenciaFonteCesta",
     "RoteiroCanalItem",
+    "StatusAutorizacaoCannabis",
+    "StatusImportacaoPf",
     "StatusValidacaoReceita",
     "TipoReceita",
     "ValidarReceitaInput",

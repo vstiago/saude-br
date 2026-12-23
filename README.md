@@ -23,7 +23,7 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Funcionalidades (`v0.5.0` — 17 módulos PWA offline)
+## Funcionalidades (`v0.6.0` — 20 módulos PWA offline)
 
 1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos).
 2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas e Hospitais) com busca aproximada Zero-PII (`0,01°`).
@@ -37,13 +37,16 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 10. **Acesso ao Prontuário Médico (LGPD / 20 anos) & Calendário LME/CEAF** — guarda mínima (Lei nº 13.787/2018, art. 6º), prazo LGPD (Lei nº 13.709/2018, art. 19, I e II — 15 dias), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89), Recomendação CFM nº 3/2014, vedação de retenção por inadimplência e calendário administrativo LME/CEAF com exportação `.ics` anônima.
 11. **Direitos da Gestante, Triagem Neonatal & Roteador RAPS** — vinculação à maternidade (Lei nº 11.634/2007 e Rede Alyne / Portaria GM/MS nº 5.350/2024), acompanhante (Lei nº 11.108/2005 e Lei nº 14.737/2023), assistência psicológica (Lei nº 14.721/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).
 12. **Gerador Local de Requerimentos Administrativos (Placeholders)** — 6 minutas prontas com campos neutros (`[SEU NOME COMPLETO]`, `[SEU CPF]`, `[Nº PROTOCOLO]`, etc.) para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e manutenção arts. 30–31, com cópia e impressão local.
+13. **Operadoras ANS (CADOP, IDSS, IGR e Resolutividade NIP)** — consulta offline por nome, registro ANS, UF e situação cadastral, exibindo competências de IGR (escala por 100 mil beneficiários) e NIP separadamente e aviso não comercial.
+14. **Planejador de Cesta de Medicamentos (SUS / PFPB / Genéricos)** — compara até 25 itens exclusivamente em memória (sem `localStorage`) por UF, com projeção financeira em centavos inteiros, alerta de sal/princípio ativo e roteiro gratuito SUS/PFPB/genéricos.
+15. **Importação Excepcional PF (ANVISA & Receita Federal)** — checklist regulatório e aduaneiro para medicamento sem registro (**RDC nº 81/2008 Cap. XII**, nota sobre **CP nº 1.439/2026**), substância controlada (**Portaria SVS/MS nº 344/1998**), derivado de Cannabis (**RDC nº 660/2022**, validade 2 anos), redirecionamento PJ (**RDC nº 488/2021**), remessa postal/expressa (alíquota 0% de II até US\$ 10.000 e **Fala.BR**) e bagagem acompanhada (**IN RFB nº 1.059/2010**).
 
 ## Arquitetura
 
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
-- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial que geram `saude.sqlite.gz` (CLI/MCP) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo Rol ANS/TUSS/DUT.
-- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 23 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
-- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`) e ativos compartilhados `ecobr-kit`.
+- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados` e `ans_operadoras`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo Rol ANS/TUSS/DUT e Operadoras ANS.
+- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 26 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
+- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, 26 tools) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR
 

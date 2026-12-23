@@ -1,6 +1,6 @@
 importScripts("./vendor/ecobr/sw-runtime.js");
 
-const CACHE_NAME = "saude-br-v0.5.0-hub1";
+const CACHE_NAME = "saude-br-v0.6.0-hub1";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -45,6 +45,7 @@ const SHARD_CACHES = [
   "saude-br-cnes-shards-v1",
   "saude-br-pfpb-shards-v1",
   "saude-br-ans-rol-v1",
+  "saude-br-ans-operadoras-v1",
 ];
 
 self.EcoBrSw.registerServiceWorker(self, {

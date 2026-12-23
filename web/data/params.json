@@ -449,7 +449,7 @@
         "validade_dias": 20
       },
       "lista_c5": {
-        "exigencia_documental": "Receita de Controle Especial em 2 vias (branca) com validade de 30 dias e retenção obrigatória na farmácia por 5 anos; conforme a Lei nº 9.965/2000 (art. 1º, parágrafo único), deve conter identificação completa do prescritor (nome, CPF, CRM/CRO, endereço e telefone profissionais) e código CID (sem prorrogação automática de 180 dias).",
+        "exigencia_documental": "Receita de Controle Especial em 2 vias (branca) com validade de 30 dias e retenção obrigatória na farmácia por 5 anos; conforme a Lei nº 9.965/2000 (art. 1º, parágrafo único), deve conter identificação completa do prescritor (nome, CPF, CRM/CRO, endereço e telefone profissionais), nome e endereço do paciente e código CID (sem prorrogação automática de 180 dias).",
         "flag_bit": 4096,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000 (art. 1º, parágrafo único)",
         "observacoes_adendo": [
@@ -1404,6 +1404,11 @@
         "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
         "prazo_comunicacao_mp_horas": 72
       },
+      "importacao_pf": {
+        "legal_basis": "RDC ANVISA nº 81/2008 (Cap. XII); RDC ANVISA nº 488/2021; RDC ANVISA nº 660/2022 (art. 5º, § 3º, e art. 8º); Portaria SVS/MS nº 344/1998; Decreto-Lei nº 1.804/1980; Portaria MF nº 156/1999 (redação Portarias MF nº 1.086/2024 e nº 1.342/2026); IN RFB nº 1.737/2017; IN RFB nº 1.059/2010.",
+        "limite_aliquota_zero_ii_usd": 10000,
+        "validade_autorizacao_cannabis_anos": 2
+      },
       "meta": {
         "description": "Parâmetros normativos de saúde (SUS, Farmácia Popular, RENAME, PNI e ANS) vigentes em out/2026.",
         "effective_from": "2026-10-01",
@@ -1610,6 +1615,11 @@
       "gestante_raps": {
         "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
         "prazo_comunicacao_mp_horas": 72
+      },
+      "importacao_pf": {
+        "legal_basis": "RDC ANVISA nº 81/2008 (Cap. XII); RDC ANVISA nº 488/2021; RDC ANVISA nº 660/2022 (art. 5º, § 3º, e art. 8º); Portaria SVS/MS nº 344/1998; Decreto-Lei nº 1.804/1980; Portaria MF nº 156/1999 (redação Portarias MF nº 1.086/2024 e nº 1.342/2026); IN RFB nº 1.737/2017; IN RFB nº 1.059/2010.",
+        "limite_aliquota_zero_ii_usd": 10000,
+        "validade_autorizacao_cannabis_anos": 2
       },
       "meta": {
         "description": "Parâmetros provisórios de saúde para 2027 (aguardando decreto SM 2027, eventual RENAME 2026/2027 e teto ANS 2027/2028 a ser divulgado em mai/jun 2027).",

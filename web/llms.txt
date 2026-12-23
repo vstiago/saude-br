@@ -8,7 +8,7 @@
 - Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
 - Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
 
-## Módulos disponíveis (17)
+## Módulos disponíveis (20)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
@@ -26,8 +26,11 @@
 - `/prontuario-lme/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014) e calendário LME/CEAF com exportação `.ics` anônima.
 - `/gestante-raps/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V).
 - `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com placeholders neutros (sem coleta de dados pessoais).
+- `/operadoras-ans/` — Consulta offline de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
+- `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, projeção em centavos e roteiro gratuito SUS/PFPB/genéricos).
+- `/importacao-pf/` — Avaliação documental e aduaneira de importação excepcional PF (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, remessa postal/expressa, bagagem IN RFB nº 1.059/2010 e Fala.BR).
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`
-- `uvx saude-br mcp` (23 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
+- `uvx saude-br mcp` (26 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
 - Documentação detalhada: `/llms-full.txt`

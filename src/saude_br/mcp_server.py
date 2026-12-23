@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (23 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (26 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from saude_br.ans import (
     AvaliarReembolsoDescredenciamentoAnsInput,
     AvaliarRnUrgenciaCarenciaAnsInput,
     CarenciasPortabilidadeAnsInput,
+    ConsultarOperadoraAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
@@ -29,6 +30,7 @@ from saude_br.ans import (
     avaliar_prazos_e_cobertura_ans,
     avaliar_reembolso_descredenciamento_ans,
     avaliar_rn_e_urgencia_carencia_ans,
+    consultar_operadora_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -41,10 +43,14 @@ from saude_br.core.citations import AVISO_LEGAL_SAUDE, CANAIS_EMERGENCIA
 from saude_br.core.params import list_competencias, load_icms_uf, load_params
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
+    AvaliarImportacaoPfInput,
     ConsultarMedicamentoInput,
+    PlanejarCestaMedicamentosInput,
     ValidarReceitaInput,
     auditar_preco_cmed,
+    avaliar_importacao_excepcional_pf,
     consultar_medicamento_unificado,
+    planejar_cesta_medicamentos,
     validar_receita_administrativa,
 )
 from saude_br.paciente import (
@@ -104,6 +110,9 @@ TOOL_NAMES: tuple[str, ...] = (
     "avaliar_acesso_prontuario",
     "avaliar_gestante_e_raps",
     "gerar_requerimento_administrativo",
+    "consultar_operadora_ans",
+    "planejar_cesta_medicamentos",
+    "avaliar_importacao_excepcional_pf",
 )
 
 RESOURCE_URIS: tuple[str, ...] = (
@@ -128,7 +137,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 23 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 26 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -465,6 +474,50 @@ def create_mcp_server() -> MCPServer:
         """Gera 6 modelos administrativos com placeholders neutros (sem dados pessoais)."""
         try:
             return gerar_requerimento_administrativo(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_operadora_ans",
+        title="Consultar Operadora ANS (CADOP, IDSS, IGR e Resolutividade NIP)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_operadora_ans_tool(entrada: ConsultarOperadoraAnsInput) -> dict[str, Any]:
+        """Consulta offline indicadores públicos ANS mantendo competências IGR/NIP separadas."""
+        try:
+            return consultar_operadora_ans(entrada, sqlite_path=_active_sqlite_path()).model_dump(
+                mode="json"
+            )
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="planejar_cesta_medicamentos",
+        title="Planejar Cesta de Medicamentos (SUS / PFPB / Genéricos)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def planejar_cesta_medicamentos_tool(
+        entrada: PlanejarCestaMedicamentosInput,
+    ) -> dict[str, Any]:
+        """Calcula custo mensal/projetado em centavos e roteiro gratuito SUS/PFPB/genéricos."""
+        try:
+            return planejar_cesta_medicamentos(
+                entrada, sqlite_path=_active_sqlite_path()
+            ).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_importacao_excepcional_pf",
+        title="Avaliar Importação Excepcional PF (RDC 81/488/660 e Receita Federal)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_importacao_excepcional_pf_tool(
+        entrada: AvaliarImportacaoPfInput,
+    ) -> dict[str, Any]:
+        """Avalia regras burocráticas e aduaneiras de importação excepcional (sem uso clínico)."""
+        try:
+            return avaliar_importacao_excepcional_pf(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

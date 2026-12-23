@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="17 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas), rede SUS (CNES/TFD), planos de saúde (ANS), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.">
+  <meta name="description" content="20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
   <link rel="canonical" href="https://vstiago.github.io/saude-br/">
@@ -40,7 +40,7 @@
         "@type": "WebApplication",
         "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
         "url": "https://vstiago.github.io/saude-br/",
-        "description": "17 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas), rede SUS (CNES/TFD), planos de saúde (ANS), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.",
+        "description": "20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
@@ -69,7 +69,10 @@
           "Avaliador de elegibilidade ao TFD — Tratamento Fora de Domicílio no SUS (>= 50 km)",
           "Acesso ao prontuário médico (Lei 13.787 / LGPD) e calendário LME/CEAF com exportação .ics anônima",
           "Direitos da gestante, 5 testes neonatais gratuitos e roteador administrativo RAPS/CAPS",
-          "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros"
+          "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros",
+          "Consulta offline de operadoras ANS (CADOP, IDSS, IGR e resolutividade NIP em competências distintas)",
+          "Planejador local em memória de cesta de medicamentos (SUS, Farmácia Popular e genéricos)",
+          "Avaliador documental e aduaneiro de importação excepcional PF (RDC 81/488/660 e Receita Federal)"
         ]
       },
       {
@@ -177,24 +180,27 @@
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
-            <optgroup label="Medicamentos &amp; Acesso (4)">
+            <optgroup label="Medicamentos &amp; Acesso (6)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
               <option value="falta-sus">RENAME, Falta SUS e LME</option>
               <option value="validador-receitas">Validador de Receitas</option>
+              <option value="cesta-medicamentos">Cesta de Medicamentos</option>
+              <option value="importacao-pf">Importação Excepcional PF</option>
             </optgroup>
             <optgroup label="Rede Pública SUS &amp; Prevenção (3)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
               <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (10)">
+            <optgroup label="Planos de Saúde &amp; Direitos (11)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
               <option value="manutencao-rescisao-ans">Manutenção &amp; Rescisão ANS</option>
               <option value="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</option>
               <option value="reembolso-rede-ans">Reembolso &amp; Rede ANS</option>
+              <option value="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</option>
               <option value="direitos-paciente">Direitos do Paciente (30/60d)</option>
               <option value="prontuario-lme">Prontuário &amp; Calendário LME</option>
               <option value="gestante-raps">Gestante &amp; RAPS</option>
@@ -221,7 +227,7 @@
           <h2>Escolha a ferramenta de saúde</h2>
           <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 17 de 17 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 20 de 20 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
@@ -252,10 +258,10 @@
       </details>
 
       <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
-        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (17)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (4)</button>
+        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (20)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (6)</button>
         <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (3)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (10)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (11)</button>
       </div>
 
       <div id="hub-empty" class="hub-empty" hidden>
@@ -292,6 +298,18 @@
             <h4 class="hub-card-title">Validador Administrativo de Receitas e Controlados</h4>
             <p class="hub-card-desc">Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 14.063/2020 e PFPB) de receitas comuns e controladas.</p>
             <span class="hub-card-cta">Validar regras da receita →</span>
+          </a>
+          <a class="hub-card" href="./cesta-medicamentos/" data-tool="cesta-medicamentos" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">Orçamento · SUS · Genéricos</span>
+            <h4 class="hub-card-title">Planejador de Cesta de Medicamentos</h4>
+            <p class="hub-card-desc">Compara até 25 itens em memória local (sem salvar no navegador) por UF, projetando custo em centavos e roteiro SUS/Farmácia Popular/genéricos.</p>
+            <span class="hub-card-cta">Planejar cesta →</span>
+          </a>
+          <a class="hub-card" href="./importacao-pf/" data-tool="importacao-pf" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">RDC 81 · 488 · 660 · RFB</span>
+            <h4 class="hub-card-title">Importação Excepcional PF</h4>
+            <p class="hub-card-desc">Checklist regulatório e aduaneiro para medicamento sem registro, controlado (344), Cannabis (RDC 660), redirecionamento PJ e bagagem.</p>
+            <span class="hub-card-cta">Avaliar regras de importação →</span>
           </a>
         </div>
       </div>
@@ -364,6 +382,12 @@
             <h4 class="hub-card-title">Reembolso, Coparticipação e Rede Hospitalar (ANS)</h4>
             <p class="hub-card-desc">Audita reembolso contratual ou integral (30 dias), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (RN 585).</p>
             <span class="hub-card-cta">Auditar reembolso ou rede →</span>
+          </a>
+          <a class="hub-card" href="./operadoras-ans/" data-tool="operadoras-ans" data-category="planos-direitos">
+            <span class="hub-card-kicker">CADOP · IDSS · IGR · NIP</span>
+            <h4 class="hub-card-title">Operadoras ANS</h4>
+            <p class="hub-card-desc">Consulta offline situação cadastral, IDSS, IGR (por 100 mil beneficiários) e resolutividade NIP com competências separadas.</p>
+            <span class="hub-card-cta">Consultar operadoras ANS →</span>
           </a>
           <a class="hub-card" href="./direitos-paciente/" data-tool="direitos-paciente" data-category="planos-direitos">
             <span class="hub-card-kicker">Leis 12.732 · 13.896 · 14.737</span>
@@ -933,6 +957,10 @@
           </div>
         </form>
         <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
+        <p class="status-note" style="margin-top:0.75rem;">
+          Vai trocar de operadora? Consulte indicadores públicos (CADOP, IDSS, IGR e NIP com competências separadas) em
+          <a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS →</a>
+        </p>
       </div>
     </section>
 
@@ -1562,20 +1590,162 @@
       </div>
     </section>
 
+    <!-- 18. Operadoras ANS -->
+    <section id="panel-operadoras-ans" class="panel" hidden aria-label="Operadoras ANS">
+      <h2>Operadoras ANS (CADOP, IDSS, IGR e Resolutividade NIP)</h2>
+      <p class="panel-lead">Pesquisa offline indicadores institucionais públicos de operadoras reguladas pela ANS. O IGR é medido por <strong>100 mil beneficiários</strong> (menor indica menos reclamações proporcionais) e as datas de referência de <strong>IGR</strong> e <strong>NIP</strong> são exibidas separadamente — nunca combinadas.</p>
+      <p id="ans-operadoras-status" class="status-note">Verificando catálogo local de operadoras ANS…</p>
+      <div class="card-subtle">
+        <h3>Buscar operadora</h3>
+        <form id="form-operadoras-ans">
+          <div class="form-grid">
+            <div class="field">
+              <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
+              <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: Unimed, Bradesco ou 326305">
+            </div>
+            <div class="field">
+              <label for="op-ans-uf">UF (opcional)</label>
+              <select id="op-ans-uf" name="uf" data-include-empty="true"></select>
+            </div>
+            <div class="field">
+              <label for="op-ans-situacao">Situação cadastral</label>
+              <select id="op-ans-situacao" name="situacao">
+                <option value="todas">Todas</option>
+                <option value="ativa">Ativa</option>
+                <option value="cancelada">Cancelada</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="op-ans-limite">Limite de resultados</label>
+              <input id="op-ans-limite" name="limite" type="number" min="1" max="50" value="10">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Consultar operadoras</button>
+          </div>
+        </form>
+        <div id="result-operadoras-ans" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 19. Cesta de Medicamentos (somente em memória) -->
+    <section id="panel-cesta-medicamentos" class="panel" hidden aria-label="Planejador de Cesta de Medicamentos">
+      <h2>Planejador de Cesta de Medicamentos (SUS, Farmácia Popular e Genéricos)</h2>
+      <p class="panel-lead">Compare até 25 medicamentos por UF com projeção financeira em centavos e roteiro de retirada. <strong>Privacidade total:</strong> a cesta fica apenas na memória da aba aberta e é descartada ao recarregar a página (nada é gravado no navegador).</p>
+      <div class="card-subtle">
+        <h3>Adicionar item à cesta em memória</h3>
+        <form id="form-cesta-add">
+          <div class="form-grid">
+            <div class="field">
+              <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
+              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: losartana potassica 50mg">
+            </div>
+            <div class="field">
+              <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
+              <input id="cesta-item-caixas" type="number" min="1" max="30" value="1" required>
+            </div>
+            <div class="field">
+              <label for="cesta-item-preco">Preço pago unitário opcional (R$)</label>
+              <input id="cesta-item-preco" type="text" inputmode="decimal" placeholder="Ex.: 19,90">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-secondary">+ Adicionar item</button>
+            <button type="button" id="btn-cesta-limpar" class="btn-secondary btn-sm">Limpar cesta</button>
+          </div>
+        </form>
+        <div id="cesta-itens-lista" class="status-note" style="margin-top:0.75rem;">Nenhum item adicionado ainda.</div>
+
+        <form id="form-cesta-calcular" style="margin-top:1rem;">
+          <div class="form-grid">
+            <div class="field">
+              <label for="cesta-uf">UF (ICMS modal CMED)</label>
+              <select id="cesta-uf" name="uf"></select>
+            </div>
+            <div class="field">
+              <label for="cesta-meses">Horizonte de projeção (meses, 1 a 24)</label>
+              <input id="cesta-meses" name="meses_projecao" type="number" min="1" max="24" value="12">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Calcular cesta</button>
+          </div>
+        </form>
+        <div id="result-cesta-medicamentos" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 20. Importação Excepcional PF -->
+    <section id="panel-importacao-pf" class="panel" hidden aria-label="Importação Excepcional PF">
+      <h2>Importação Excepcional PF (ANVISA e Receita Federal)</h2>
+      <p class="panel-lead">Checklist estritamente administrativo e aduaneiro conforme RDC ANVISA nº 81/2008 (Cap. XII), RDC nº 488/2021 (unidade de saúde/PJ), RDC nº 660/2022 (derivados de Cannabis), Portaria SVS/MS nº 344/1998 e normas da Receita Federal. Não recomenda uso, marca nem importador comercial. Datas em texto <code>dd/mm/aaaa</code>.</p>
+      <div class="card-subtle">
+        <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
+        <form id="form-importacao-pf">
+          <div class="form-grid">
+            <div class="field">
+              <label for="imp-categoria">Categoria do produto</label>
+              <select id="imp-categoria" name="categoria_produto">
+                <option value="medicamento_sem_registro">Medicamento sem registro (RDC 81/2008 Cap. XII)</option>
+                <option value="substancia_controlada_344">Substância controlada (Portaria SVS/MS 344/1998)</option>
+                <option value="derivado_cannabis_rdc660">Derivado de Cannabis (RDC 660/2022)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="imp-modalidade">Modalidade de transporte</label>
+              <select id="imp-modalidade" name="modalidade_transporte">
+                <option value="remessa_expressa_ou_postal">Remessa expressa ou postal (courier/Correios)</option>
+                <option value="bagagem_acompanhada">Bagagem acompanhada de viajante (IN RFB 1.059/2010)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="imp-destino">Destino de uso</label>
+              <select id="imp-destino" name="destino_uso">
+                <option value="uso_proprio_ou_individual">Uso próprio ou individual (PF)</option>
+                <option value="unidade_saude_pj">Unidade de saúde / pessoa jurídica (RDC 488/2021)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="imp-valor-usd">Valor estimado em USD (opcional)</label>
+              <input id="imp-valor-usd" name="valor_estimado_usd" type="text" inputmode="decimal" placeholder="Ex.: 250,00">
+            </div>
+            <div class="field">
+              <label for="imp-data-emissao">Data de emissão da autorização Cannabis (dd/mm/aaaa, opcional)</label>
+              <input id="imp-data-emissao" name="data_emissao_autorizacao_cannabis" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
+            </div>
+            <div class="field">
+              <label for="imp-data-ref">Data de referência (dd/mm/aaaa, obrigatória se informar emissão)</label>
+              <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> Possui prescrição médica válida</label>
+            <label class="field-check"><input id="imp-autorizacao" type="checkbox"> Possui autorização / cadastro gov.br ANVISA</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Avaliar importação</button>
+          </div>
+        </form>
+        <div id="result-importacao-pf" class="result-box" hidden aria-live="polite"></div>
+      </div>
+    </section>
+
     <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>
   </main>
 
   <footer class="site-footer eco-footer no-print">
     <div class="container">
-      <nav class="tool-directory" aria-label="Mapa das 17 ferramentas">
+      <nav class="tool-directory" aria-label="Mapa das 20 ferramentas">
         <div class="tool-directory-grid">
           <div class="tool-directory-group">
-            <h3>Medicamentos &amp; Acesso (4)</h3>
+            <h3>Medicamentos &amp; Acesso (6)</h3>
             <ul class="tool-directory-list">
               <li><a href="./medicamentos/" data-tool="medicamentos">Medicamentos e Teto CMED</a></li>
               <li><a href="./farmacia-popular/" data-tool="farmacia-popular">Farmácia Popular (41 itens)</a></li>
               <li><a href="./falta-sus/" data-tool="falta-sus">RENAME, Falta SUS e LME</a></li>
               <li><a href="./validador-receitas/" data-tool="validador-receitas">Validador de Receitas</a></li>
+              <li><a href="./cesta-medicamentos/" data-tool="cesta-medicamentos">Cesta de Medicamentos</a></li>
+              <li><a href="./importacao-pf/" data-tool="importacao-pf">Importação Excepcional PF</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
@@ -1587,7 +1757,7 @@
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Planos &amp; Direitos (10)</h3>
+            <h3>Planos &amp; Direitos (11)</h3>
             <ul class="tool-directory-list">
               <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
               <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
@@ -1595,6 +1765,7 @@
               <li><a href="./manutencao-rescisao-ans/" data-tool="manutencao-rescisao-ans">Manutenção &amp; Rescisão ANS</a></li>
               <li><a href="./dependentes-urgencia-ans/" data-tool="dependentes-urgencia-ans">RN, Adotivo &amp; Urgência ANS</a></li>
               <li><a href="./reembolso-rede-ans/" data-tool="reembolso-rede-ans">Reembolso &amp; Rede ANS</a></li>
+              <li><a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</a></li>
               <li><a href="./direitos-paciente/" data-tool="direitos-paciente">Direitos do Paciente (30/60d)</a></li>
               <li><a href="./prontuario-lme/" data-tool="prontuario-lme">Prontuário &amp; Calendário LME</a></li>
               <li><a href="./gestante-raps/" data-tool="gestante-raps">Gestante &amp; RAPS</a></li>

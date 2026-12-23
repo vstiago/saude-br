@@ -1,4 +1,4 @@
-"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (23/5/4)."""
+"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (26/5/4)."""
 
 from __future__ import annotations
 
@@ -402,7 +402,78 @@ def test_cli_v05_new_commands_smoke() -> None:
     assert ">= 50 km" in req_txt.output
 
 
-def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
+def test_cli_v06_new_commands_smoke() -> None:
+    runner = CliRunner()
+
+    op = runner.invoke(main, ["operadoras-ans", "--consulta", "unimed", "--uf", "SP", "--json"])
+    assert op.exit_code == 0
+    op_data = json.loads(op.output)
+    assert "aviso_nao_comercial" in op_data
+
+    cesta = runner.invoke(
+        main,
+        [
+            "cesta-medicamentos",
+            "--item",
+            "losartana:2:15.50",
+            "--uf",
+            "SP",
+            "--meses",
+            "6",
+            "--json",
+        ],
+    )
+    assert cesta.exit_code == 0
+    cesta_data = json.loads(cesta.output)
+    assert cesta_data["meses_projecao"] == 6
+    assert cesta_data["total_itens"] == 1
+
+    cesta_bad = runner.invoke(
+        main,
+        ["cesta-medicamentos", "--uf", "SP", "--json"],
+    )
+    assert cesta_bad.exit_code != 0
+
+    imp = runner.invoke(
+        main,
+        [
+            "importacao-pf",
+            "--categoria",
+            "derivado_cannabis_rdc660",
+            "--modalidade",
+            "remessa_expressa_ou_postal",
+            "--valor-usd",
+            "250,00",
+            "--autorizacao-anvisa",
+            "--data-emissao-cannabis",
+            "29/02/2024",
+            "--data-referencia",
+            "28/02/2026",
+            "--json",
+        ],
+    )
+    assert imp.exit_code == 0
+    imp_data = json.loads(imp.output)
+    assert imp_data["status"] == "regular_checklist_completo"
+    assert imp_data["data_validade_autorizacao_cannabis_iso"] == "2026-02-28"
+
+    imp_bad = runner.invoke(
+        main,
+        [
+            "importacao-pf",
+            "--categoria",
+            "medicamento_sem_registro",
+            "--modalidade",
+            "remessa_expressa_ou_postal",
+            "--valor-usd",
+            "-10",
+            "--json",
+        ],
+    )
+    assert imp_bad.exit_code != 0
+
+
+def test_mcp_server_registers_26_tools_5_resources_4_prompts() -> None:
     from datetime import date as _date
 
     server = create_mcp_server()
@@ -411,7 +482,7 @@ def test_mcp_server_registers_23_tools_5_resources_4_prompts() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 23
+        assert len(tools) == 26
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True
