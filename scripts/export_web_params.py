@@ -14,6 +14,7 @@ from saude_br.core.params import (
     DEFAULT_COMPETENCIA,
     list_competencias,
     load_calendario_pni,
+    load_controlados_antimicrobianos,
     load_farmacia_popular_elenco,
     load_icms_uf,
     load_params,
@@ -39,6 +40,7 @@ def build_web_params_payload() -> dict[str, Any]:
         "farmacia_popular_elenco": load_farmacia_popular_elenco().model_dump(mode="json"),
         "calendario_pni": load_calendario_pni().model_dump(mode="json"),
         "pcdt_lme_checklists": load_pcdt_lme_checklists().model_dump(mode="json"),
+        "controlados_antimicrobianos": load_controlados_antimicrobianos().model_dump(mode="json"),
     }
 
 

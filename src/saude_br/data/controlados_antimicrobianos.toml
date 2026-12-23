@@ -1,0 +1,328 @@
+[meta]
+versao_lista = "2026-12"
+data_atualizacao = "2026-12-23"
+controlados_flags_version = 1
+descricao = "Catálogo curado versionado de substâncias sujeitas a controle especial (Portaria SVS/MS nº 344/1998 e atualizações), antimicrobianos (RDC ANVISA nº 471/2021 e IN ANVISA nº 244/2023) e agonistas do receptor GLP-1 (RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025)."
+nota_in_360 = "A IN ANVISA nº 360/2025 (DOU 24/04/2025) regulamenta a retenção de receita de agonistas do receptor GLP-1 prevista pela RDC ANVISA nº 973/2025 (art. 2º, § 1º: validade de 90 dias). A IN nº 360/2025 NÃO revogou a IN ANVISA nº 244/2023 (antimicrobianos, validade de 10 dias). Exenatida não consta no art. 2º da IN nº 360/2025 por ausência de registro sanitário válido no Brasil."
+nota_isento_ou_simples = "A ausência de uma substância nesta lista versionada NÃO comprova que o medicamento seja isento de prescrição (MIP/OTC). Confirme sempre a tarja, a bula, o registro na ANVISA e a orientação do profissional prescritor ou farmacêutico."
+fontes_oficiais = [
+  "Portaria SVS/MS nº 344/1998 — Regulamento Técnico sobre substâncias e medicamentos sujeitos a controle especial (Listas A1, A2, A3, B1, B2, C1, C2, C3 e C5)",
+  "RDC ANVISA nº 58/2007 (com redação da RDC ANVISA nº 689/2022) — Controle de medicamentos anorexígenos (Lista B2)",
+  "RDC ANVISA nº 877/2024 — Revoga o adendo de zolpidem na Lista B1, passando todas as concentrações a exigir Notificação de Receita B (azul) a partir de 01/08/2024",
+  "RDC ANVISA nº 11/2011 e RDC ANVISA nº 191/2017 — Controle de substâncias da Lista C3 (talidomida e lenalidomida)",
+  "Lei nº 9.965/2000 — Restringe a venda de esteroides ou peptídeos anabolizantes (Lista C5)",
+  "RDC ANVISA nº 471/2021 (alterada pela RDC ANVISA nº 768/2022 e pela RDC ANVISA nº 973/2025) — Critérios para prescrição, dispensação, controle, embalagem e rotulagem com retenção de receita",
+  "IN ANVISA nº 244, de 21/08/2023 — Lista atualizada de antimicrobianos registrados na ANVISA sujeitos a retenção de receita (validade de 10 dias)",
+  "RDC ANVISA nº 973/2025 e IN ANVISA nº 360, de 23/04/2025 (DOU 24/04/2025), art. 2º e § 1º — Retenção de receita de agonistas do receptor GLP-1 (validade de 90 dias)",
+]
+precedencia_classes = [
+  "lista_c3",
+  "lista_a",
+  "lista_b2",
+  "lista_b1",
+  "lista_c2",
+  "lista_c5",
+  "lista_c1",
+  "retencao_glp1",
+  "antimicrobiano",
+  "isento_ou_simples",
+]
+
+[classes.lista_c3]
+flag_bit = 2048
+prioridade = 1
+rotulo = "Lista C3 — Imunossupressores (Talidomida/Lenalidomida)"
+validade_dias = 20
+retencao_receita = true
+exigencia_documental = "Notificação de Receita Especial da Lista C3 com retenção obrigatória, validade de 20 dias e Termo de Responsabilidade/Esclarecimento (dispensação exclusivamente em unidades cadastradas conforme RDC ANVISA nº 11/2011 e nº 191/2017)."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista C3); RDC ANVISA nº 11/2011; RDC ANVISA nº 191/2017"
+observacoes_adendo = [
+  "A Lista C3 possui validade de 20 dias e formulário/termo específico; não utilize as opções C1 ou C2 no Validador de Receitas (WBS 5.2) para validar talidomida ou lenalidomida.",
+]
+
+[classes.lista_a]
+flag_bit = 64
+prioridade = 2
+rotulo = "Lista A (A1/A2/A3) — Notificação de Receita A (amarela)"
+tipo_receita_wbs52 = "notificacao_a_amarela"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Notificação de Receita A (amarela) com retenção obrigatória, validade de 30 dias em todo o território nacional (aquisição em outra UF exige receita médica com justificativa do uso) e limite administrativo de até 30 dias de tratamento ou 5 ampolas."
+norma_base = "Portaria SVS/MS nº 344/1998 (Listas A1/A2/A3, arts. 41 e 43); Lei nº 13.732/2018"
+observacoes_adendo = [
+  "Adendos das Listas A1/A2: codeína e tramadol em preparações com até 100 mg por unidade posológica admitem Receita de Controle Especial em 2 vias (Lista C1). Como esta classificação usa apenas o princípio ativo (DCB) sem concentração, aplica-se preventivamente a classe base Lista A.",
+]
+
+[classes.lista_b2]
+flag_bit = 256
+prioridade = 3
+rotulo = "Lista B2 — Notificação de Receita B2 (azul, anorexígenos)"
+tipo_receita_wbs52 = "notificacao_b1_b2_azul"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Notificação de Receita B2 (azul) com retenção obrigatória, validade de 30 dias e limite administrativo de até 30 dias de tratamento (RDC ANVISA nº 58/2007, alterada pela RDC ANVISA nº 689/2022)."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista B2); RDC ANVISA nº 58/2007 (redação da RDC ANVISA nº 689/2022)"
+observacoes_adendo = [
+  "Consulte a situação sanitária e restrições específicas de comercialização/dispensação vigentes na ANVISA para cada substância anorexígena.",
+]
+
+[classes.lista_b1]
+flag_bit = 128
+prioridade = 4
+rotulo = "Lista B1 — Notificação de Receita B1 (azul)"
+tipo_receita_wbs52 = "notificacao_b1_b2_azul"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Notificação de Receita B1 (azul) com retenção obrigatória, validade de 30 dias e limite administrativo de até 60 dias de tratamento ou 5 ampolas."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista B1, arts. 45 e 46); RDC ANVISA nº 877/2024"
+observacoes_adendo = [
+  "Zolpidem: desde 01/08/2024 (RDC ANVISA nº 877/2024), todas as concentrações passaram a exigir Notificação de Receita B (azul), independentemente da dose.",
+]
+
+[classes.lista_c2]
+flag_bit = 1024
+prioridade = 5
+rotulo = "Lista C2 — Retinoides Sistêmicos (Notificação Especial)"
+tipo_receita_wbs52 = "retinoide_c2"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Notificação de Receita Especial branca para retinoides (Lista C2) com retenção obrigatória, validade de 30 dias, limite de até 30 dias de tratamento ou 5 ampolas e Termo de Consentimento Pós-Informação."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista C2, art. 50)"
+observacoes_adendo = [
+  "Adendo da Lista C2: formulações de uso tópico (como tretinoína ou isotretinoína tópica) são dispensadas em receituário comum sem retenção; confirme a via de administração na embalagem/bula.",
+]
+
+[classes.lista_c5]
+flag_bit = 4096
+prioridade = 6
+rotulo = "Lista C5 — Anabolizantes (Controle Especial em 2 vias)"
+tipo_receita_wbs52 = "controle_especial_c1"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Receita de Controle Especial em 2 vias (branca) com retenção obrigatória, validade de 30 dias e dados administrativos obrigatórios previstos na Lei nº 9.965/2000 (identificação completa do prescritor, do paciente e do estabelecimento, além de CID na receita retida)."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000"
+observacoes_adendo = [
+  "A Lista C5 utiliza o modelo de Receita de Controle Especial em 2 vias com retenção e validade de 30 dias, acrescido das exigências formais da Lei nº 9.965/2000.",
+]
+
+[classes.lista_c1]
+flag_bit = 512
+prioridade = 7
+rotulo = "Lista C1 — Controle Especial (Receita em 2 vias)"
+tipo_receita_wbs52 = "controle_especial_c1"
+validade_dias = 30
+retencao_receita = true
+exigencia_documental = "Receita de Controle Especial em 2 vias (branca) com retenção obrigatória, validade de 30 dias e limite administrativo de até 60 dias de tratamento (ou até 180 dias para anticonvulsivantes/antiparkinsonianos)."
+norma_base = "Portaria SVS/MS nº 344/1998 (Lista C1, art. 52, § 1º e art. 59); Lei nº 13.732/2018"
+observacoes_adendo = []
+
+[classes.retencao_glp1]
+flag_bit = 16384
+prioridade = 8
+rotulo = "Agonista do Receptor GLP-1 — Retenção de Receita (90 dias)"
+validade_dias = 90
+retencao_receita = true
+exigencia_documental = "Receita em 2 vias com retenção obrigatória e validade de 90 dias a partir da data de emissão, aplicando-se as regras da RDC ANVISA nº 471/2021 alterada pela RDC ANVISA nº 973/2025."
+norma_base = "RDC ANVISA nº 973/2025; IN ANVISA nº 360, de 23/04/2025 (DOU 24/04/2025), art. 2º, § 1º; RDC ANVISA nº 471/2021"
+observacoes_adendo = [
+  "A IN ANVISA nº 360/2025 listou os 5 agonistas GLP-1 com registro válido no Brasil (semaglutida, liraglutida, dulaglutida, tirzepatida e lixisenatida); exenatida não consta por ausência de registro válido.",
+  "A IN nº 360/2025 NÃO revogou a IN ANVISA nº 244/2023 (antimicrobianos, 10 dias). Não valide agonistas GLP-1 com a opção de 10 dias ('antimicrobiano') no Validador de Receitas (WBS 5.2).",
+]
+
+[classes.antimicrobiano]
+flag_bit = 8192
+prioridade = 9
+rotulo = "Antimicrobiano — Retenção de Receita (10 dias)"
+tipo_receita_wbs52 = "antimicrobiano"
+validade_dias = 10
+retencao_receita = true
+exigencia_documental = "Receita em 2 vias com retenção obrigatória e validade de 10 dias a partir da emissão (uso prolongado: até 90 dias com indicação de uso contínuo e dispensação parcial para cada 30 dias)."
+norma_base = "RDC ANVISA nº 471/2021 (arts. 6º e 9º); IN ANVISA nº 244, de 21/08/2023"
+observacoes_adendo = [
+  "A IN ANVISA nº 244/2023 permanece vigente para antimicrobianos (10 dias) e não foi revogada pela IN ANVISA nº 360/2025 (agonistas GLP-1, 90 dias).",
+]
+
+[classes.isento_ou_simples]
+flag_bit = 0
+prioridade = 10
+rotulo = "Não listado em controlados/antimicrobianos/GLP-1 (receita simples ou verificar bula)"
+tipo_receita_wbs52 = "simples"
+retencao_receita = false
+exigencia_documental = "Não consta nesta lista curada de substâncias controladas, antimicrobianos ou agonistas GLP-1. Confirme na embalagem/bula e no registro da ANVISA se exige receita simples sem retenção ou se é isento de prescrição (MIP)."
+norma_base = "Lei nº 5.991/1973; Decreto nº 8.077/2013"
+observacoes_adendo = []
+
+[substancias]
+lista_c3 = [
+  "LENALIDOMIDA",
+  "TALIDOMIDA",
+]
+
+lista_a = [
+  "ALFENTANILA",
+  "ANFETAMINA",
+  "CODEINA",
+  "FENTANILA",
+  "HIDROMORFONA",
+  "LISDEXANFETAMINA",
+  "METADONA",
+  "METILFENIDATO",
+  "MORFINA",
+  "OXICODONA",
+  "PETIDINA",
+  "REMIFENTANILA",
+  "SUFENTANILA",
+  "TRAMADOL",
+]
+
+lista_b2 = [
+  "ANFEPRAMONA",
+  "FEMPROPOREX",
+  "MAZINDOL",
+  "SIBUTRAMINA",
+]
+
+lista_b1 = [
+  "ALPRAZOLAM",
+  "BROMAZEPAM",
+  "CLOBAZAM",
+  "CLONAZEPAM",
+  "CLORDIAZEPOXIDO",
+  "DIAZEPAM",
+  "ESTAZOLAM",
+  "FLUNITRAZEPAM",
+  "FLURAZEPAM",
+  "LORAZEPAM",
+  "MIDAZOLAM",
+  "NITRAZEPAM",
+  "PENTOBARBITAL",
+  "TIOPENTAL",
+  "ZOLPIDEM",
+]
+
+lista_c2 = [
+  "ACITRETINA",
+  "ISOTRETINOINA",
+  "TRETINOINA",
+]
+
+lista_c5 = [
+  "ESTANOZOLOL",
+  "MESTEROLONA",
+  "METILTESTOSTERONA",
+  "NANDROLONA",
+  "OXANDROLONA",
+  "OXIMETOLONA",
+  "TESTOSTERONA",
+]
+
+lista_c1 = [
+  "ACIDO VALPROICO",
+  "AMITRIPTILINA",
+  "ARIPIPRAZOL",
+  "BIPERIDENO",
+  "BUPROPIONA",
+  "BUSPIRONA",
+  "CARBAMAZEPINA",
+  "CARBONATO DE LITIO",
+  "CITALOPRAM",
+  "CLOMIPRAMINA",
+  "CLORPROMAZINA",
+  "CLOZAPINA",
+  "DESVENLAFAXINA",
+  "DIVALPROATO DE SODIO",
+  "DONEPEZILA",
+  "DULOXETINA",
+  "ESCITALOPRAM",
+  "FENITOINA",
+  "FENOBARBITAL",
+  "FLUOXETINA",
+  "FLUVOXAMINA",
+  "GABAPENTINA",
+  "HALOPERIDOL",
+  "IMIPRAMINA",
+  "LAMOTRIGINA",
+  "LEVETIRACETAM",
+  "LEVOMEPROMAZINA",
+  "LITIO",
+  "MEMANTINA",
+  "MIRTAZAPINA",
+  "NORTRIPTILINA",
+  "OLANZAPINA",
+  "OXCARBAZEPINA",
+  "PAROXETINA",
+  "PRAMIPEXOL",
+  "PREGABALINA",
+  "PRIMIDONA",
+  "QUETIAPINA",
+  "RISPERIDONA",
+  "RIVASTIGMINA",
+  "SELEGILINA",
+  "SERTRALINA",
+  "SULPIRIDA",
+  "TOPIRAMATO",
+  "TRAZODONA",
+  "VALPROATO DE SODIO",
+  "VENLAFAXINA",
+  "VORTIOXETINA",
+]
+
+retencao_glp1 = [
+  "DULAGLUTIDA",
+  "LIRAGLUTIDA",
+  "LIXISENATIDA",
+  "SEMAGLUTIDA",
+  "TIRZEPATIDA",
+]
+
+antimicrobiano = [
+  "AMOXICILINA",
+  "AMPICILINA",
+  "AZITROMICINA",
+  "BENZILPENICILINA",
+  "CEFACLOR",
+  "CEFADROXILA",
+  "CEFALEXINA",
+  "CEFAZOLINA",
+  "CEFEPIMA",
+  "CEFIXIMA",
+  "CEFOTAXIMA",
+  "CEFOXITINA",
+  "CEFTAZIDIMA",
+  "CEFTRIAXONA",
+  "CEFUROXIMA",
+  "CIPROFLOXACINO",
+  "CLARITROMICINA",
+  "CLINDAMICINA",
+  "CLORANFENICOL",
+  "DOXICICLINA",
+  "ERITROMICINA",
+  "ERTAPENEM",
+  "ESPIRAMICINA",
+  "FENOXIMETILPENICILINA",
+  "FOSFOMICINA",
+  "GENTAMICINA",
+  "IMIPENEM",
+  "LEVOFLOXACINO",
+  "LINEZOLIDA",
+  "MEROPENEM",
+  "METRONIDAZOL",
+  "MINOCICLINA",
+  "MOXIFLOXACINO",
+  "MUPIROCINA",
+  "NEOMICINA",
+  "NITROFURANTOINA",
+  "NORFLOXACINO",
+  "OFLOXACINO",
+  "OXACILINA",
+  "PIPERACILINA",
+  "POLIMIXINA B",
+  "RIFAMPICINA",
+  "SULFADIAZINA",
+  "SULFAMETOXAZOL",
+  "TEICOPLANINA",
+  "TETRACICLINA",
+  "TOBRAMICINA",
+  "TRIMETOPRIMA",
+  "VANCOMICINA",
+]

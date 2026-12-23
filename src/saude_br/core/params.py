@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from datetime import date
 from decimal import Decimal
@@ -9,7 +10,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _FrozenStrictModel(BaseModel):
@@ -394,6 +395,157 @@ def load_pcdt_lme_checklists() -> PcdtLmeCatalog:
     return PcdtLmeCatalog.model_validate(_read_toml("pcdt_lme_checklists.toml"))
 
 
+ClasseRegulatoriaControlado = Literal[
+    "lista_a",
+    "lista_b1",
+    "lista_b2",
+    "lista_c1",
+    "lista_c2",
+    "lista_c3",
+    "lista_c5",
+    "antimicrobiano",
+    "retencao_glp1",
+    "isento_ou_simples",
+]
+
+ClasseRegulatoriaAtiva = Literal[
+    "lista_a",
+    "lista_b1",
+    "lista_b2",
+    "lista_c1",
+    "lista_c2",
+    "lista_c3",
+    "lista_c5",
+    "antimicrobiano",
+    "retencao_glp1",
+]
+
+TipoReceitaWbs52 = Literal[
+    "simples",
+    "antimicrobiano",
+    "controle_especial_c1",
+    "notificacao_b1_b2_azul",
+    "notificacao_a_amarela",
+    "retinoide_c2",
+    "farmacia_popular_geral",
+    "farmacia_popular_anticoncepcional",
+]
+
+_EXPECTED_CONTROLADOS_FLAG_BITS: dict[ClasseRegulatoriaControlado, int] = {
+    "lista_a": 64,
+    "lista_b1": 128,
+    "lista_b2": 256,
+    "lista_c1": 512,
+    "lista_c2": 1024,
+    "lista_c3": 2048,
+    "lista_c5": 4096,
+    "antimicrobiano": 8192,
+    "retencao_glp1": 16384,
+    "isento_ou_simples": 0,
+}
+
+_ALL_CONTROLADOS_CLASSES: frozenset[ClasseRegulatoriaControlado] = frozenset(
+    _EXPECTED_CONTROLADOS_FLAG_BITS.keys()
+)
+
+_ACTIVE_CONTROLADOS_CLASSES: frozenset[ClasseRegulatoriaAtiva] = frozenset(
+    {
+        "lista_a",
+        "lista_b1",
+        "lista_b2",
+        "lista_c1",
+        "lista_c2",
+        "lista_c3",
+        "lista_c5",
+        "antimicrobiano",
+        "retencao_glp1",
+    }
+)
+
+_NORM_DCB_RE = re.compile(r"^[A-Z0-9]+(?: [A-Z0-9]+)*$")
+
+
+class ControladosMeta(_FrozenStrictModel):
+    versao_lista: str
+    data_atualizacao: date
+    controlados_flags_version: int = Field(ge=1)
+    descricao: str
+    nota_in_360: str
+    nota_isento_ou_simples: str
+    fontes_oficiais: list[str]
+    precedencia_classes: list[ClasseRegulatoriaControlado]
+
+
+class ClasseControladoRegra(_FrozenStrictModel):
+    flag_bit: int = Field(ge=0)
+    prioridade: int = Field(ge=1)
+    rotulo: str
+    tipo_receita_wbs52: TipoReceitaWbs52 | None = None
+    validade_dias: int | None = Field(default=None, ge=1)
+    retencao_receita: bool
+    exigencia_documental: str
+    norma_base: str
+    observacoes_adendo: list[str] = Field(default_factory=list)
+
+
+class ControladosAntimicrobianosTable(_FrozenStrictModel):
+    meta: ControladosMeta
+    classes: dict[ClasseRegulatoriaControlado, ClasseControladoRegra]
+    substancias: dict[ClasseRegulatoriaAtiva, list[str]]
+
+    @model_validator(mode="after")
+    def _validate_integrity(self) -> ControladosAntimicrobianosTable:
+        prec = self.meta.precedencia_classes
+        if len(prec) != len(set(prec)) or set(prec) != _ALL_CONTROLADOS_CLASSES:
+            raise ValueError(
+                "precedencia_classes deve listar exatamente as 10 classes regulatórias "
+                "sem duplicatas."
+            )
+        if set(self.classes.keys()) != _ALL_CONTROLADOS_CLASSES:
+            raise ValueError("classes deve conter exatamente as 10 classes regulatórias.")
+        for cls_name, rule in self.classes.items():
+            expected_bit = _EXPECTED_CONTROLADOS_FLAG_BITS[cls_name]
+            if rule.flag_bit != expected_bit:
+                raise ValueError(
+                    f"flag_bit inválido para '{cls_name}': {rule.flag_bit} "
+                    f"(esperado {expected_bit})."
+                )
+        if set(self.substancias.keys()) != _ACTIVE_CONTROLADOS_CLASSES:
+            raise ValueError(
+                "substancias deve conter exatamente as 9 classes ativas (sem isento_ou_simples)."
+            )
+        seen: dict[str, str] = {}
+        for cls_name, dcb_list in self.substancias.items():
+            if not dcb_list:
+                raise ValueError(f"Lista de substâncias vazia para '{cls_name}'.")
+            if dcb_list != sorted(dcb_list):
+                raise ValueError(f"Lista '{cls_name}' deve estar ordenada alfabeticamente.")
+            local_seen: set[str] = set()
+            for dcb in dcb_list:
+                if not _NORM_DCB_RE.fullmatch(dcb):
+                    raise ValueError(
+                        f"DCB não normalizada em '{cls_name}': {dcb!r} "
+                        "(use apenas ASCII maiúsculo e espaço simples)."
+                    )
+                if dcb in local_seen:
+                    raise ValueError(f"Substância duplicada em '{cls_name}': {dcb!r}.")
+                if dcb in seen:
+                    raise ValueError(
+                        f"Substância '{dcb}' duplicada entre '{seen[dcb]}' e '{cls_name}'."
+                    )
+                local_seen.add(dcb)
+                seen[dcb] = cls_name
+        return self
+
+
+@lru_cache(maxsize=1)
+def load_controlados_antimicrobianos() -> ControladosAntimicrobianosTable:
+    """Carrega a tabela curada de controlados, antimicrobianos e agonistas GLP-1."""
+    return ControladosAntimicrobianosTable.model_validate(
+        _read_toml("controlados_antimicrobianos.toml")
+    )
+
+
 __all__ = [
     "DEFAULT_COMPETENCIA",
     "AnsCarencias",
@@ -405,6 +557,11 @@ __all__ = [
     "AnsReembolsoRede",
     "AnsRn623",
     "CalendarioPni",
+    "ClasseControladoRegra",
+    "ClasseRegulatoriaAtiva",
+    "ClasseRegulatoriaControlado",
+    "ControladosAntimicrobianosTable",
+    "ControladosMeta",
     "FaltaSusParams",
     "FarmaciaPopularElenco",
     "FarmaciaPopularParams",
@@ -427,8 +584,10 @@ __all__ = [
     "SalarioMinimoParams",
     "SaudeParams",
     "TfdParams",
+    "TipoReceitaWbs52",
     "list_competencias",
     "load_calendario_pni",
+    "load_controlados_antimicrobianos",
     "load_farmacia_popular_elenco",
     "load_icms_uf",
     "load_params",
