@@ -1863,3 +1863,784 @@ export function calcularCalendarioLmeCeaf(
     aviso_legal: avisoLegal,
   };
 }
+
+// ============================================================================
+// WBS 7.2 — Tabela SIGTAP Grupo 07 (OPM) e roteamento burocrático SUS
+// Paridade exata com src/saude_br/sus/opm.py e src/saude_br/sus/models.py
+// ============================================================================
+
+const OPM_SIGTAP_CACHE_DEFAULT = "saude-br-sigtap-opm-v1";
+const OPM_SIGTAP_SCHEMA_VERSION = 1;
+const OPM_SIGTAP_DATASET = "sigtap_opm";
+const OPM_MAX_CENTAVOS = 999999999999;
+const OPM_MAX_CENTAVOS_BIGINT = 999999999999n;
+const OPM_REQUIRED_ROW_LEN = 11;
+
+const OPM_SAFE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.json\.gz$/;
+const OPM_SHA256_RE = /^[0-9a-f]{64}$/;
+const OPM_CO_PROCEDIMENTO_RE = /^07[0-9]{8}$/;
+const OPM_CO_SUBGRUPO_RE = /^07[0-9]{2}$/;
+const OPM_CO_FORMA_RE = /^07[0-9]{4}$/;
+const OPM_COMPETENCIA_RE = /^[0-9]{4}-(?:0[1-9]|1[0-2])$/;
+const OPM_EXACT_10_DIGITS_RE = /^[0-9]{10}$/;
+const OPM_CTRL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const OPM_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const OPM_PARENT_SEG_RE = /(?:^|\/)\.\.(?:\/|$)/;
+const OPM_ENCODED_DOT_RE = /%2e%2e|%2e\.|\.%2e/i;
+const OPM_OSTOMIA_RE =
+  /(?:^|[^A-Z0-9])(?:OSTOMI|ESTOMIA|ESTOMIZAD|COLOSTOMI|ILEOSTOMI|UROSTOMI|BOLSA(?:S)? COLETORA)/;
+
+const OPM_ALLOWED_INPUT_KEYS = new Set(["consulta", "subgrupo", "limite"]);
+const OPM_VALID_SUBGRUPOS = new Set(["todos", "0701", "0702"]);
+const OPM_ALLOWED_PAYLOAD_KEYS = new Set([
+  "schema_version",
+  "dataset",
+  "snapshot_tag",
+  "competencia",
+  "subgrupos",
+  "formas_organizacao",
+  "modalidades_vocab",
+  "rows",
+]);
+const OPM_ALLOWED_MANIFEST_KEYS = new Set([
+  "schema_version",
+  "dataset",
+  "snapshot_tag",
+  "generated_at",
+  "filename",
+  "sha256",
+  "byte_size",
+  "record_count",
+  "competencia",
+  "stats",
+]);
+const OPM_ALLOWED_LOAD_OPTS_KEYS = new Set(["baseUrl", "cacheName"]);
+
+const OPM_URL_SIGTAP = "https://sigtap.datasus.gov.br/";
+const OPM_URL_PCD_MS =
+  "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/saude-da-pessoa-com-deficiencia";
+const OPM_URL_LBI = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13146.htm";
+const OPM_URL_OUVSUS =
+  "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus";
+
+export const AVISO_NAO_CLINICO_OPM =
+  "Conteúdo estritamente informativo sobre catálogo público SUS (SIGTAP Grupo 07) e fluxo administrativo de acesso. Não há indicação clínica de modelo, medida, ajuste ou prescrição de órtese, prótese ou material especial; a definição técnica cabe exclusivamente ao profissional de saúde habilitado.";
+
+export const AVISO_VALORES_SIGTAP_OPM =
+  "Os valores exibidos (SA, SH e SP) são valores de referência de repasse federal registrados na Tabela SIGTAP/DataSUS e NÃO representam preço de varejo pago pelo cidadão. Órteses, próteses e materiais especiais elegíveis são fornecidos gratuitamente pelo SUS.";
+
+export const CHECKLIST_DOCUMENTAL_OPM = Object.freeze([
+  "Prescrição ou laudo técnico emitido por profissional de saúde habilitado (com descrição do item e justificativa funcional)",
+  "Documento oficial de identificação com foto (apenas para apresentação presencial na unidade SUS)",
+  "Cartão Nacional de Saúde (CNS / Cartão SUS) — levar presencialmente; não informe neste aplicativo",
+  "Comprovante de residência atualizado (apenas para apresentação presencial na UBS ou regulação)",
+]);
+
+const OPM_CITATIONS = Object.freeze([
+  Object.freeze({
+    norma: "DataSUS — Tabela SIGTAP (Grupo 07: OPM)",
+    dispositivo: "Órteses, Próteses e Materiais Especiais (valores de referência SA/SH/SP)",
+    url_oficial: OPM_URL_SIGTAP,
+    resumo:
+      "Catálogo público oficial de procedimentos, subgrupos, formas de organização e valores de repasse do SUS.",
+  }),
+  Object.freeze({
+    norma: "Portaria de Consolidação GM/MS nº 3/2017",
+    dispositivo:
+      "Rede de Cuidados à Pessoa com Deficiência (CER, Oficina Ortopédica e Serviços de Ostomizados)",
+    url_oficial: OPM_URL_PCD_MS,
+    resumo:
+      "Organiza o fluxo assistencial e os pontos de atenção habilitados para reabilitação e dispensação de OPM no SUS.",
+  }),
+  Object.freeze({
+    norma: "Lei nº 13.146/2015 (LBI — Estatuto da Pessoa com Deficiência)",
+    dispositivo: "Direito à tecnologia assistiva, órteses, próteses e meios auxiliares de locomoção",
+    url_oficial: OPM_URL_LBI,
+    resumo:
+      "Assegura o acesso gratuito a tecnologias assistivas e atendimento multiprofissional no âmbito do SUS.",
+  }),
+]);
+
+const _opmSigtapMemCache = new Map();
+
+function isStrictPlainObjectOpm(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function assertAllowedKeysOpm(obj, allowedSet, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Campo Symbol não permitido em ${label}: ${String(key)}.`);
+    }
+    if (!allowedSet.has(key)) {
+      throw new Error(`Campo desconhecido em ${label}: '${key}'.`);
+    }
+  }
+}
+
+function parseStrictSafeIntOpm(value, label, minVal, maxVal) {
+  if (typeof value !== "number") {
+    throw new TypeError(`'${label}' deve ser inteiro estrito.`);
+  }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${label}' não aceita -0.`);
+  }
+  if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`'${label}' deve ser inteiro seguro.`);
+  }
+  if (value < minVal || value > maxVal) {
+    throw new RangeError(`'${label}' deve estar entre ${minVal} e ${maxVal}.`);
+  }
+  return value;
+}
+
+function deepFreezeOpm(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value)) {
+      deepFreezeOpm(value[key]);
+    }
+  }
+  return value;
+}
+
+function foldOpmText(value) {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7F]/g, "")
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function compareCodepointOpm(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function classifyViaOpm(noProcedimento, noFormaOrganizacao) {
+  const haystack = foldOpmText(`${noProcedimento} ${noFormaOrganizacao}`);
+  return OPM_OSTOMIA_RE.test(haystack) ? "servico_ostomizados" : "cer_oficina_ortopedica";
+}
+
+function buildRoteiroOpm(via) {
+  if (via === "servico_ostomizados") {
+    return {
+      via: "servico_ostomizados",
+      titulo: "UBS → Regulação → Serviço de Atenção às Pessoas Ostomizadas",
+      fluxo_administrativo: [
+        "1. Unidade Básica de Saúde (UBS): apresentar prescrição/laudo técnico e solicitar encaminhamento ao serviço especializado de referência.",
+        "2. Regulação municipal ou estadual: registrar solicitação de cadastro e acompanhar protocolo junto à Secretaria de Saúde.",
+        "3. Serviço de Atenção às Pessoas Ostomizadas (ou CER de referência cadastrado): efetivar cadastro presencial para recebimento periódico gratuito dos equipamentos coletores e adjuvantes.",
+      ],
+      filtro_cnes_recomendado: "cer",
+      observacao_gratuidade:
+        "O fornecimento mensal de bolsas coletoras e adjuvantes de proteção e segurança é gratuito pelo SUS.",
+    };
+  }
+  return {
+    via: "cer_oficina_ortopedica",
+    titulo: "UBS → Regulação → CER / Oficina Ortopédica",
+    fluxo_administrativo: [
+      "1. Unidade Básica de Saúde (UBS): apresentar prescrição/laudo técnico e solicitar encaminhamento pela atenção primária.",
+      "2. Regulação municipal ou estadual (SISREG/sistema local): acompanhar agendamento de avaliação multiprofissional e guardar o comprovante de protocolo.",
+      "3. CER (Centro Especializado em Reabilitação) ou Oficina Ortopédica: realizar avaliação administrativa/funcional da equipe habilitada para dispensação, confecção ou adaptação pelo SUS.",
+    ],
+    filtro_cnes_recomendado: "cer",
+    observacao_gratuidade:
+      "A entrega e manutenção previstas na Rede de Cuidados à Pessoa com Deficiência são gratuitas pelo SUS.",
+  };
+}
+
+function buildPassosOpm(via) {
+  const destino =
+    via === "servico_ostomizados"
+      ? "Serviço de Atenção às Pessoas Ostomizadas (ou CER de referência)"
+      : "CER (Centro Especializado em Reabilitação) ou Oficina Ortopédica";
+  return [
+    {
+      ordem: 1,
+      canal: "Unidade Básica de Saúde (UBS) de referência",
+      acao: "Solicitar encaminhamento administrativo apresentando laudo/prescrição técnica.",
+      documentos_sugeridos: [...CHECKLIST_DOCUMENTAL_OPM],
+      url_oficial: OPM_URL_PCD_MS,
+    },
+    {
+      ordem: 2,
+      canal: `Regulação SUS e ${destino}`,
+      acao: "Acompanhar protocolo na regulação municipal/estadual e confirmar unidades habilitadas usando o filtro 'cer' no localizador CNES.",
+      documentos_sugeridos: ["Comprovante de protocolo da regulação"],
+      url_oficial: OPM_URL_SIGTAP,
+    },
+    {
+      ordem: 3,
+      canal: "Ouvidoria-Geral do SUS — Disque 136",
+      acao: "Em caso de demora injustificada, recusa sem justificativa escrita ou falta de insumo, registrar manifestação formal com o protocolo de atendimento.",
+      documentos_sugeridos: ["Protocolo de solicitação", "Negativa escrita, se houver"],
+      url_oficial: OPM_URL_OUVSUS,
+    },
+  ];
+}
+
+function validateOpmStrTable(raw, label) {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Payload SIGTAP OPM inválido: '${label}' deve ser lista de strings.`);
+  }
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    if (!Object.hasOwn(raw, i) || typeof raw[i] !== "string") {
+      throw new Error(`Payload SIGTAP OPM inválido: '${label}[${i}]' deve ser string.`);
+    }
+    out.push(raw[i]);
+  }
+  return out;
+}
+
+function validateOpmParamsBundle(paramsBundle) {
+  if (!isStrictPlainObjectOpm(paramsBundle)) {
+    throw new TypeError("Pacote de parâmetros inválido: objeto simples esperado.");
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia)
+  ) {
+    throw new TypeError("'paramsBundle.canais_emergencia' deve ser lista.");
+  }
+  const canais = [];
+  for (let i = 0; i < paramsBundle.canais_emergencia.length; i += 1) {
+    if (!Object.hasOwn(paramsBundle.canais_emergencia, i)) {
+      throw new TypeError(`'paramsBundle.canais_emergencia[${i}]' ausente.`);
+    }
+    const ch = paramsBundle.canais_emergencia[i];
+    if (!isStrictPlainObjectOpm(ch)) {
+      throw new TypeError(`'paramsBundle.canais_emergencia[${i}]' deve ser objeto simples.`);
+    }
+    for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
+      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+        throw new TypeError(
+          `Campo '${key}' inválido ou ausente em 'paramsBundle.canais_emergencia[${i}]'.`,
+        );
+      }
+    }
+    canais.push({
+      servico: ch.servico,
+      numero: ch.numero,
+      descricao: ch.descricao,
+      url_oficial: ch.url_oficial,
+    });
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+  return { canais, avisoLegal: paramsBundle.aviso_legal };
+}
+
+function validateOpmSigtapPayload(payload) {
+  if (!isStrictPlainObjectOpm(payload)) {
+    throw new TypeError("Payload SIGTAP OPM inválido: objeto JSON esperado.");
+  }
+  assertAllowedKeysOpm(payload, OPM_ALLOWED_PAYLOAD_KEYS, "payload SIGTAP OPM");
+
+  if (Object.hasOwn(payload, "schema_version")) {
+    parseStrictSafeIntOpm(
+      payload.schema_version,
+      "schema_version",
+      OPM_SIGTAP_SCHEMA_VERSION,
+      OPM_SIGTAP_SCHEMA_VERSION,
+    );
+  }
+  if (Object.hasOwn(payload, "dataset") && payload.dataset !== OPM_SIGTAP_DATASET) {
+    throw new Error(`Payload SIGTAP OPM inválido: 'dataset' deve ser '${OPM_SIGTAP_DATASET}'.`);
+  }
+  if (Object.hasOwn(payload, "snapshot_tag") && typeof payload.snapshot_tag !== "string") {
+    throw new TypeError("Payload SIGTAP OPM inválido: 'snapshot_tag' deve ser string.");
+  }
+
+  let competencia = null;
+  if (Object.hasOwn(payload, "competencia") && payload.competencia !== null) {
+    if (
+      typeof payload.competencia !== "string" ||
+      !OPM_COMPETENCIA_RE.test(payload.competencia)
+    ) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'competencia' inválida (${String(payload.competencia)}).`,
+      );
+    }
+    competencia = payload.competencia;
+  }
+
+  for (const required of ["subgrupos", "formas_organizacao", "modalidades_vocab", "rows"]) {
+    if (!Object.hasOwn(payload, required)) {
+      throw new Error(`Payload SIGTAP OPM inválido: campo obrigatório '${required}' ausente.`);
+    }
+  }
+
+  const subgrupos = validateOpmStrTable(payload.subgrupos, "subgrupos");
+  const formas = validateOpmStrTable(payload.formas_organizacao, "formas_organizacao");
+  const modalidadesVocab = validateOpmStrTable(payload.modalidades_vocab, "modalidades_vocab");
+
+  if (!Array.isArray(payload.rows)) {
+    throw new Error("Payload SIGTAP OPM inválido: 'rows' deve ser lista.");
+  }
+
+  const items = [];
+  const seenCodes = new Set();
+  for (let i = 0; i < payload.rows.length; i += 1) {
+    if (!Object.hasOwn(payload.rows, i)) {
+      throw new Error(`Payload SIGTAP OPM inválido: 'rows[${i}]' ausente.`);
+    }
+    const row = payload.rows[i];
+    if (!Array.isArray(row) || row.length !== OPM_REQUIRED_ROW_LEN) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'rows[${i}]' deve conter ${OPM_REQUIRED_ROW_LEN} elementos.`,
+      );
+    }
+    for (let j = 0; j < OPM_REQUIRED_ROW_LEN; j += 1) {
+      if (!Object.hasOwn(row, j)) {
+        throw new Error(`Payload SIGTAP OPM inválido: 'rows[${i}][${j}]' ausente.`);
+      }
+    }
+
+    const coProc = row[0];
+    if (typeof coProc !== "string" || !OPM_CO_PROCEDIMENTO_RE.test(coProc)) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'rows[${i}][0]' código inválido (${String(coProc)}).`,
+      );
+    }
+    if (seenCodes.has(coProc)) {
+      throw new Error(`Payload SIGTAP OPM inválido: 'co_procedimento' duplicado ('${coProc}').`);
+    }
+    seenCodes.add(coProc);
+
+    const noProc = row[1];
+    if (typeof noProc !== "string" || noProc.trim() === "") {
+      throw new Error(`Payload SIGTAP OPM inválido: 'rows[${i}][1]' no_procedimento inválido.`);
+    }
+
+    const subgrupo = row[2];
+    if (
+      typeof subgrupo !== "string" ||
+      !OPM_CO_SUBGRUPO_RE.test(subgrupo) ||
+      subgrupo !== coProc.slice(0, 4)
+    ) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'rows[${i}][2]' subgrupo inválido (${String(subgrupo)}).`,
+      );
+    }
+    const subIdx = parseStrictSafeIntOpm(row[3], `rows[${i}][3]`, 0, subgrupos.length - 1);
+
+    const coForma = row[4];
+    if (
+      typeof coForma !== "string" ||
+      !OPM_CO_FORMA_RE.test(coForma) ||
+      coForma !== coProc.slice(0, 6)
+    ) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'rows[${i}][4]' co_forma_organizacao inválido (${String(coForma)}).`,
+      );
+    }
+    const formaIdx = parseStrictSafeIntOpm(row[5], `rows[${i}][5]`, 0, formas.length - 1);
+
+    const rawModIdxs = row[6];
+    if (!Array.isArray(rawModIdxs)) {
+      throw new Error(`Payload SIGTAP OPM inválido: 'rows[${i}][6]' modalidades deve ser lista.`);
+    }
+    const modalidades = [];
+    for (let j = 0; j < rawModIdxs.length; j += 1) {
+      if (!Object.hasOwn(rawModIdxs, j)) {
+        throw new Error(`Payload SIGTAP OPM inválido: 'rows[${i}][6][${j}]' ausente.`);
+      }
+      const mIdx = parseStrictSafeIntOpm(
+        rawModIdxs[j],
+        `rows[${i}][6][${j}]`,
+        0,
+        modalidadesVocab.length - 1,
+      );
+      modalidades.push(modalidadesVocab[mIdx]);
+    }
+
+    const vlSaBig = BigInt(parseStrictSafeIntOpm(row[7], `rows[${i}][7]`, 0, OPM_MAX_CENTAVOS));
+    const vlShBig = BigInt(parseStrictSafeIntOpm(row[8], `rows[${i}][8]`, 0, OPM_MAX_CENTAVOS));
+    const vlSpBig = BigInt(parseStrictSafeIntOpm(row[9], `rows[${i}][9]`, 0, OPM_MAX_CENTAVOS));
+    if (
+      vlSaBig > OPM_MAX_CENTAVOS_BIGINT ||
+      vlShBig > OPM_MAX_CENTAVOS_BIGINT ||
+      vlSpBig > OPM_MAX_CENTAVOS_BIGINT
+    ) {
+      throw new RangeError(`Payload SIGTAP OPM inválido: centavos fora de faixa em 'rows[${i}]'.`);
+    }
+
+    const rowComp = row[10];
+    if (typeof rowComp !== "string" || !OPM_COMPETENCIA_RE.test(rowComp)) {
+      throw new Error(
+        `Payload SIGTAP OPM inválido: 'rows[${i}][10]' competencia inválida (${String(rowComp)}).`,
+      );
+    }
+    if (competencia === null || rowComp > competencia) {
+      competencia = rowComp;
+    }
+
+    const noSubgrupo = subgrupos[subIdx];
+    const noForma = formas[formaIdx];
+    items.push({
+      co_procedimento: coProc,
+      no_procedimento: noProc,
+      subgrupo,
+      no_subgrupo: noSubgrupo,
+      co_forma_organizacao: coForma,
+      no_forma_organizacao: noForma,
+      modalidades,
+      valor_sa_centavos: Number(vlSaBig),
+      valor_sh_centavos: Number(vlShBig),
+      valor_sp_centavos: Number(vlSpBig),
+      valor_sa_brl: formatBrlFromCents(vlSaBig),
+      valor_sh_brl: formatBrlFromCents(vlShBig),
+      valor_sp_brl: formatBrlFromCents(vlSpBig),
+      competencia: rowComp,
+      via_roteamento: classifyViaOpm(noProc, noForma),
+      filtro_cnes_recomendado: "cer",
+    });
+  }
+
+  return { items, competencia };
+}
+
+function validateOpmBaseUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
+    throw new TypeError("'baseUrl' deve ser string não vazia.");
+  }
+  if (OPM_CTRL_CHAR_RE.test(rawUrl)) {
+    throw new Error("'baseUrl' não pode conter caracteres de controle.");
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.includes("\\")) {
+    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
+  }
+  if (trimmed.includes("?") || trimmed.includes("#")) {
+    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
+  }
+  if (OPM_ENCODED_DOT_RE.test(trimmed)) {
+    throw new Error("'baseUrl' não pode conter travessia codificada ('%2e%2e').");
+  }
+  let decoded;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    throw new Error(`'baseUrl' contém codificação percentual inválida: '${trimmed}'.`);
+  }
+  if (decoded.includes("\\") || OPM_CTRL_CHAR_RE.test(decoded) || OPM_PARENT_SEG_RE.test(decoded)) {
+    throw new Error("'baseUrl' contém sequência de caminho insegura.");
+  }
+
+  if (OPM_SCHEME_RE.test(trimmed)) {
+    if (!trimmed.toLowerCase().startsWith("https://")) {
+      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
+    }
+    if (parsed.protocol !== "https:" || !parsed.hostname) {
+      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
+    }
+    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
+    if (OPM_PARENT_SEG_RE.test(rawPathPart) || OPM_PARENT_SEG_RE.test(parsed.pathname)) {
+      throw new Error("'baseUrl' não pode conter segmento '..'.");
+    }
+  } else {
+    if (trimmed.startsWith("//")) {
+      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
+    }
+    if (OPM_PARENT_SEG_RE.test(trimmed)) {
+      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
+    }
+  }
+  return `${trimmed.replace(/\/+$/, "")}/`;
+}
+
+export async function loadOpmSigtap(manifest, opts = {}) {
+  if (!isStrictPlainObjectOpm(manifest)) {
+    throw new TypeError("Manifesto SIGTAP OPM inválido: objeto simples esperado.");
+  }
+  assertAllowedKeysOpm(manifest, OPM_ALLOWED_MANIFEST_KEYS, "manifest");
+  if (!isStrictPlainObjectOpm(opts)) {
+    throw new TypeError("Opções de loadOpmSigtap inválidas: objeto simples esperado.");
+  }
+  assertAllowedKeysOpm(opts, OPM_ALLOWED_LOAD_OPTS_KEYS, "loadOpmSigtap options");
+
+  if (!Object.hasOwn(manifest, "schema_version")) {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'schema_version' obrigatório.");
+  }
+  parseStrictSafeIntOpm(
+    manifest.schema_version,
+    "manifest.schema_version",
+    OPM_SIGTAP_SCHEMA_VERSION,
+    OPM_SIGTAP_SCHEMA_VERSION,
+  );
+
+  if (!Object.hasOwn(manifest, "dataset") || manifest.dataset !== OPM_SIGTAP_DATASET) {
+    throw new Error(`Manifesto SIGTAP OPM inválido: 'dataset' deve ser '${OPM_SIGTAP_DATASET}'.`);
+  }
+
+  if (!Object.hasOwn(manifest, "filename") || typeof manifest.filename !== "string") {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'filename' ausente ou inválido.");
+  }
+  const fname = manifest.filename;
+  if (fname.includes("..") || !OPM_SAFE_FILENAME_RE.test(fname)) {
+    throw new Error(`Manifesto SIGTAP OPM inválido: nome de arquivo inseguro '${fname}'.`);
+  }
+
+  if (!Object.hasOwn(manifest, "sha256") || typeof manifest.sha256 !== "string") {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'sha256' ausente ou inválido.");
+  }
+  const expectedSha = manifest.sha256;
+  if (!OPM_SHA256_RE.test(expectedSha)) {
+    throw new Error("Hash SHA-256 inválido no manifesto SIGTAP OPM.");
+  }
+
+  if (!Object.hasOwn(manifest, "byte_size")) {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'byte_size' obrigatório.");
+  }
+  const expectedByteSize = parseStrictSafeIntOpm(
+    manifest.byte_size,
+    "manifest.byte_size",
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
+
+  if (!Object.hasOwn(manifest, "record_count")) {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'record_count' obrigatório.");
+  }
+  const expectedRecordCount = parseStrictSafeIntOpm(
+    manifest.record_count,
+    "manifest.record_count",
+    0,
+    Number.MAX_SAFE_INTEGER,
+  );
+
+  if (
+    Object.hasOwn(manifest, "competencia") &&
+    manifest.competencia !== null &&
+    (typeof manifest.competencia !== "string" || !OPM_COMPETENCIA_RE.test(manifest.competencia))
+  ) {
+    throw new Error("Manifesto SIGTAP OPM inválido: 'competencia' inválida.");
+  }
+
+  if (Object.hasOwn(manifest, "stats")) {
+    if (!isStrictPlainObjectOpm(manifest.stats)) {
+      throw new TypeError("Manifesto SIGTAP OPM inválido: 'stats' deve ser objeto simples.");
+    }
+    for (const key of Reflect.ownKeys(manifest.stats)) {
+      if (typeof key === "symbol") {
+        throw new TypeError("Manifesto SIGTAP OPM inválido: chave Symbol em 'stats'.");
+      }
+      parseStrictSafeIntOpm(
+        manifest.stats[key],
+        `manifest.stats.${key}`,
+        0,
+        Number.MAX_SAFE_INTEGER,
+      );
+    }
+  }
+
+  const baseUrl =
+    Object.hasOwn(opts, "baseUrl") && opts.baseUrl !== undefined
+      ? validateOpmBaseUrl(opts.baseUrl)
+      : "./data/sigtap/";
+  let cacheName = OPM_SIGTAP_CACHE_DEFAULT;
+  if (Object.hasOwn(opts, "cacheName") && opts.cacheName !== undefined) {
+    if (typeof opts.cacheName !== "string" || opts.cacheName.trim() === "") {
+      throw new TypeError("'cacheName' deve ser string não vazia.");
+    }
+    cacheName = opts.cacheName;
+  }
+
+  const memKey = `${baseUrl}${fname}#${expectedSha}`;
+  if (_opmSigtapMemCache.has(memKey)) {
+    return structuredClone(_opmSigtapMemCache.get(memKey));
+  }
+
+  const verifyAndParse = async (bytes) => {
+    if (bytes.byteLength !== expectedByteSize) {
+      throw new Error(
+        `Tamanho inválido para ${fname}: esperado ${expectedByteSize}, obtido ${bytes.byteLength}.`,
+      );
+    }
+    const actualSha = await computeSha256Hex(bytes);
+    if (actualSha !== expectedSha) {
+      throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
+    }
+    const parsed = await decompressGzipJson(bytes);
+    validateOpmSigtapPayload(parsed);
+    if (parsed.rows.length !== expectedRecordCount) {
+      throw new Error(
+        `Contagem divergente em ${fname}: esperado ${expectedRecordCount}, obtido ${parsed.rows.length}.`,
+      );
+    }
+    return parsed;
+  };
+
+  const cacheKeyUrl = `${baseUrl}${fname}?sha256=${expectedSha}`;
+  let cacheHandle = null;
+  if (typeof caches !== "undefined") {
+    try {
+      cacheHandle = await caches.open(cacheName);
+      const cached = await cacheHandle.match(cacheKeyUrl);
+      if (cached) {
+        const bytes = new Uint8Array(await cached.arrayBuffer());
+        try {
+          const parsed = await verifyAndParse(bytes);
+          _opmSigtapMemCache.set(memKey, deepFreezeOpm(structuredClone(parsed)));
+          return parsed;
+        } catch {
+          await cacheHandle.delete(cacheKeyUrl);
+        }
+      }
+    } catch {
+      cacheHandle = null;
+    }
+  }
+
+  const resp = await fetch(`${baseUrl}${fname}`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao baixar catálogo SIGTAP OPM (${resp.status}).`);
+  }
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const parsed = await verifyAndParse(bytes);
+  if (cacheHandle) {
+    try {
+      await cacheHandle.put(cacheKeyUrl, new Response(bytes));
+    } catch {
+      // ignora quota
+    }
+  }
+  _opmSigtapMemCache.set(memKey, deepFreezeOpm(structuredClone(parsed)));
+  return parsed;
+}
+
+export function consultarOpmSigtap(rawInput, payload = null, paramsBundle = null) {
+  if (!isStrictPlainObjectOpm(rawInput)) {
+    throw new TypeError("Entrada inválida para consultarOpmSigtap.");
+  }
+  assertZeroPii(rawInput);
+  assertAllowedKeysOpm(rawInput, OPM_ALLOWED_INPUT_KEYS, "consultarOpmSigtap");
+
+  if (!Object.hasOwn(rawInput, "consulta") || typeof rawInput.consulta !== "string") {
+    throw new TypeError("'consulta' deve ser string.");
+  }
+  if (OPM_CTRL_CHAR_RE.test(rawInput.consulta)) {
+    throw new Error("'consulta' não aceita caracteres de controle ASCII.");
+  }
+  const consulta = rawInput.consulta.trim();
+  if (consulta.length < 2 || consulta.length > 120) {
+    throw new RangeError("'consulta' deve ter entre 2 e 120 caracteres.");
+  }
+
+  let subgrupo = "todos";
+  if (Object.hasOwn(rawInput, "subgrupo") && rawInput.subgrupo !== undefined) {
+    if (typeof rawInput.subgrupo !== "string" || !OPM_VALID_SUBGRUPOS.has(rawInput.subgrupo)) {
+      throw new Error(`'subgrupo' inválido: '${String(rawInput.subgrupo)}'.`);
+    }
+    subgrupo = rawInput.subgrupo;
+  }
+
+  const limite =
+    Object.hasOwn(rawInput, "limite") && rawInput.limite !== undefined
+      ? parseStrictSafeIntOpm(rawInput.limite, "limite", 1, 50)
+      : 15;
+
+  const { canais, avisoLegal } = validateOpmParamsBundle(paramsBundle);
+
+  let fonteDados;
+  let competencia = null;
+  let total = 0;
+  let items = [];
+
+  if (payload === null || payload === undefined) {
+    fonteDados = "catalogo_nao_baixado";
+  } else {
+    const validated = validateOpmSigtapPayload(payload);
+    fonteDados = "payload_local";
+    competencia = validated.competencia;
+    const needle = foldOpmText(consulta);
+    const isExact10 = OPM_EXACT_10_DIGITS_RE.test(consulta);
+
+    const ranked = [];
+    for (const item of validated.items) {
+      if (subgrupo !== "todos" && item.subgrupo !== subgrupo) continue;
+      const exactHit = item.co_procedimento === consulta;
+      if (isExact10 || !needle) {
+        if (!exactHit) continue;
+      } else {
+        const hit =
+          exactHit ||
+          item.co_procedimento.includes(needle) ||
+          foldOpmText(item.no_procedimento).includes(needle) ||
+          foldOpmText(item.no_forma_organizacao).includes(needle) ||
+          foldOpmText(item.no_subgrupo).includes(needle);
+        if (!hit) continue;
+      }
+      ranked.push({ rank: exactHit ? 0 : 1, code: item.co_procedimento, item });
+    }
+    ranked.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return compareCodepointOpm(a.code, b.code);
+    });
+    total = ranked.length;
+    items = ranked.slice(0, limite).map((r) => r.item);
+  }
+
+  const viaPrincipal =
+    items.length > 0
+      ? items[0].via_roteamento
+      : OPM_OSTOMIA_RE.test(foldOpmText(consulta))
+        ? "servico_ostomizados"
+        : "cer_oficina_ortopedica";
+
+  const roteiro = buildRoteiroOpm(viaPrincipal);
+  const passos = buildPassosOpm(viaPrincipal);
+
+  let resumo;
+  if (fonteDados === "catalogo_nao_baixado") {
+    resumo = `Catálogo offline SIGTAP Grupo 07 (OPM) ainda não baixado neste ambiente. Roteamento administrativo geral: ${roteiro.titulo}.`;
+  } else if (total > 0) {
+    const compLabel = competencia || "não informada";
+    resumo = `${total} procedimento(s) OPM encontrado(s) no Grupo 07 da Tabela SIGTAP (exibindo ${items.length}, competência: ${compLabel}). Roteamento administrativo: ${roteiro.titulo}.`;
+  } else {
+    resumo = `Nenhum procedimento OPM localizado no catálogo local para a busca informada. Roteamento administrativo geral: ${roteiro.titulo}.`;
+  }
+
+  return {
+    consulta,
+    subgrupo_filtrado: subgrupo,
+    limite,
+    fonte_dados: fonteDados,
+    competencia,
+    total_encontrados: total,
+    procedimentos: items,
+    roteiro_acesso: roteiro,
+    filtro_cnes_recomendado: "cer",
+    checklist_documental: [...CHECKLIST_DOCUMENTAL_OPM],
+    aviso_nao_clinico: AVISO_NAO_CLINICO_OPM,
+    aviso_valores_sigtap: AVISO_VALORES_SIGTAP_OPM,
+    resumo,
+    passos_praticos: passos,
+    citacoes: OPM_CITATIONS.map((c) => ({ ...c })),
+    canais_emergencia: canais,
+    aviso_legal: avisoLegal,
+  };
+}
+
