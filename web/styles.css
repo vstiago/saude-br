@@ -778,12 +778,13 @@ body.is-tool-mode .privacy-pill {
   margin-bottom: 0.65rem;
 }
 
-.cesta-form-grid {
+.form-grid.cesta-form-grid {
   align-items: start;
 }
 
 .cesta-ac-wrap {
   position: relative;
+  grid-column: 1 / -1;
 }
 
 .cesta-ac-anchor {
@@ -1950,6 +1951,13 @@ th {
 }
 
 @media (max-width: 680px) {
+  .result-actions-inline a,
+  .result-actions-inline .handoff-link-btn {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .emergency-lead-long {
     display: none;
   }
