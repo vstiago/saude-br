@@ -43,6 +43,7 @@ _CODE_TO_CATEGORY: dict[int, str] = {
     9: "unidade_mista",
     10: "hemocentro",
     11: "clinica_especializada",
+    12: "servico_habilitado",
 }
 
 _CNES_CITATIONS: list[LegalCitation] = [
@@ -52,31 +53,43 @@ _CNES_CITATIONS: list[LegalCitation] = [
         url_oficial="https://cnes.datasus.gov.br/",
         resumo=(
             "Relação pública de UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas, "
-            "Hospitais, Hemocentros e clínicas especializadas habilitadas."
+            "Hospitais, Hemocentros, clínicas especializadas e serviços habilitados."
         ),
     ),
     LegalCitation(
-        norma="Leis nº 12.732/2012 e nº 13.896/2019",
-        dispositivo="Atenção oncológica no SUS (CACON/UNACON — prazos de 30 e 60 dias)",
+        norma="Lei nº 12.732/2012",
+        dispositivo="Atenção oncológica no SUS (CACON/UNACON — prazo de 60 dias para tratamento)",
         url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12732.htm",
-        resumo="Base legal para diagnóstico e início do tratamento oncológico na rede habilitada.",
+        resumo="Prazo máximo de 60 dias após laudo para início do tratamento oncológico no SUS.",
+    ),
+    LegalCitation(
+        norma="Lei nº 13.896/2019",
+        dispositivo="Diagnóstico oncológico no SUS (prazo de 30 dias em suspeita de neoplasia)",
+        url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13896.htm",
+        resumo="Altera a Lei nº 12.732/2012 para garantir exames diagnósticos em até 30 dias.",
     ),
     LegalCitation(
         norma="PRC GM/MS nº 3/2017",
-        dispositivo="Rede de Cuidados à Pessoa com Deficiência (CER II-IV e Oficina Ortopédica)",
-        url_oficial="https://www.gov.br/saude/pt-br",
-        resumo="Consolidação das normas sobre redes de atenção, incluindo reabilitação CER.",
+        dispositivo=(
+            "Rede de Cuidados à Pessoa com Deficiência (CER II-IV multiprofissional e "
+            "habilitação distinta 2211 — Oficina Ortopédica)"
+        ),
+        url_oficial="https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/saude-da-pessoa-com-deficiencia",
+        resumo=(
+            "Reabilitação CER II-IV (2208-2210) e Oficina Ortopédica (2211) sob a flag `cer`; "
+            "modalidades únicas (2201-2207) ficam fora deste escopo."
+        ),
     ),
     LegalCitation(
         norma="Hemorrede Nacional / PRC GM/MS nº 5/2017",
         dispositivo="Política Nacional de Sangue, Componentes e Hemoderivados",
-        url_oficial="https://www.gov.br/saude/pt-br",
+        url_oficial="https://www.gov.br/saude/pt-br/composicao/saes/dmac/hemorrede",
         resumo="Organização dos hemocentros e serviços de hemoterapia/hematologia (tipo 69).",
     ),
     LegalCitation(
         norma="PNI / Ministério da Saúde",
         dispositivo="Centros de Referência para Imunobiológicos Especiais (CRIE)",
-        url_oficial="https://www.gov.br/saude/pt-br",
+        url_oficial="https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/c/crie",
         resumo=(
             "Rede pública de imunobiológicos especiais vinculada ao Programa Nacional de "
             "Imunizações."
@@ -106,6 +119,29 @@ def _parse_habilitacoes_mask(raw: Any) -> int:
     return raw
 
 
+def _parse_strict_cat_code(raw: Any) -> int:
+    if type(raw) is not int or raw < 1:
+        raise ValueError(f"Código de categoria CNES inválido no shard: {raw!r}.")
+    return raw
+
+
+def _safe_str_index(table: list[str], raw_idx: Any, label: str) -> str:
+    if type(raw_idx) is not int or raw_idx < 0:
+        raise ValueError(f"Índice inválido de '{label}' no shard CNES: {raw_idx!r}.")
+    return table[raw_idx] if raw_idx < len(table) else ""
+
+
+def _parse_optional_coord(raw: Any, label: str) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError(f"Coordenada '{label}' inválida no shard CNES: {raw!r}.")
+    fval = float(raw)
+    if not math.isfinite(fval):
+        raise ValueError(f"Coordenada '{label}' não finita no shard CNES: {raw!r}.")
+    return 0.0 if fval == 0.0 else fval
+
+
 def _decode_habilitacoes(mask: int) -> list[str]:
     return [label for bit, label in HABILITACAO_FLAGS if mask & bit]
 
@@ -133,7 +169,11 @@ def _build_emergency_alert(categoria: str) -> str:
 
 
 def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[CnesUnidadeItem]:
-    uf = str(shard_data.get("uf", inp.uf or ""))
+    raw_uf = shard_data.get("uf")
+    if isinstance(raw_uf, str) and raw_uf.strip():
+        uf = raw_uf.strip().upper()
+    else:
+        uf = inp.uf or ""
     municipios: list[str] = list(shard_data.get("municipios", []))
     bairros: list[str] = list(shard_data.get("bairros", []))
     tipos: list[str] = list(shard_data.get("tipos", []))
@@ -152,26 +192,28 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
                 f"Linha de shard CNES inválida: esperado >= 13 elementos, recebido {len(r)}."
             )
         mask = _parse_habilitacoes_mask(r[13]) if len(r) >= 14 else 0
+        cat_code = _parse_strict_cat_code(r[2])
+        mun_name = _safe_str_index(municipios, r[6], "municipio")
+        bairro_name = _safe_str_index(bairros, r[7], "bairro")
+        tipo_desc = _safe_str_index(tipos, r[4], "tipo")
+        lat = _parse_optional_coord(r[11], "latitude")
+        lon = _parse_optional_coord(r[12], "longitude")
+
         if req_bit is not None and (mask & req_bit) == 0:
             continue
 
-        cat = _CODE_TO_CATEGORY.get(int(r[2]), "ubs")
+        cat = _CODE_TO_CATEGORY.get(cat_code, "ubs")
         if inp.categoria != "todas" and cat != inp.categoria:
             continue
         codigo_ibge = str(r[5])
         if ibge_prefix and codigo_ibge != ibge_prefix:
             continue
-        mun_name = municipios[int(r[6])] if int(r[6]) < len(municipios) else ""
         if mun_filter and mun_filter not in _fold(mun_name):
             continue
         nome_fantasia = str(r[1])
         if nome_filter and nome_filter not in _fold(nome_fantasia):
             continue
 
-        lat_raw = r[11]
-        lon_raw = r[12]
-        lat = float(lat_raw) if lat_raw is not None else None
-        lon = float(lon_raw) if lon_raw is not None else None
         dist_dec: Decimal | None = None
         if has_geo and inp.latitude is not None and inp.longitude is not None:
             if lat is None or lon is None:
@@ -181,8 +223,6 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
                 continue
             dist_dec = Decimal(str(dist)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        bairro_name = bairros[int(r[7])] if int(r[7]) < len(bairros) else ""
-        tipo_desc = tipos[int(r[4])] if int(r[4]) < len(tipos) else ""
         out.append(
             CnesUnidadeItem(
                 co_cnes=str(r[0]),
@@ -253,12 +293,13 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
             params.append(req_bit)
 
         hab_select = ", habilitacoes_mask" if has_hab_col else ""
+        # Sem LIMIT prematuro antes do filtro de município normalizado e do ranking Haversine.
         sql = (
             "SELECT co_cnes, nome_fantasia, categoria, tp_unidade, descricao_tipo, uf, "
             "codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, telefone_unidade, "
             f"latitude, longitude{hab_select} "
             f"FROM cnes_estabelecimentos WHERE {' AND '.join(clauses)} "
-            "ORDER BY municipio, nome_fantasia, co_cnes LIMIT 1500"
+            "ORDER BY municipio, nome_fantasia, co_cnes"
         )
         rows = conn.execute(sql, params).fetchall()
     finally:
@@ -270,8 +311,8 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
         mun_name = str(r[7])
         if mun_filter and mun_filter not in _fold(mun_name):
             continue
-        lat = float(r[13]) if r[13] is not None else None
-        lon = float(r[14]) if r[14] is not None else None
+        lat = _parse_optional_coord(r[13], "latitude")
+        lon = _parse_optional_coord(r[14], "longitude")
         dist_dec: Decimal | None = None
         if has_geo and inp.latitude is not None and inp.longitude is not None:
             if lat is None or lon is None:

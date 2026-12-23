@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -30,6 +30,7 @@ CnesCategoria = Literal[
     "unidade_mista",
     "hemocentro",
     "clinica_especializada",
+    "servico_habilitado",
 ]
 
 CnesHabilitacao = Literal[
@@ -110,9 +111,9 @@ class CnesUnidadesInput(StrictZeroPIIModel):
                 "(`latitude`, `longitude`)."
             )
         if self.latitude is not None and self.longitude is not None:
-            # Quantização estrita Zero-PII: ~1,1 km de precisão
-            q_lat = round(self.latitude, 2)
-            q_lon = round(self.longitude, 2)
+            # Quantização estrita Zero-PII (~1,1 km) com ROUND_HALF_UP (paridade com JS)
+            q_lat = float(Decimal(str(self.latitude)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+            q_lon = float(Decimal(str(self.longitude)).quantize(Decimal("0.01"), ROUND_HALF_UP))
             self.latitude = 0.0 if q_lat == 0.0 else q_lat
             self.longitude = 0.0 if q_lon == 0.0 else q_lon
         return self
