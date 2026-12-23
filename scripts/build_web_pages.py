@@ -550,6 +550,29 @@ def _render_module_html(base_html: str, spec: ModulePageSpec) -> str:
     return html
 
 
+def _copy_optional_data_dir(src_dir: Path, dst_dir: Path, *, label: str) -> None:
+    allowed_suffixes = (".json", ".json.gz")
+    root = src_dir.resolve()
+    candidates: list[Path] = []
+    for entry in sorted(src_dir.iterdir()):
+        if entry.is_symlink():
+            raise ValueError(f"Symlink não permitido em {label}: {entry.name!r}.")
+        if not entry.is_file():
+            continue
+        resolved = entry.resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError(f"Arquivo fora de {label} rejeitado: {entry.name!r}.")
+        if not entry.name.lower().endswith(allowed_suffixes):
+            raise ValueError(
+                f"Extensão não permitida em {label}: {entry.name!r} (permitido: .json, .json.gz)."
+            )
+        candidates.append(entry)
+    if candidates:
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for src in candidates:
+            shutil.copy2(src, dst_dir / src.name)
+
+
 def build_site(
     output_dir: Path,
     *,
@@ -607,20 +630,10 @@ def build_site(
                 shutil.copy2(src, dst / src.name)
 
     if sigtap_dir and sigtap_dir.exists():
-        sigtap_files = [src for src in sigtap_dir.iterdir() if src.is_file()]
-        if sigtap_files:
-            dst = output_dir / "data" / "sigtap"
-            dst.mkdir(parents=True, exist_ok=True)
-            for src in sigtap_files:
-                shutil.copy2(src, dst / src.name)
+        _copy_optional_data_dir(sigtap_dir, output_dir / "data" / "sigtap", label="sigtap_dir")
 
     if conitec_dir and conitec_dir.exists():
-        conitec_files = [src for src in conitec_dir.iterdir() if src.is_file()]
-        if conitec_files:
-            dst = output_dir / "data" / "conitec"
-            dst.mkdir(parents=True, exist_ok=True)
-            for src in conitec_files:
-                shutil.copy2(src, dst / src.name)
+        _copy_optional_data_dir(conitec_dir, output_dir / "data" / "conitec", label="conitec_dir")
 
 
 def run_audit(target_dir: Path) -> list[str]:

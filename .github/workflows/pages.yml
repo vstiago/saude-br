@@ -54,6 +54,37 @@ jobs:
             gh release download "$TAG" -p 'operadoras-ans.json.gz' -p 'operadoras-ans-manifest.json' -D /tmp/ans_data || true
             gh release download "$TAG" -p 'opm-sigtap.json.gz' -p 'opm-sigtap-manifest.json' -D /tmp/sigtap_data || true
             gh release download "$TAG" -p 'conitec-pcdts.json.gz' -p 'conitec-pcdts-manifest.json' -D /tmp/conitec_data || true
+            verify_pair() {
+              dir="$1"
+              manifest_name="$2"
+              data_name="$3"
+              if [ ! -f "${dir}/${manifest_name}" ] || [ ! -f "${dir}/${data_name}" ] || [ -L "${dir}/${manifest_name}" ] || [ -L "${dir}/${data_name}" ]; then
+                echo "Aviso: par opcional incompleto ou inválido em ${dir}; descartando artefato parcial."
+                rm -f "${dir}/${manifest_name}" "${dir}/${data_name}"
+                return 0
+              fi
+              if ! uv run python -c '
+          import hashlib, hmac, json, sys
+          from pathlib import Path
+          d, mname, dname = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          try:
+              manifest = json.loads((d / mname).read_text(encoding="utf-8"))
+              if not isinstance(manifest, dict) or manifest.get("filename") != dname:
+                  raise ValueError("manifesto inválido")
+              expected = str(manifest.get("sha256", "")).strip().lower()
+              if len(expected) != 64:
+                  raise ValueError("sha256 inválido")
+              actual = hashlib.sha256((d / dname).read_bytes()).hexdigest()
+              raise SystemExit(0 if hmac.compare_digest(actual, expected) else 1)
+          except (OSError, ValueError, TypeError):
+              raise SystemExit(1)
+          ' "${dir}" "${manifest_name}" "${data_name}"; then
+                echo "Aviso: SHA-256 inválido em ${dir}; descartando par opcional."
+                rm -f "${dir}/${manifest_name}" "${dir}/${data_name}"
+              fi
+            }
+            verify_pair "/tmp/sigtap_data" "opm-sigtap-manifest.json" "opm-sigtap.json.gz"
+            verify_pair "/tmp/conitec_data" "conitec-pcdts-manifest.json" "conitec-pcdts.json.gz"
           else
             echo "Nenhuma release data-saude-* publicada ainda; publicando PWA com parâmetros normativos locais."
           fi
