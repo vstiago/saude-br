@@ -118,7 +118,7 @@ export const TOOLS_CATALOG = [
     categoryShortLabel: "Medicamentos",
     kicker: "Orçamento · SUS · Genéricos",
     description:
-      "Compara até 25 medicamentos em memória (sem salvar no navegador) por UF, projetando custo em centavos e roteiro gratuito SUS, Farmácia Popular e genéricos.",
+      "Compara até 25 medicamentos em memória (sem salvar no navegador) por UF, estimando custo exato (R$) e roteiro gratuito SUS, Farmácia Popular e genéricos.",
     cta: "Planejar cesta de medicamentos →",
     keywords: [
       "cesta",
@@ -953,7 +953,7 @@ export const TOOLS_CATALOG = [
     categoryId: "direitos-paciente-ouvidoria",
     categoryLabel: "Direitos do Paciente & Ouvidoria",
     categoryShortLabel: "Direitos & Ouvidoria",
-    kicker: "6 modelos · Placeholders neutros",
+    kicker: "6 modelos · Campos neutros",
     description:
       "Gera textos prontos para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e arts. 30–31 sem coletar dados.",
     cta: "Gerar modelo administrativo →",
@@ -1005,7 +1005,7 @@ export const TRIAGE_OPTIONS = [
     title: "Meu plano negou, atrasou ou aumentou demais",
     subtitle:
       "Reajuste, Rol ANS, carências, reembolso, coparticipação, contrato, urgência e operadoras",
-    tags: ["Reajuste", "Prazos & Rol", "Portabilidade", "Reembolso", "Contrato", "Urgência"],
+    tags: ["Reajuste", "Prazos & Rol", "Portabilidade", "Reembolso", "Coparticipação", "Operadoras", "Contrato", "Urgência"],
     tools: ["plano-saude", "prazos-rol-ans", "carencias-portabilidade-ans", "reembolso-ans", "coparticipacao-ans", "operadoras-ans", "manutencao-demitido-aposentado-ans", "inadimplencia-rescisao-ans", "cancelamento-plano-ans", "inclusao-dependente-ans", "urgencia-carencia-ans", "descredenciamento-hospitalar-ans"],
   },
   {

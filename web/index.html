@@ -272,9 +272,9 @@
       <div class="hub-header eco-section-head">
         <div class="hub-header-copy">
           <h2>Escolha a ferramenta de saúde</h2>
-          <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
+          <p class="hub-subtitle">Abra a triagem por situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 32 de 32 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" role="status" aria-live="polite" aria-atomic="true">Exibindo 32 de 32 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
@@ -285,8 +285,8 @@
 
       <details id="hub-triage" class="triage-disclosure">
         <summary class="triage-head">
-          <span class="triage-title">Não sabe qual usar? Triagem rápida por situação</span>
-          <span class="triage-hint">Abrir atalhos guiados</span>
+          <span class="triage-title"><span class="triage-chevron" aria-hidden="true">▸</span>Não sabe qual usar? Triagem rápida por situação</span>
+          <span class="triage-hint"><span class="triage-more-closed">Abrir atalhos guiados</span><span class="triage-more-open">Ocultar atalhos guiados</span></span>
         </summary>
         <div class="triage-grid">
           <button type="button" class="triage-btn" data-triage-group="remedio-preco" aria-pressed="false">
@@ -302,7 +302,7 @@
           <button type="button" class="triage-btn" data-triage-group="plano-problema" aria-pressed="false">
             <span class="triage-btn-title">Meu plano negou, atrasou ou aumentou demais</span>
             <span class="triage-sub">Reajuste, Rol ANS, carências, reembolso, coparticipação, contrato, urgência e operadoras</span>
-            <span class="triage-tags"><span class="triage-tag">Reajuste</span><span class="triage-tag">Prazos &amp; Rol</span><span class="triage-tag">Portabilidade</span><span class="triage-tag">Reembolso</span><span class="triage-tag">Contrato</span><span class="triage-tag">Urgência</span></span>
+            <span class="triage-tags"><span class="triage-tag">Reajuste</span><span class="triage-tag">Prazos &amp; Rol</span><span class="triage-tag">Portabilidade</span><span class="triage-tag">Reembolso</span><span class="triage-tag">Coparticipação</span><span class="triage-tag">Operadoras</span><span class="triage-tag">Contrato</span><span class="triage-tag">Urgência</span></span>
           </button>
           <button type="button" class="triage-btn" data-triage-group="gestante-bebe-adocao" aria-pressed="false">
             <span class="triage-btn-title">Estou grávida, tive bebê ou adotei</span>
@@ -331,8 +331,16 @@
         <button type="button" class="hub-filter-chip" data-filter-category="direitos-paciente-ouvidoria" aria-pressed="false">Direitos &amp; Ouvidoria (5)</button>
       </div>
 
+      <div id="hub-active-filter" class="hub-active-filter" role="status" aria-live="polite" hidden>
+        <div class="hub-active-filter-main">
+          <span id="hub-active-filter-text" class="hub-active-filter-text"></span>
+          <span id="hub-active-filter-crisis" class="hub-crisis-note" hidden></span>
+        </div>
+        <button type="button" id="btn-hub-clear-filter" class="btn-secondary btn-sm">Limpar filtro</button>
+      </div>
+
       <div id="hub-empty" class="hub-empty" hidden>
-        <p>Nenhuma ferramenta encontrada para o termo digitado.</p>
+        <p>Nenhuma ferramenta encontrada para os filtros selecionados.</p>
         <button type="button" id="btn-hub-clear-search" class="btn-secondary btn-sm">Mostrar todas as ferramentas</button>
       </div>
 
@@ -357,7 +365,7 @@
           <a class="hub-card" href="./cesta-medicamentos/" data-tool="cesta-medicamentos" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">Orçamento · SUS · Genéricos</span>
             <h4 class="hub-card-title">Planejador de Cesta de Medicamentos</h4>
-            <p class="hub-card-desc">Compara até 25 itens em memória local (sem salvar no navegador) por UF, projetando custo em centavos e roteiro SUS/Farmácia Popular/genéricos.</p>
+            <p class="hub-card-desc">Compara até 25 itens em memória local (sem salvar no navegador) por UF, estimando custo exato (R$) e roteiro SUS/Farmácia Popular/genéricos.</p>
             <span class="hub-card-cta">Planejar cesta →</span>
           </a>
           <a class="hub-card" href="./falta-sus/" data-tool="falta-sus" data-category="medicamentos-farmacia">
@@ -565,7 +573,7 @@
             <span class="hub-card-cta">Avaliar acesso ao prontuário →</span>
           </a>
           <a class="hub-card" href="./requerimentos/" data-tool="requerimentos" data-category="direitos-paciente-ouvidoria">
-            <span class="hub-card-kicker">6 modelos · Placeholders neutros</span>
+            <span class="hub-card-kicker">6 modelos · Campos neutros</span>
             <h4 class="hub-card-title">Gerador Local de Requerimentos Administrativos</h4>
             <p class="hub-card-desc">Gera textos prontos para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e arts. 30–31 sem coletar dados.</p>
             <span class="hub-card-cta">Gerar modelo administrativo →</span>

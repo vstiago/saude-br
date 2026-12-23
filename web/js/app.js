@@ -30,7 +30,13 @@ import {
   loadOperadorasAns,
   loadRolAns,
 } from "./ans.js";
-import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
+import {
+  MODULE_IDS,
+  TOOL_CATEGORIES,
+  TOOL_MAP,
+  TOOLS_CATALOG,
+  TRIAGE_OPTIONS,
+} from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
@@ -1377,8 +1383,7 @@ function openTool(
   if (hubView) hubView.hidden = true;
   if (activeBar) activeBar.hidden = false;
   if (crumb && meta) {
-    const shortCat = meta.categoryShortLabel || meta.categoryLabel;
-    crumb.textContent = `${shortCat} › ${meta.shortTitle}`;
+    crumb.textContent = `${meta.categoryLabel} › ${meta.shortTitle}`;
   }
   if (quickSel) quickSel.value = moduleId;
   if (meta) {
@@ -1468,6 +1473,10 @@ function setupHubFiltering() {
   const searchInput = document.getElementById("hub-search");
   const clearBtn = document.getElementById("btn-clear-search");
   const emptyClearBtn = document.getElementById("btn-hub-clear-search");
+  const activeFilterEl = document.getElementById("hub-active-filter");
+  const activeFilterTextEl = document.getElementById("hub-active-filter-text");
+  const activeFilterCrisisEl = document.getElementById("hub-active-filter-crisis");
+  const clearFilterBtn = document.getElementById("btn-hub-clear-filter");
   const emptyEl = document.getElementById("hub-empty");
   const countEl = document.getElementById("hub-search-count");
   const filterChips = Array.from(document.querySelectorAll(".hub-filter-chip"));
@@ -1485,6 +1494,58 @@ function setupHubFiltering() {
     );
     toolTriageGroups.set(tool.slug, new Set(Array.isArray(tool.triageGroups) ? tool.triageGroups : []));
   }
+  const triageMetaMap = new Map(TRIAGE_OPTIONS.map((opt) => [opt.id, opt]));
+  const categoryMetaMap = new Map(TOOL_CATEGORIES.map((cat) => [cat.id, cat]));
+
+  const syncActiveFilterBar = (visibleCount) => {
+    if (!activeFilterEl) return;
+    const activeTriage = navState.activeTriageGroup
+      ? triageMetaMap.get(navState.activeTriageGroup) || null
+      : null;
+    const activeCat =
+      !activeTriage && navState.activeCategory !== "all"
+        ? categoryMetaMap.get(navState.activeCategory) || null
+        : null;
+
+    if (!activeTriage && !activeCat) {
+      activeFilterEl.hidden = true;
+      if (activeFilterTextEl) activeFilterTextEl.textContent = "";
+      if (activeFilterCrisisEl) {
+        activeFilterCrisisEl.hidden = true;
+        activeFilterCrisisEl.textContent = "";
+      }
+      return;
+    }
+
+    activeFilterEl.hidden = false;
+    if (activeFilterTextEl) {
+      activeFilterTextEl.textContent = activeTriage
+        ? `Situação ativa: ${activeTriage.title} · Exibindo ${visibleCount} de ${totalTools}`
+        : `Categoria ativa: ${activeCat.label} · Exibindo ${visibleCount} de ${totalTools}`;
+    }
+
+    if (activeFilterCrisisEl) {
+      activeFilterCrisisEl.textContent = "";
+      if (activeTriage?.id === "apoio-emocional-emergencia") {
+        activeFilterCrisisEl.hidden = false;
+        activeFilterCrisisEl.appendChild(
+          document.createTextNode("Apoio imediato gratuito e sigiloso 24h: "),
+        );
+        const cvvLink = document.createElement("a");
+        cvvLink.href = "tel:188";
+        cvvLink.textContent = "CVV 188";
+        activeFilterCrisisEl.appendChild(cvvLink);
+        activeFilterCrisisEl.appendChild(document.createTextNode(" · Emergência médica: "));
+        const samuLink = document.createElement("a");
+        samuLink.href = "tel:192";
+        samuLink.textContent = "SAMU 192";
+        activeFilterCrisisEl.appendChild(samuLink);
+        activeFilterCrisisEl.appendChild(document.createTextNode(" · Bombeiros 193."));
+      } else {
+        activeFilterCrisisEl.hidden = true;
+      }
+    }
+  };
 
   const syncChipState = () => {
     for (const chip of filterChips) {
@@ -1526,11 +1587,17 @@ function setupHubFiltering() {
     }
 
     if (countEl) {
-      countEl.textContent = `Exibindo ${visibleCount} de ${totalTools} ferramentas`;
+      const activeTriage = navState.activeTriageGroup
+        ? triageMetaMap.get(navState.activeTriageGroup) || null
+        : null;
+      countEl.textContent = activeTriage
+        ? `Situação: ${activeTriage.title} — Exibindo ${visibleCount} de ${totalTools} ferramentas`
+        : `Exibindo ${visibleCount} de ${totalTools} ferramentas`;
     }
     if (emptyEl) {
       emptyEl.hidden = visibleCount > 0;
     }
+    syncActiveFilterBar(visibleCount);
     syncChipState();
   };
 
@@ -1549,6 +1616,7 @@ function setupHubFiltering() {
 
   searchInput?.addEventListener("input", applyFilters);
   emptyClearBtn?.addEventListener("click", resetAllFilters);
+  clearFilterBtn?.addEventListener("click", resetAllFilters);
 
   for (const chip of filterChips) {
     chip.addEventListener("click", () => {
@@ -1572,8 +1640,7 @@ function setupHubFiltering() {
       if (searchInput) searchInput.value = "";
       shortcuts.syncClear();
       applyFilters();
-      const firstVisibleGroup = document.querySelector(".hub-group:not([hidden])");
-      firstVisibleGroup?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      activeFilterEl?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     });
   }
 
@@ -2464,7 +2531,7 @@ function wireCnes() {
         ? `Nenhuma unidade SUS localizada com essa habilitação neste pacote local. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou por categoria/nome.`
         : formatPacienteText(
             cnesResumo
-              .replace(/\bo shard da UF\b/gi, "a base da UF")
+              .replace(/\bo shard da UF\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))
               .replace(/\bshard da UF\b/gi, "base da UF")
               .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
                 formatEnumLabel("cnes_habilitacao", k),
