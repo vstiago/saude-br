@@ -9391,3 +9391,141 @@ console.log(
     assert js["cestaParsedBlocked"] is True
     assert js["blockedCestaHash"] == ""
     assert js["cnesParsedFields"] == {"cnes-categoria": "todas", "cnes-habilitacao": "cer"}
+
+
+def test_wbs91_round3_adi_hydration_and_citizen_text() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+
+    # Confirma ordem: sincronização de #ans-demanda ocorre antes de hydratePanelFields
+    sync_marker = 'if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda"))'
+    route_slice = app_js.split("const applyRouteFromHash =")[1]
+    assert route_slice.index(sync_marker) < route_slice.index("hydratePanelFields(panel, fields);")
+    assert 'hash: isShareableSlug(shared.slug) ? rawHash : "",' in route_slice
+    assert "formatCitizenText(res.resumo)" in app_js
+    assert "(res.pendencias || []).map((msg) => formatCitizenText(msg))" in app_js
+    assert "(res.alertas || []).map((msg) => formatCitizenText(msg))" in app_js
+
+    script = """
+import { readFileSync } from "node:fs";
+import { avaliarPrazosECoberturaAns } from "./web/js/ans.js";
+import {
+  buildToolShareHash,
+  hydratePanelFields,
+  parseIncomingShareHash,
+} from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const makeCtrl = (id, tagName, opts = {}) => {
+  const { type = "", value = "", checked = false, disabled = false, options = [] } = opts;
+  const listeners = new Map();
+  const ctrl = {
+    id,
+    tagName,
+    type,
+    value,
+    checked,
+    disabled,
+    options: options.map((v) => ({ value: v })),
+    getAttribute: () => null,
+    closest: () => null,
+    addEventListener: (evt, fn) => {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    dispatchEvent: (ev) => {
+      for (const fn of listeners.get(ev.type) || []) fn({ target: ctrl });
+      return true;
+    },
+  };
+  return ctrl;
+};
+
+const ctrls = new Map();
+const extraIds = [
+  "ans-adi-sem-negativa",
+  "ans-adi-sem-alt",
+  "ans-adi-evidencia",
+  "ans-adi-anvisa",
+];
+const allAdiIds = ["ans-adi-prescricao", ...extraIds];
+const demSel = makeCtrl("ans-demanda", "SELECT", {
+  value: "prazo_atendimento",
+  options: ["prazo_atendimento", "negativa_cobertura_rol", "negativa_fora_do_rol"],
+});
+ctrls.set("ans-demanda", demSel);
+for (const id of allAdiIds) {
+  ctrls.set(id, makeCtrl(id, "INPUT", {
+    type: "checkbox",
+    checked: id === "ans-adi-prescricao",
+    disabled: extraIds.includes(id),
+  }));
+}
+
+// Replica syncAdiFieldsetState do app.js
+demSel.addEventListener("change", () => {
+  const isExtraRol = demSel.value === "negativa_fora_do_rol";
+  for (const id of extraIds) ctrls.get(id).disabled = !isExtraRol;
+});
+
+const panel = { contains: (node) => Array.from(ctrls.values()).includes(node) };
+globalThis.document = { getElementById: (id) => ctrls.get(id) || null };
+
+const shareHash = buildToolShareHash("https://vstiago.github.io/saude-br/", "prazos-rol-ans", {
+  "ans-demanda": "negativa_fora_do_rol",
+  "ans-adi-prescricao": true,
+  "ans-adi-sem-negativa": true,
+  "ans-adi-sem-alt": true,
+  "ans-adi-evidencia": true,
+  "ans-adi-anvisa": true,
+});
+const parsed = parseIncomingShareHash(shareHash);
+const fields = parsed.payload.fields;
+
+// Primeiro sem sincronizar: confirma que antes da correção os 4 extra-rol seriam pulados
+hydratePanelFields(panel, fields);
+const beforeSync = allAdiIds.map((id) => ctrls.get(id).checked);
+
+// Reset para estado inicial do boot e aplica fluxo corrigido de applyRouteFromHash
+demSel.value = "prazo_atendimento";
+demSel.dispatchEvent(new Event("change"));
+for (const id of allAdiIds) ctrls.get(id).checked = id === "ans-adi-prescricao";
+
+const targetDem = String(fields["ans-demanda"] ?? "");
+if (demSel.options.some((opt) => opt.value === targetDem)) {
+  demSel.value = targetDem;
+  demSel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+hydratePanelFields(panel, fields);
+
+const afterSync = allAdiIds.map((id) => ({
+  id,
+  checked: ctrls.get(id).checked,
+  disabled: ctrls.get(id).disabled,
+}));
+const res = avaliarPrazosECoberturaAns(
+  {
+    tipo_demanda: demSel.value,
+    prescricao_profissional_habilitado: ctrls.get("ans-adi-prescricao").checked,
+    sem_negativa_expressa_ou_par_ans: ctrls.get("ans-adi-sem-negativa").checked,
+    sem_alternativa_adequada_no_rol: ctrls.get("ans-adi-sem-alt").checked,
+    evidencia_cientifica_alto_nivel: ctrls.get("ans-adi-evidencia").checked,
+    registro_anvisa: ctrls.get("ans-adi-anvisa").checked,
+  },
+  input.paramsBundle,
+);
+
+console.log(
+  JSON.stringify({
+    beforeSync,
+    afterSync,
+    atendidos: res.criterios_adi7265_atendidos,
+    status: res.status,
+  }),
+);
+"""
+    js = _run_node(script, {"paramsBundle": params_bundle})
+    assert js["beforeSync"] == [True, False, False, False, False]
+    assert all(item["checked"] is True and item["disabled"] is False for item in js["afterSync"])
+    assert js["atendidos"] == 5
+    assert js["status"] == "direito_configurado"
