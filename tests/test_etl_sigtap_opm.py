@@ -681,3 +681,156 @@ def test_discover_and_fetch_sigtap_live_success_retry_and_failures(
             max_bytes=128,
             min_rows=1,
         )
+
+
+def test_round1_review_regressions_url_ssl_zip_html_and_sigtap_sort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ssl
+    import struct
+    import urllib.error
+    import urllib.request
+
+    from etl.common import (
+        LiveSourceError,
+        _SafeAllowlistedRedirectHandler,
+        download_file,
+        fetch_url_resilient,
+        looks_like_html_payload,
+        safe_extract_zip,
+        validate_safe_remote_url,
+        validate_zip_archive,
+    )
+    from etl.sigtap import discover_latest_sigtap_url
+
+    # MINOR #8: esquema maiúsculo válido RFC 3986
+    assert validate_safe_remote_url("HTTPS://WWW.GOV.BR/test") == "HTTPS://WWW.GOV.BR/test"
+
+    # MAJOR #4: caracteres invisíveis / formato Unicode (Cf/Cc) bloqueados
+    for bad_cf in (
+        "https://www.gov.br/x\ufeff",
+        "https://www.gov.br/x\u200b",
+        "https://www.gov.br/x\u202e",
+        "https://www.gov.br/x\u2060",
+    ):
+        with pytest.raises(LiveSourceError):
+            validate_safe_remote_url(bad_cf)
+        redir_handler = _SafeAllowlistedRedirectHandler(
+            allowed_host_suffixes=("gov.br",),
+            allow_http_hosts=frozenset(),
+        )
+        req0 = urllib.request.Request("https://www.gov.br/start")
+        with pytest.raises(LiveSourceError):
+            redir_handler.redirect_request(req0, None, 302, "Found", {}, bad_cf)
+
+    # MINOR #10: Authorization e Cookie removidos em redirect cross-origin
+    hdr_handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("gov.br",),
+        allow_http_hosts=frozenset(),
+    )
+    req_auth = urllib.request.Request(
+        "https://www.gov.br/start",
+        headers={"Authorization": "Bearer secret", "Cookie": "sid=1", "User-Agent": "ua"},
+    )
+    cross_req = hdr_handler.redirect_request(
+        req_auth, None, 302, "Found", {}, "https://dados.saude.gov.br/next"
+    )
+    assert cross_req is not None
+    assert not any(k.lower() in {"authorization", "cookie"} for k in cross_req.headers)
+    assert not any(k.lower() in {"authorization", "cookie"} for k in cross_req.unredirected_hdrs)
+
+    same_handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("gov.br",),
+        allow_http_hosts=frozenset(),
+    )
+    same_req = same_handler.redirect_request(
+        req_auth, None, 302, "Found", {}, "https://www.gov.br/other"
+    )
+    assert same_req is not None
+    assert same_req.get_header("Authorization") == "Bearer secret"
+
+    # MAJOR #3: ssl.SSLError genérico faz fail-fast (calls == 1) em fetch_url_resilient e legado
+    ssl_calls = 0
+    ssl_sleeps: list[float] = []
+
+    class _SslErrOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            nonlocal ssl_calls
+            ssl_calls += 1
+            raise urllib.error.URLError(ssl.SSLError("bad ssl handshake"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _SslErrOpener())
+    with pytest.raises(LiveSourceError, match="TLS"):
+        fetch_url_resilient(
+            "https://www.gov.br/test",
+            max_attempts=3,
+            initial_backoff=1.0,
+            jitter=0.0,
+            sleep_fn=ssl_sleeps.append,
+        )
+    assert ssl_calls == 1
+    assert ssl_sleeps == []
+
+    ssl_calls = 0
+    with pytest.raises(urllib.error.URLError):
+        download_file(
+            "https://www.gov.br/test",
+            tmp_path / "ssl_legacy.bin",
+            max_attempts=3,
+            initial_backoff=1.0,
+            jitter=0.0,
+            sleep_fn=ssl_sleeps.append,
+        )
+    assert ssl_calls == 1
+    assert ssl_sleeps == []
+
+    # MINOR #6: looks_like_html_payload detecta BOM após whitespace e comentários HTML iniciais
+    assert looks_like_html_payload(b"  \xef\xbb\xbf<html><body>err</body></html>") is True
+    assert looks_like_html_payload(b"   <!-- comment -->\n<!DOCTYPE html><html></html>") is True
+    assert looks_like_html_payload(b"<!-- unclosed html comment") is True
+    assert looks_like_html_payload(b"CO_PROCEDIMENTO;NO_PROCEDIMENTO\n0701010010;X\n") is False
+
+    # MAJOR #2(a): compress_size falsificado no Central Directory é bloqueado
+    spoof_zip = tmp_path / "spoof_cd.zip"
+    with zipfile.ZipFile(spoof_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("zeros.txt", b"\x00" * 100_000)
+    raw_spoof = bytearray(spoof_zip.read_bytes())
+    cd_pos = raw_spoof.index(b"PK\x01\x02")
+    raw_spoof[cd_pos + 20 : cd_pos + 24] = struct.pack("<I", 500_000)
+    spoof_zip.write_bytes(raw_spoof)
+    with pytest.raises(LiveSourceError):
+        validate_zip_archive(spoof_zip, max_ratio=10)
+
+    # MAJOR #2(b): ZipInfo.file_size mentiroso causa BadZipFile/CRC -> convertido em LiveSourceError
+    lying_zip = tmp_path / "lying_size.zip"
+    with zipfile.ZipFile(lying_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("m1.txt", b"A" * 100_000)
+    raw_lying = bytearray(lying_zip.read_bytes())
+    cd_l = raw_lying.index(b"PK\x01\x02")
+    raw_lying[cd_l + 24 : cd_l + 28] = struct.pack("<I", 50)
+    lh_l = raw_lying.index(b"PK\x03\x04")
+    raw_lying[lh_l + 22 : lh_l + 26] = struct.pack("<I", 50)
+    lying_zip.write_bytes(raw_lying)
+    extract_dir = tmp_path / "lying_extract"
+    with pytest.raises(LiveSourceError):
+        safe_extract_zip(lying_zip, extract_dir, max_ratio=1000)
+    assert not (extract_dir / "m1.txt").exists()
+
+    # MINOR #5 & #7: âncora (?:^|/), ordenação numérica v10 > v9, e href sem aspas com '='
+    page = (
+        b"<html><body>"
+        b'<a href="https://sigtap.datasus.gov.br/fooTabelaUnificada_209912_v1.zip">spoof</a>'
+        b'<a href="https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v9.zip">v9</a>'
+        b"<a href=https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v10.zip?a=1&amp;b=2>v10</a>"
+        b"</body></html>"
+    )
+
+    class _FakePageOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(page)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakePageOpener())
+    chosen = discover_latest_sigtap_url(
+        index_urls=("https://sigtap.datasus.gov.br/inicio.jsp",),
+    )
+    assert chosen == "https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v10.zip?a=1&b=2"

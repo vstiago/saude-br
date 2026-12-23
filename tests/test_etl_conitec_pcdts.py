@@ -571,3 +571,27 @@ def test_discover_and_fetch_conitec_live_success_and_failures(
                 min_rows=10 if err_match == "abaixo do mínimo" else 1,
             )
         assert not (out_sub / "conitec_pcdts.json").exists()
+
+
+def test_discover_conitec_preserves_unquoted_href_query_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import urllib.request
+
+    from etl.conitec import discover_conitec_pcdts_live
+
+    page = (
+        b"<html><body>"
+        b"<a href=/conitec/pt-br/dados/pcdt_2026.json?a=1&amp;b=2>unquoted</a>"
+        b"</body></html>"
+    )
+
+    class _FakeOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeConitecResp:
+            return _FakeConitecResp(page)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeOpener())
+    url = discover_conitec_pcdts_live(
+        index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+    )
+    assert url == "https://www.gov.br/conitec/pt-br/dados/pcdt_2026.json?a=1&b=2"
