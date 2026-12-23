@@ -1654,6 +1654,10 @@ th {
     background: #ffffff !important;
   }
 
+  #panel-requerimentos .card-subtle:has(#result-requerimentos[hidden]) {
+    display: none !important;
+  }
+
   .panel[hidden] {
     display: none !important;
   }

@@ -220,12 +220,31 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
 });
 
+function isValidIsoCalendarDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ""));
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const check = new Date(0);
+  check.setUTCFullYear(y, m - 1, d);
+  check.setUTCHours(0, 0, 0, 0);
+  return (
+    check.getUTCFullYear() === y &&
+    check.getUTCMonth() + 1 === m &&
+    check.getUTCDate() === d
+  );
+}
+
 function formatCitizenText(raw) {
   let msg = String(raw ?? "");
   for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
     msg = msg.replaceAll(rawKey, humanLabel);
   }
-  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) => formatIsoToBrDate(iso));
+  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) =>
+    isValidIsoCalendarDate(iso) ? formatIsoToBrDate(iso) : iso,
+  );
   return msg;
 }
 
@@ -3082,6 +3101,11 @@ function wireGestanteRaps() {
 function wireRequerimentos() {
   const form = document.getElementById("form-requerimentos");
   const out = document.getElementById("result-requerimentos");
+  const card = out?.closest?.(".card-subtle") || null;
+  const syncCardPrintState = () => {
+    if (card) card.classList.toggle("no-print", Boolean(out?.hidden));
+  };
+  syncCardPrintState();
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!out) return;
@@ -3094,6 +3118,7 @@ function wireRequerimentos() {
         runtime.paramsBundle,
       );
       clearAndShow(out, "ok");
+      syncCardPrintState();
       out.appendChild(el("p", { class: "result-title" }, res.titulo));
       out.appendChild(
         el(
@@ -3149,6 +3174,7 @@ function wireRequerimentos() {
       appendCitations(out, res.citacoes);
     } catch (err) {
       renderError(out, err);
+      syncCardPrintState();
     }
   });
 }
