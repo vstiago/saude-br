@@ -765,15 +765,26 @@ function ensureManifestLoaded(key) {
   if (manifestPromises.has(key)) return manifestPromises.get(key);
 
   const pending = (async () => {
-    const manifest = await fetchJsonOptional(rootAssetUrl(spec.path));
-    const statusEl = document.getElementById(spec.statusId);
-    if (manifest) {
-      runtime[spec.runtimeKey] = manifest;
-      if (statusEl) statusEl.textContent = spec.formatReady(manifest);
-    } else if (statusEl) {
-      statusEl.textContent = spec.missingText;
+    let loaded = false;
+    try {
+      const manifest = await fetchJsonOptional(rootAssetUrl(spec.path));
+      const statusEl = document.getElementById(spec.statusId);
+      const isValidObj = Boolean(
+        manifest && typeof manifest === "object" && !Array.isArray(manifest),
+      );
+      if (isValidObj) {
+        runtime[spec.runtimeKey] = manifest;
+        loaded = true;
+        if (statusEl) statusEl.textContent = spec.formatReady(manifest);
+        return manifest;
+      }
+      if (statusEl) statusEl.textContent = spec.missingText;
+      return null;
+    } finally {
+      if (!loaded) {
+        manifestPromises.delete(key);
+      }
     }
-    return manifest;
   })();
 
   manifestPromises.set(key, pending);
@@ -792,7 +803,8 @@ async function loadInitialData() {
     runtime.paramsBundle = params;
     populatePcdtSelects(params);
   }
-  await registerSaudeBrWebMcp(runtime);
+  runtime.ensureManifestLoaded = ensureManifestLoaded;
+  await registerSaudeBrWebMcp(runtime, null, { ensureManifestLoaded });
 }
 
 function wireMedicamentos() {
