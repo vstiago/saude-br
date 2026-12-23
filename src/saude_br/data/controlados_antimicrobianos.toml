@@ -92,7 +92,7 @@ prioridade = 6
 rotulo = "Lista C5 — Anabolizantes (Controle Especial em 2 vias)"
 validade_dias = 30
 retencao_receita = true
-exigencia_documental = "Receita de Controle Especial em 2 vias (branca) com validade de 30 dias e retenção obrigatória na farmácia por 5 anos; conforme a Lei nº 9.965/2000 (art. 1º, parágrafo único), deve conter identificação completa do prescritor (nome, CPF, CRM/CRO, endereço e telefone profissionais) e código CID (sem prorrogação automática de 180 dias)."
+exigencia_documental = "Receita de Controle Especial em 2 vias (branca) com validade de 30 dias e retenção obrigatória na farmácia por 5 anos; conforme a Lei nº 9.965/2000 (art. 1º, parágrafo único), deve conter identificação completa do prescritor (nome, CPF, CRM/CRO, endereço e telefone profissionais), nome e endereço do paciente e código CID (sem prorrogação automática de 180 dias)."
 norma_base = "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000 (art. 1º, parágrafo único)"
 observacoes_adendo = [
   "A Lista C5 exige os requisitos específicos da Lei nº 9.965/2000 (art. 1º, parágrafo único), incluindo CPF/endereço/telefone do prescritor, CID e retenção por 5 anos, sem ampliação automática para 180 dias; não utilize a opção 'controle_especial_c1' no Validador de Receitas (WBS 5.2).",

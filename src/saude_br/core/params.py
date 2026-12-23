@@ -10,7 +10,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 
 class _FrozenStrictModel(BaseModel):
@@ -205,6 +205,19 @@ class GestanteRapsParams(_FrozenStrictModel):
     legal_basis: str
 
 
+class ImportacaoPfParams(_FrozenStrictModel):
+    validade_autorizacao_cannabis_anos: StrictInt = Field(gt=0)
+    limite_aliquota_zero_ii_usd: StrictInt = Field(gt=0)
+    legal_basis: str
+
+    @field_validator("legal_basis")
+    @classmethod
+    def _validate_non_empty_legal_basis(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("legal_basis não pode ser vazia.")
+        return value
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -216,6 +229,7 @@ class SaudeParams(_FrozenStrictModel):
     receitas: ReceitasParams
     prontuario: ProntuarioParams
     gestante_raps: GestanteRapsParams
+    importacao_pf: ImportacaoPfParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -579,6 +593,7 @@ __all__ = [
     "IcmsMeta",
     "IcmsUfEntry",
     "IcmsUfTable",
+    "ImportacaoPfParams",
     "MetaParams",
     "PcdtChecklistEntry",
     "PcdtLmeCatalog",

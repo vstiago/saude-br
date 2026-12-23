@@ -334,6 +334,17 @@ function candidateDcbForms(componentNorm) {
   return candidates;
 }
 
+function isNonEmptyStringArrayDense(arr, allowEmpty = false) {
+  if (!Array.isArray(arr)) return false;
+  if (!allowEmpty && arr.length === 0) return false;
+  for (let i = 0; i < arr.length; i += 1) {
+    if (!Object.hasOwn(arr, i)) return false;
+    const item = arr[i];
+    if (typeof item !== "string" || item.trim().length === 0) return false;
+  }
+  return true;
+}
+
 function validateControladosTable(paramsBundle) {
   if (
     !isStrictPlainObject(paramsBundle) ||
@@ -388,11 +399,7 @@ function validateControladosTable(paramsBundle) {
   if (typeof meta.nota_isento_ou_simples !== "string" || !meta.nota_isento_ou_simples.trim()) {
     throw new Error("controlados_antimicrobianos.meta.nota_isento_ou_simples inválida.");
   }
-  if (
-    !Array.isArray(meta.fontes_oficiais) ||
-    meta.fontes_oficiais.length === 0 ||
-    !meta.fontes_oficiais.every((s) => typeof s === "string" && s.trim().length > 0)
-  ) {
+  if (!isNonEmptyStringArrayDense(meta.fontes_oficiais, false)) {
     throw new Error("controlados_antimicrobianos.meta.fontes_oficiais inválida.");
   }
   if (!Array.isArray(meta.precedencia_classes)) {
@@ -462,8 +469,7 @@ function validateControladosTable(paramsBundle) {
     }
     if (
       rule.observacoes_adendo !== undefined &&
-      (!Array.isArray(rule.observacoes_adendo) ||
-        !rule.observacoes_adendo.every((x) => typeof x === "string" && x.trim().length > 0))
+      !isNonEmptyStringArrayDense(rule.observacoes_adendo, true)
     ) {
       throw new Error(`observacoes_adendo inválido para classe '${clsName}'.`);
     }
@@ -517,11 +523,7 @@ function validateControladosTable(paramsBundle) {
       throw new Error(`observacoes_substancias referencia DCB inexistente: '${obsDcb}'.`);
     }
     const obsList = obsSubstancias[obsDcb];
-    if (
-      !Array.isArray(obsList) ||
-      obsList.length === 0 ||
-      !obsList.every((s) => typeof s === "string" && s.trim().length > 0)
-    ) {
+    if (!isNonEmptyStringArrayDense(obsList, false)) {
       throw new Error(`observacoes_substancias inválida para '${obsDcb}'.`);
     }
   }

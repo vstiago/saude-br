@@ -201,3 +201,8 @@ legal_basis = "Lei nº 13.787/2018, art. 6º; LGPD (Lei nº 13.709/2018), art. 1
 [gestante_raps]
 prazo_comunicacao_mp_horas = 72
 legal_basis = "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)"
+
+[importacao_pf]
+validade_autorizacao_cannabis_anos = 2
+limite_aliquota_zero_ii_usd = 10000
+legal_basis = "RDC ANVISA nº 81/2008 (Cap. XII); RDC ANVISA nº 488/2021; RDC ANVISA nº 660/2022 (art. 5º, § 3º, e art. 8º); Portaria SVS/MS nº 344/1998; Decreto-Lei nº 1.804/1980; Portaria MF nº 156/1999 (redação Portarias MF nº 1.086/2024 e nº 1.342/2026); IN RFB nº 1.737/2017; IN RFB nº 1.059/2010."
