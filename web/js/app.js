@@ -587,6 +587,18 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   data_solicitacao_fila: "data da solicitação na fila",
   data_protocolo_pedido_info: "data do protocolo LAI/OuvSUS",
   houve_prorrogacao_justificada: "prorrogação justificada",
+  data_emissao: "data de emissão",
+  dias_desde_emissao: "dias desde a emissão",
+  valor_estimado_usd: "valor estimado em USD",
+  data_ultima_doacao_sangue: "data da última doação",
+  idade_anos: "idade em anos",
+  doacoes_sangue_ultimos_12_meses: "doações nos últimos 12 meses",
+  distancia_km: "distância em km",
+  anos_no_plano_origem: "anos no plano de origem",
+  codigo_ibge: "código IBGE",
+  busca_nome: "parte do nome",
+  tipo_receita: "tipo de receita",
+  formato_receita: "formato da receita",
 });
 
 function isValidIsoCalendarDate(iso) {
@@ -786,6 +798,14 @@ const ENUM_LABELS = Object.freeze({
     horas: "horas",
     meses: "meses",
     anos: "anos",
+  },
+  vacinas_grupo: {
+    crianca: "Criança",
+    adolescente: "Adolescente",
+    adulto: "Adulto",
+    idoso: "Idoso (60+)",
+    gestante: "Gestante",
+    povos_indigenas: "Povos indígenas",
   },
 });
 
@@ -1673,28 +1693,10 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
     path: "data/cnes/cnes-manifest.json",
     runtimeKey: "cnesManifest",
     statusId: "cnes-catalog-status",
-    formatReady: (m) => {
-      let missingHabs = false;
-      if (typeof m.has_habilitacoes === "boolean") {
-        missingHabs = !m.has_habilitacoes;
-      } else if (
-        m.habilitacoes_counts &&
-        typeof m.habilitacoes_counts === "object" &&
-        !Array.isArray(m.habilitacoes_counts)
-      ) {
-        const hc = m.habilitacoes_counts;
-        missingHabs = ["cacon_unacon", "cer", "crie"].every(
-          (k) =>
-            Object.hasOwn(hc, k) &&
-            typeof hc[k] === "number" &&
-            Number.isFinite(hc[k]) &&
-            hc[k] === 0,
-        );
-      }
-      return missingHabs
+    formatReady: (m) =>
+      isCnesHabilitacoesMissing(m)
         ? `Base CNES local pronta (referência ${m.snapshot_tag || "atual"} — camada opcional de habilitações especializadas ainda não está incluída neste pacote local; Hemocentros continuam disponíveis).`
-        : `Base CNES local pronta (referência ${m.snapshot_tag || "atual"}).`;
-    },
+        : `Base CNES local pronta (referência ${m.snapshot_tag || "atual"}).`,
     missingText:
       "Dados CNES por UF ainda não estão disponíveis neste ambiente; serão carregados automaticamente quando publicados.",
   },
@@ -1762,6 +1764,55 @@ const MODULE_MANIFESTS = Object.freeze({
 const manifestPromises = new Map();
 const absentManifests = new Set();
 
+function isCnesHabilitacoesMissing(manifest, shard = null) {
+  if (shard && typeof shard.has_habilitacoes === "boolean") {
+    return !shard.has_habilitacoes;
+  }
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    return false;
+  }
+  if (typeof manifest.has_habilitacoes === "boolean") {
+    return !manifest.has_habilitacoes;
+  }
+  if (
+    manifest.habilitacoes_counts &&
+    typeof manifest.habilitacoes_counts === "object" &&
+    !Array.isArray(manifest.habilitacoes_counts)
+  ) {
+    const hc = manifest.habilitacoes_counts;
+    return ["cacon_unacon", "cer", "crie"].every(
+      (k) =>
+        Object.hasOwn(hc, k) &&
+        typeof hc[k] === "number" &&
+        Number.isFinite(hc[k]) &&
+        hc[k] === 0,
+    );
+  }
+  return false;
+}
+
+function bindFilterChipGroup(containerEl, { attr, getValue, onSelect }) {
+  if (!containerEl) return { sync: () => {} };
+  const selector = `[${attr}]`;
+  const sync = (currentVal) => {
+    const active = currentVal !== undefined ? String(currentVal) : String(getValue?.() ?? "");
+    for (const btn of containerEl.querySelectorAll?.(selector) || []) {
+      const val = btn.getAttribute?.(attr) ?? "";
+      const isMatch = val === active;
+      btn.classList?.toggle("is-active", isMatch);
+      btn.setAttribute?.("aria-pressed", isMatch ? "true" : "false");
+    }
+  };
+  containerEl.addEventListener?.("click", (ev) => {
+    const btn = ev.target instanceof Element ? ev.target.closest(selector) : null;
+    if (!btn || !containerEl.contains(btn)) return;
+    const val = btn.getAttribute(attr) ?? "";
+    onSelect?.(val, btn);
+  });
+  sync();
+  return { sync };
+}
+
 function ensureManifestLoaded(key) {
   const spec = CATALOG_MANIFEST_SPECS[key];
   if (!spec) return Promise.resolve(null);
@@ -1788,9 +1839,7 @@ function ensureManifestLoaded(key) {
         if (statusEl) statusEl.textContent = spec.formatReady(manifest);
         return manifest;
       }
-      if (key === "rol-ans") {
-        absentManifests.add(key);
-      }
+      absentManifests.add(key);
       if (statusEl) statusEl.textContent = spec.missingText;
       return null;
     } finally {
