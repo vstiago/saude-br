@@ -2542,8 +2542,12 @@ function wireCnes() {
     const safeUf = String(handoff?.uf || "")
       .trim()
       .toUpperCase();
-    if (catSel && Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
-      catSel.value = safeCat;
+    if (catSel) {
+      if (safeCat === "todas") {
+        catSel.value = "todas";
+      } else if (Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
+        catSel.value = safeCat;
+      }
     }
     if (habSel && Array.from(habSel.options || []).some((opt) => opt.value === safeHab)) {
       habSel.value = safeHab;
@@ -7326,6 +7330,13 @@ function wireOperadorasAns() {
           ? "Base offline de operadoras ANS ainda não publicada neste ambiente."
           : formatPacienteText(res.resumo);
       out.appendChild(el("p", { class: "result-title" }, opResumoUi));
+      out.appendChild(
+        el(
+          "p",
+          { class: "status-note", role: "note" },
+          "Competências mantidas separadamente: IGR e NIP podem se referir a meses distintos — não compare como a mesma competência.",
+        ),
+      );
       const compBadges = el("div", { class: "catalog-item-badges", style: "margin-bottom:0.55rem;" });
       compBadges.appendChild(
         el("span", { class: "op-ans-comp-badge" }, `IDSS ano-base: ${res.ano_base_idss || "n/d"}`),
@@ -8401,7 +8412,7 @@ function wireImportacaoPf() {
         appendList(
           outEl,
           "Pendências identificadas",
-          (res.pendencias || []).map((msg) => formatPacienteText(msg)),
+          (res.pendencias || []).map((msg) => formatCitizenText(msg)).map(formatPctPtBr),
         );
         appendList(
           outEl,
@@ -8418,7 +8429,7 @@ function wireImportacaoPf() {
         appendList(
           outEl,
           "Alertas regulatórios e aduaneiros",
-          (res.alertas || []).map((msg) => formatPacienteText(msg)),
+          (res.alertas || []).map((msg) => formatCitizenText(msg)).map(formatPctPtBr),
         );
         appendNormativeNote(outEl, res.nota_monitoramento_normativo);
         appendConsolidatedResultFooter(outEl, [res.aviso_etico, res.aviso_legal]);
@@ -8482,10 +8493,8 @@ function wireOpmSigtap() {
         {
           href: "https://vstiago.github.io/direitos-br/passe-livre-pcd/",
           class: "handoff-link-btn",
-          target: "_blank",
-          rel: "noopener noreferrer",
         },
-        "Passe Livre PcD (direitos-br) ↗",
+        "Passe Livre PcD (direitos-br) →",
       ),
     );
     container.appendChild(ctaRow);
