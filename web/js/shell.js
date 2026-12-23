@@ -311,7 +311,7 @@ export function evaluateShowWhen(expr, rootEl) {
     .split("&&")
     .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.length === 0) return true;
+  if (parts.length === 0) return false;
   return parts.every((clause) => evaluateAtomicShowWhen(clause, rootEl));
 }
 
