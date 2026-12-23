@@ -4,15 +4,18 @@
  * Paridade com src/saude_br/cnes/engine.py e src/saude_br/cnes/models.py.
  */
 
-import { assertZeroPii, computeSha256Hex, decompressGzipJson, foldText } from "./core.js";
+import {
+  assertZeroPii,
+  computeSha256Hex,
+  decompressGzipJson,
+  foldText,
+  validateSafeDataBaseUrl,
+} from "./core.js";
 
 const CNES_SHARD_CACHE = "saude-br-cnes-shards-v1";
 const CNES_SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const CNES_SHA256_RE = /^[0-9a-f]{64}$/;
 const CNES_IBGE_RE = /^\d{6,7}$/;
-const CNES_CTRL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const CNES_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const CNES_PARENT_SEG_RE = /(?:^|\/)\.\.(?:\/|$)/;
 const _cnesMemCache = new Map();
 
 export const CODE_TO_CATEGORY = Object.freeze({
@@ -297,48 +300,7 @@ function compareCodepoint(a, b) {
 }
 
 function validateCnesBaseUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
-    throw new TypeError("'baseUrl' deve ser string não vazia.");
-  }
-  if (CNES_CTRL_CHAR_RE.test(rawUrl)) {
-    throw new Error("'baseUrl' não pode conter caracteres de controle.");
-  }
-  const trimmed = rawUrl.trim();
-  if (trimmed.includes("\\")) {
-    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
-  }
-  if (trimmed.includes("?") || trimmed.includes("#")) {
-    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
-  }
-  if (CNES_SCHEME_RE.test(trimmed)) {
-    if (!trimmed.toLowerCase().startsWith("https://")) {
-      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
-    }
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
-    }
-    if (parsed.protocol !== "https:" || !parsed.hostname) {
-      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
-    }
-    if (parsed.username || parsed.password) {
-      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
-    }
-    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
-    if (CNES_PARENT_SEG_RE.test(rawPathPart) || CNES_PARENT_SEG_RE.test(parsed.pathname)) {
-      throw new Error("'baseUrl' não pode conter segmento '..'.");
-    }
-  } else {
-    if (trimmed.startsWith("//")) {
-      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
-    }
-    if (CNES_PARENT_SEG_RE.test(trimmed)) {
-      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
-    }
-  }
-  return trimmed.replace(/\/+$/, "");
+  return validateSafeDataBaseUrl(rawUrl, { trailingSlash: false });
 }
 
 function cloneCitations() {

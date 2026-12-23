@@ -190,10 +190,32 @@ function renderError(container, err) {
 }
 
 function parseBrDecimal(raw) {
-  const s = String(raw ?? "").trim();
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "boolean" || typeof raw === "symbol" || typeof raw === "object") {
+    throw new Error("Número decimal inválido.");
+  }
+  const rawStr = String(raw);
+  if (/[\u0000-\u001f\u007f-\u009f\ufeff]/.test(rawStr)) {
+    throw new Error("Número decimal não pode conter caracteres de controle.");
+  }
+  const s = rawStr.trim();
   if (!s) return "";
-  if (s.includes(",") && s.includes(".")) return s.replaceAll(".", "").replace(",", ".");
-  return s.replace(",", ".");
+  if (s.includes(",")) {
+    // Formato BR: aceita milhares estritos (1.234,56 / 1.000.000,00) ou sem pontos (1234,56).
+    if (/^-?(?:[1-9]\d{0,2}(?:\.\d{3})+|\d+),\d+$/.test(s)) {
+      return s.replaceAll(".", "").replace(",", ".");
+    }
+    throw new Error(
+      `Número decimal inválido: '${s}'. Use formato BR (ex.: 1.234,56 ou 1234,56 ou 1234.56).`,
+    );
+  }
+  // Sem vírgula: aceita inteiro ASCII (1234) ou decimal ASCII com ponto único (1234.56).
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) {
+    return s;
+  }
+  throw new Error(
+    `Número decimal inválido: '${s}'. Use formato BR (ex.: 1.234,56 ou 1234,56 ou 1234.56).`,
+  );
 }
 
 function populateUfSelects() {

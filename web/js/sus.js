@@ -13,6 +13,7 @@ import {
   mulCentsByDecimalToCents,
   resolveParams,
   toCents,
+  validateSafeDataBaseUrl,
 } from "./core.js";
 
 function boolDef(val, def) {
@@ -1953,9 +1954,6 @@ const OPM_CO_FORMA_RE = /^07[0-9]{4}$/;
 const OPM_COMPETENCIA_RE = /^[0-9]{4}-(?:0[1-9]|1[0-2])$/;
 const OPM_EXACT_10_DIGITS_RE = /^[0-9]{10}$/;
 const OPM_CTRL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const OPM_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const OPM_PARENT_SEG_RE = /(?:^|\/)\.\.(?:\/|$)/;
-const OPM_DOT_SEG_RE = /(?:^|\/)\.\.?(?:\/|$)/;
 const OPM_OSTOMIA_RE =
   /(?:^|[^A-Z0-9])(?:ESTOMAS?(?:$|[^A-Z0-9])|ESTOMIAS?(?:$|[^A-Z0-9])|ESTOMIZAD|OSTOMIAS?(?:$|[^A-Z0-9])|OSTOMIZAD|COLOSTOMI|ILEOSTOMI|UROSTOMI|TRAQUEOSTOMI|GASTROSTOMI|CISTOSTOMI|JEJUNOSTOMI)/;
 
@@ -2410,87 +2408,8 @@ function validateOpmSigtapPayload(payload) {
   return { items, competencia };
 }
 
-function decodeIterativelyOpm(raw, label) {
-  let current = raw;
-  for (let pass = 0; pass < 5; pass += 1) {
-    let next;
-    try {
-      next = decodeURIComponent(current);
-    } catch {
-      throw new Error(`'${label}' contém codificação percentual inválida: '${raw}'.`);
-    }
-    if (next === current) {
-      return current;
-    }
-    current = next;
-  }
-  throw new Error(`'${label}' contém codificação percentual aninhada excessiva.`);
-}
-
 function validateOpmBaseUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
-    throw new TypeError("'baseUrl' deve ser string não vazia.");
-  }
-  if (OPM_CTRL_CHAR_RE.test(rawUrl)) {
-    throw new Error("'baseUrl' não pode conter caracteres de controle.");
-  }
-  const trimmed = rawUrl.trim();
-  if (trimmed.includes("\\")) {
-    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
-  }
-  if (trimmed.includes("?") || trimmed.includes("#")) {
-    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
-  }
-  const decoded = decodeIterativelyOpm(trimmed, "baseUrl");
-  if (
-    decoded.includes("\\") ||
-    decoded.includes("?") ||
-    decoded.includes("#") ||
-    OPM_CTRL_CHAR_RE.test(decoded)
-  ) {
-    throw new Error("'baseUrl' contém sequência de caminho insegura.");
-  }
-
-  if (OPM_SCHEME_RE.test(trimmed)) {
-    if (!trimmed.toLowerCase().startsWith("https://")) {
-      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
-    }
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
-    }
-    if (parsed.protocol !== "https:" || !parsed.hostname) {
-      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
-    }
-    if (parsed.username || parsed.password) {
-      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
-    }
-    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
-    const decodedPathPart = decodeIterativelyOpm(rawPathPart, "baseUrl");
-    if (
-      OPM_DOT_SEG_RE.test(rawPathPart) ||
-      OPM_DOT_SEG_RE.test(parsed.pathname) ||
-      OPM_DOT_SEG_RE.test(decodedPathPart)
-    ) {
-      throw new Error("'baseUrl' não pode conter segmento '.' ou '..'.");
-    }
-  } else {
-    if (trimmed.startsWith("//")) {
-      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
-    }
-    if (OPM_PARENT_SEG_RE.test(trimmed) || OPM_PARENT_SEG_RE.test(decoded)) {
-      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
-    }
-    // Permite apenas um prefixo literal "./" no início; demais segmentos "." (ou "%2e") são rejeitados.
-    const rawRest = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-    const decodedRest = decodeIterativelyOpm(rawRest, "baseUrl");
-    if (OPM_DOT_SEG_RE.test(rawRest) || OPM_DOT_SEG_RE.test(decodedRest)) {
-      throw new Error("'baseUrl' relativa não pode conter segmento '.' ou '..'.");
-    }
-  }
-  return `${trimmed.replace(/\/+$/, "")}/`;
+  return validateSafeDataBaseUrl(rawUrl, { trailingSlash: true });
 }
 
 export async function loadOpmSigtap(manifest, opts = {}) {
@@ -3208,72 +3127,7 @@ function matchConitecParaRename(query, conitecPayload, limite = 5, extraQueries 
 }
 
 function validateConitecBaseUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
-    throw new TypeError("'baseUrl' deve ser string não vazia.");
-  }
-  if (CONITEC_CTRL_CHAR_RE.test(rawUrl)) {
-    throw new Error("'baseUrl' não pode conter caracteres de controle.");
-  }
-  const trimmed = rawUrl.trim();
-  if (trimmed.includes("\\")) {
-    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
-  }
-  if (trimmed.includes("?") || trimmed.includes("#")) {
-    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
-  }
-  const decoded = decodeIterativelyOpm(trimmed, "baseUrl");
-  if (
-    decoded.includes("\\") ||
-    decoded.includes("?") ||
-    decoded.includes("#") ||
-    CONITEC_CTRL_CHAR_RE.test(decoded)
-  ) {
-    throw new Error("'baseUrl' contém sequência de caminho insegura.");
-  }
-
-  if (OPM_SCHEME_RE.test(trimmed) || OPM_SCHEME_RE.test(decoded)) {
-    if (!trimmed.toLowerCase().startsWith("https://")) {
-      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
-    }
-    const rawAuthority = trimmed.slice("https://".length).split(/[/?#]/, 1)[0];
-    if (!rawAuthority || rawAuthority.includes("@")) {
-      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
-    }
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
-    }
-    if (parsed.protocol !== "https:" || !parsed.hostname) {
-      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
-    }
-    if (parsed.username || parsed.password) {
-      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
-    }
-    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
-    const decodedPathPart = decodeIterativelyOpm(rawPathPart, "baseUrl");
-    if (
-      OPM_DOT_SEG_RE.test(rawPathPart) ||
-      OPM_DOT_SEG_RE.test(parsed.pathname) ||
-      OPM_DOT_SEG_RE.test(decodedPathPart)
-    ) {
-      throw new Error("'baseUrl' não pode conter segmento '.' ou '..'.");
-    }
-  } else {
-    if (trimmed.startsWith("//") || decoded.startsWith("//")) {
-      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
-    }
-    if (OPM_PARENT_SEG_RE.test(trimmed) || OPM_PARENT_SEG_RE.test(decoded)) {
-      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
-    }
-    const rawRest = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-    const decodedRest = decodeIterativelyOpm(rawRest, "baseUrl");
-    if (OPM_DOT_SEG_RE.test(rawRest) || OPM_DOT_SEG_RE.test(decodedRest)) {
-      throw new Error("'baseUrl' relativa não pode conter segmento '.' ou '..'.");
-    }
-  }
-  return `${trimmed.replace(/\/+$/, "")}/`;
+  return validateSafeDataBaseUrl(rawUrl, { trailingSlash: true });
 }
 
 export async function loadConitecPcdts(manifest, opts = {}) {
