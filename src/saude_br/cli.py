@@ -902,6 +902,9 @@ def tfd_cmd(
             "notificacao_b1_b2_azul",
             "notificacao_a_amarela",
             "retinoide_c2",
+            "lista_c3",
+            "lista_c5",
+            "retencao_glp1",
             "farmacia_popular_geral",
             "farmacia_popular_anticoncepcional",
         ]
@@ -948,7 +951,7 @@ def receitas_cmd(
     data_referencia: str | None,
     as_json: bool,
 ) -> None:
-    """Valida receitas (RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB)."""
+    """Valida receitas (RDC 471/2021, 344/98, RDC 11/2011, Lei 9.965/2000, GLP-1 e PFPB)."""
     payload: dict[str, Any] = {
         "tipo_receita": tipo_receita,
         "formato_receita": formato_receita,

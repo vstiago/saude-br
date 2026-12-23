@@ -421,7 +421,7 @@ def create_mcp_server() -> MCPServer:
         entrada: ValidarReceitaInput,
         data_referencia: str | None = None,
     ) -> dict[str, Any]:
-        """Valida RDC 471/2021, Portaria 344/98, RDC 58/2007, ICP-Brasil e PFPB."""
+        """Valida RDC 471/2021, 344/98, RDC 11/2011, Lei 9.965/2000, GLP-1 (90d), ICP e PFPB."""
         try:
             ref_date: date | None
             if data_referencia is not None:

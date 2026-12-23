@@ -748,7 +748,7 @@ export function buildWebMcpTools(runtime) {
     {
       name: "validar_receita_administrativa",
       description:
-        "Valida prazos administrativos, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998; RDC nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020 e PFPB), sem orientação posológica.",
+        "Valida prazos administrativos, retenção de via, guarda na farmácia (Lista C5: 5 anos), assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998; RDC nº 11/2011; Lei nº 9.965/2000; RDC nº 58/2007 alterada pela RDC nº 689/2022; RDC nº 973/2025 e IN nº 360/2025; Lei nº 13.732/2018; Lei nº 14.063/2020 e PFPB), sem orientação posológica.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -762,6 +762,9 @@ export function buildWebMcpTools(runtime) {
               "notificacao_b1_b2_azul",
               "notificacao_a_amarela",
               "retinoide_c2",
+              "lista_c3",
+              "lista_c5",
+              "retencao_glp1",
               "farmacia_popular_geral",
               "farmacia_popular_anticoncepcional",
             ],
