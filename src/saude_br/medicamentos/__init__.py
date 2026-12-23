@@ -1,5 +1,11 @@
-"""Domínio Medicamentos: busca unificada (ANVISA+CMED+RENAME+PFPB) e auditor CMED."""
+"""Domínio Medicamentos: busca unificada (ANVISA+CMED+RENAME+PFPB), auditor CMED e cesta."""
 
+from saude_br.medicamentos.cesta import (
+    AVISO_NAO_SUBSTITUICAO,
+    CESTA_CITATIONS,
+    ROTEIRO_CANAL_ORDEM,
+    planejar_cesta_medicamentos,
+)
 from saude_br.medicamentos.engine import (
     auditar_preco_cmed,
     consultar_medicamento_unificado,
@@ -7,12 +13,23 @@ from saude_br.medicamentos.engine import (
     search_meds_index,
 )
 from saude_br.medicamentos.models import (
+    UF,
+    VALID_UF_SET,
     AuditarPrecoCmedInput,
     AuditarPrecoCmedResult,
+    BaseCalculoEconomiaCesta,
+    CanalRetirada,
     ConsultarMedicamentoInput,
     ConsultarMedicamentoResult,
+    CorrespondenciaApresentacaoCesta,
     FormatoReceita,
+    ItemCestaMedicamentoInput,
+    ItemCestaMedicamentoResult,
     MedicamentoMatchItem,
+    PlanejarCestaMedicamentosInput,
+    PlanejarCestaMedicamentosResult,
+    ReferenciaFonteCesta,
+    RoteiroCanalItem,
     StatusValidacaoReceita,
     TipoReceita,
     ValidarReceitaInput,
@@ -21,18 +38,33 @@ from saude_br.medicamentos.models import (
 from saude_br.medicamentos.receitas import validar_receita_administrativa
 
 __all__ = [
+    "AVISO_NAO_SUBSTITUICAO",
+    "CESTA_CITATIONS",
+    "ROTEIRO_CANAL_ORDEM",
+    "UF",
+    "VALID_UF_SET",
     "AuditarPrecoCmedInput",
     "AuditarPrecoCmedResult",
+    "BaseCalculoEconomiaCesta",
+    "CanalRetirada",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
+    "CorrespondenciaApresentacaoCesta",
     "FormatoReceita",
+    "ItemCestaMedicamentoInput",
+    "ItemCestaMedicamentoResult",
     "MedicamentoMatchItem",
+    "PlanejarCestaMedicamentosInput",
+    "PlanejarCestaMedicamentosResult",
+    "ReferenciaFonteCesta",
+    "RoteiroCanalItem",
     "StatusValidacaoReceita",
     "TipoReceita",
     "ValidarReceitaInput",
     "ValidarReceitaResult",
     "auditar_preco_cmed",
     "consultar_medicamento_unificado",
+    "planejar_cesta_medicamentos",
     "resolve_pmc_for_uf",
     "search_meds_index",
     "validar_receita_administrativa",

@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -203,13 +203,317 @@ class ValidarReceitaResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+UF = Literal[
+    "AC",
+    "AL",
+    "AM",
+    "AP",
+    "BA",
+    "CE",
+    "DF",
+    "ES",
+    "GO",
+    "MA",
+    "MG",
+    "MS",
+    "MT",
+    "PA",
+    "PB",
+    "PE",
+    "PI",
+    "PR",
+    "RJ",
+    "RN",
+    "RO",
+    "RR",
+    "RS",
+    "SC",
+    "SE",
+    "SP",
+    "TO",
+]
+
+VALID_UF_SET: frozenset[str] = frozenset(
+    {
+        "AC",
+        "AL",
+        "AM",
+        "AP",
+        "BA",
+        "CE",
+        "DF",
+        "ES",
+        "GO",
+        "MA",
+        "MG",
+        "MS",
+        "MT",
+        "PA",
+        "PB",
+        "PE",
+        "PI",
+        "PR",
+        "RJ",
+        "RN",
+        "RO",
+        "RR",
+        "RS",
+        "SC",
+        "SE",
+        "SP",
+        "TO",
+    }
+)
+
+CanalRetirada = Literal[
+    "Farmácia Credenciada PFPB",
+    "UBS / CBAF",
+    "CEAF / LME",
+    "CESAF",
+    "Varejo",
+    "Não encontrado",
+]
+
+ReferenciaFonteCesta = Literal["preco_pago", "teto_cmed_pmc", "indisponivel"]
+BaseCalculoEconomiaCesta = Literal["preco_pago", "teto_cmed_pmc", "misto", "indisponivel"]
+CorrespondenciaApresentacaoCesta = Literal[
+    "exata_concentracao",
+    "principio_ativo",
+    "concentracao_nao_encontrada",
+    "indisponivel",
+]
+
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_STRICT_ASCII_DECIMAL_RE = re.compile(r"^[+-]?[0-9]+(?:[.,][0-9]+)?$")
+_MAX_PRECO_REFERENCIA_BRL = Decimal("1000000")
+
+
+def _parse_strict_preco_referencia_brl(value: Any) -> Decimal | None:
+    """Valida preço unitário opcional em BRL (ASCII estrito, >= 0, <= 1.000.000, até 2 casas)."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("'preco_referencia_pago_brl' não aceita valor booleano.")
+    if isinstance(value, float):
+        raise ValueError(
+            "'preco_referencia_pago_brl' não aceita float; use Decimal ou string ASCII."
+        )
+    if isinstance(value, int):
+        if value < 0:
+            raise ValueError("'preco_referencia_pago_brl' não pode ser negativo.")
+        dec = Decimal(value)
+        if dec > _MAX_PRECO_REFERENCIA_BRL:
+            raise ValueError("'preco_referencia_pago_brl' não pode exceder R$ 1.000.000,00.")
+        return dec
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("'preco_referencia_pago_brl' deve ser número finito.")
+        if value.is_signed():
+            raise ValueError("'preco_referencia_pago_brl' não aceita valor negativo ou -0.")
+        exp = value.as_tuple().exponent
+        if isinstance(exp, int) and exp < -2:
+            raise ValueError(
+                "'preco_referencia_pago_brl' aceita no máximo 2 casas decimais (centavos exatos)."
+            )
+        if value > _MAX_PRECO_REFERENCIA_BRL:
+            raise ValueError("'preco_referencia_pago_brl' não pode exceder R$ 1.000.000,00.")
+        return value
+    if isinstance(value, str):
+        if _CTRL_CHAR_RE.search(value):
+            raise ValueError(
+                "'preco_referencia_pago_brl' não pode conter caracteres de controle ASCII."
+            )
+        if not _STRICT_ASCII_DECIMAL_RE.fullmatch(value):
+            raise ValueError(
+                "'preco_referencia_pago_brl' deve seguir formato decimal ASCII estrito "
+                "(ex.: '29.90' ou '29,90')."
+            )
+        if value.startswith("-"):
+            raise ValueError("'preco_referencia_pago_brl' não aceita valor negativo ou -0.")
+        normalized = value.replace(",", ".")
+        if "." in normalized and len(normalized.split(".", 1)[1]) > 2:
+            raise ValueError(
+                "'preco_referencia_pago_brl' aceita no máximo 2 casas decimais (centavos exatos)."
+            )
+        dec = Decimal(normalized)
+        if not dec.is_finite() or dec > _MAX_PRECO_REFERENCIA_BRL:
+            raise ValueError("'preco_referencia_pago_brl' não pode exceder R$ 1.000.000,00.")
+        return dec
+    raise ValueError("'preco_referencia_pago_brl' deve ser Decimal, int, string ASCII ou None.")
+
+
+class ItemCestaMedicamentoInput(StrictZeroPIIModel):
+    """Item anônimo de uma cesta de medicamentos (sem dados pessoais ou clínicos)."""
+
+    consulta: StrictStr
+    caixas_por_mes: StrictInt = Field(ge=1, le=30)
+    preco_referencia_pago_brl: Decimal | None = None
+
+    @field_validator("consulta", mode="before")
+    @classmethod
+    def _validate_consulta_strict(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("'consulta' deve ser string.")
+        if _CTRL_CHAR_RE.search(value):
+            raise ValueError("'consulta' não pode conter caracteres de controle ASCII.")
+        stripped = value.strip()
+        if not (2 <= len(stripped) <= 120):
+            raise ValueError("'consulta' deve ter entre 2 e 120 caracteres.")
+        return stripped
+
+    @field_validator("preco_referencia_pago_brl", mode="before")
+    @classmethod
+    def _validate_preco_strict(cls, value: Any) -> Decimal | None:
+        return _parse_strict_preco_referencia_brl(value)
+
+
+class PlanejarCestaMedicamentosInput(StrictZeroPIIModel):
+    """Entrada anônima para planejamento offline de cesta de medicamentos."""
+
+    itens: list[ItemCestaMedicamentoInput] = Field(min_length=1, max_length=25)
+    uf: UF
+    meses_projecao: StrictInt = Field(default=12, ge=1, le=24)
+
+    @field_validator("itens", mode="before")
+    @classmethod
+    def _validate_itens_list(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            raise ValueError("'itens' deve ser uma lista.")
+        return value
+
+    @field_validator("uf", mode="before")
+    @classmethod
+    def _validate_uf_strict(cls, value: Any) -> str:
+        if not isinstance(value, str) or value not in VALID_UF_SET:
+            raise ValueError(
+                f"'uf' inválida: {value!r}. Informe uma das 27 siglas oficiais em maiúsculas."
+            )
+        return value
+
+
+class ItemCestaMedicamentoResult(_OutModel):
+    """Análise regulatória e financeira determinística de um item da cesta."""
+
+    indice: int = Field(ge=0)
+    consulta: str
+    consulta_normalizada: str
+    status: Literal["encontrado", "nao_encontrado"]
+    caixas_por_mes: int = Field(ge=1, le=30)
+    principio_ativo: str | None = None
+    principio_ativo_norm: str | None = None
+    shard_key: str | None = None
+    score: int | None = None
+    outros_principios_encontrados: list[str] = Field(default_factory=list)
+    apresentacao_referencia: str | None = None
+    apresentacao_correspondencia: CorrespondenciaApresentacaoCesta = "indisponivel"
+    pmc_referencia_produto: str | None = None
+    pmc_aliquota_usada: str | None = None
+    pmc_unitario_brl: str | None = None
+    menor_generico_produto: str | None = None
+    menor_generico_laboratorio: str | None = None
+    menor_generico_unitario_brl: str | None = None
+    preco_referencia_pago_brl: str | None = None
+    referencia_fonte: ReferenciaFonteCesta = "indisponivel"
+    alerta_acima_pmc: bool = False
+    excesso_unitario_pmc_brl: str | None = None
+    excesso_mensal_pmc_brl: str | None = None
+    farmacia_popular_gratuito: bool = False
+    rename_cbaf: bool = False
+    rename_cesaf: bool = False
+    rename_ceaf: bool = False
+    eh_gratuito_sus_pfpb: bool = False
+    tem_generico_registrado: bool = False
+    canal_principal: CanalRetirada
+    canais_disponiveis: list[CanalRetirada]
+    custo_mensal_referencia_pago_brl: str | None = None
+    custo_projetado_referencia_pago_brl: str | None = None
+    custo_mensal_pmc_brl: str | None = None
+    custo_projetado_pmc_brl: str | None = None
+    custo_mensal_menor_generico_brl: str | None = None
+    custo_projetado_menor_generico_brl: str | None = None
+    custo_mensal_sus_pfpb_brl: str | None = None
+    custo_projetado_sus_pfpb_brl: str | None = None
+    economia_mensal_generico_brl: str | None = None
+    economia_projetada_generico_brl: str | None = None
+    economia_mensal_sus_pfpb_brl: str | None = None
+    economia_projetada_sus_pfpb_brl: str | None = None
+    observacoes: list[str] = Field(default_factory=list)
+
+
+class RoteiroCanalItem(_OutModel):
+    """Agrupamento determinístico dos itens da cesta por canal de retirada."""
+
+    canal: CanalRetirada
+    gratuito_sus_pfpb: bool
+    orientacao: str
+    itens: list[str]
+    quantidade_itens: int = Field(ge=1)
+
+
+class PlanejarCestaMedicamentosResult(_OutModel):
+    """Resultado consolidado offline do planejador de cesta de medicamentos."""
+
+    uf: UF
+    icms_uf_pct: str
+    cmed_aliquota_coluna: str
+    meses_projecao: int = Field(ge=1, le=24)
+    total_itens: int = Field(ge=1)
+    itens_encontrados: int = Field(ge=0)
+    itens_nao_encontrados: int = Field(ge=0)
+    itens_gratuitos_sus_pfpb: int = Field(ge=0)
+    itens_com_generico_registrado: int = Field(ge=0)
+    itens_com_generico: int = Field(ge=0)
+    itens_sem_generico: int = Field(ge=0)
+    itens_com_preco_cmed: int = Field(ge=0)
+    itens_sem_preco_cmed: int = Field(ge=0)
+    itens_com_preco_pago: int = Field(ge=0)
+    itens_acima_pmc: int = Field(ge=0)
+    itens_excluidos_soma_custo: int = Field(ge=0)
+    base_calculo_economia: BaseCalculoEconomiaCesta
+    total_mensal_referencia_pago_brl: str | None = None
+    total_projetado_referencia_pago_brl: str | None = None
+    total_mensal_pmc_brl: str | None = None
+    total_projetado_pmc_brl: str | None = None
+    total_mensal_referencia_base_brl: str | None = None
+    total_projetado_referencia_base_brl: str | None = None
+    total_mensal_menor_generico_brl: str | None = None
+    total_projetado_menor_generico_brl: str | None = None
+    total_mensal_sus_pfpb_brl: str | None = None
+    total_projetado_sus_pfpb_brl: str | None = None
+    economia_mensal_generico_brl: str | None = None
+    economia_projetada_generico_brl: str | None = None
+    economia_mensal_sus_pfpb_brl: str | None = None
+    economia_projetada_sus_pfpb_brl: str | None = None
+    nota_economia: str
+    itens: list[ItemCestaMedicamentoResult]
+    roteiro_canais: list[RoteiroCanalItem]
+    resumo: str
+    aviso_nao_substituicao: str
+    citacoes: list[LegalCitation]
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
+    "UF",
+    "VALID_UF_SET",
     "AuditarPrecoCmedInput",
     "AuditarPrecoCmedResult",
+    "BaseCalculoEconomiaCesta",
+    "CanalRetirada",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
+    "CorrespondenciaApresentacaoCesta",
     "FormatoReceita",
+    "ItemCestaMedicamentoInput",
+    "ItemCestaMedicamentoResult",
     "MedicamentoMatchItem",
+    "PlanejarCestaMedicamentosInput",
+    "PlanejarCestaMedicamentosResult",
+    "ReferenciaFonteCesta",
+    "RoteiroCanalItem",
     "StatusValidacaoReceita",
     "TipoReceita",
     "ValidarReceitaInput",
