@@ -10898,3 +10898,312 @@ console.log(
     assert r3["noteLink"] == "Opções clínicas e termos de busca não vão no link compartilhado."
     assert r3["noteQr"] == r3["noteLink"]
     assert r3["tetoZeroRejected"] is True
+
+
+def test_wbs94_ans_grids_adi_legacy_hash_and_privacy() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+
+    legacy_start = app_js.index("const LEGACY_HASH_MAP =")
+    legacy_end = app_js.index("const applyRouteFromHash =")
+    legacy_src = app_js[legacy_start:legacy_end]
+
+    static_hash_src = app_js[
+        app_js.index("function buildStaticHandoffHash(") : app_js.index(
+            "function navigateWithHandoff("
+        )
+    ]
+
+    # Verifica que LEGACY_HASH_MAP é executado antes de MODULE_IDS e remove flags no-persist
+    route_src = app_js[
+        app_js.index("const applyRouteFromHash =") : app_js.index("wireMedicamentos();")
+    ]
+    assert "resolveLegacyHashTarget(shared.slug, shared.payload?.fields)" in route_src
+    assert 'k === "ans-inad-internado"' in route_src
+    assert 'k === "ans-descred-internado"' in route_src
+    assert (
+        'if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda"))' in route_src
+    )
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import {
+  auditarFaixasEtariasAns,
+  auditarReajustePlanoSaude,
+  avaliarManutencaoRescisaoAns,
+  avaliarPrazosECoberturaAns,
+  avaliarReembolsoEDescredenciamentoAns,
+  avaliarRnEUrgenciaCarenciaAns,
+} from "./web/js/ans.js";
+import {
+  buildToolShareHash,
+  collectPanelFieldValues,
+  parseIncomingShareHash,
+} from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const { LEGACY_HASH_MAP, resolveLegacyHashTarget } = new Function(
+  `${input.legacySrc}\nreturn { LEGACY_HASH_MAP, resolveLegacyHashTarget };`,
+)();
+const { buildStaticHandoffHash } = new Function(
+  "buildToolShareHash",
+  "ROOT_URL",
+  `${input.staticHashSrc}\nreturn { buildStaticHandoffHash };`,
+)(buildToolShareHash, new URL("https://vstiago.github.io/saude-br/"));
+
+const legacyRoutes = {
+  manInad: resolveLegacyHashTarget("manutencao-rescisao-ans", { "ans-inad-dias": "45" }),
+  manCanc: resolveLegacyHashTarget("manutencao-rescisao-ans", { "ans-canc-canal": "digital" }),
+  manDef: resolveLegacyHashTarget("manutencao-rescisao-ans", { "ans-man-meses": "36" }),
+  manEmpty: resolveLegacyHashTarget("manutencao-rescisao-ans", {}),
+  depUrg: resolveLegacyHashTarget("dependentes-urgencia-ans", { "ans-urg-horas": "12" }),
+  depRn: resolveLegacyHashTarget("dependentes-urgencia-ans", { "ans-dep-dias": "10" }),
+  depEmpty: resolveLegacyHashTarget("dependentes-urgencia-ans", {}),
+  reembCop: resolveLegacyHashTarget("reembolso-rede-ans", { "ans-copart-proc": "300" }),
+  reembDes: resolveLegacyHashTarget("reembolso-rede-ans", { "ans-descred-aviso": "10" }),
+  reembDef: resolveLegacyHashTarget("reembolso-rede-ans", { "ans-reemb-dias": "15" }),
+  reembEmpty: resolveLegacyHashTarget("reembolso-rede-ans", {}),
+  unknown: resolveLegacyHashTarget("plano-saude", {}),
+};
+
+// 10-band RN 563 and 7-band CONSU 6 via semicolons / grid
+const rn10 = auditarFaixasEtariasAns(
+  {
+    regime: "rn563_10_faixas",
+    valores_faixas: [
+      "200.00", "240.00", "280.00", "330.00", "390.00",
+      "460.00", "540.00", "680.00", "920.00", "1320.00",
+    ],
+    faixa_atual_indice: 10,
+    idade_beneficiario: 59,
+    reajuste_por_idade_aplicado: true,
+  },
+  input.paramsBundle,
+);
+const consu7 = auditarFaixasEtariasAns(
+  {
+    regime: "consu6_7_faixas",
+    valores_faixas: ["250.00", "320.00", "410.00", "530.00", "690.00", "920.00", "1280.00"],
+    faixa_atual_indice: 7,
+    idade_beneficiario: 64,
+    anos_no_plano_pre2004: 12,
+    reajuste_por_idade_aplicado: true,
+  },
+  input.paramsBundle,
+);
+const reajOver = auditarReajustePlanoSaude(
+  {
+    tipo_plano: "individual_familiar",
+    periodo_referencia: "2026-2027",
+    percentual_aplicado: "8.50",
+  },
+  input.paramsBundle,
+);
+const prazos5 = avaliarPrazosECoberturaAns(
+  {
+    categoria_atendimento: "terapias_multidisciplinares",
+    tipo_demanda: "negativa_fora_do_rol",
+    dias_uteis_espera: 15,
+    dias_uteis_sem_resposta_operadora: 6,
+    prescricao_profissional_habilitado: true,
+    sem_negativa_expressa_ou_par_ans: true,
+    sem_alternativa_adequada_no_rol: true,
+    evidencia_cientifica_alto_nivel: true,
+    registro_anvisa: true,
+  },
+  input.paramsBundle,
+);
+
+// Split routes smoke
+const manRes = avaliarManutencaoRescisaoAns(
+  {
+    modo: "demitido_aposentado",
+    tipo_desligamento: "aposentadoria",
+    meses_contribuicao_titular: 120,
+  },
+  input.paramsBundle,
+);
+const inadRes = avaliarManutencaoRescisaoAns(
+  {
+    modo: "inadimplencia_rescisao",
+    dias_inadimplencia_ultimos_12m: 75,
+    em_internacao_ou_tratamento_doenca_grave: true,
+  },
+  input.paramsBundle,
+);
+const cancRes = avaliarManutencaoRescisaoAns(
+  {
+    modo: "cancelamento_pedido",
+    canal_solicitacao: "telefone",
+    operadora_condicionou_a_quitacao: true,
+  },
+  input.paramsBundle,
+);
+const depRes = avaliarRnEUrgenciaCarenciaAns(
+  { modo: "inclusao_recem_nascido", dias_desde_evento: 10 },
+  input.paramsBundle,
+);
+const urgRes = avaliarRnEUrgenciaCarenciaAns(
+  {
+    modo: "urgencia_em_carencia_cpt",
+    horas_desde_contratacao: 12,
+    dias_desde_contratacao: 0,
+  },
+  input.paramsBundle,
+);
+const reembRes = avaliarReembolsoEDescredenciamentoAns(
+  {
+    modo: "reembolso",
+    motivo_reembolso: "indisponibilidade_rede_rn566",
+    valor_pago_brl: "450.00",
+    dias_corridos_desde_protocolo: 40,
+  },
+  input.paramsBundle,
+);
+const copartRes = avaliarReembolsoEDescredenciamentoAns(
+  {
+    modo: "coparticipacao_franquia",
+    valor_procedimento_brl: "300.00",
+    valor_coparticipacao_cobrado_brl: "90.00",
+    internacao_cobranca_percentual: true,
+  },
+  input.paramsBundle,
+);
+const descredRes = avaliarReembolsoEDescredenciamentoAns(
+  {
+    modo: "descredenciamento_hospitalar",
+    dias_aviso_previo_operadora: 10,
+    dias_desde_descredenciamento: 20,
+  },
+  input.paramsBundle,
+);
+
+// Scoping e privacidade em inadimplencia-rescisao-ans e descredenciamento-hospitalar-ans
+const makeCtrl = (id, opts = {}) => ({
+  id,
+  tagName: opts.tagName || "INPUT",
+  type: opts.type ?? "checkbox",
+  value: opts.value || "",
+  checked: Boolean(opts.checked),
+  disabled: false,
+  hidden: false,
+  style: {},
+  parentElement: null,
+  getAttribute: (k) => (k === "data-no-persist" && opts.noPersist ? "true" : null),
+  closest: () => null,
+});
+const makeScopedPanel = (formId, ctrls) => {
+  const form = {
+    id: formId,
+    hidden: false,
+    style: {},
+    parentElement: null,
+    isConnected: true,
+    getAttribute: () => null,
+    closest: () => null,
+    querySelectorAll: () => ctrls,
+  };
+  for (const c of ctrls) c.parentElement = form;
+  return {
+    contains: (el) => el === form || ctrls.includes(el),
+    querySelectorAll: (sel) => (sel === "form" ? [form] : []),
+  };
+};
+const inadCtrls = [
+  makeCtrl("ans-inad-contrato", { tagName: "SELECT", type: "", value: "individual_familiar" }),
+  makeCtrl("ans-inad-dias", { type: "number", value: "75" }),
+  makeCtrl("ans-inad-internado", { type: "checkbox", checked: true, noPersist: true }),
+];
+const inadFields = collectPanelFieldValues(makeScopedPanel("form-ans-inadimplencia", inadCtrls));
+
+const descredCtrls = [
+  makeCtrl("ans-descred-aviso", { type: "number", value: "10" }),
+  makeCtrl("ans-descred-internado", { type: "checkbox", checked: true, noPersist: true }),
+];
+const descredFields = collectPanelFieldValues(makeScopedPanel("form-ans-descred", descredCtrls));
+
+const portHash = buildStaticHandoffHash("carencias-portabilidade-ans", {
+  modo: "portabilidade",
+  descredenciamento_hospital_rn585: true,
+});
+const portParsed = parseIncomingShareHash(portHash);
+
+console.log(
+  JSON.stringify({
+    legacyKeys: Object.keys(LEGACY_HASH_MAP),
+    legacyRoutes,
+    rn10Ratio: rn10.razao_ultima_primeira,
+    rn10Violations: rn10.violacoes_detectadas.length,
+    consu7Status: consu7.status,
+    reajExcess: reajOver.excesso_sobre_teto_pp,
+    prazos5Count: prazos5.criterios_adi7265_atendidos,
+    splitStatuses: {
+      man: manRes.permanencia_vitalicia,
+      inad: inadRes.status,
+      canc: cancRes.status,
+      dep: depRes.dias_restantes_ou_excedidos,
+      urg: urgRes.status,
+      reemb: reembRes.prazo_reembolso_excedido,
+      copart: copartRes.status,
+      descred: descredRes.portabilidade_especial_rn585_disponivel,
+    },
+    inadFields,
+    descredFields,
+    portParsed,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "legacySrc": legacy_src,
+            "staticHashSrc": static_hash_src,
+            "paramsBundle": params_bundle,
+        },
+    )
+    assert set(js["legacyKeys"]) == {
+        "manutencao-rescisao-ans",
+        "dependentes-urgencia-ans",
+        "reembolso-rede-ans",
+    }
+    assert js["legacyRoutes"] == {
+        "manInad": "inadimplencia-rescisao-ans",
+        "manCanc": "cancelamento-plano-ans",
+        "manDef": "manutencao-demitido-aposentado-ans",
+        "manEmpty": "manutencao-demitido-aposentado-ans",
+        "depUrg": "urgencia-carencia-ans",
+        "depRn": "inclusao-dependente-ans",
+        "depEmpty": "inclusao-dependente-ans",
+        "reembCop": "coparticipacao-ans",
+        "reembDes": "descredenciamento-hospitalar-ans",
+        "reembDef": "reembolso-ans",
+        "reembEmpty": "reembolso-ans",
+        "unknown": None,
+    }
+    assert js["rn10Ratio"] == "6.60"
+    assert js["rn10Violations"] >= 1
+    assert js["consu7Status"] == "atencao_ou_indicio_abusividade"
+    assert js["reajExcess"] == "3.39"
+    assert js["prazos5Count"] == 5
+    assert js["splitStatuses"] == {
+        "man": True,
+        "inad": "atencao_ou_indicio_abusividade",
+        "canc": "atencao_ou_indicio_abusividade",
+        "dep": 20,
+        "urg": "pendente_prazo",
+        "reemb": True,
+        "copart": "atencao_ou_indicio_abusividade",
+        "descred": True,
+    }
+    assert "ans-inad-internado" not in js["inadFields"]
+    assert js["inadFields"] == {"ans-inad-contrato": "individual_familiar", "ans-inad-dias": "75"}
+    assert "ans-descred-internado" not in js["descredFields"]
+    assert js["descredFields"] == {"ans-descred-aviso": "10"}
+    assert js["portParsed"]["slug"] == "carencias-portabilidade-ans"
+    assert js["portParsed"]["payload"]["fields"] == {
+        "ans-modo": "portabilidade",
+        "ans-descred": True,
+    }
