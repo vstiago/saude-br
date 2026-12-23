@@ -48,7 +48,14 @@ _CO_FORMA_RE = re.compile(r"^07[0-9]{4}$")
 _COMPETENCIA_RE = re.compile(r"^[0-9]{4}-(?:0[1-9]|1[0-2])$")
 _EXACT_10_DIGITS_RE = re.compile(r"^[0-9]{10}$")
 _OSTOMIA_RE = re.compile(
-    r"(?:^|[^A-Z0-9])(?:OSTOMI|ESTOMIA|ESTOMIZAD|COLOSTOMI|ILEOSTOMI|UROSTOMI|BOLSA(?:S)? COLETORA)"
+    r"(?:^|[^A-Z0-9])(?:"
+    r"ESTOMAS?(?:$|[^A-Z0-9])|"
+    r"ESTOMIAS?(?:$|[^A-Z0-9])|"
+    r"ESTOMIZAD|"
+    r"OSTOMIAS?(?:$|[^A-Z0-9])|"
+    r"OSTOMIZAD|"
+    r"COLOSTOMI|ILEOSTOMI|UROSTOMI|TRAQUEOSTOMI|GASTROSTOMI|CISTOSTOMI|JEJUNOSTOMI"
+    r")"
 )
 
 AVISO_NAO_CLINICO_OPM = (
@@ -79,9 +86,16 @@ _URL_SIGTAP = "https://sigtap.datasus.gov.br/"
 _URL_PCD_MS = (
     "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/saude-da-pessoa-com-deficiencia"
 )
+_URL_OSTOMIA_SAS400 = "https://bvsms.saude.gov.br/bvs/saudelegis/sas/2009/prt0400_16_11_2009.html"
 _URL_LBI = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13146.htm"
 _URL_OUVSUS = (
     "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus"
+)
+
+_AVISO_VIAS_MISTAS = (
+    " Atenção: os resultados combinam itens de fluxos administrativos distintos "
+    "(CER/Oficina Ortopédica e Serviço de Atenção às Pessoas Ostomizadas); "
+    "confira a via específica de cada procedimento."
 )
 
 _OPM_CITATIONS: tuple[LegalCitation, ...] = (
@@ -95,15 +109,26 @@ _OPM_CITATIONS: tuple[LegalCitation, ...] = (
         ),
     ),
     LegalCitation(
-        norma="Portaria de Consolidação GM/MS nº 3/2017",
+        norma="Portaria de Consolidação GM/MS nº 3/2017, Anexo VI",
         dispositivo=(
             "Rede de Cuidados à Pessoa com Deficiência "
-            "(CER, Oficina Ortopédica e Serviços de Ostomizados)"
+            "(origem: Portaria GM/MS nº 793/2012 — CER e Oficina Ortopédica)"
         ),
         url_oficial=_URL_PCD_MS,
         resumo=(
-            "Organiza o fluxo assistencial e os pontos de atenção habilitados para reabilitação "
-            "e dispensação de OPM no SUS."
+            "Organiza o fluxo assistencial e os pontos de atenção habilitados "
+            "(CNES 2208–2211) para reabilitação e dispensação de OPM no SUS."
+        ),
+    ),
+    LegalCitation(
+        norma="Portaria SAS/MS nº 400, de 16/11/2009",
+        dispositivo=(
+            "Diretrizes Nacionais para a Atenção à Saúde das Pessoas Ostomizadas (Atenção I e II)"
+        ),
+        url_oficial=_URL_OSTOMIA_SAS400,
+        resumo=(
+            "Estabelece o atendimento especializado e o fornecimento gratuito de equipamentos "
+            "coletores e adjuvantes às pessoas estomizadas no SUS."
         ),
     ),
     LegalCitation(
@@ -147,14 +172,19 @@ def _build_roteiro(via: OpmViaRoteamento) -> OpmRoteiroAcesso:
                 "solicitar encaminhamento ao serviço especializado de referência.",
                 "2. Regulação municipal ou estadual: registrar solicitação de cadastro e "
                 "acompanhar protocolo junto à Secretaria de Saúde.",
-                "3. Serviço de Atenção às Pessoas Ostomizadas (ou CER de referência cadastrado): "
+                "3. Serviço de Atenção às Pessoas Ostomizadas (Portaria SAS/MS nº 400/2009): "
                 "efetivar cadastro presencial para recebimento periódico gratuito dos equipamentos "
-                "coletores e adjuvantes.",
+                "coletores e adjuvantes. Atenção: o filtro CNES 'cer' cobre apenas habilitações "
+                "2208–2211 (CER II–IV e Oficina Ortopédica) e não lista necessariamente serviços "
+                "autônomos de ostomia; confirme a unidade de referência na UBS ou na regulação "
+                "local.",
             ],
             filtro_cnes_recomendado="cer",
             observacao_gratuidade=(
                 "O fornecimento mensal de bolsas coletoras e adjuvantes de proteção e segurança "
-                "é gratuito pelo SUS."
+                "é gratuito pelo SUS. O filtro CNES 'cer' abrange apenas CER II–IV e Oficina "
+                "Ortopédica (2208–2211), não substituindo a confirmação do serviço autônomo "
+                "de ostomia na UBS/regulação local."
             ),
         )
     return OpmRoteiroAcesso(
@@ -179,10 +209,22 @@ def _build_roteiro(via: OpmViaRoteamento) -> OpmRoteiroAcesso:
 
 def _build_passos(via: OpmViaRoteamento) -> list[ActionStep]:
     destino = (
-        "Serviço de Atenção às Pessoas Ostomizadas (ou CER de referência)"
+        "Serviço de Atenção às Pessoas Ostomizadas (Portaria SAS/MS nº 400/2009)"
         if via == "servico_ostomizados"
         else "CER (Centro Especializado em Reabilitação) ou Oficina Ortopédica"
     )
+    acao_passo_2 = (
+        "Acompanhar protocolo na regulação municipal/estadual e confirmar a unidade de "
+        "referência de atenção às pessoas estomizadas. O filtro 'cer' no localizador CNES "
+        "exibe apenas CER II–IV e Oficina Ortopédica (2208–2211) e não abrange todos os "
+        "serviços autônomos de ostomia."
+        if via == "servico_ostomizados"
+        else (
+            "Acompanhar protocolo na regulação municipal/estadual e confirmar unidades "
+            "habilitadas usando o filtro 'cer' no localizador CNES."
+        )
+    )
+    url_passo_2 = _URL_OSTOMIA_SAS400 if via == "servico_ostomizados" else _URL_SIGTAP
     return [
         ActionStep(
             ordem=1,
@@ -194,12 +236,9 @@ def _build_passos(via: OpmViaRoteamento) -> list[ActionStep]:
         ActionStep(
             ordem=2,
             canal=f"Regulação SUS e {destino}",
-            acao=(
-                "Acompanhar protocolo na regulação municipal/estadual e confirmar unidades "
-                "habilitadas usando o filtro 'cer' no localizador CNES."
-            ),
+            acao=acao_passo_2,
             documentos_sugeridos=["Comprovante de protocolo da regulação"],
-            url_oficial=_URL_SIGTAP,
+            url_oficial=url_passo_2,
         ),
         ActionStep(
             ordem=3,
@@ -329,10 +368,17 @@ def validate_opm_sigtap_payload(payload: Any) -> tuple[list[OpmSigtapItem], str 
                 f"Payload SIGTAP OPM inválido: 'rows[{i}][6]' modalidades deve ser lista."
             )
         modalidades: list[str] = []
+        seen_mod_idxs: set[int] = set()
         for j, m_idx_raw in enumerate(raw_mod_idxs):
             m_idx = _require_strict_int(
                 m_idx_raw, f"rows[{i}][6][{j}]", 0, len(modalidades_vocab) - 1
             )
+            if m_idx in seen_mod_idxs:
+                raise ValueError(
+                    f"Payload SIGTAP OPM inválido: índice de modalidade duplicado "
+                    f"({m_idx}) em 'rows[{i}][6][{j}]'."
+                )
+            seen_mod_idxs.add(m_idx)
             modalidades.append(modalidades_vocab[m_idx])
 
         vl_sa = _require_strict_int(row[7], f"rows[{i}][7]", 0, OPM_MAX_CENTAVOS)
@@ -376,7 +422,7 @@ def validate_opm_sigtap_payload(payload: Any) -> tuple[list[OpmSigtapItem], str 
 
 def _query_opm_payload(
     payload: Mapping[str, Any], inp: ConsultarOpmSigtapInput
-) -> tuple[int, list[OpmSigtapItem], str | None]:
+) -> tuple[int, list[OpmSigtapItem], str | None, bool]:
     all_items, competencia = validate_opm_sigtap_payload(payload)
     needle = _fold(inp.consulta)
     is_exact_10 = bool(_EXACT_10_DIGITS_RE.fullmatch(inp.consulta))
@@ -402,13 +448,19 @@ def _query_opm_payload(
         ranked.append((0 if exact_hit else 1, item.co_procedimento, item))
 
     ranked.sort(key=lambda entry: (entry[0], entry[1]))
+    vias_encontradas = {entry[2].via_roteamento for entry in ranked}
     total = len(ranked)
-    return total, [entry[2] for entry in ranked[: inp.limite]], competencia
+    return (
+        total,
+        [entry[2] for entry in ranked[: inp.limite]],
+        competencia,
+        len(vias_encontradas) > 1,
+    )
 
 
 def _query_opm_sqlite(
     sqlite_path: Path, inp: ConsultarOpmSigtapInput
-) -> tuple[int, list[OpmSigtapItem], str | None] | None:
+) -> tuple[int, list[OpmSigtapItem], str | None, bool] | None:
     if not sqlite_path.exists():
         return None
     ro_uri = f"file:{urllib.parse.quote(str(sqlite_path.resolve()))}?mode=ro"
@@ -455,9 +507,13 @@ def _query_opm_sqlite(
             params.extend([inp.consulta, like_pat, like_pat, like_pat, like_pat])
 
         clause = " AND ".join(where)
-        total = int(
-            conn.execute(f"SELECT COUNT(*) FROM sigtap_opm WHERE {clause}", params).fetchone()[0]
-        )
+        all_vias_rows = conn.execute(
+            f"SELECT no_procedimento, no_forma_organizacao FROM sigtap_opm WHERE {clause}",
+            params,
+        ).fetchall()
+        total = len(all_vias_rows)
+        vias_encontradas = {_classify_via(str(r[0]), str(r[1])) for r in all_vias_rows}
+        has_mixed_vias = len(vias_encontradas) > 1
         # Ordenação determinística antes do LIMIT (sem corte prematuro).
         rows = conn.execute(
             "SELECT co_procedimento, no_procedimento, subgrupo, no_subgrupo, "
@@ -513,7 +569,7 @@ def _query_opm_sqlite(
                 filtro_cnes_recomendado="cer",
             )
         )
-    return total, items, competencia
+    return total, items, competencia, has_mixed_vias
 
 
 def consultar_opm_sigtap(
@@ -524,18 +580,18 @@ def consultar_opm_sigtap(
 ) -> ConsultarOpmSigtapResult:
     """Consulta procedimentos do Grupo 07 SIGTAP (OPM) e orienta o roteamento no SUS."""
     if payload is not None:
-        total, items, competencia = _query_opm_payload(payload, input_data)
+        total, items, competencia, has_mixed_vias = _query_opm_payload(payload, input_data)
         fonte_dados: str = "payload_local"
     elif sqlite_path is not None:
         sq_res = _query_opm_sqlite(sqlite_path, input_data)
         if sq_res is None:
-            total, items, competencia = 0, [], None
+            total, items, competencia, has_mixed_vias = 0, [], None, False
             fonte_dados = "catalogo_nao_baixado"
         else:
-            total, items, competencia = sq_res
+            total, items, competencia, has_mixed_vias = sq_res
             fonte_dados = "sqlite_local"
     else:
-        total, items, competencia = 0, [], None
+        total, items, competencia, has_mixed_vias = 0, [], None, False
         fonte_dados = "catalogo_nao_baixado"
 
     if items:
@@ -560,6 +616,8 @@ def consultar_opm_sigtap(
             f"(exibindo {len(items)}, competência: {comp_label}). "
             f"Roteamento administrativo: {roteiro.titulo}."
         )
+        if has_mixed_vias:
+            resumo += _AVISO_VIAS_MISTAS
     else:
         resumo = (
             "Nenhum procedimento OPM localizado no catálogo local para a busca informada. "
