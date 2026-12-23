@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import html
 import io
 import itertools
 import json
@@ -29,8 +30,10 @@ import re
 import sqlite3
 import sys
 import tempfile
+import time
+import urllib.parse
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -38,10 +41,20 @@ from pathlib import Path
 from typing import IO, Any
 
 from etl.common import (
+    DEFAULT_MAX_REDIRECTS,
+    DEFAULT_MAX_ZIP_MEMBERS,
+    DEFAULT_MAX_ZIP_RATIO,
+    OFFICIAL_GOV_HOST_SUFFIXES,
+    LiveSourceError,
     StrTable,
     download_file,
+    download_url_resilient,
+    fetch_url_resilient,
+    looks_like_html_payload,
     normalize_text,
     resolve_column,
+    validate_safe_remote_url,
+    validate_zip_archive,
     write_gzip_json,
 )
 
@@ -56,6 +69,19 @@ SAFE_SIGTAP_OPM_FILENAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.json\.gz$")
 
 MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 MAX_CENTAVOS = 999_999_999_999
+
+SIGTAP_DISCOVERY_URLS: tuple[str, ...] = (
+    "https://sigtap.datasus.gov.br/tabela-unificada/app/sec/inicio.jsp",
+    "https://dadosabertos.saude.gov.br/dataset?q=sigtap",
+)
+SIGTAP_OPM_MIN_LIVE_ROWS = 50
+SIGTAP_MAX_LIVE_DOWNLOAD_BYTES = 128 * 1024 * 1024
+SIGTAP_MAX_DISCOVERY_HTML_BYTES = 2 * 1024 * 1024
+_HTML_HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))""", re.I)
+_SIGTAP_ZIP_NAME_RE = re.compile(
+    r"TabelaUnificada_([0-9]{4}(?:0[1-9]|1[0-2]))[^/?#]*\.zip$",
+    re.I,
+)
 
 _CO_PROCEDIMENTO_RE = re.compile(r"^07[0-9]{8}$")
 _ANY_10_DIGITS_RE = re.compile(r"^[0-9]{10}$")
@@ -1037,6 +1063,187 @@ def build_sigtap_opm_artifacts(
     return manifest
 
 
+def discover_latest_sigtap_url(
+    *,
+    index_urls: tuple[str, ...] = SIGTAP_DISCOVERY_URLS,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> str:
+    """Descobre a URL oficial mais recente de ``TabelaUnificada_YYYYMM*.zip`` em portais gov.br.
+
+    Cada página de índice e cada link descoberto é validado contra a allowlist oficial.
+    Nunca fabrica URLs ou registros quando o portal está indisponível ou alterado.
+    """
+    candidates: list[tuple[str, str]] = []
+    errors: list[str] = []
+
+    for index_url in index_urls:
+        try:
+            body = fetch_url_resilient(
+                index_url,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+                timeout=timeout,
+                max_bytes=SIGTAP_MAX_DISCOVERY_HTML_BYTES,
+                max_attempts=max_attempts,
+                initial_backoff=initial_backoff,
+                max_backoff=max_backoff,
+                jitter=jitter,
+                max_redirects=max_redirects,
+                accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+                sleep_fn=sleep_fn,
+            )
+        except LiveSourceError as exc:
+            errors.append(f"{index_url}: {exc}")
+            continue
+
+        page_text = body.decode("utf-8", errors="replace")
+        for match in _HTML_HREF_RE.finditer(page_text):
+            raw_href = html.unescape(match.group(1) or match.group(2) or match.group(3) or "")
+            raw_href = raw_href.strip()
+            if not raw_href:
+                continue
+            resolved = urllib.parse.urljoin(index_url, raw_href)
+            try:
+                safe_url = validate_safe_remote_url(
+                    resolved,
+                    allowed_host_suffixes=allowed_host_suffixes,
+                    allow_http_hosts=allow_http_hosts,
+                )
+            except LiveSourceError:
+                continue
+            path_part = urllib.parse.urlsplit(safe_url).path
+            zip_match = _SIGTAP_ZIP_NAME_RE.search(path_part)
+            if zip_match:
+                candidates.append((zip_match.group(1), safe_url))
+
+    if not candidates:
+        detail = "; ".join(errors) if errors else "nenhum link TabelaUnificada_YYYYMM*.zip válido"
+        raise LiveSourceError(
+            f"Não foi possível descobrir pacote SIGTAP oficial nos portais consultados ({detail})."
+        )
+
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return candidates[0][1]
+
+
+def fetch_sigtap_opm_live(
+    *,
+    dest_path: Path,
+    sigtap_url: str | None = None,
+    index_urls: tuple[str, ...] = SIGTAP_DISCOVERY_URLS,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 60.0,
+    max_bytes: int = SIGTAP_MAX_LIVE_DOWNLOAD_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    max_zip_members: int = DEFAULT_MAX_ZIP_MEMBERS,
+    max_zip_uncompressed_bytes: int = MAX_ZIP_UNCOMPRESSED_BYTES,
+    max_zip_ratio: int = DEFAULT_MAX_ZIP_RATIO,
+    min_rows: int = SIGTAP_OPM_MIN_LIVE_ROWS,
+    default_competencia: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[str, str, int]:
+    """Baixa e valida pacote SIGTAP Grupo 07 live; retorna ``(url, sha256, row_count)``."""
+    if min_rows < 1:
+        raise ValueError("min_rows deve ser >= 1.")
+
+    resolved_url = (
+        validate_safe_remote_url(
+            sigtap_url.strip(),
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+        )
+        if sigtap_url is not None and sigtap_url.strip()
+        else discover_latest_sigtap_url(
+            index_urls=index_urls,
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+            timeout=timeout,
+            max_attempts=max_attempts,
+            initial_backoff=initial_backoff,
+            max_backoff=max_backoff,
+            jitter=jitter,
+            max_redirects=max_redirects,
+            sleep_fn=sleep_fn,
+        )
+    )
+
+    sha256_hex = download_url_resilient(
+        resolved_url,
+        dest_path,
+        allowed_host_suffixes=allowed_host_suffixes,
+        allow_http_hosts=allow_http_hosts,
+        timeout=timeout,
+        max_bytes=max_bytes,
+        max_attempts=max_attempts,
+        initial_backoff=initial_backoff,
+        max_backoff=max_backoff,
+        jitter=jitter,
+        max_redirects=max_redirects,
+        sleep_fn=sleep_fn,
+    )
+
+    try:
+        if not dest_path.exists() or dest_path.stat().st_size == 0:
+            raise LiveSourceError(f"Pacote SIGTAP baixado está vazio: {resolved_url}.")
+        with dest_path.open("rb") as fh:
+            sample = fh.read(512)
+        if looks_like_html_payload(sample):
+            raise LiveSourceError(
+                f"Resposta HTML de erro recebida no lugar de pacote SIGTAP: {resolved_url}."
+            )
+
+        url_path = urllib.parse.urlsplit(resolved_url).path.lower()
+        is_zip = zipfile.is_zipfile(dest_path)
+        if is_zip:
+            validate_zip_archive(
+                dest_path,
+                max_members=max_zip_members,
+                max_member_bytes=max_zip_uncompressed_bytes,
+                max_total_uncompressed_bytes=max_zip_uncompressed_bytes,
+                max_ratio=max_zip_ratio,
+            )
+            rows, _comp = parse_sigtap_fixed_width(
+                dest_path,
+                default_competencia=default_competencia,
+                max_zip_uncompressed_bytes=max_zip_uncompressed_bytes,
+            )
+        elif dest_path.suffix.lower() == ".csv" or url_path.endswith(".csv"):
+            rows, _comp = parse_sigtap_csv(
+                dest_path,
+                default_competencia=default_competencia,
+            )
+        else:
+            raise LiveSourceError(
+                f"Payload SIGTAP baixado não é um ZIP válido nem CSV: {resolved_url}."
+            )
+
+        if len(rows) < min_rows:
+            raise LiveSourceError(
+                f"SIGTAP Grupo 07 abaixo do mínimo esperado ({len(rows)} < {min_rows}) "
+                f"em {resolved_url}."
+            )
+        return resolved_url, sha256_hex, len(rows)
+    except LiveSourceError:
+        dest_path.unlink(missing_ok=True)
+        raise
+    except (ValueError, OSError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        dest_path.unlink(missing_ok=True)
+        raise LiveSourceError(f"Pacote SIGTAP inválido em {resolved_url}: {exc}") from exc
+
+
 def download_and_build_sigtap_opm(
     *,
     sigtap_url: str,
@@ -1064,16 +1271,22 @@ __all__ = [
     "MAX_CENTAVOS",
     "MAX_ZIP_UNCOMPRESSED_BYTES",
     "SAFE_SIGTAP_OPM_FILENAME_RE",
+    "SIGTAP_DISCOVERY_URLS",
+    "SIGTAP_MAX_DISCOVERY_HTML_BYTES",
+    "SIGTAP_MAX_LIVE_DOWNLOAD_BYTES",
     "SIGTAP_OPM_DATASET",
     "SIGTAP_OPM_FILENAME",
     "SIGTAP_OPM_MANIFEST_FILENAME",
     "SIGTAP_OPM_MAX_GZIP_BYTES",
+    "SIGTAP_OPM_MIN_LIVE_ROWS",
     "SIGTAP_OPM_SCHEMA_VERSION",
     "SigtapLayoutField",
     "SigtapOpmEtlStats",
     "SigtapOpmRow",
     "build_sigtap_opm_artifacts",
+    "discover_latest_sigtap_url",
     "download_and_build_sigtap_opm",
+    "fetch_sigtap_opm_live",
     "normalize_competencia",
     "parse_centavos_csv",
     "parse_centavos_fixed",
