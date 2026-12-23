@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
@@ -467,13 +476,165 @@ class AvaliarReembolsoDescredenciamentoAnsResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+UF = Literal[
+    "AC",
+    "AL",
+    "AM",
+    "AP",
+    "BA",
+    "CE",
+    "DF",
+    "ES",
+    "GO",
+    "MA",
+    "MG",
+    "MS",
+    "MT",
+    "PA",
+    "PB",
+    "PE",
+    "PI",
+    "PR",
+    "RJ",
+    "RN",
+    "RO",
+    "RR",
+    "RS",
+    "SC",
+    "SE",
+    "SP",
+    "TO",
+]
+
+VALID_UF_SET: frozenset[str] = frozenset(
+    {
+        "AC",
+        "AL",
+        "AM",
+        "AP",
+        "BA",
+        "CE",
+        "DF",
+        "ES",
+        "GO",
+        "MA",
+        "MG",
+        "MS",
+        "MT",
+        "PA",
+        "PB",
+        "PE",
+        "PI",
+        "PR",
+        "RJ",
+        "RN",
+        "RO",
+        "RR",
+        "RS",
+        "SC",
+        "SE",
+        "SP",
+        "TO",
+    }
+)
+
+AnsOperadoraSituacao = Literal["ativa", "cancelada"]
+AnsOperadoraSituacaoFiltro = Literal["todas", "ativa", "cancelada"]
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class ConsultarOperadoraAnsInput(StrictZeroPIIModel):
+    """Entrada estrita para consulta offline de operadoras ANS (CADOP, IDSS e IGR/NIP)."""
+
+    consulta: StrictStr
+    uf: UF | None = None
+    situacao: AnsOperadoraSituacaoFiltro = "todas"
+    limite: StrictInt = Field(default=10, ge=1, le=50)
+
+    @field_validator("consulta", mode="before")
+    @classmethod
+    def _validate_consulta_strict(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("'consulta' deve ser string.")
+        if _CTRL_CHAR_RE.search(value):
+            raise ValueError("'consulta' não pode conter caracteres de controle ASCII.")
+        stripped = value.strip()
+        if not (2 <= len(stripped) <= 120):
+            raise ValueError("'consulta' deve ter entre 2 e 120 caracteres.")
+        return stripped
+
+    @field_validator("uf", mode="before")
+    @classmethod
+    def _validate_uf_strict(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or value not in VALID_UF_SET:
+            raise ValueError(
+                f"'uf' inválida: {value!r}. Informe uma das 27 siglas oficiais em maiúsculas."
+            )
+        return value
+
+    @field_validator("situacao", mode="before")
+    @classmethod
+    def _validate_situacao_strict(cls, value: object) -> str:
+        if not isinstance(value, str) or value not in {"todas", "ativa", "cancelada"}:
+            raise ValueError(
+                f"'situacao' inválida: {value!r}. Use 'todas', 'ativa' ou 'cancelada'."
+            )
+        return value
+
+
+class OperadoraAnsItem(_OutModel):
+    """Dados institucionais públicos de uma operadora regulada pela ANS."""
+
+    registro_ans: str
+    razao_social: str
+    nome_fantasia: str
+    modalidade: str
+    uf: str
+    municipio: str
+    situacao: AnsOperadoraSituacao
+    nota_idss: str | None = None
+    ano_base_idss: str | None = None
+    igr: str | None = None
+    resolutividade_nip_pct: str | None = None
+    competencia_igr: str | None = None
+    data_registro_ans: str | None = None
+    data_cancelamento: str | None = None
+
+
+class ConsultarOperadoraAnsResult(_OutModel):
+    """Resultado da consulta offline de operadoras ANS com aviso não comercial e citações."""
+
+    consulta: str
+    uf_filtrada: str | None = None
+    situacao_filtrada: AnsOperadoraSituacaoFiltro
+    limite: int
+    fonte_dados: Literal["catalogo_local", "sqlite_local", "catalogo_nao_baixado"]
+    ano_base_idss: str | None = None
+    competencia_igr: str | None = None
+    total_encontrado: int
+    resultados: list[OperadoraAnsItem] = Field(default_factory=list)
+    resumo: str
+    aviso_nao_comercial: str
+    citacoes: list[LegalCitation] = Field(default_factory=list)
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
+    "UF",
+    "VALID_UF_SET",
     "AnsCanalCancelamento",
     "AnsCategoriaAtendimento",
     "AnsDependentesUrgenciaModo",
     "AnsManutencaoModo",
     "AnsMotivoReembolso",
     "AnsMotivoUrgencia",
+    "AnsOperadoraSituacao",
+    "AnsOperadoraSituacaoFiltro",
     "AnsReembolsoRedeModo",
     "AnsRegimeFaixas",
     "AnsSegmentacao",
@@ -490,9 +651,12 @@ __all__ = [
     "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
+    "ConsultarOperadoraAnsInput",
+    "ConsultarOperadoraAnsResult",
     "ConsultarRolAnsInput",
     "ConsultarRolAnsResult",
     "FaixaEtariaAuditoriaItem",
+    "OperadoraAnsItem",
     "PrazosCoberturaAnsInput",
     "PrazosCoberturaAnsResult",
     "ReajustePlanoSaudeInput",
