@@ -203,8 +203,17 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
 });
 
+function formatCitizenText(raw) {
+  let msg = String(raw ?? "");
+  for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
+    msg = msg.replaceAll(rawKey, humanLabel);
+  }
+  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) => formatIsoToBrDate(iso));
+  return msg;
+}
+
 function formatUserError(err) {
-  let msg = err instanceof Error ? err.message : String(err ?? "");
+  const msg = err instanceof Error ? err.message : String(err ?? "");
   if (
     /\.json\.gz\b/i.test(msg) ||
     /\bsha-?256\b/i.test(msg) ||
@@ -214,11 +223,7 @@ function formatUserError(err) {
   ) {
     return "Não foi possível validar ou carregar os dados locais deste catálogo agora. Tente novamente mais tarde ou consulte os portais oficiais em gov.br.";
   }
-  for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
-    msg = msg.replaceAll(rawKey, humanLabel);
-  }
-  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) => formatIsoToBrDate(iso));
-  return msg;
+  return formatCitizenText(msg);
 }
 
 function renderError(container, err) {
@@ -1085,9 +1090,15 @@ function wireCnes() {
       const cnesResumo = String(res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`);
       const cnesResumoUi = cnesResumo.includes("rlEstab")
         ? `Nenhuma unidade SUS localizada com essa habilitação: a camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) ainda não está incluída neste pacote local; Hemocentros continuam disponíveis. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou categoria/nome.`
-        : cnesResumo.replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
-            formatEnumLabel("cnes_habilitacao", k),
-          );
+        : cnesResumo
+            .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
+              formatEnumLabel("cnes_habilitacao", k),
+            )
+            .replace(/categoria '([^']+)'/g, (_m, k) =>
+              k === "todas"
+                ? "todas as categorias"
+                : `categoria ${formatEnumLabel("cnes_categoria", k)}`,
+            );
       out.appendChild(el("p", { class: "result-title" }, cnesResumoUi));
       if (habilitacao === "cer") {
         out.appendChild(
@@ -1334,8 +1345,12 @@ function wireSus() {
       }
       if (res.nota_conitec) {
         const notaConitecUi = String(res.nota_conitec).replace(
-          /\b(vigente|incorporado|nao_incorporado|em_analise|excluido)\b/g,
-          (tok) => formatEnumLabel("conitec_status", tok),
+          /\(status:\s*([^)]+)\)/g,
+          (_m, statuses) =>
+            `(status: ${String(statuses).replace(
+              /\b(vigente|incorporado|nao_incorporado|em_analise|excluido)\b/g,
+              (tok) => formatEnumLabel("conitec_status", tok),
+            )})`,
         );
         appendNormativeNote(outFalta, notaConitecUi);
       }
@@ -1393,7 +1408,11 @@ function wireSus() {
         runtime.paramsBundle,
       );
       clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
-      outPcdt.appendChild(el("p", { class: "result-title" }, res.resumo));
+      const pcdtResumoUi = String(res.resumo || "").replace(
+        /\((abertura|renovacao)\)/g,
+        (_m, tok) => `(${formatEnumLabel("tipo_solicitacao_pcdt", tok).toLocaleLowerCase("pt-BR")})`,
+      );
+      outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
       outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
       for (const item of res.checklists) {
         const card = el("div", { class: "card-subtle" });
@@ -1701,6 +1720,15 @@ function wireAns() {
       appendList(outPrazos, "Ressalvas e encaminhamento", res.ressalvas || []);
 
       if (showAdi) {
+        if (tipoDemanda !== "negativa_fora_do_rol") {
+          outPrazos.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              'Procedimento não localizado no Rol ANS: para marcar e avaliar os 5 critérios da ADI 7.265, altere "Tipo de análise" para "Negativa / procedimento fora do rol (ADI 7.265)".',
+            ),
+          );
+        }
         if (typeof res.criterios_adi7265_atendidos === "number") {
           outPrazos.appendChild(
             el(
@@ -2639,7 +2667,7 @@ function wireProntuarioLme() {
       if (slugVal) payload.pcdt_slug = slugVal;
       const res = calcularCalendarioLmeCeaf(payload, runtime.paramsBundle);
       clearAndShow(outLme, res.prazos_legais?.length ? "ok" : "warn");
-      outLme.appendChild(el("p", { class: "result-title" }, res.resumo));
+      outLme.appendChild(el("p", { class: "result-title" }, formatCitizenText(res.resumo)));
       const prazosFmt = (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
         const unitLabel = p.unidade === "dias_corridos" ? "dias corridos" : p.unidade;
@@ -2901,7 +2929,7 @@ document.addEventListener("DOMContentLoaded", () => {
         openTool(shared.slug, {
           updateHash: false,
           scrollTop,
-          hash: rawHash,
+          hash: isShareableSlug(shared.slug) ? rawHash : "",
           preserveRouteSeq: true,
         })
       ) {
@@ -2913,12 +2941,22 @@ document.addEventListener("DOMContentLoaded", () => {
       const panel = document.getElementById(`panel-${shared.slug}`);
       const fields = shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {
+        // Sincroniza #ans-demanda antes de hidratar para desbloquear os 4 checkboxes ADI 7.265 extra-rol.
+        if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
+          const demSel = document.getElementById("ans-demanda");
+          const targetDem = String(fields["ans-demanda"] ?? "");
+          if (
+            demSel &&
+            panel.contains(demSel) &&
+            Array.from(demSel.options).some((opt) => opt.value === targetDem)
+          ) {
+            demSel.value = targetDem;
+            demSel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
         hydratePanelFields(panel, fields);
         const initialForm = resolveFormForFields(panel, fields);
         if (initialForm) navState.activeFormByPanel.set(panel.id, initialForm);
-        if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
-          document.getElementById("ans-demanda")?.dispatchEvent(new Event("change"));
-        }
         const editedIds = new Set();
         const markEdited = (ev) => {
           const id = ev?.target?.id;
@@ -2949,7 +2987,24 @@ document.addEventListener("DOMContentLoaded", () => {
               !editedIds.has("ans-demanda")
             ) {
               panel.removeEventListener("change", markEdited, true);
-              document.getElementById("ans-demanda")?.dispatchEvent(new Event("change"));
+              document
+                .getElementById("ans-demanda")
+                ?.dispatchEvent(new Event("change", { bubbles: true }));
+              const adiPendingFields = {};
+              for (const adiId of [
+                "ans-adi-prescricao",
+                "ans-adi-sem-negativa",
+                "ans-adi-sem-alt",
+                "ans-adi-evidencia",
+                "ans-adi-anvisa",
+              ]) {
+                if (Object.hasOwn(fields, adiId) && !editedIds.has(adiId)) {
+                  adiPendingFields[adiId] = fields[adiId];
+                }
+              }
+              if (Object.keys(adiPendingFields).length > 0) {
+                hydratePanelFields(panel, adiPendingFields);
+              }
             }
             if (!runtime.paramsBundle) return;
             const targetForm = resolveFormForFields(panel, fields);
@@ -3391,14 +3446,22 @@ function wireImportacaoPf() {
           ),
         );
       }
-      appendList(out, "Pendências identificadas", res.pendencias);
+      appendList(
+        out,
+        "Pendências identificadas",
+        (res.pendencias || []).map((msg) => formatCitizenText(msg)),
+      );
       appendList(out, "Documentos exigidos", res.documentos_exigidos);
       appendList(
         out,
         "Passos administrativos oficiais",
         (res.passos_administrativos || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
       );
-      appendList(out, "Alertas regulatórios e aduaneiros", res.alertas);
+      appendList(
+        out,
+        "Alertas regulatórios e aduaneiros",
+        (res.alertas || []).map((msg) => formatCitizenText(msg)),
+      );
       appendConsolidatedResultFooter(out, [
         res.nota_monitoramento_normativo,
         res.aviso_etico,
