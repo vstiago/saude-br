@@ -235,6 +235,7 @@ export function avaliarAcessoRenameEFaltaSus(
   paramsBundle,
   competencia = null,
   refDateIso = null,
+  conitecPayload = null,
 ) {
   assertZeroPii(rawInput);
   const { params } = resolveParams(paramsBundle, competencia, refDateIso);
@@ -378,6 +379,7 @@ export function avaliarAcessoRenameEFaltaSus(
   }
 
   let checklistPcdt = null;
+  let checklistTitulo = null;
   if (rawInput.pcdt_slug !== undefined && rawInput.pcdt_slug !== null) {
     if (typeof rawInput.pcdt_slug !== "string") {
       throw new Error("pcdt_slug deve ser string.");
@@ -390,11 +392,57 @@ export function avaliarAcessoRenameEFaltaSus(
       const cat = paramsBundle?.pcdt_lme_checklists;
       const entry = cat?.pcdts?.find((p) => p.slug === slugNorm);
       if (entry && cat?.meta) {
+        checklistTitulo = entry.titulo;
         checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, "abertura");
         for (const item of [...entry.documentos_especificos, ...entry.exames_previstos_protocolo]) {
           if (!docs.includes(item)) docs.push(item);
         }
       }
+    }
+  }
+
+  let medicamentoOuTecnologia = null;
+  if (Object.hasOwn(rawInput, "medicamento_ou_tecnologia")) {
+    const rawMed = rawInput.medicamento_ou_tecnologia;
+    if (rawMed !== undefined && rawMed !== null) {
+      if (typeof rawMed !== "string") {
+        throw new TypeError("medicamento_ou_tecnologia deve ser string ou nulo.");
+      }
+      if (CONITEC_CTRL_CHAR_RE.test(rawMed)) {
+        throw new Error("medicamento_ou_tecnologia não aceita caracteres de controle ASCII.");
+      }
+      const trimmedMed = rawMed.trim();
+      if (trimmedMed.length > 120) {
+        throw new RangeError("medicamento_ou_tecnologia excede o limite de 120 caracteres.");
+      }
+      medicamentoOuTecnologia = trimmedMed || null;
+    }
+  }
+
+  let conitecMatches = [];
+  let notaConitec = null;
+  let conitecQuery = null;
+  if (medicamentoOuTecnologia) {
+    conitecQuery = medicamentoOuTecnologia;
+  } else if (checklistTitulo) {
+    conitecQuery = checklistTitulo;
+  } else if (typeof rawInput.pcdt_slug === "string" && rawInput.pcdt_slug.trim()) {
+    conitecQuery = rawInput.pcdt_slug.trim().replaceAll("_", " ");
+  }
+
+  if (conitecQuery && conitecPayload !== null && conitecPayload !== undefined) {
+    conitecMatches = matchConitecParaRename(conitecQuery, conitecPayload, 5);
+    if (conitecMatches.length > 0) {
+      const statusesStr = [...new Set(conitecMatches.map((m) => m.status_recomendacao))]
+        .sort(compareCodepointOpm)
+        .join(", ");
+      const prioridadeTxt =
+        checklistPcdt !== null
+          ? " O checklist detalhado de LME acima permanece como referência prioritária para abertura/renovação no CEAF."
+          : "";
+      notaConitec = `${conitecMatches.length} registro(s) oficial(is) CONITEC localizado(s) para '${conitecQuery}' (status: ${statusesStr}). Metadados estritamente regulatórios — confirme a portaria vigente no portal da CONITEC.${prioridadeTxt}`;
+    } else {
+      notaConitec = `Nenhum registro oficial CONITEC localizado por correspondência exata ou de termo para '${conitecQuery}' no índice local. Confirme eventuais atualizações diretamente no portal da CONITEC.`;
     }
   }
 
@@ -412,6 +460,8 @@ export function avaliarAcessoRenameEFaltaSus(
     elegivel_defensoria_referencia: elegivelDefensoria,
     documentos_exigidos: docs,
     checklist_pcdt: checklistPcdt,
+    conitec_matches: conitecMatches,
+    nota_conitec: notaConitec,
     resumo,
     pendencias,
     versao_parametros: params.meta.version,
@@ -2744,4 +2794,748 @@ export function consultarOpmSigtap(rawInput, payload = null, paramsBundle = null
     aviso_legal: avisoLegal,
   };
 }
+
+// ============================================================================
+// WBS 7.3 — Índice oficial de PCDTs e recomendações CONITEC
+// Paridade exata com src/saude_br/sus/conitec.py e src/saude_br/sus/models.py
+// ============================================================================
+
+const CONITEC_PCDTS_CACHE_DEFAULT = "saude-br-conitec-pcdts-v1";
+const CONITEC_PCDTS_SCHEMA_VERSION = 1;
+const CONITEC_PCDTS_DATASET = "conitec_pcdts";
+const CONITEC_REQUIRED_ROW_LEN = 8;
+
+const CONITEC_SAFE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.json\.gz$/;
+const CONITEC_SHA256_RE = /^[0-9a-f]{64}$/;
+const CONITEC_SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
+const CONITEC_ISO_DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const CONITEC_CTRL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const CONITEC_DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const CONITEC_MIN_YEAR = 1900;
+const CONITEC_MAX_YEAR = 2100;
+
+const CONITEC_VALID_TIPOS = new Set([
+  "pcdt",
+  "ddt",
+  "protocolo_uso",
+  "diretriz",
+  "recomendacao_tecnologia",
+]);
+const CONITEC_VALID_TIPOS_FILTRO = new Set(["todos", ...CONITEC_VALID_TIPOS]);
+const CONITEC_VALID_STATUSES = new Set([
+  "incorporado",
+  "nao_incorporado",
+  "em_analise",
+  "excluido",
+  "vigente",
+]);
+const CONITEC_VALID_STATUSES_FILTRO = new Set(["todos", ...CONITEC_VALID_STATUSES]);
+
+const CONITEC_ALLOWED_INPUT_KEYS = new Set(["consulta", "status", "tipo_documento", "limite"]);
+const CONITEC_ALLOWED_PAYLOAD_KEYS = new Set([
+  "schema_version",
+  "dataset",
+  "snapshot_tag",
+  "data_atualizacao",
+  "tipos_documento",
+  "statuses_recomendacao",
+  "rows",
+]);
+const CONITEC_ALLOWED_MANIFEST_KEYS = new Set([
+  "schema_version",
+  "dataset",
+  "snapshot_tag",
+  "generated_at",
+  "filename",
+  "sha256",
+  "byte_size",
+  "record_count",
+  "data_atualizacao",
+  "stats",
+]);
+const CONITEC_ALLOWED_LOAD_OPTS_KEYS = new Set(["baseUrl", "cacheName"]);
+
+const CONITEC_URL_PORTAL = "https://www.gov.br/conitec/";
+const CONITEC_URL_LEI_8080 = "https://www.planalto.gov.br/ccivil_03/leis/l8080.htm";
+const CONITEC_URL_STF_T1234 =
+  "https://portal.stf.jus.br/jurisprudenciaRepercussao/verAndamentoProcesso.asp?classeProcesso=RE&incidente=6335939&numeroProcesso=1366243&numeroTema=1234";
+const CONITEC_URL_STF_ADI7265 =
+  "https://noticias.stf.jus.br/postsnoticias/stf-fixa-criterios-para-que-planos-de-saude-cubram-tratamentos-fora-da-lista-da-ans/";
+const CONITEC_URL_OUVSUS =
+  "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus";
+
+export const AVISO_NAO_CLINICO_CONITEC =
+  "Índice estritamente regulatório e informativo de portarias, PCDTs, DDTs e status de recomendação da CONITEC. Não realiza diagnóstico, indicação terapêutica, prescrição ou recomendação clínica; decisões de tratamento competem exclusivamente ao profissional de saúde habilitado.";
+
+const CONITEC_CITATIONS = Object.freeze([
+  Object.freeze({
+    norma: "Portal da CONITEC — Ministério da Saúde",
+    dispositivo: "Protocolos Clínicos e Diretrizes Terapêuticas e Relatórios de Recomendação",
+    url_oficial: CONITEC_URL_PORTAL,
+    resumo:
+      "Repositório oficial de portarias vigentes, PCDTs, DDTs, protocolos de uso e decisões de incorporação, alteração ou exclusão de tecnologias no SUS.",
+  }),
+  Object.freeze({
+    norma: "Lei nº 8.080/1990, arts. 19-M a 19-U",
+    dispositivo: "Incorporação de tecnologias em saúde no SUS (prazo legal de 180 + 90 dias)",
+    url_oficial: CONITEC_URL_LEI_8080,
+    resumo:
+      "Estabelece o processo administrativo de incorporação, exclusão ou alteração de tecnologias pela CONITEC no prazo de 180 dias, prorrogável por mais 90 dias.",
+  }),
+  Object.freeze({
+    norma: "STF Súmulas Vinculantes nº 60 e nº 61",
+    dispositivo: "Temas 1.234 e 6 — judicialização de medicamentos no SUS",
+    url_oficial: CONITEC_URL_STF_T1234,
+    resumo:
+      "Define competência jurisdicional (União >= 210 SM anuais) e requisitos cumulativos para pedido excepcional de tecnologias não incorporadas ao SUS.",
+  }),
+  Object.freeze({
+    norma: "STF ADI 7.265",
+    dispositivo: "Rol ANS e relevância de negativa expressa / PAR pendente",
+    url_oficial: CONITEC_URL_STF_ADI7265,
+    resumo:
+      "Na saúde suplementar, exige negativa expressa e ausência de análise pendente na ANS entre os critérios para cobertura excepcional extra-rol.",
+  }),
+]);
+
+const CONITEC_PASSOS = Object.freeze([
+  Object.freeze({
+    ordem: 1,
+    canal: "Portal oficial da CONITEC — Ministério da Saúde",
+    acao: "Conferir a íntegra da portaria vigente, anexos atualizados e eventuais consultas públicas em andamento antes de protocolar solicitação.",
+    documentos_sugeridos: Object.freeze([
+      "Número da portaria ou título do protocolo consultado",
+      "Relatório técnico/prescrição emitida pelo profissional assistente (apenas presencial)",
+    ]),
+    url_oficial: CONITEC_URL_PORTAL,
+  }),
+  Object.freeze({
+    ordem: 2,
+    canal: "Secretaria Estadual/Municipal de Saúde ou OuvSUS — Disque 136",
+    acao: "Em caso de negativa ou ausência de protocolo/tecnologia incorporada, exigir negativa administrativa escrita e registrar manifestação formal no Disque 136.",
+    documentos_sugeridos: Object.freeze([
+      "Comprovante de protocolo",
+      "Negativa escrita, se houver",
+    ]),
+    url_oficial: CONITEC_URL_OUVSUS,
+  }),
+]);
+
+const _conitecPcdtsMemCache = new Map();
+
+function isValidIsoDateConitec(raw) {
+  if (typeof raw !== "string" || CONITEC_CTRL_CHAR_RE.test(raw)) return false;
+  const m = CONITEC_ISO_DATE_RE.exec(raw);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < CONITEC_MIN_YEAR || year > CONITEC_MAX_YEAR) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+function isValidOfficialConitecUrl(raw) {
+  if (typeof raw !== "string" || CONITEC_CTRL_CHAR_RE.test(raw)) return false;
+  if (!raw || raw !== raw.trim() || raw.includes("\\") || /\s/.test(raw)) return false;
+  if (!raw.toLowerCase().startsWith("https://")) return false;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const rawAuthority = raw.slice("https://".length).split(/[/?#]/, 1)[0];
+  if (rawAuthority.includes("@")) return false;
+  const colonIdx = rawAuthority.indexOf(":");
+  if (colonIdx !== -1) {
+    const portPart = rawAuthority.slice(colonIdx + 1);
+    if (portPart !== "" && portPart !== "443") return false;
+  }
+  const rawHost = (colonIdx === -1 ? rawAuthority : rawAuthority.slice(0, colonIdx)).toLowerCase();
+  const hostL = parsed.hostname.toLowerCase();
+  if (!hostL || rawHost !== hostL) return false;
+  if (hostL.startsWith(".") || hostL.endsWith(".")) return false;
+  if (parsed.port !== "" && parsed.port !== "443") return false;
+  const labels = hostL.split(".");
+  if (labels.some((lbl) => !CONITEC_DNS_LABEL_RE.test(lbl))) return false;
+  return hostL === "gov.br" || hostL.endsWith(".gov.br");
+}
+
+function validateConitecEnumTable(raw, label, allowedSet) {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Payload CONITEC inválido: '${label}' deve ser lista de strings.`);
+  }
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    if (!Object.hasOwn(raw, i) || typeof raw[i] !== "string" || !allowedSet.has(raw[i])) {
+      throw new Error(`Payload CONITEC inválido: '${label}[${i}]' inválido (${String(raw[i])}).`);
+    }
+    out.push(raw[i]);
+  }
+  return out;
+}
+
+function validateConitecPcdtsPayload(payload) {
+  if (!isStrictPlainObjectOpm(payload)) {
+    throw new TypeError("Payload CONITEC inválido: objeto JSON esperado.");
+  }
+  assertAllowedKeysOpm(payload, CONITEC_ALLOWED_PAYLOAD_KEYS, "payload CONITEC");
+
+  if (Object.hasOwn(payload, "schema_version")) {
+    parseStrictSafeIntOpm(
+      payload.schema_version,
+      "schema_version",
+      CONITEC_PCDTS_SCHEMA_VERSION,
+      CONITEC_PCDTS_SCHEMA_VERSION,
+    );
+  }
+  if (Object.hasOwn(payload, "dataset") && payload.dataset !== CONITEC_PCDTS_DATASET) {
+    throw new Error(`Payload CONITEC inválido: 'dataset' deve ser '${CONITEC_PCDTS_DATASET}'.`);
+  }
+  if (Object.hasOwn(payload, "snapshot_tag") && typeof payload.snapshot_tag !== "string") {
+    throw new TypeError("Payload CONITEC inválido: 'snapshot_tag' deve ser string.");
+  }
+
+  let dataAtualizacao = null;
+  if (Object.hasOwn(payload, "data_atualizacao") && payload.data_atualizacao !== null) {
+    if (!isValidIsoDateConitec(payload.data_atualizacao)) {
+      throw new Error(
+        `Payload CONITEC inválido: 'data_atualizacao' inválida (${String(payload.data_atualizacao)}).`,
+      );
+    }
+    dataAtualizacao = payload.data_atualizacao;
+  }
+
+  for (const required of ["tipos_documento", "statuses_recomendacao", "rows"]) {
+    if (!Object.hasOwn(payload, required)) {
+      throw new Error(`Payload CONITEC inválido: campo obrigatório '${required}' ausente.`);
+    }
+  }
+
+  const tiposTable = validateConitecEnumTable(
+    payload.tipos_documento,
+    "tipos_documento",
+    CONITEC_VALID_TIPOS,
+  );
+  const statusesTable = validateConitecEnumTable(
+    payload.statuses_recomendacao,
+    "statuses_recomendacao",
+    CONITEC_VALID_STATUSES,
+  );
+
+  if (!Array.isArray(payload.rows)) {
+    throw new Error("Payload CONITEC inválido: 'rows' deve ser lista.");
+  }
+
+  const items = [];
+  const seenIds = new Set();
+  for (let i = 0; i < payload.rows.length; i += 1) {
+    if (!Object.hasOwn(payload.rows, i)) {
+      throw new Error(`Payload CONITEC inválido: 'rows[${i}]' ausente.`);
+    }
+    const row = payload.rows[i];
+    if (!Array.isArray(row) || row.length !== CONITEC_REQUIRED_ROW_LEN) {
+      throw new Error(
+        `Payload CONITEC inválido: 'rows[${i}]' deve conter ${CONITEC_REQUIRED_ROW_LEN} elementos.`,
+      );
+    }
+    for (let j = 0; j < CONITEC_REQUIRED_ROW_LEN; j += 1) {
+      if (!Object.hasOwn(row, j)) {
+        throw new Error(`Payload CONITEC inválido: 'rows[${i}][${j}]' ausente.`);
+      }
+    }
+
+    const idReg = row[0];
+    if (
+      typeof idReg !== "string" ||
+      CONITEC_CTRL_CHAR_RE.test(idReg) ||
+      idReg.includes("..") ||
+      !CONITEC_SAFE_ID_RE.test(idReg)
+    ) {
+      throw new Error(
+        `Payload CONITEC inválido: 'rows[${i}][0]' id_registro inválido (${String(idReg)}).`,
+      );
+    }
+    if (seenIds.has(idReg)) {
+      throw new Error(`Payload CONITEC inválido: 'id_registro' duplicado ('${idReg}').`);
+    }
+    seenIds.add(idReg);
+
+    const titulo = row[1];
+    if (typeof titulo !== "string" || CONITEC_CTRL_CHAR_RE.test(titulo) || titulo.trim() === "") {
+      throw new Error(`Payload CONITEC inválido: 'rows[${i}][1]' titulo inválido.`);
+    }
+
+    const tipoIdx = parseStrictSafeIntOpm(row[2], `rows[${i}][2]`, 0, tiposTable.length - 1);
+    const portaria = row[3];
+    if (typeof portaria !== "string" || CONITEC_CTRL_CHAR_RE.test(portaria)) {
+      throw new Error(`Payload CONITEC inválido: 'rows[${i}][3]' portaria_vigente inválida.`);
+    }
+
+    const dataPub = row[4];
+    if (dataPub !== null && !isValidIsoDateConitec(dataPub)) {
+      throw new Error(
+        `Payload CONITEC inválido: 'rows[${i}][4]' data_publicacao inválida (${String(dataPub)}).`,
+      );
+    }
+
+    const statusIdx = parseStrictSafeIntOpm(row[5], `rows[${i}][5]`, 0, statusesTable.length - 1);
+
+    const tecnologia = row[6];
+    if (
+      typeof tecnologia !== "string" ||
+      CONITEC_CTRL_CHAR_RE.test(tecnologia) ||
+      tecnologia.trim() === ""
+    ) {
+      throw new Error(
+        `Payload CONITEC inválido: 'rows[${i}][6]' tecnologia_ou_condicao inválida.`,
+      );
+    }
+
+    const urlOficial = row[7];
+    if (!isValidOfficialConitecUrl(urlOficial)) {
+      throw new Error(
+        `Payload CONITEC inválido: 'rows[${i}][7]' url_oficial inválida (${String(urlOficial)}).`,
+      );
+    }
+
+    items.push({
+      id_registro: idReg,
+      titulo: titulo.trim(),
+      tipo_documento: tiposTable[tipoIdx],
+      portaria_vigente: portaria.trim(),
+      data_publicacao: dataPub,
+      status_recomendacao: statusesTable[statusIdx],
+      tecnologia_ou_condicao: tecnologia.trim(),
+      url_oficial: urlOficial,
+    });
+  }
+
+  return { items, dataAtualizacao };
+}
+
+function compareConitecRanked(a, b) {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  const aNull = a.item.data_publicacao === null ? 1 : 0;
+  const bNull = b.item.data_publicacao === null ? 1 : 0;
+  if (aNull !== bNull) return aNull - bNull;
+  if (a.item.data_publicacao !== null && b.item.data_publicacao !== null) {
+    if (a.item.data_publicacao !== b.item.data_publicacao) {
+      return a.item.data_publicacao > b.item.data_publicacao ? -1 : 1;
+    }
+  }
+  return compareCodepointOpm(a.item.id_registro, b.item.id_registro);
+}
+
+function escapeRegExpConitec(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchConitecParaRename(query, conitecPayload, limite = 5) {
+  const { items } = validateConitecPcdtsPayload(conitecPayload);
+  const qNorm = foldOpmText(query);
+  if (qNorm.length < 2) return [];
+  const pattern = new RegExp(`(?:^|[^A-Z0-9])${escapeRegExpConitec(qNorm)}(?:$|[^A-Z0-9])`);
+  const ranked = [];
+  for (const item of items) {
+    const titNorm = foldOpmText(item.titulo);
+    const tecNorm = foldOpmText(item.tecnologia_ou_condicao);
+    let rTit = null;
+    if (titNorm) {
+      if (titNorm === qNorm) rTit = 0;
+      else if (pattern.test(titNorm)) rTit = 1;
+    }
+    let rTec = null;
+    if (tecNorm) {
+      if (tecNorm === qNorm) rTec = 0;
+      else if (pattern.test(tecNorm)) rTec = 1;
+    }
+    let best = null;
+    if (rTit !== null && rTec !== null) best = Math.min(rTit, rTec);
+    else if (rTit !== null) best = rTit;
+    else best = rTec;
+    if (best === null) continue;
+    ranked.push({ rank: best, item });
+  }
+  ranked.sort(compareConitecRanked);
+  return ranked.slice(0, limite).map((r) => r.item);
+}
+
+function validateConitecBaseUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
+    throw new TypeError("'baseUrl' deve ser string não vazia.");
+  }
+  if (CONITEC_CTRL_CHAR_RE.test(rawUrl)) {
+    throw new Error("'baseUrl' não pode conter caracteres de controle.");
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.includes("\\")) {
+    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
+  }
+  if (trimmed.includes("?") || trimmed.includes("#")) {
+    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
+  }
+  const decoded = decodeIterativelyOpm(trimmed, "baseUrl");
+  if (
+    decoded.includes("\\") ||
+    decoded.includes("?") ||
+    decoded.includes("#") ||
+    CONITEC_CTRL_CHAR_RE.test(decoded)
+  ) {
+    throw new Error("'baseUrl' contém sequência de caminho insegura.");
+  }
+
+  if (OPM_SCHEME_RE.test(trimmed)) {
+    if (!trimmed.toLowerCase().startsWith("https://")) {
+      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
+    }
+    if (parsed.protocol !== "https:" || !parsed.hostname) {
+      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
+    }
+    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
+    const decodedPathPart = decodeIterativelyOpm(rawPathPart, "baseUrl");
+    if (
+      OPM_DOT_SEG_RE.test(rawPathPart) ||
+      OPM_DOT_SEG_RE.test(parsed.pathname) ||
+      OPM_DOT_SEG_RE.test(decodedPathPart)
+    ) {
+      throw new Error("'baseUrl' não pode conter segmento '.' ou '..'.");
+    }
+  } else {
+    if (trimmed.startsWith("//") || decoded.startsWith("//")) {
+      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
+    }
+    if (OPM_PARENT_SEG_RE.test(trimmed) || OPM_PARENT_SEG_RE.test(decoded)) {
+      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
+    }
+    const rawRest = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+    const decodedRest = decodeIterativelyOpm(rawRest, "baseUrl");
+    if (OPM_DOT_SEG_RE.test(rawRest) || OPM_DOT_SEG_RE.test(decodedRest)) {
+      throw new Error("'baseUrl' relativa não pode conter segmento '.' ou '..'.");
+    }
+  }
+  return `${trimmed.replace(/\/+$/, "")}/`;
+}
+
+export async function loadConitecPcdts(manifest, opts = {}) {
+  if (!isStrictPlainObjectOpm(manifest)) {
+    throw new TypeError("Manifesto CONITEC inválido: objeto simples esperado.");
+  }
+  assertAllowedKeysOpm(manifest, CONITEC_ALLOWED_MANIFEST_KEYS, "manifest");
+  if (!isStrictPlainObjectOpm(opts)) {
+    throw new TypeError("Opções de loadConitecPcdts inválidas: objeto simples esperado.");
+  }
+  assertAllowedKeysOpm(opts, CONITEC_ALLOWED_LOAD_OPTS_KEYS, "loadConitecPcdts options");
+
+  if (!Object.hasOwn(manifest, "schema_version")) {
+    throw new Error("Manifesto CONITEC inválido: 'schema_version' obrigatório.");
+  }
+  parseStrictSafeIntOpm(
+    manifest.schema_version,
+    "manifest.schema_version",
+    CONITEC_PCDTS_SCHEMA_VERSION,
+    CONITEC_PCDTS_SCHEMA_VERSION,
+  );
+
+  if (!Object.hasOwn(manifest, "dataset") || manifest.dataset !== CONITEC_PCDTS_DATASET) {
+    throw new Error(`Manifesto CONITEC inválido: 'dataset' deve ser '${CONITEC_PCDTS_DATASET}'.`);
+  }
+
+  if (!Object.hasOwn(manifest, "filename") || typeof manifest.filename !== "string") {
+    throw new Error("Manifesto CONITEC inválido: 'filename' ausente ou inválido.");
+  }
+  const fname = manifest.filename;
+  if (fname.includes("..") || !CONITEC_SAFE_FILENAME_RE.test(fname)) {
+    throw new Error(`Manifesto CONITEC inválido: nome de arquivo inseguro '${fname}'.`);
+  }
+
+  if (!Object.hasOwn(manifest, "sha256") || typeof manifest.sha256 !== "string") {
+    throw new Error("Manifesto CONITEC inválido: 'sha256' ausente ou inválido.");
+  }
+  const expectedSha = manifest.sha256;
+  if (!CONITEC_SHA256_RE.test(expectedSha)) {
+    throw new Error("Hash SHA-256 inválido no manifesto CONITEC.");
+  }
+
+  if (!Object.hasOwn(manifest, "byte_size")) {
+    throw new Error("Manifesto CONITEC inválido: 'byte_size' obrigatório.");
+  }
+  const expectedByteSize = parseStrictSafeIntOpm(
+    manifest.byte_size,
+    "manifest.byte_size",
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
+
+  if (!Object.hasOwn(manifest, "record_count")) {
+    throw new Error("Manifesto CONITEC inválido: 'record_count' obrigatório.");
+  }
+  const expectedRecordCount = parseStrictSafeIntOpm(
+    manifest.record_count,
+    "manifest.record_count",
+    0,
+    Number.MAX_SAFE_INTEGER,
+  );
+
+  if (
+    Object.hasOwn(manifest, "data_atualizacao") &&
+    manifest.data_atualizacao !== null &&
+    !isValidIsoDateConitec(manifest.data_atualizacao)
+  ) {
+    throw new Error("Manifesto CONITEC inválido: 'data_atualizacao' inválida.");
+  }
+
+  if (Object.hasOwn(manifest, "stats")) {
+    if (!isStrictPlainObjectOpm(manifest.stats)) {
+      throw new TypeError("Manifesto CONITEC inválido: 'stats' deve ser objeto simples.");
+    }
+    for (const key of Reflect.ownKeys(manifest.stats)) {
+      if (typeof key === "symbol") {
+        throw new TypeError("Manifesto CONITEC inválido: chave Symbol em 'stats'.");
+      }
+      parseStrictSafeIntOpm(
+        manifest.stats[key],
+        `manifest.stats.${key}`,
+        0,
+        Number.MAX_SAFE_INTEGER,
+      );
+    }
+  }
+
+  const baseUrl =
+    Object.hasOwn(opts, "baseUrl") && opts.baseUrl !== undefined
+      ? validateConitecBaseUrl(opts.baseUrl)
+      : "./data/conitec/";
+  let cacheName = CONITEC_PCDTS_CACHE_DEFAULT;
+  if (Object.hasOwn(opts, "cacheName") && opts.cacheName !== undefined) {
+    if (typeof opts.cacheName !== "string" || opts.cacheName.trim() === "") {
+      throw new TypeError("'cacheName' deve ser string não vazia.");
+    }
+    cacheName = opts.cacheName;
+  }
+
+  const memKey = `${baseUrl}${fname}#${expectedSha}:${expectedByteSize}:${expectedRecordCount}`;
+  if (_conitecPcdtsMemCache.has(memKey)) {
+    const cached = _conitecPcdtsMemCache.get(memKey);
+    if (cached.rows.length !== expectedRecordCount) {
+      throw new Error(
+        `Contagem divergente em ${fname}: esperado ${expectedRecordCount}, obtido ${cached.rows.length}.`,
+      );
+    }
+    return structuredClone(cached);
+  }
+
+  const verifyBlob = async (bytes) => {
+    const actualSha = await computeSha256Hex(bytes);
+    if (actualSha !== expectedSha) {
+      throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
+    }
+    const parsed = await decompressGzipJson(bytes);
+    validateConitecPcdtsPayload(parsed);
+    return parsed;
+  };
+
+  const verifyManifestMetadata = (bytes, parsed) => {
+    if (bytes.byteLength !== expectedByteSize) {
+      throw new Error(
+        `Tamanho inválido para ${fname}: esperado ${expectedByteSize}, obtido ${bytes.byteLength}.`,
+      );
+    }
+    if (parsed.rows.length !== expectedRecordCount) {
+      throw new Error(
+        `Contagem divergente em ${fname}: esperado ${expectedRecordCount}, obtido ${parsed.rows.length}.`,
+      );
+    }
+  };
+
+  const cacheKeyUrl = `${baseUrl}${fname}?sha256=${expectedSha}&bytes=${expectedByteSize}&rows=${expectedRecordCount}`;
+  let cacheHandle = null;
+  if (typeof caches !== "undefined") {
+    try {
+      cacheHandle = await caches.open(cacheName);
+      const cached = await cacheHandle.match(cacheKeyUrl);
+      if (cached) {
+        const bytes = new Uint8Array(await cached.arrayBuffer());
+        let parsed;
+        try {
+          parsed = await verifyBlob(bytes);
+        } catch {
+          await cacheHandle.delete(cacheKeyUrl);
+          parsed = null;
+        }
+        if (parsed !== null) {
+          verifyManifestMetadata(bytes, parsed);
+          _conitecPcdtsMemCache.set(memKey, deepFreezeOpm(structuredClone(parsed)));
+          return parsed;
+        }
+      }
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.message.startsWith("Tamanho inválido para ") ||
+          err.message.startsWith("Contagem divergente em "))
+      ) {
+        throw err;
+      }
+      cacheHandle = null;
+    }
+  }
+
+  const resp = await fetch(`${baseUrl}${fname}`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao baixar índice CONITEC (${resp.status}).`);
+  }
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const parsed = await verifyBlob(bytes);
+  verifyManifestMetadata(bytes, parsed);
+  if (cacheHandle) {
+    try {
+      await cacheHandle.put(cacheKeyUrl, new Response(bytes));
+    } catch {
+      // ignora quota
+    }
+  }
+  _conitecPcdtsMemCache.set(memKey, deepFreezeOpm(structuredClone(parsed)));
+  return parsed;
+}
+
+export function consultarConitecPcdts(rawInput, payload = null, paramsBundle = null) {
+  if (!isStrictPlainObjectOpm(rawInput)) {
+    throw new TypeError("Entrada inválida para consultarConitecPcdts.");
+  }
+  assertAllowedKeysOpm(rawInput, CONITEC_ALLOWED_INPUT_KEYS, "consultarConitecPcdts");
+
+  // Lê cada propriedade uma única vez para evitar TOCTOU com getters hostis.
+  const hasConsulta = Object.hasOwn(rawInput, "consulta");
+  const rawConsulta = hasConsulta ? rawInput.consulta : undefined;
+  const statusRaw = Object.hasOwn(rawInput, "status") ? rawInput.status : undefined;
+  const tipoRaw = Object.hasOwn(rawInput, "tipo_documento") ? rawInput.tipo_documento : undefined;
+  const limiteRaw = Object.hasOwn(rawInput, "limite") ? rawInput.limite : undefined;
+
+  const scanInput = hasConsulta ? { consulta: rawConsulta } : {};
+  if (statusRaw !== undefined) scanInput.status = statusRaw;
+  if (tipoRaw !== undefined) scanInput.tipo_documento = tipoRaw;
+  if (limiteRaw !== undefined) scanInput.limite = limiteRaw;
+  assertZeroPii(scanInput);
+
+  if (!hasConsulta || typeof rawConsulta !== "string") {
+    throw new TypeError("'consulta' deve ser string.");
+  }
+  if (CONITEC_CTRL_CHAR_RE.test(rawConsulta)) {
+    throw new Error("'consulta' não aceita caracteres de controle ASCII.");
+  }
+  const consulta = rawConsulta.trim();
+  if (consulta.length < 2 || consulta.length > 120) {
+    throw new RangeError("'consulta' deve ter entre 2 e 120 caracteres.");
+  }
+
+  let status = "todos";
+  if (statusRaw !== undefined) {
+    if (typeof statusRaw !== "string" || !CONITEC_VALID_STATUSES_FILTRO.has(statusRaw)) {
+      throw new Error(`'status' inválido: '${String(statusRaw)}'.`);
+    }
+    status = statusRaw;
+  }
+
+  let tipoDocumento = "todos";
+  if (tipoRaw !== undefined) {
+    if (typeof tipoRaw !== "string" || !CONITEC_VALID_TIPOS_FILTRO.has(tipoRaw)) {
+      throw new Error(`'tipo_documento' inválido: '${String(tipoRaw)}'.`);
+    }
+    tipoDocumento = tipoRaw;
+  }
+
+  const limite =
+    limiteRaw !== undefined ? parseStrictSafeIntOpm(limiteRaw, "limite", 1, 50) : 15;
+
+  const { canais, avisoLegal } = validateOpmParamsBundle(paramsBundle);
+
+  let fonteDados;
+  let dataAtualizacao = null;
+  let total = 0;
+  let items = [];
+
+  if (payload === null || payload === undefined) {
+    fonteDados = "catalogo_nao_baixado";
+  } else {
+    const validated = validateConitecPcdtsPayload(payload);
+    fonteDados = "payload_local";
+    dataAtualizacao = validated.dataAtualizacao;
+    const needle = foldOpmText(consulta);
+    if (needle) {
+      const ranked = [];
+      for (const item of validated.items) {
+        if (status !== "todos" && item.status_recomendacao !== status) continue;
+        if (tipoDocumento !== "todos" && item.tipo_documento !== tipoDocumento) continue;
+        const tituloNorm = foldOpmText(item.titulo);
+        const tecNorm = foldOpmText(item.tecnologia_ou_condicao);
+        const portNorm = foldOpmText(item.portaria_vigente);
+        const exactHit = tituloNorm === needle || tecNorm === needle;
+        if (
+          !(
+            exactHit ||
+            tituloNorm.includes(needle) ||
+            tecNorm.includes(needle) ||
+            portNorm.includes(needle)
+          )
+        ) {
+          continue;
+        }
+        ranked.push({ rank: exactHit ? 0 : 1, item });
+      }
+      ranked.sort(compareConitecRanked);
+      total = ranked.length;
+      items = ranked.slice(0, limite).map((r) => r.item);
+    }
+  }
+
+  let resumo;
+  if (fonteDados === "catalogo_nao_baixado") {
+    resumo =
+      "Índice offline de PCDTs e recomendações CONITEC ainda não baixado neste ambiente. Consulte diretamente o portal oficial da CONITEC.";
+  } else if (total > 0) {
+    const dtLabel = dataAtualizacao || "não informada";
+    resumo = `${total} registro(s) oficial(is) CONITEC/PCDT encontrado(s) (exibindo ${items.length}, atualização: ${dtLabel}).`;
+  } else {
+    resumo =
+      "Nenhum registro oficial CONITEC/PCDT localizado no índice local para os filtros informados.";
+  }
+
+  return {
+    consulta,
+    status_filtrado: status,
+    tipo_documento_filtrado: tipoDocumento,
+    limite,
+    fonte_dados: fonteDados,
+    data_atualizacao: dataAtualizacao,
+    total_encontrados: total,
+    registros: items,
+    aviso_nao_clinico: AVISO_NAO_CLINICO_CONITEC,
+    resumo,
+    passos_praticos: CONITEC_PASSOS.map((p) => ({
+      ...p,
+      documentos_sugeridos: [...p.documentos_sugeridos],
+    })),
+    citacoes: CONITEC_CITATIONS.map((c) => ({ ...c })),
+    canais_emergencia: canais,
+    aviso_legal: avisoLegal,
+  };
+}
+
 
