@@ -673,6 +673,18 @@ function wireMedicamentos() {
           el("p", { class: "status-note" }, `Alíquota ICMS modal ${res.uf}: ${res.icms_uf_pct}%`),
         );
       }
+      if (Array.isArray(res.resultados) && res.resultados.length > 1) {
+        const distinctPrinciples = [
+          ...new Set(
+            res.resultados
+              .map((item) => String(item.principio_ativo || "").trim())
+              .filter(Boolean),
+          ),
+        ];
+        if (distinctPrinciples.length > 1) {
+          appendSaltAmbiguityWarning(outBusca, consulta, distinctPrinciples);
+        }
+      }
       if (res.resultados?.length) {
         const ul = el("ul", { class: "result-list" });
         for (const item of res.resultados) {
@@ -986,11 +998,21 @@ function wireSus() {
 
   const formFalta = document.getElementById("form-falta-sus");
   const outFalta = document.getElementById("result-falta-sus");
-  formFalta?.addEventListener("submit", (e) => {
+  formFalta?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!outFalta) return;
     try {
       const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
+      const medOuTec = (document.getElementById("sus-medicamento")?.value || "").trim();
+      if ((medOuTec || pcdtSlug) && !runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
+        try {
+          runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
+            baseUrl: runtime.conitecPcdtsBaseUrl,
+          });
+        } catch {
+          // Índice CONITEC é opcional nesta tela; o roteamento RENAME continua disponível offline.
+        }
+      }
       const res = avaliarAcessoRenameEFaltaSus(
         {
           componente_suspeito: document.getElementById("sus-componente")?.value || "nao_sei",
@@ -1006,8 +1028,12 @@ function wireSus() {
           possui_negativa_escrita: Boolean(document.getElementById("sus-neg-escrita")?.checked),
           tratamento_oncologico: Boolean(document.getElementById("sus-onco")?.checked),
           pcdt_slug: pcdtSlug || undefined,
+          medicamento_ou_tecnologia: medOuTec || undefined,
         },
         runtime.paramsBundle,
+        null,
+        null,
+        runtime.conitecPcdtsData || null,
       );
       clearAndShow(outFalta, res.pendencias?.length ? "warn" : "ok");
       outFalta.appendChild(el("p", { class: "result-title" }, res.resumo || res.nome_componente || res.status));
@@ -1028,6 +1054,35 @@ function wireSus() {
             `Protocolo vinculado: ${res.checklist_pcdt.titulo} (${res.checklist_pcdt.portaria_oficial}).`,
           ),
         );
+      }
+      if (res.nota_conitec) {
+        appendNormativeNote(outFalta, res.nota_conitec);
+      }
+      if (Array.isArray(res.conitec_matches) && res.conitec_matches.length > 0) {
+        const ulCon = el("ul", { class: "result-list" });
+        for (const m of res.conitec_matches) {
+          const li = el("li");
+          li.appendChild(
+            document.createTextNode(
+              `${m.titulo} — ${m.status_recomendacao}${m.portaria_vigente ? ` (${m.portaria_vigente})` : ""}`,
+            ),
+          );
+          if (isSafeGovBrHttpsUrl(m.url_oficial)) {
+            li.appendChild(document.createTextNode(" "));
+            li.appendChild(
+              el(
+                "a",
+                { href: m.url_oficial, target: "_blank", rel: "noopener noreferrer" },
+                "gov.br ↗",
+              ),
+            );
+          }
+          ulCon.appendChild(li);
+        }
+        outFalta.appendChild(
+          el("p", { style: "margin:0.65rem 0 0.25rem;font-weight:700;" }, "Correspondências CONITEC/PCDT"),
+        );
+        outFalta.appendChild(ulCon);
       }
     } catch (err) {
       renderError(outFalta, err);
@@ -1129,6 +1184,7 @@ function wireAns() {
         );
       }
       appendList(outReaj, "Violações ou alertas detectados", res.violacoes_detectadas || []);
+      appendNormativeNote(outReaj, res.nota_fiscalizacao_ans);
     } catch (err) {
       renderError(outReaj, err);
     }
@@ -1164,6 +1220,7 @@ function wireAns() {
         );
       }
       appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
+      appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans);
     } catch (err) {
       renderError(outPrazos, err);
     }
@@ -1861,6 +1918,28 @@ function appendVersionNote(container, res) {
   );
 }
 
+function appendNormativeNote(container, text) {
+  if (typeof text !== "string" || !text.trim()) return;
+  container.appendChild(el("p", { class: "status-note", role: "note" }, text));
+}
+
+function appendSaltAmbiguityWarning(container, query, otherPrinciples) {
+  if (!Array.isArray(otherPrinciples) || otherPrinciples.length === 0) return;
+  const qLabel = String(query || "").trim();
+  const lista = otherPrinciples.map((p) => String(p)).join(", ");
+  container.appendChild(
+    el(
+      "p",
+      {
+        class: "status-note",
+        role: "status",
+        style: "margin:0.25rem 0;color:#8a1c2e;font-weight:700;",
+      },
+      `Atenção — confirme o sal exato na embalagem/receita! Outros princípios encontrados para "${qLabel}": ${lista}.`,
+    ),
+  );
+}
+
 function wireReceitas() {
   const form = document.getElementById("form-receitas");
   const out = document.getElementById("result-receitas");
@@ -1900,6 +1979,9 @@ function wireReceitas() {
         `Exige ICP-Brasil (digital): ${res.exige_assinatura_icp_brasil ? "sim" : "não"}`,
         `Limite de tratamento: ${res.quantidade_maxima_tratamento_dias !== null && res.quantidade_maxima_tratamento_dias !== undefined ? `até ${res.quantidade_maxima_tratamento_dias} dias` : "sem limite único (ver critérios e alertas)"}`,
       ];
+      if (res.guarda_farmacia_anos !== null && res.guarda_farmacia_anos !== undefined) {
+        metaParts.push(`Guarda na farmácia: ${res.guarda_farmacia_anos} anos`);
+      }
       if (res.data_limite_iso) {
         metaParts.push(`Data-limite: ${formatIsoToBrDate(res.data_limite_iso)}`);
       }
@@ -2015,6 +2097,7 @@ function wireProntuarioLme() {
       appendList(outPront, "Alertas", res.alertas);
       appendList(outPront, "Passos práticos", res.passos_praticos);
       appendCitations(outPront, res.citacoes);
+      appendNormativeNote(outPront, res.nota_monitoramento_normativo);
       appendVersionNote(outPront, res);
     } catch (err) {
       renderError(outPront, err);
@@ -2368,8 +2451,8 @@ function wireOperadorasAns() {
       out.appendChild(
         el(
           "p",
-          { class: "status-note" },
-          `Escala IGR: reclamações por 100 mil beneficiários (menor indica menor incidência proporcional). Competências mantidas separadamente — IDSS: ${res.ano_base_idss || "n/d"} · IGR: ${res.competencia_igr || "n/d"} · NIP: ${res.competencia_nip || "n/d"}.`,
+          { class: "status-note", role: "note" },
+          `Escala IGR: reclamações por 100 mil beneficiários (menor indica menor incidência proporcional). Competências mantidas separadamente (IGR e NIP podem se referir a meses distintos — não compare como a mesma competência) — IDSS: ${res.ano_base_idss || "n/d"} · IGR: ${res.competencia_igr || "n/d"} · NIP: ${res.competencia_nip || "n/d"}.`,
         ),
       );
       if (res.resultados?.length) {
@@ -2433,6 +2516,7 @@ function wireOperadorasAns() {
         wrap.appendChild(table);
         out.appendChild(wrap);
       }
+      appendNormativeNote(out, res.nota_fiscalizacao_ans);
       if (res.aviso_nao_comercial) {
         out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_comercial));
       }
@@ -2600,13 +2684,7 @@ function wireCestaMedicamentos() {
             Array.isArray(it.outros_principios_encontrados) &&
             it.outros_principios_encontrados.length > 0
           ) {
-            li.appendChild(
-              el(
-                "p",
-                { class: "status-note", style: "margin:0.25rem 0;color:#8a1c2e;font-weight:700;" },
-                `Atenção — confirme o sal exato na embalagem/receita! Outros princípios encontrados para "${it.consulta}": ${it.outros_principios_encontrados.join(", ")}.`,
-              ),
-            );
+            appendSaltAmbiguityWarning(li, it.consulta, it.outros_principios_encontrados);
           }
           if (Array.isArray(it.observacoes) && it.observacoes.length > 0) {
             const obsUl = el("ul", { class: "result-list" });
@@ -2705,6 +2783,7 @@ function wireImportacaoPf() {
         (res.passos_administrativos || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
       );
       appendList(out, "Alertas regulatórios e aduaneiros", res.alertas);
+      appendNormativeNote(out, res.nota_monitoramento_normativo);
       out.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
       out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
     } catch (err) {
@@ -2791,6 +2870,7 @@ function wireOpmSigtap() {
       );
       out.appendChild(cnesLinkP);
       appendList(out, "Checklist documental (apresentar presencialmente)", res.checklist_documental);
+      appendNormativeNote(out, res.nota_monitoramento_normativo);
       out.appendChild(el("p", { class: "status-note" }, res.aviso_valores_sigtap));
       out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_clinico));
       out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
