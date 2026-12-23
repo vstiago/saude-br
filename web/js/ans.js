@@ -277,6 +277,50 @@ export function avaliarPrazosECoberturaAns(
   };
 }
 
+const STRICT_ANOS_DEC_RE = /^([+-])?(\d+)(?:\.(\d+))?$/;
+
+function parseAnosNoPlanoOrigem(value) {
+  if (value === undefined) {
+    return { num: 2, parts: { intVal: 2n, scale: 0 } };
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error(
+        `'anos_no_plano_origem' deve ser número finito entre 0 e 80 (recebido: ${value}).`,
+      );
+    }
+    if (value < 0 || value > 80) {
+      throw new Error(`'anos_no_plano_origem' deve estar entre 0 e 80 (recebido: ${value}).`);
+    }
+    return { num: value === 0 ? 0 : value, parts: null };
+  }
+  if (typeof value !== "string") {
+    throw new Error(
+      `'anos_no_plano_origem' deve ser número ou string decimal entre 0 e 80 (recebido: ${typeof value}).`,
+    );
+  }
+  const trimmed = value.trim();
+  const match = STRICT_ANOS_DEC_RE.exec(trimmed);
+  if (!match) {
+    throw new Error(
+      `'anos_no_plano_origem' decimal inválido: '${value}'. Informe número entre 0 e 80 com ponto decimal.`,
+    );
+  }
+  const signVal = match[1] === "-" ? -1n : 1n;
+  const intDigits = match[2];
+  const fracDigits = match[3] ?? "";
+  const combined = (intDigits + fracDigits).replace(/^0+(?=\d)/, "") || "0";
+  const parts = { intVal: signVal * BigInt(combined), scale: fracDigits.length };
+  if (
+    cmpParts(parts, { intVal: 0n, scale: 0 }) < 0 ||
+    cmpParts(parts, { intVal: 80n, scale: 0 }) > 0
+  ) {
+    throw new Error(`'anos_no_plano_origem' deve estar entre 0 e 80 (recebido: ${value}).`);
+  }
+  const num = Number(trimmed);
+  return { num: num === 0 ? 0 : num, parts };
+}
+
 export function avaliarCarenciasEPortabilidadeAns(
   rawInput,
   paramsBundle,
@@ -288,6 +332,7 @@ export function avaliarCarenciasEPortabilidadeAns(
   const car = params.ans.carencias;
   const port = params.ans.portabilidade;
   const modo = rawInput.modo ?? "portabilidade";
+  const anosParsed = parseAnosNoPlanoOrigem(rawInput.anos_no_plano_origem);
   const criterios = [];
   const pendencias = [];
 
@@ -333,7 +378,7 @@ export function avaliarCarenciasEPortabilidadeAns(
   const descred = Boolean(rawInput.descredenciamento_hospital_rn585);
   const perda = Boolean(rawInput.perda_vinculo_ou_extincao);
   const primeira = rawInput.primeira_portabilidade !== false;
-  const anos = Number(rawInput.anos_no_plano_origem ?? 2);
+  const anos = anosParsed.num;
   let excecao = false;
   let exigeFaixa = true;
   let permMin = null;
@@ -364,7 +409,11 @@ export function avaliarCarenciasEPortabilidadeAns(
       : rawInput.ampliou_cobertura_na_anterior
         ? port.subsequente_ampliacao_permanencia_anos
         : port.subsequente_permanencia_anos;
-    if (anos >= permMin) criterios.push(`Permanência atendida (${anos} >= ${permMin} ano(s)).`);
+    const permAtendida =
+      anosParsed.parts !== null
+        ? cmpParts(anosParsed.parts, { intVal: BigInt(permMin), scale: 0 }) >= 0
+        : anos >= permMin;
+    if (permAtendida) criterios.push(`Permanência atendida (${anos} >= ${permMin} ano(s)).`);
     else pendencias.push(`Permanência mínima exigida: ${permMin} ano(s) (atual: ${anos}).`);
   }
 
