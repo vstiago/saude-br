@@ -141,8 +141,14 @@ export function registerReactiveTool({
     }, waitMs);
   };
 
+  const isPresetBatchActive = () =>
+    Boolean(
+      formEl?.getAttribute?.("data-preset-applying") === "1" ||
+        formEl?.closest?.('[data-preset-applying="1"]'),
+    );
+
   const handleInput = (ev) => {
-    if (destroyed || !active) return;
+    if (destroyed || !active || isPresetBatchActive()) return;
     const target = ev?.target || null;
     if (shouldIgnoreInputEvent(target)) return;
     if (target?.validity?.badInput) {
@@ -161,7 +167,7 @@ export function registerReactiveTool({
   };
 
   const handleChange = (ev) => {
-    if (destroyed || !active) return;
+    if (destroyed || !active || isPresetBatchActive()) return;
     const target = ev?.target || null;
     if (target?.validity?.badInput) {
       cancel();
@@ -496,6 +502,7 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
 
     const updatedIds = [];
     applyingPreset = true;
+    rootEl.setAttribute?.("data-preset-applying", "1");
     try {
       for (const [fieldId, val] of Object.entries(values)) {
         const ctrl = getControlById(rootEl, fieldId);
@@ -505,6 +512,7 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
         }
       }
     } finally {
+      rootEl.removeAttribute?.("data-preset-applying");
       applyingPreset = false;
     }
     onApply?.({

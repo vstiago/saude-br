@@ -36,6 +36,7 @@ import {
 import {
   auditarPrecoCmed,
   avaliarImportacaoExcepcionalPf,
+  classificarReceitaMedicamento,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
   planejarCestaMedicamentos,
@@ -250,7 +251,39 @@ function consumePendingHandoff(target) {
   return current.payload;
 }
 
+function buildStaticHandoffHash(target, payload = {}) {
+  if (!payload || typeof payload !== "object") return "";
+  if (typeof buildToolShareHash === "function" && typeof ROOT_URL !== "undefined") {
+    if (target === "validador-receitas" && payload.tipo_receita) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "rec-tipo": String(payload.tipo_receita),
+      });
+    }
+    if (target === "requerimentos" && payload.tipo_modelo) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "req-modelo": String(payload.tipo_modelo),
+      });
+    }
+  }
+  if (
+    target === "cesta-medicamentos" ||
+    target === "conitec-pcdts" ||
+    (target === "farmacia-popular" && payload.indicacao)
+  ) {
+    return "#privacidade";
+  }
+  return "";
+}
+
 function navigateWithHandoff(target, payload = {}) {
+  if (
+    typeof isOnStaticSubpage === "function" &&
+    isOnStaticSubpage() &&
+    target !== (document.body.dataset.initialTool || "")
+  ) {
+    pendingHandoff = null;
+    return openTool(target, { hash: buildStaticHandoffHash(target, payload) });
+  }
   setPendingHandoff(target, payload);
   return openTool(target);
 }
@@ -319,6 +352,78 @@ function extractBrlInputValue(brlText) {
     .trim();
   return cleaned;
 }
+
+function formatPctPtBr(raw) {
+  return String(raw ?? "")
+    .replace(/(\d+)\.(\d+)/g, "$1,$2")
+    .trim();
+}
+
+function formatCmedAuditDisplay(res) {
+  const icmsRaw = res?.aliquota_icms_usada
+    ? String(res.aliquota_icms_usada).endsWith("%")
+      ? String(res.aliquota_icms_usada)
+      : `${res.aliquota_icms_usada}%`
+    : "-";
+  const icmsLabel = formatPctPtBr(icmsRaw);
+  const resumoText = formatPctPtBr(res?.resumo || `Status: ${res?.status || "-"}`);
+  let diffText = "";
+  if (res?.status === "acima_do_teto" && res?.diferenca_brl) {
+    const pct = formatPctPtBr(res.percentual_acima ?? "0,00");
+    diffText = `Diferença: ${res.diferenca_brl} (${pct}% sobre o teto)`;
+  } else if (res?.status === "dentro_do_teto" && res?.diferenca_brl) {
+    const rawDiff = String(res.diferenca_brl).trim();
+    const absDiff = rawDiff.replace(/^-/, "").trim();
+    diffText =
+      absDiff === "R$ 0,00" || absDiff === "0,00"
+        ? "No limite exato do teto (R$ 0,00)"
+        : `Abaixo do teto em ${absDiff}`;
+  }
+  return { icmsLabel, resumoText, diffText };
+}
+
+function buildLocalPfpbFallbackMatches(consulta, uf, paramsBundle) {
+  const itens = paramsBundle?.farmacia_popular_elenco?.itens;
+  if (!Array.isArray(itens) || !consulta) return [];
+  const tokens = normalizeCatalogText(consulta).split(" ").filter((t) => t.length >= 2);
+  if (tokens.length === 0) return [];
+  const byPa = new Map();
+  for (const entry of itens) {
+    const pa = String(entry?.principio_ativo || "").trim();
+    const paNorm = normalizeCatalogText(entry?.principio_ativo_norm || pa);
+    const apr = String(entry?.apresentacao || "").trim();
+    const haystack = `${paNorm} ${normalizeCatalogText(apr)}`;
+    if (!tokens.every((t) => haystack.includes(t))) continue;
+    if (!byPa.has(paNorm)) {
+      let cr = null;
+      try {
+        if (typeof classificarReceitaMedicamento === "function") {
+          cr = classificarReceitaMedicamento(paNorm, 0, paramsBundle);
+        }
+      } catch {
+        cr = null;
+      }
+      byPa.set(paNorm, {
+        principio_ativo: apr ? `${pa} ${apr}` : pa,
+        principio_ativo_norm: paNorm,
+        farmacia_popular_gratuito: true,
+        rename_componentes: [],
+        pmc_uf_brl: null,
+        pmvg_0_brl: null,
+        uf,
+        classificacao_receita: cr,
+        origem_fallback_pfpb: true,
+      });
+    }
+  }
+  return Array.from(byPa.values()).slice(0, 10);
+}
+
+const RENAME_COMPONENT_TITLES = Object.freeze({
+  CBAF: "Componente Básico (UBS / Farmácia Municipal)",
+  CESAF: "Componente Estratégico (Vigilância / referência)",
+  CEAF: "Componente Especializado (Alto Custo / LME)",
+});
 
 function appendList(container, heading, items) {
   if (!Array.isArray(items) || items.length === 0) return;
@@ -1006,6 +1111,7 @@ function deactivateAllReactiveTools() {
 
 function showHub({ updateHash = true, scrollTop = true } = {}) {
   navState.routeSeq += 1;
+  pendingHandoff = null;
   if (updateHash && isOnStaticSubpage()) {
     window.location.assign(ROOT_URL.toString());
     return;
@@ -1579,6 +1685,16 @@ function wireMedicamentos() {
       if (!precoParsed) {
         throw new Error("Informe o preço cobrado (R$) para auditar.");
       }
+      const precoNum = Number(precoParsed);
+      if (!Number.isFinite(precoNum) || precoNum <= 0) {
+        throw new Error("Preço cobrado deve ser maior que R$ 0,00.");
+      }
+      if (tetoRaw) {
+        const tetoNum = Number(tetoRaw);
+        if (!Number.isFinite(tetoNum) || tetoNum <= 0) {
+          throw new Error("Teto CMED deve ser maior que R$ 0,00.");
+        }
+      }
       if (!tetoRaw && !consulta) {
         throw new Error(
           "Selecione um medicamento na busca ou informe o teto CMED manualmente.",
@@ -1609,28 +1725,18 @@ function wireMedicamentos() {
           : res.status === "dentro_do_teto"
             ? "ok"
             : "warn";
+      const display = formatCmedAuditDisplay(res);
       clearAndShow(outAudit, tone);
-      outAudit.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      const icmsLabel = res.aliquota_icms_usada
-        ? String(res.aliquota_icms_usada).endsWith("%")
-          ? res.aliquota_icms_usada
-          : `${res.aliquota_icms_usada}%`
-        : "-";
+      outAudit.appendChild(el("p", { class: "result-title" }, display.resumoText));
       outAudit.appendChild(
         el(
           "p",
           {},
-          `Cobrado: ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl || "não informado"} · ICMS usado: ${icmsLabel}`,
+          `Cobrado: ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl || "não informado"} · ICMS usado: ${display.icmsLabel}`,
         ),
       );
-      if (res.diferenca_brl) {
-        outAudit.appendChild(
-          el(
-            "p",
-            {},
-            `Diferença: ${res.diferenca_brl} (${res.percentual_acima ?? "0"}% sobre o teto)`,
-          ),
-        );
+      if (display.diffText) {
+        outAudit.appendChild(el("p", {}, display.diffText));
       }
     } catch (err) {
       if (!isStale()) renderError(outAudit, err);
@@ -1665,17 +1771,41 @@ function wireMedicamentos() {
       const consulta = (medConsultaEl?.value || "").trim();
       const uf = medUfEl?.value || "SP";
       await ensureManifestLoaded("meds");
-      await ensureMedsShardsForQuery(runtime, consulta, 10);
-      if (isStale()) return;
-      const res = consultarMedicamentoUnificado(
-        { consulta, uf, limite: 10 },
-        runtime.paramsBundle,
-        runtime.medsIndex,
-        runtime.medsShards,
-      );
+      let usedFallbackPfpb = false;
+      let res;
+      if (runtime.medsManifest) {
+        await ensureMedsShardsForQuery(runtime, consulta, 10);
+        if (isStale()) return;
+        res = consultarMedicamentoUnificado(
+          { consulta, uf, limite: 10 },
+          runtime.paramsBundle,
+          runtime.medsIndex,
+          runtime.medsShards,
+        );
+      } else {
+        const fallbackItens = buildLocalPfpbFallbackMatches(consulta, uf, runtime.paramsBundle);
+        usedFallbackPfpb = true;
+        const icmsPct = runtime.paramsBundle?.icms_uf?.ufs?.[uf]?.aliquota_pct;
+        res = {
+          consulta_normalizada: normalizeCatalogText(consulta),
+          uf,
+          icms_uf_pct: icmsPct !== undefined ? String(icmsPct) : undefined,
+          resultados: fallbackItens,
+          total_encontrados: fallbackItens.length,
+          resumo:
+            fallbackItens.length > 0
+              ? `${fallbackItens.length} item(ns) encontrado(s) no elenco gratuito local da Farmácia Popular para "${consulta}".`
+              : `Nenhum item encontrado no elenco gratuito local da Farmácia Popular para "${consulta}".`,
+        };
+      }
       if (isStale()) return;
       selectedMedItem = null;
-      if (!lastAuditManualTeto && cmedTetoEl) cmedTetoEl.value = "";
+      if (!lastAuditManualTeto) {
+        if (cmedTetoEl) cmedTetoEl.value = "";
+        clearResultBox(outAudit);
+      } else if ((cmedPrecoEl?.value || "").trim()) {
+        void runCmedAudit({ force: false, isStale });
+      }
       updateAuditSummary();
 
       clearAndShow(outBusca, res.total_encontrados > 0 ? "ok" : "warn");
@@ -1686,9 +1816,22 @@ function wireMedicamentos() {
           res.resumo || `${res.total_encontrados} resultado(s) para ${res.consulta_normalizada}`,
         ),
       );
+      if (usedFallbackPfpb) {
+        outBusca.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            "A base completa ANVISA/CMED ainda não está disponível neste ambiente — exibindo correspondências do elenco local da Farmácia Popular (41 itens). Para auditar preço, informe o teto CMED manualmente abaixo.",
+          ),
+        );
+      }
       if (res.icms_uf_pct !== undefined) {
         outBusca.appendChild(
-          el("p", { class: "status-note" }, `Alíquota ICMS modal ${res.uf}: ${res.icms_uf_pct}%`),
+          el(
+            "p",
+            { class: "status-note" },
+            `Alíquota ICMS modal ${res.uf}: ${formatPctPtBr(res.icms_uf_pct)}%`,
+          ),
         );
       }
       if (Array.isArray(res.resultados) && res.resultados.length > 1) {
@@ -1715,12 +1858,25 @@ function wireMedicamentos() {
           selectBtn.appendChild(
             el("strong", {}, item.principio_ativo || item.nome_produto || res.consulta_normalizada),
           );
+          selectBtn.appendChild(
+            el("span", { class: "badge badge-blue med-selected-badge" }, "Selecionado"),
+          );
           if (item.farmacia_popular_gratuito) {
             selectBtn.appendChild(el("span", { class: "badge badge-green" }, "Farmácia Popular gratuito"));
           }
           if (item.rename_componentes?.length) {
+            const renameTitle = item.rename_componentes
+              .map((c) => {
+                const key = String(c).toUpperCase();
+                return RENAME_COMPONENT_TITLES[key] ? `${key}: ${RENAME_COMPONENT_TITLES[key]}` : key;
+              })
+              .join(" · ");
             selectBtn.appendChild(
-              el("span", { class: "badge badge-accent" }, `RENAME: ${item.rename_componentes.join("/")}`),
+              el(
+                "span",
+                { class: "badge badge-accent", title: renameTitle },
+                `RENAME: ${item.rename_componentes.join("/")}`,
+              ),
             );
           }
           if (item.pmc_uf_brl) {
@@ -1743,9 +1899,12 @@ function wireMedicamentos() {
 
           const metaDiv = el("div", { class: "status-note", style: "margin-top:0.25rem;" });
           if (cr && typeof cr === "object") {
+            const dataListaBr = cr.data_atualizacao_lista
+              ? formatIsoToBrDate(cr.data_atualizacao_lista)
+              : "";
             metaDiv.appendChild(
               document.createTextNode(
-                `${cr.exigencia_documental} (${cr.norma_base} · lista regulatória ${cr.versao_lista_regulatoria}, atualizada em ${cr.data_atualizacao_lista}).`,
+                `${cr.exigencia_documental} (${cr.norma_base} · lista regulatória ${cr.versao_lista_regulatoria}, atualizada em ${dataListaBr || cr.data_atualizacao_lista}).`,
               ),
             );
           }
@@ -1822,8 +1981,17 @@ function wireMedicamentos() {
   };
 
   cmedTetoEl?.addEventListener("input", () => {
-    lastAuditManualTeto = true;
+    lastAuditManualTeto = (cmedTetoEl.value || "").trim() !== "";
     updateAuditSummary();
+  });
+
+  cmedTetoEl?.addEventListener("blur", () => {
+    if ((cmedTetoEl.value || "").trim() === "" && selectedMedItem) {
+      lastAuditManualTeto = false;
+      const ceiling = getSelectedCeilingText();
+      cmedTetoEl.value = ceiling ? extractBrlInputValue(ceiling) : "";
+      updateAuditSummary();
+    }
   });
 
   cmedPmvgEl?.addEventListener("change", () => {
@@ -1848,6 +2016,10 @@ function wireMedicamentos() {
     },
     onClear: () => {
       selectedMedItem = null;
+      if (!lastAuditManualTeto) {
+        if (cmedTetoEl) cmedTetoEl.value = "";
+        clearResultBox(outAudit);
+      }
       syncHiddenAuditFields();
       updateAuditSummary();
       clearResultBox(outBusca);
@@ -4101,14 +4273,16 @@ document.addEventListener("DOMContentLoaded", () => {
     getActiveForm: (_tool, panelEl) =>
       panelEl ? navState.activeFormByPanel.get(panelEl.id) || null : null,
     getCompetenciaLabel,
-    getCopyPrivacyNote: (panelEl) => {
+    getCopyPrivacyNote: (panelEl, kind = "link") => {
       if (!panelEl || typeof panelEl.querySelectorAll !== "function") return "";
       const hasClinicalNoPersist = Array.from(
         panelEl.querySelectorAll('[data-no-persist="true"]'),
       ).some((ctrl) => !ctrl.disabled && !ctrl.closest?.('[data-report-ignore="true"]'));
-      return hasClinicalNoPersist
-        ? "Opções clínicas e termos de busca não vão no link compartilhado."
-        : "";
+      if (!hasClinicalNoPersist) return "";
+      if (kind === "summary") {
+        return "Atenção: o resumo copiado pode conter termos ou protocolos exibidos no resultado — revise antes de compartilhar.";
+      }
+      return "Opções clínicas e termos de busca não vão no link compartilhado.";
     },
   });
 
@@ -4237,6 +4411,33 @@ document.addEventListener("DOMContentLoaded", () => {
       return true;
     }
     const hashMod = String(rawHash || "").replace(/^#/, "").trim();
+    if (hashMod === "privacidade") {
+      const bodyInitial = document.body.dataset.initialTool || "";
+      if (MODULE_IDS.includes(bodyInitial)) {
+        openTool(bodyInitial, { updateHash: false, scrollTop, preserveRouteSeq: true });
+        const panel = document.getElementById(`panel-${bodyInitial}`);
+        if (panel && !panel.querySelector("[data-privacy-handoff-note]")) {
+          const note = el(
+            "p",
+            {
+              class: "status-note no-print",
+              role: "status",
+              "aria-live": "polite",
+              "data-privacy-handoff-note": "true",
+            },
+            "Por privacidade, o nome do medicamento ou critério clínico não foi colocado na URL. Informe-o novamente nesta página.",
+          );
+          const heading = panel.querySelector("h2");
+          if (heading?.nextSibling) {
+            panel.insertBefore(note, heading.nextSibling);
+          } else {
+            panel.appendChild(note);
+          }
+        }
+        window.history.replaceState?.(null, "", window.location.pathname);
+        return true;
+      }
+    }
     if (MODULE_IDS.includes(hashMod)) {
       openTool(hashMod, { updateHash: false, scrollTop, preserveRouteSeq: true });
       return true;

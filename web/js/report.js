@@ -294,6 +294,7 @@ export function createReportController({
   let qrDialog = null;
   let qrContainer = null;
   let qrTitleEl = null;
+  let qrNoticeEl = null;
   let qrUrlInput = null;
   let qrCopyBtn = null;
   let qrFeedbackEl = null;
@@ -323,6 +324,7 @@ export function createReportController({
     notice.className = "qr-privacy-note";
     notice.textContent =
       "O link e o QR Code contêm os parâmetros preenchidos nesta simulação (sem dados pessoais). Evite compartilhar se revelar informação sensível de saúde.";
+    qrNoticeEl = notice;
 
     qrContainer = document.createElement("div");
     qrContainer.className = "qr-code-frame";
@@ -555,6 +557,15 @@ export function createReportController({
     const dialog = ensureQrDialog();
     currentQrUrl = shareUrl;
     if (qrTitleEl) qrTitleEl.textContent = `QR Code · ${tool.shortTitle}`;
+    if (qrNoticeEl) {
+      const baseNotice =
+        "O link e o QR Code contêm os parâmetros preenchidos nesta simulação (sem dados pessoais). Evite compartilhar se revelar informação sensível de saúde.";
+      const extraNote =
+        typeof getCopyPrivacyNote === "function"
+          ? String(getCopyPrivacyNote(panelEl, "qr") || "").trim()
+          : "";
+      qrNoticeEl.textContent = extraNote ? `${baseNotice} ${extraNote}` : baseNotice;
+    }
     if (qrUrlInput) qrUrlInput.value = shareUrl;
     if (qrFeedbackEl) qrFeedbackEl.textContent = "";
     renderShareQrInto(qrContainer, shareUrl, {
@@ -605,20 +616,22 @@ export function createReportController({
 
     const bar = toolbarHost.querySelector("[data-report-toolbar]");
     if (bar) {
+      const hint = document.createElement("span");
+      hint.id = "report-toolbar-status";
+      hint.className = "report-toolbar-status";
+      hint.setAttribute("role", "status");
+      hint.setAttribute("aria-live", "polite");
       if (!shareable) {
         for (const btnId of ["btn-report-link", "btn-report-qr"]) {
           const btnEl = bar.querySelector(`#${btnId}`);
           if (btnEl) {
             btnEl.disabled = true;
+            btnEl.setAttribute("aria-describedby", "report-toolbar-status");
             btnEl.title =
               "Cesta mantida apenas em memória desta aba — link e QR Code não são gerados.";
           }
         }
       }
-      const hint = document.createElement("span");
-      hint.className = "report-toolbar-status";
-      hint.setAttribute("role", "status");
-      hint.setAttribute("aria-live", "polite");
       if (!shareable && tool) {
         hint.textContent =
           "A cesta fica apenas em memória nesta aba — link e QR Code não são gerados. Use Imprimir / Salvar PDF ou Copiar resumo.";

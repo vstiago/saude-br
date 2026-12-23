@@ -649,11 +649,26 @@ body.is-tool-mode .privacy-pill {
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   padding: 0.55rem 0.65rem;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.med-result-item:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
 }
 
 .med-result-item.is-selected {
   border-color: var(--accent);
-  box-shadow: var(--focus-ring);
+  border-width: 2px;
+  background: var(--accent-soft);
+}
+
+.med-selected-badge {
+  display: none;
+}
+
+.med-result-item.is-selected .med-selected-badge {
+  display: inline-block;
 }
 
 .med-result-select {

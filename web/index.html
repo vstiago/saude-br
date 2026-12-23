@@ -491,7 +491,7 @@
       <p id="meds-catalog-status" class="status-note">Verificando catálogo local de medicamentos…</p>
 
       <div class="split-grid">
-        <div class="split-grid-form">
+        <div class="split-grid-form no-print">
           <div class="card-subtle">
             <h3>Consultar medicamento</h3>
             <div class="preset-row" role="group" aria-label="Exemplos rápidos de medicamentos">
@@ -515,7 +515,7 @@
                 <button type="submit" class="btn-primary">Consultar</button>
               </div>
             </form>
-            <p class="status-note" style="margin-top:0.55rem;">A busca atualiza automaticamente após 2 caracteres. Clique em um item da lista ao lado para conferir o teto CMED.</p>
+            <p class="status-note" style="margin-top:0.55rem;">A busca atualiza automaticamente após 2 caracteres. Clique em um item da lista de resultados para conferir o teto CMED.</p>
           </div>
         </div>
 
@@ -534,8 +534,8 @@
 
             <div id="cmed-audit-card" class="cmed-audit-inline card-subtle">
               <h4>Conferir se paguei acima do teto</h4>
-              <p id="cmed-selected-summary" class="status-note">Selecione um resultado da busca acima ou informe o teto CMED manualmente abaixo.</p>
-              <form id="form-cmed-audit" data-result-target="result-cmed-audit">
+              <p id="cmed-selected-summary" class="status-note" role="status" aria-live="polite">Selecione um resultado da busca acima ou informe o teto CMED manualmente abaixo.</p>
+              <form id="form-cmed-audit" class="no-print" data-result-target="result-cmed-audit">
                 <input id="cmed-consulta" name="consulta" type="hidden" data-no-persist="true">
                 <select id="cmed-uf" name="uf" hidden aria-hidden="true" tabindex="-1" data-report-ignore="true"></select>
                 <div class="form-grid">
@@ -544,7 +544,7 @@
                     <input id="cmed-preco" name="preco_cobrado" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 24,90">
                   </div>
                 </div>
-                <details id="cmed-manual-details" class="cmed-manual-disclosure">
+                <details id="cmed-manual-details" class="cmed-manual-disclosure no-print">
                   <summary>Não achei na lista / informar teto CMED manualmente</summary>
                   <div class="form-grid">
                     <div class="field">
