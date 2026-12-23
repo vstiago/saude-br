@@ -3462,7 +3462,8 @@ function resolveImportacaoParamsStrict(paramsBundle, competenciaInput) {
   };
 }
 
-function buildImportacaoCitations() {
+function buildImportacaoCitations(validadeAnos) {
+  const unidadeAnos = validadeAnos === 1 ? "ano" : "anos";
   return [
     {
       norma: "RDC ANVISA nº 81/2008",
@@ -3480,7 +3481,7 @@ function buildImportacaoCitations() {
     },
     {
       norma: "RDC ANVISA nº 660/2022",
-      dispositivo: "Art. 5º, § 3º (lista simplificada) e art. 8º (cadastro válido por 2 anos)",
+      dispositivo: `Art. 5º, § 3º (lista simplificada) e art. 8º (cadastro válido por ${validadeAnos} ${unidadeAnos})`,
       url_oficial: IMPORTACAO_URL_ANVISA_CANNABIS,
       resumo:
         "Define critérios para importação excepcional de produto derivado de Cannabis por pessoa física para uso próprio, com cadastro eletrônico gov.br e vedação à importação de planta in natura, partes da planta ou flores.",
@@ -3607,7 +3608,7 @@ export function avaliarImportacaoExcepcionalPf(rawInput, paramsBundle) {
   const passos = [];
   const alertas = [];
   const pendencias = [];
-  const citacoes = buildImportacaoCitations();
+  const citacoes = buildImportacaoCitations(p.validadeAnos);
 
   let regimeRegulatorio;
   let regimeAduaneiro;

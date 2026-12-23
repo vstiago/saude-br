@@ -79,7 +79,8 @@ def _format_usd_from_cents(cents: int) -> str:
     return f"{sign}US$ {whole_str},{frac:02d}"
 
 
-def _build_citations() -> list[LegalCitation]:
+def _build_citations(validade_anos: int) -> list[LegalCitation]:
+    unidade_anos = "ano" if validade_anos == 1 else "anos"
     return [
         LegalCitation(
             norma="RDC ANVISA nº 81/2008",
@@ -103,7 +104,10 @@ def _build_citations() -> list[LegalCitation]:
         ),
         LegalCitation(
             norma="RDC ANVISA nº 660/2022",
-            dispositivo="Art. 5º, § 3º (lista simplificada) e art. 8º (cadastro válido por 2 anos)",
+            dispositivo=(
+                "Art. 5º, § 3º (lista simplificada) e art. 8º "
+                f"(cadastro válido por {validade_anos} {unidade_anos})"
+            ),
             url_oficial=_URL_ANVISA_CANNABIS,
             resumo=(
                 "Define critérios para importação excepcional de produto derivado de Cannabis "
@@ -186,7 +190,7 @@ def avaliar_importacao_excepcional_pf(
     passos: list[ActionStep] = []
     alertas: list[str] = []
     pendencias: list[str] = []
-    citacoes = _build_citations()
+    citacoes = _build_citations(validade_anos)
 
     aliquota_zero_ii_aplicavel: bool | None = False
     excede_limite_zero_ii: bool | None = None
