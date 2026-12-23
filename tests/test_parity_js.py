@@ -7838,6 +7838,104 @@ const checks = [
     ),
     "floatAge",
   ),
+  // MAJOR #2: effective_from deve ser ISO estrito YYYY-MM-DD sem espaços/DD/MM/AAAA
+  mustThrow(
+    () => {
+      const badParams = structuredClone(params);
+      badParams.parametros["2027-01"].meta.effective_from = "01/01/2027";
+      return avaliarFilaRegulacaoSus(
+        { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+        badParams,
+      );
+    },
+    "brEffectiveFrom",
+  ),
+  mustThrow(
+    () => {
+      const badParams = structuredClone(params);
+      badParams.parametros["2027-01"].meta.effective_from = " 2027-01-01 ";
+      return avaliarFilaRegulacaoSus(
+        { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+        badParams,
+      );
+    },
+    "paddedEffectiveFrom",
+  ),
+  // MAJOR #3: U+FEFF (BOM) rejeitado em data_referencia e competencia
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      { tipo_demanda: "cirurgia_eletiva", data_referencia: "\ufeff2026-10-15" },
+      params,
+    ),
+    "bomDataRefFila",
+  ),
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      {
+        competencia: "\ufeff2026-10",
+        tipo_demanda: "cirurgia_eletiva",
+        data_referencia: "2026-10-15",
+      },
+      params,
+    ),
+    "bomCompetenciaFila",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "\ufeff2026-10-15" },
+      params,
+    ),
+    "bomDataRefDoacao",
+  ),
+  // MAJOR #4a: 0 <= delta < 365 com doacoes_sangue_ultimos_12_meses == 0 deve falhar
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      {
+        categoria_intervalo: "masculino",
+        idade_anos: 30,
+        ja_doou_sangue_antes: true,
+        data_ultima_doacao_sangue: "2025-10-16",
+        doacoes_sangue_ultimos_12_meses: 0,
+        data_referencia: "2026-10-15",
+      },
+      params,
+    ),
+    "donation364dZeroCount",
+  ),
+  // MINOR #5: chaves extras/PII em filas_regulacao, doacao_sangue_medula e canais_emergencia
+  mustThrow(
+    () => {
+      const badParams = structuredClone(params);
+      badParams.parametros["2026-10"].filas_regulacao.extra = 1;
+      return avaliarFilaRegulacaoSus(
+        { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+        badParams,
+      );
+    },
+    "extraKeyFilasParam",
+  ),
+  mustThrow(
+    () => {
+      const badParams = structuredClone(params);
+      badParams.parametros["2026-10"].doacao_sangue_medula.extra = 1;
+      return avaliarDireitosDoacaoSangueMedula(
+        { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "2026-10-15" },
+        badParams,
+      );
+    },
+    "extraKeyDoacaoParam",
+  ),
+  mustThrow(
+    () => {
+      const badParams = structuredClone(params);
+      badParams.canais_emergencia[0].cpf = "123.456.789-01";
+      return avaliarFilaRegulacaoSus(
+        { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+        badParams,
+      );
+    },
+    "extraPiiKeyCanais",
+  ),
 ];
 
 process.stdout.write(JSON.stringify({

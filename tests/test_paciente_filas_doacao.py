@@ -189,8 +189,10 @@ def test_fila_oncologia_and_nenhum_and_competencia_auto() -> None:
     assert res.dias_na_fila is None
     assert res.status_lai == "nao_aplicavel"
     assert res.status_ouvsus == "nao_aplicavel"
-    assert res.prazo_lai_total_dias == 30
-    assert res.prazo_ouvsus_total_dias == 60
+    assert res.prazo_lai_maximo_dias == 30
+    assert res.prazo_lai_total_dias is None
+    assert res.prazo_ouvsus_maximo_dias == 60
+    assert res.prazo_ouvsus_total_dias is None
     assert res.alerta_oncologia_sus is not None
     assert res.alerta_oncologia_sus.prazo_diagnostico_dias == 30
     assert res.alerta_oncologia_sus.prazo_inicio_tratamento_dias == 60
@@ -522,10 +524,16 @@ def test_engines_read_params_dynamically(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     assert res_f.prazo_lai_dias == 15
     assert res_f.prorrogacao_lai_dias == 5
+    assert res_f.prazo_lai_maximo_dias == 20
     assert res_f.prazo_lai_total_dias == 20
     assert res_f.dias_atraso_lai == 1
     assert res_f.prazo_ouvsus_dias == 25
-    assert res_f.prazo_ouvsus_total_dias == 35
+    assert res_f.prazo_ouvsus_maximo_dias == 35
+    assert res_f.prazo_ouvsus_total_dias is None
+    assert "por igual período" not in next(
+        c.resumo for c in res_f.citacoes if "13.460/2017" in c.norma
+    )
+    assert "por até +10 dias" in next(c.resumo for c in res_f.citacoes if "13.460/2017" in c.norma)
 
     res_d = avaliar_direitos_doacao_sangue_medula(
         DoacaoSangueMedulaInput(
@@ -545,3 +553,148 @@ def test_engines_read_params_dynamically(monkeypatch: pytest.MonkeyPatch) -> Non
     assert res_d.sangue.janela_intervalo_liberada is True
     assert res_d.medula_ossea_redome.enquadramento_etaria_cadastro == "permanencia_ativa"
     assert res_d.direitos_trabalhistas.folga_dias_por_12_meses == 2
+    assert "2 dias" in res_d.direitos_trabalhistas.observacao
+
+    # Testa singular com 1 dia de prorrogação
+    singular_filas = base.filas_regulacao.model_copy(
+        update={
+            "prazo_lai_dias": 1,
+            "prorrogacao_lai_dias": 1,
+            "prazo_ouvsus_dias": 1,
+            "prorrogacao_ouvsus_dias": 1,
+        }
+    )
+    monkeypatch.setattr(
+        "saude_br.paciente.filas_doacao.load_params",
+        lambda *_a, **_kw: base.model_copy(update={"filas_regulacao": singular_filas}),
+    )
+    res_sing = avaliar_fila_regulacao_sus(
+        FilaRegulacaoSusInput(
+            tipo_demanda="consulta_especializada",
+            canal_pedido="nenhum",
+            data_referencia="2026-10-15",
+        )
+    )
+    assert "1 dia" in res_sing.escalonamento_administrativo[1].acao
+    assert "1 dias" not in res_sing.escalonamento_administrativo[1].acao
+    assert "por até +1 dia" in next(c.resumo for c in res_sing.citacoes if "13.460/2017" in c.norma)
+
+
+def test_round1_regressions_mapping_bom_365d_and_ineligible_age() -> None:
+    from types import MappingProxyType
+
+    # MAJOR #1: MappingProxyType rejeita C1 \x85 e \n antes de str_strip_whitespace
+    for bad_ref in ("2026-10-15\x85", "2026-10-15\n", "2026-10-15\r"):
+        with pytest.raises(ValidationError, match="controle"):
+            FilaRegulacaoSusInput.model_validate(
+                MappingProxyType(
+                    {
+                        "tipo_demanda": "cirurgia_eletiva",
+                        "data_referencia": bad_ref,
+                    }
+                )
+            )
+        with pytest.raises(ValidationError, match="controle"):
+            DoacaoSangueMedulaInput.model_validate(
+                MappingProxyType(
+                    {
+                        "categoria_intervalo": "masculino",
+                        "idade_anos": 30,
+                        "data_referencia": bad_ref,
+                    }
+                )
+            )
+
+    # MAJOR #3: U+FEFF (BOM) rejeitado em data_referencia e competencia
+    with pytest.raises(ValidationError, match="controle"):
+        FilaRegulacaoSusInput(
+            tipo_demanda="cirurgia_eletiva",
+            data_referencia="\ufeff2026-10-15",
+        )
+    with pytest.raises(ValidationError, match="controle"):
+        FilaRegulacaoSusInput(
+            competencia="\ufeff2026-10",
+            tipo_demanda="cirurgia_eletiva",
+            data_referencia="2026-10-15",
+        )
+
+    # MAJOR #4a: 0 <= (ref - ult).days < 365 exige doacoes_sangue_ultimos_12_meses >= 1
+    with pytest.raises(ValidationError, match="últimos 365 dias"):
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=30,
+            ja_doou_sangue_antes=True,
+            data_ultima_doacao_sangue="2025-10-16",  # 364 dias antes de 2026-10-15
+            doacoes_sangue_ultimos_12_meses=0,
+            data_referencia="2026-10-15",
+        )
+    # Fronteira exata: 365 dias permite 0 doações nos últimos 12 meses
+    res_365 = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=30,
+            ja_doou_sangue_antes=True,
+            data_ultima_doacao_sangue="2025-10-15",  # 365 dias antes de 2026-10-15
+            doacoes_sangue_ultimos_12_meses=0,
+            data_referencia="2026-10-15",
+        )
+    )
+    assert res_365.sangue.janela_intervalo_liberada is True
+
+    # MAJOR #4b: faixa etária inelegível zera doacoes_restantes e anula janela
+    res_menor = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=15,
+            ja_doou_sangue_antes=False,
+            data_referencia="2026-10-15",
+        )
+    )
+    assert res_menor.sangue.enquadramento_etaria_administrativo == "menor_idade_administrativa"
+    assert res_menor.sangue.doacoes_restantes_12_meses == 0
+    assert res_menor.sangue.data_proxima_janela_administrativa is None
+    assert res_menor.sangue.janela_intervalo_liberada is None
+
+    res_prim_61 = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="feminino",
+            idade_anos=61,
+            ja_doou_sangue_antes=False,
+            data_referencia="2026-10-15",
+        )
+    )
+    assert (
+        res_prim_61.sangue.enquadramento_etaria_administrativo
+        == "primeira_doacao_acima_limite_etaria"
+    )
+    assert res_prim_61.sangue.doacoes_restantes_12_meses == 0
+    assert res_prim_61.sangue.data_proxima_janela_administrativa is None
+    assert res_prim_61.sangue.janela_intervalo_liberada is None
+
+    res_70 = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=70,
+            ja_doou_sangue_antes=True,
+            data_ultima_doacao_sangue="2026-08-01",
+            doacoes_sangue_ultimos_12_meses=1,
+            data_referencia="2026-10-15",
+        )
+    )
+    assert res_70.sangue.enquadramento_etaria_administrativo == "acima_idade_maxima_administrativa"
+    assert res_70.sangue.doacoes_restantes_12_meses == 0
+    assert res_70.sangue.data_proxima_janela_administrativa is None
+    assert res_70.sangue.janela_intervalo_liberada is None
+
+    # MINOR #9: pedido geral LAI antes de encaminhamento específico é aceito
+    res_geral = avaliar_fila_regulacao_sus(
+        FilaRegulacaoSusInput(
+            tipo_demanda="cirurgia_eletiva",
+            data_solicitacao_fila="2026-10-10",
+            data_protocolo_pedido_info="2026-10-01",
+            canal_pedido="lai_esic",
+            data_referencia="2026-10-15",
+        )
+    )
+    assert res_geral.dias_na_fila == 5
+    assert res_geral.status_lai == "no_prazo"
