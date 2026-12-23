@@ -121,7 +121,7 @@ function isSafeGovBrHttpsUrl(raw) {
 
 function openCnesWithHabilitacao(hab) {
   const safeHab = VALID_CNES_HABILITACOES.has(hab) ? hab : "todas";
-  openTool("unidades-sus");
+  if (openTool("unidades-sus")) return;
   const catSel = document.getElementById("cnes-categoria");
   if (catSel) catSel.value = "todas";
   const sel = document.getElementById("cnes-habilitacao");
@@ -384,10 +384,17 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
   }
 }
 
-function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
+function openTool(moduleId, { updateHash = true, scrollTop = true, hash = "" } = {}) {
   if (!MODULE_IDS.includes(moduleId)) {
     showHub({ updateHash: false, scrollTop });
-    return;
+    return false;
+  }
+  const initialTool = document.body.dataset.initialTool || "";
+  if (isOnStaticSubpage() && moduleId !== initialTool) {
+    const rawHash = typeof hash === "string" ? hash.trim() : "";
+    const suffix = rawHash ? (rawHash.startsWith("#") ? rawHash : `#${rawHash}`) : "";
+    window.location.assign(`${rootAssetUrl(`${moduleId}/`)}${suffix}`);
+    return true;
   }
   const meta = TOOL_MAP[moduleId];
   navState.activeTool = moduleId;
@@ -440,6 +447,7 @@ function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
       heading.focus({ preventScroll: true });
     }
   }
+  return false;
 }
 
 function initEcoUiPrefs() {
@@ -2667,7 +2675,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const seq = ++routeSeq;
     const shared = parseIncomingShareHash(rawHash);
     if (shared?.slug && MODULE_IDS.includes(shared.slug)) {
-      openTool(shared.slug, { updateHash: false, scrollTop });
+      if (openTool(shared.slug, { updateHash: false, scrollTop, hash: rawHash })) {
+        return true;
+      }
       const panel = document.getElementById(`panel-${shared.slug}`);
       const fields = shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {

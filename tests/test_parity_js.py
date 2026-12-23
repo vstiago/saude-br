@@ -9174,3 +9174,102 @@ console.log(JSON.stringify({
             shard_data=None,
         ).resumo
     )
+
+
+def test_wbs91_same_origin_http_base_url_guard() -> None:
+    script = """
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { validateSafeDataBaseUrl } from "./web/js/core.js";
+import { loadOperadorasAns } from "./web/js/ans.js";
+
+const payloadObj = {
+  schema_version: 2,
+  snapshot_tag: "test",
+  ano_base_idss: "2024",
+  competencia_igr: "2026-09",
+  competencia_nip: "2026-08",
+  modalidades: ["Cooperativa Médica"],
+  ufs: ["SP"],
+  municipios: ["SAO PAULO"],
+  rows: [],
+};
+const gzBytes = gzipSync(Buffer.from(JSON.stringify(payloadObj)));
+const sha = createHash("sha256").update(gzBytes).digest("hex");
+const manifest = {
+  schema_version: 2,
+  filename: "operadoras-ans.json.gz",
+  sha256: sha,
+  byte_size: gzBytes.length,
+  record_count: 0,
+};
+
+const origFetch = globalThis.fetch;
+const origLocDesc = Object.getOwnPropertyDescriptor(globalThis, "location");
+const restoreLocation = () => {
+  if (origLocDesc) {
+    Object.defineProperty(globalThis, "location", origLocDesc);
+  } else {
+    delete globalThis.location;
+  }
+};
+const seenUrls = [];
+const mustFail = async (fn, label) => {
+  try {
+    await fn();
+  } catch {
+    return;
+  }
+  throw new Error(`Esperava rejeição para ${label}`);
+};
+
+globalThis.fetch = async (url) => {
+  seenUrls.push(String(url));
+  return {
+    ok: true,
+    status: 200,
+    async arrayBuffer() {
+      return gzBytes.buffer.slice(gzBytes.byteOffset, gzBytes.byteOffset + gzBytes.byteLength);
+    },
+  };
+};
+
+try {
+  // Sem location: http:// deve continuar bloqueado
+  delete globalThis.location;
+  await mustFail(() => validateSafeDataBaseUrl("http://localhost:8765/data/ans/"), "no-loc");
+  await mustFail(
+    () => loadOperadorasAns(manifest, { baseUrl: "http://localhost:8765/data/ans/" }),
+    "op-no-loc",
+  );
+
+  // Com location http://localhost:8765: apenas mesma origem passa
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: { origin: "http://localhost:8765" },
+  });
+  const okUrl = validateSafeDataBaseUrl("http://localhost:8765/data/ans/", { trailingSlash: true });
+  await loadOperadorasAns(manifest, { baseUrl: "http://localhost:8765/data/ans/" });
+  await mustFail(() => validateSafeDataBaseUrl("http://evil.example/data/ans/"), "cross-origin");
+  await mustFail(() => validateSafeDataBaseUrl("http://localhost:9999/data/ans/"), "diff-port");
+  await mustFail(
+    () => loadOperadorasAns(manifest, { baseUrl: "http://evil.example/data/ans/" }),
+    "op-cross-origin",
+  );
+  await mustFail(
+    () => validateSafeDataBaseUrl("http://user:pass@localhost:8765/data/ans/"),
+    "creds",
+  );
+  await mustFail(
+    () => validateSafeDataBaseUrl("http://localhost:8765/data/../secret/"),
+    "traversal",
+  );
+  console.log(JSON.stringify({ okUrl, fetched: seenUrls }));
+} finally {
+  globalThis.fetch = origFetch;
+  restoreLocation();
+}
+"""
+    js = _run_node(script, {})
+    assert js["okUrl"] == "http://localhost:8765/data/ans/"
+    assert js["fetched"] == ["http://localhost:8765/data/ans/operadoras-ans.json.gz"]

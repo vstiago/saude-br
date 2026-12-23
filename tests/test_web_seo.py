@@ -285,3 +285,121 @@ def test_wbs85_pwa_form_controls_and_dom_integrity() -> None:
     assert len(med_inputs) == 1
     assert med_inputs[0].get("type") == "text"
     assert med_inputs[0].get("id") in audit.label_fors
+
+
+def test_wbs91_p0_controls_lazy_boot_no_jargon_and_clean_print() -> None:
+    from html.parser import HTMLParser
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    report_js = (root / "web" / "js" / "report.js").read_text(encoding="utf-8")
+
+    class _PrazosFormParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self._in_prazos = False
+            self._current_select: str | None = None
+            self.select_options: dict[str, list[str]] = {}
+            self.inputs: dict[str, dict[str, str]] = {}
+            self.req_form_classes: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            amap = {k: (v or "") for k, v in attrs}
+            if tag == "form" and amap.get("id") == "form-ans-prazos":
+                self._in_prazos = True
+            elif tag == "form" and amap.get("id") == "form-requerimentos":
+                self.req_form_classes = amap.get("class", "").split()
+            if not self._in_prazos:
+                return
+            if tag == "select" and amap.get("id"):
+                self._current_select = amap["id"]
+                self.select_options.setdefault(amap["id"], [])
+            elif tag == "option" and self._current_select is not None:
+                self.select_options[self._current_select].append(amap.get("value", ""))
+            elif tag == "input" and amap.get("name"):
+                raw_attrs = dict(attrs)
+                self.inputs[amap["name"]] = {
+                    "type": amap.get("type", ""),
+                    "checked": "1" if "checked" in raw_attrs else "0",
+                }
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "select":
+                self._current_select = None
+            elif tag == "form" and self._in_prazos:
+                self._in_prazos = False
+
+    parsed = _PrazosFormParser()
+    parsed.feed(html_src)
+
+    # Todas as 10 categorias RN 566 e 3 tipos de demanda
+    assert set(parsed.select_options.get("ans-cat", [])) == {
+        "urgencia_emergencia",
+        "laboratorio_analises_clinicas",
+        "consulta_basica",
+        "consulta_odontologica",
+        "terapias_multidisciplinares",
+        "exames_diagnostico_terapia_ambulatorial",
+        "hospital_dia",
+        "consulta_especialidade",
+        "procedimento_alta_complexidade",
+        "internacao_eletiva",
+    }
+    assert set(parsed.select_options.get("ans-demanda", [])) == {
+        "prazo_atendimento",
+        "negativa_cobertura_rol",
+        "negativa_fora_do_rol",
+    }
+    assert {
+        "nao_informada",
+        "AMB",
+        "HCO",
+        "HSO",
+        "OD",
+        "REF",
+        "PAC",
+    }.issubset(set(parsed.select_options.get("ans-prazos-seg", [])))
+    assert parsed.inputs["codigo_tuss_ou_procedimento"]["type"] == "text"
+    for check_name in (
+        "plano_segmentacao_compativel",
+        "carencia_cumprida",
+        "prescricao_profissional_habilitado",
+        "sem_negativa_expressa_ou_par_ans",
+        "sem_alternativa_adequada_no_rol",
+        "evidencia_cientifica_alto_nivel",
+        "registro_anvisa",
+    ):
+        assert parsed.inputs[check_name]["type"] == "checkbox"
+    assert parsed.inputs["prescricao_profissional_habilitado"]["checked"] == "1"
+    assert "no-print" in parsed.req_form_classes
+
+    # Sem jargão técnico, CLI hints ou clipboard direto na UI
+    for forbidden in (
+        "rlEstabSipac",
+        "rlEstabServClass",
+        ".json.gz",
+        "uvx saude-br data sync",
+        "saude-br sync",
+    ):
+        assert forbidden not in app_js, f"Jargão encontrado em app.js: {forbidden}"
+        assert forbidden not in html_src, f"Jargão encontrado em index.html: {forbidden}"
+    assert "navigator.clipboard.writeText" not in app_js
+    assert '"2026' not in report_js
+
+    # Boot carrega apenas data/params.json; URLs padronizadas com rootAssetUrl
+    boot_match = re.search(r"async function loadInitialData\(\)\s*\{(.*?)\n\}", app_js, re.S)
+    assert boot_match is not None
+    boot_body = boot_match.group(1)
+    assert "data/params.json" in boot_body
+    assert "-manifest.json" not in boot_body
+    assert boot_body.count("fetchJsonOptional") == 1
+    assert "ensureManifestLoaded" in app_js
+    assert "ensureManifestsForTool" in app_js
+    for key in ("operadorasAnsBaseUrl", "opmSigtapBaseUrl", "conitecPcdtsBaseUrl"):
+        assert re.search(rf"{key}:\s*rootAssetUrl\(", app_js)
+    assert "window.location.assign(`${rootAssetUrl(`${moduleId}/`)}${suffix}`)" in app_js
+    assert "ENUM_LABELS" in app_js
+    assert "appendConsolidatedResultFooter" in app_js
+    assert "NON_SHAREABLE_SLUGS" in report_js
+    assert "cesta-medicamentos" in report_js
