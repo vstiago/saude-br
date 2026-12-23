@@ -2989,12 +2989,17 @@ export function consultarOperadoraAns(rawInput, options = {}) {
     typeof paramsBundle.aviso_legal === "string"
       ? paramsBundle.aviso_legal
       : "";
-  const notaFiscalizacaoAns =
-    paramsBundle !== null &&
-    Object.hasOwn(paramsBundle, "parametros") &&
-    paramsBundle.parametros !== null
-      ? formatNotaFiscalizacaoAns(resolveParams(paramsBundle).params)
-      : "";
+  if (
+    paramsBundle === null ||
+    !Object.hasOwn(paramsBundle, "parametros") ||
+    paramsBundle.parametros === null ||
+    typeof paramsBundle.parametros !== "object"
+  ) {
+    throw new TypeError(
+      "'options.paramsBundle' com seção 'parametros' é obrigatório em consultarOperadoraAns.",
+    );
+  }
+  const notaFiscalizacaoAns = formatNotaFiscalizacaoAns(resolveParams(paramsBundle).params);
 
   if (!hasPayload) {
     return {

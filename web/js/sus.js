@@ -2245,10 +2245,17 @@ function validateOpmParamsBundle(paramsBundle) {
   ) {
     throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
   }
-  const notaMonitoramentoNormativo =
-    Object.hasOwn(paramsBundle, "parametros") && paramsBundle.parametros !== null
-      ? formatNotaMonitoramento(resolveParams(paramsBundle).params, "pl_1936_2024")
-      : "";
+  if (
+    !Object.hasOwn(paramsBundle, "parametros") ||
+    paramsBundle.parametros === null ||
+    typeof paramsBundle.parametros !== "object"
+  ) {
+    throw new TypeError("'paramsBundle.parametros' obrigatório e inválido.");
+  }
+  const notaMonitoramentoNormativo = formatNotaMonitoramento(
+    resolveParams(paramsBundle).params,
+    "pl_1936_2024",
+  );
   return { canais, avisoLegal: paramsBundle.aviso_legal, notaMonitoramentoNormativo };
 }
 
