@@ -607,7 +607,9 @@ def match_conitec_para_rename(
             tipo_val = str(r[2])
             status_val = str(r[5])
             if tipo_val not in _VALID_TIPOS or status_val not in _VALID_STATUSES:
-                raise ValueError("Registro SQLite CONITEC inválido: enum fora do domínio permitido.")
+                raise ValueError(
+                    "Registro SQLite CONITEC inválido: enum fora do domínio permitido."
+                )
             data_pub = str(r[4]) if r[4] is not None and str(r[4]) != "" else None
             if data_pub is not None and not _is_valid_iso_date(data_pub):
                 raise ValueError(

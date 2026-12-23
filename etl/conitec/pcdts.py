@@ -435,7 +435,9 @@ def _detect_encoding_from_stream_factory(open_bin: Any) -> str:
         except UnicodeDecodeError:
             continue
     if starts_with_utf8_bom:
-        raise ValueError("Encoding inconsistente: BOM UTF-8 detectado com bytes inválidos em UTF-8.")
+        raise ValueError(
+            "Encoding inconsistente: BOM UTF-8 detectado com bytes inválidos em UTF-8."
+        )
     return "latin-1"
 
 
