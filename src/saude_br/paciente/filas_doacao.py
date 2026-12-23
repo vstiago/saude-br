@@ -75,6 +75,10 @@ _URL_LEI_13656 = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l
 _URL_STF = "https://portal.stf.jus.br/"
 
 
+def _fmt_dias(n: int) -> str:
+    return f"{n} dia" if n == 1 else f"{n} dias"
+
+
 def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulacaoSusResult:
     """Avalia prazos de transparência LAI/OuvSUS e escalonamento em filas do SUS."""
     d_ref = _parse_strict_calendar_date(input_data.data_referencia, "data_referencia")
@@ -98,8 +102,9 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
     )
 
     # LAI (Lei nº 12.527/2011, art. 11, §§ 1º e 2º)
+    prazo_lai_maximo = fr.prazo_lai_dias + fr.prorrogacao_lai_dias
     if input_data.canal_pedido == "lai_esic" and d_prot is not None:
-        prazo_lai_total = fr.prazo_lai_dias + (
+        prazo_lai_total: int | None = fr.prazo_lai_dias + (
             fr.prorrogacao_lai_dias if input_data.houve_prorrogacao_justificada else 0
         )
         data_limite_lai: str | None = (d_prot + timedelta(days=prazo_lai_total)).isoformat()
@@ -109,14 +114,15 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             "vencido" if dias_decorridos_lai > prazo_lai_total else "no_prazo"
         )
     else:
-        prazo_lai_total = fr.prazo_lai_dias + fr.prorrogacao_lai_dias
+        prazo_lai_total = None
         data_limite_lai = None
         dias_atraso_lai = None
         status_lai = "nao_aplicavel"
 
     # OuvSUS 136 (Lei nº 13.460/2017, art. 16)
+    prazo_ouvsus_maximo = fr.prazo_ouvsus_dias + fr.prorrogacao_ouvsus_dias
     if input_data.canal_pedido == "ouvsus_136" and d_prot is not None:
-        prazo_ouvsus_total = fr.prazo_ouvsus_dias + (
+        prazo_ouvsus_total: int | None = fr.prazo_ouvsus_dias + (
             fr.prorrogacao_ouvsus_dias if input_data.houve_prorrogacao_justificada else 0
         )
         data_limite_ouvsus: str | None = (d_prot + timedelta(days=prazo_ouvsus_total)).isoformat()
@@ -126,7 +132,7 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             "vencido" if dias_decorridos_ouvsus > prazo_ouvsus_total else "no_prazo"
         )
     else:
-        prazo_ouvsus_total = fr.prazo_ouvsus_dias + fr.prorrogacao_ouvsus_dias
+        prazo_ouvsus_total = None
         data_limite_ouvsus = None
         dias_atraso_ouvsus = None
         status_ouvsus = "nao_aplicavel"
@@ -153,8 +159,8 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             acao=(
                 "Registre pedido de acesso à informação solicitando posição atual na fila, "
                 "critérios objetivos de priorização e tempo médio de espera do procedimento "
-                f"(prazo de {fr.prazo_lai_dias} dias, prorrogável por "
-                f"+{fr.prorrogacao_lai_dias} dias com justificativa expressa)."
+                f"(prazo de {_fmt_dias(fr.prazo_lai_dias)}, prorrogável por "
+                f"+{_fmt_dias(fr.prorrogacao_lai_dias)} com justificativa expressa)."
             ),
             documentos_sugeridos=[
                 "Data da solicitação na regulação e município/estado responsável.",
@@ -167,8 +173,8 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             acao=(
                 "Caso não haja resposta satisfatória ou o prazo LAI seja descumprido, "
                 f"registre manifestação no Disque Saúde / OuvSUS {fs.ouvidoria_sus_telefone} "
-                f"(prazo de {fr.prazo_ouvsus_dias} dias, prorrogável por "
-                f"+{fr.prorrogacao_ouvsus_dias} dias)."
+                f"(prazo de {_fmt_dias(fr.prazo_ouvsus_dias)}, prorrogável por "
+                f"+{_fmt_dias(fr.prorrogacao_ouvsus_dias)})."
             ),
             documentos_sugeridos=[
                 "Comprovante e data do pedido anterior (guardar fora de canais públicos).",
@@ -214,14 +220,15 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             "(PMAE — Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024)."
         ),
         (
-            f"Prazo legal de resposta via LAI (e-SIC / Fala.BR): {fr.prazo_lai_dias} dias, "
-            f"prorrogável por mais {fr.prorrogacao_lai_dias} dias mediante justificativa expressa "
-            "(Lei nº 12.527/2011, art. 11, §§ 1º e 2º)."
+            f"Prazo legal de resposta via LAI (e-SIC / Fala.BR): {_fmt_dias(fr.prazo_lai_dias)}, "
+            f"prorrogável por mais {_fmt_dias(fr.prorrogacao_lai_dias)} mediante justificativa "
+            "expressa (Lei nº 12.527/2011, art. 11, §§ 1º e 2º)."
         ),
         (
             f"Prazo legal de resposta conclusiva via OuvSUS {fs.ouvidoria_sus_telefone}: "
-            f"{fr.prazo_ouvsus_dias} dias, prorrogável por mais {fr.prorrogacao_ouvsus_dias} dias "
-            "mediante justificativa expressa (Lei nº 13.460/2017, art. 16)."
+            f"{_fmt_dias(fr.prazo_ouvsus_dias)}, prorrogável por mais "
+            f"{_fmt_dias(fr.prorrogacao_ouvsus_dias)} mediante justificativa expressa "
+            "(Lei nº 13.460/2017, art. 16)."
         ),
         (
             "A transparência de filas não deve expor publicamente dados pessoais identificáveis "
@@ -235,8 +242,8 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             dispositivo="Art. 11, §§ 1º e 2º",
             url_oficial=_URL_LAI,
             resumo=(
-                f"Estabelece prazo de resposta de {fr.prazo_lai_dias} dias, prorrogável por mais "
-                f"{fr.prorrogacao_lai_dias} dias mediante justificativa expressa."
+                f"Estabelece prazo de resposta de {_fmt_dias(fr.prazo_lai_dias)}, prorrogável "
+                f"por mais {_fmt_dias(fr.prorrogacao_lai_dias)} mediante justificativa expressa."
             ),
         ),
         LegalCitation(
@@ -244,8 +251,8 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
             dispositivo=f"Art. 16 (OuvSUS {fs.ouvidoria_sus_telefone})",
             url_oficial=_URL_LEI_13460,
             resumo=(
-                f"Fixa prazo de {fr.prazo_ouvsus_dias} dias para resposta conclusiva da ouvidoria "
-                f"pública, prorrogável por igual período (+{fr.prorrogacao_ouvsus_dias} dias)."
+                f"Fixa prazo de {_fmt_dias(fr.prazo_ouvsus_dias)} para resposta conclusiva da "
+                f"ouvidoria pública, prorrogável por até +{_fmt_dias(fr.prorrogacao_ouvsus_dias)}."
             ),
         ),
         LegalCitation(
@@ -291,12 +298,14 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
         dias_na_fila=dias_na_fila,
         prazo_lai_dias=fr.prazo_lai_dias,
         prorrogacao_lai_dias=fr.prorrogacao_lai_dias,
+        prazo_lai_maximo_dias=prazo_lai_maximo,
         prazo_lai_total_dias=prazo_lai_total,
         data_limite_lai=data_limite_lai,
         dias_atraso_lai=dias_atraso_lai,
         status_lai=status_lai,
         prazo_ouvsus_dias=fr.prazo_ouvsus_dias,
         prorrogacao_ouvsus_dias=fr.prorrogacao_ouvsus_dias,
+        prazo_ouvsus_maximo_dias=prazo_ouvsus_maximo,
         prazo_ouvsus_total_dias=prazo_ouvsus_total,
         data_limite_ouvsus=data_limite_ouvsus,
         dias_atraso_ouvsus=dias_atraso_ouvsus,
@@ -340,16 +349,21 @@ def avaliar_direitos_doacao_sangue_medula(
 
     requer_autorizacao = ds.idade_minima_sangue_anos <= idade < _MAIORIDADE_CIVIL_ANOS
 
+    elegivel_sangue = enquadramento_sangue == "elegivel_etariamente"
     data_proxima_janela: str | None = None
     janela_liberada: bool | None = None
-    if input_data.data_ultima_doacao_sangue is not None:
+    if elegivel_sangue and input_data.data_ultima_doacao_sangue is not None:
         d_ult = _parse_strict_calendar_date(
             input_data.data_ultima_doacao_sangue, "data_ultima_doacao_sangue"
         )
         data_proxima_janela = (d_ult + timedelta(days=intervalo_dias)).isoformat()
         janela_liberada = (d_ref - d_ult).days >= intervalo_dias
 
-    doacoes_restantes = max(0, max_doacoes_ano - input_data.doacoes_sangue_ultimos_12_meses)
+    doacoes_restantes = (
+        max(0, max_doacoes_ano - input_data.doacoes_sangue_ultimos_12_meses)
+        if elegivel_sangue
+        else 0
+    )
     limite_anual_atingido = input_data.doacoes_sangue_ultimos_12_meses >= max_doacoes_ano
 
     if (
@@ -371,7 +385,7 @@ def avaliar_direitos_doacao_sangue_medula(
             folga_dias_por_12_meses=ds.folga_clt_dias_por_12_meses,
             base_legal_folga="CLT (Decreto-Lei nº 5.452/1943), art. 473, IV",
             observacao=(
-                f"Direito a {ds.folga_clt_dias_por_12_meses} dia de falta justificada "
+                f"Direito a {_fmt_dias(ds.folga_clt_dias_por_12_meses)} de falta justificada "
                 "(remunerada) a cada 12 meses de trabalho, mediante comprovação emitida "
                 "pelo hemocentro."
             ),
@@ -382,7 +396,7 @@ def avaliar_direitos_doacao_sangue_medula(
             folga_dias_por_12_meses=ds.folga_servidor_federal_dias,
             base_legal_folga="Lei nº 8.112/1990, art. 97, I",
             observacao=(
-                f"Concessão de {ds.folga_servidor_federal_dias} dia de ausência justificada "
+                f"Concessão de {_fmt_dias(ds.folga_servidor_federal_dias)} de ausência justificada "
                 "ao servidor público federal para doação de sangue, mediante comprovação."
             ),
         )
@@ -428,7 +442,7 @@ def avaliar_direitos_doacao_sangue_medula(
             dispositivo="Art. 473, IV",
             url_oficial=_URL_CLT,
             resumo=(
-                f"Garante {ds.folga_clt_dias_por_12_meses} dia de folga remunerada a cada "
+                f"Garante {_fmt_dias(ds.folga_clt_dias_por_12_meses)} de folga remunerada a cada "
                 "12 meses em caso de doação voluntária de sangue devidamente comprovada."
             ),
         ),
@@ -438,7 +452,7 @@ def avaliar_direitos_doacao_sangue_medula(
             url_oficial=_URL_LEI_8112,
             resumo=(
                 f"Permite ao servidor público federal ausentar-se por "
-                f"{ds.folga_servidor_federal_dias} dia para doação de sangue comprovada."
+                f"{_fmt_dias(ds.folga_servidor_federal_dias)} para doação de sangue comprovada."
             ),
         ),
         LegalCitation(

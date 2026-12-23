@@ -2105,13 +2105,57 @@ export function gerarRequerimentoAdministrativo(
 // Paridade exata com src/saude_br/paciente/filas_doacao.py
 // =============================================================================
 
-const WBS74_CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f]/;
+const WBS74_CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f\ufeff]/;
 const WBS74_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const WBS74_BR_DATE_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const WBS74_MIN_SAFE_YEAR = 1900;
 const WBS74_MAX_SAFE_YEAR = 9998;
 const WBS74_MS_PER_DAY = 86400000;
 const WBS74_MAIORIDADE_CIVIL_ANOS = 18;
+const WBS74_DOACAO_JANELA_12_MESES_DIAS = 365;
+
+const WBS74_FILAS_PARAM_KEYS = new Set([
+  "prazo_lai_dias",
+  "prorrogacao_lai_dias",
+  "prazo_ouvsus_dias",
+  "prorrogacao_ouvsus_dias",
+  "legal_basis",
+]);
+const WBS74_DOACAO_PARAM_KEYS = new Set([
+  "intervalo_sangue_masculino_dias",
+  "max_doacoes_ano_masculino",
+  "intervalo_sangue_feminino_dias",
+  "max_doacoes_ano_feminino",
+  "idade_minima_sangue_anos",
+  "idade_maxima_primeira_doacao_anos",
+  "idade_maxima_sangue_anos",
+  "idade_minima_redome_anos",
+  "idade_maxima_cadastro_redome_anos",
+  "idade_permanencia_redome_anos",
+  "folga_clt_dias_por_12_meses",
+  "folga_servidor_federal_dias",
+  "legal_basis",
+]);
+const WBS74_CANAL_EMERG_KEYS = new Set(["servico", "numero", "descricao", "url_oficial"]);
+
+function fmtDiasWbs74(n) {
+  return n === 1 ? `${n} dia` : `${n} dias`;
+}
+
+function assertExactKeysWbs74(obj, allowedKeys, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Chave Symbol não permitida em '${label}'.`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(obj, key);
+    if (!desc || !desc.enumerable) {
+      throw new TypeError(`Chave não enumerável não permitida em '${label}': '${key}'.`);
+    }
+    if (!allowedKeys.has(key)) {
+      throw new Error(`Chave desconhecida em '${label}': '${key}'.`);
+    }
+  }
+}
 
 const WBS74_AVISO_ZERO_PII_FILAS =
   "Política Zero-PII: não informe nome, CPF, CNS, RG, telefone, e-mail, número de protocolo da fila ou qualquer dado clínico. Todo o cálculo de prazos é puramente administrativo.";
@@ -2253,6 +2297,33 @@ function parseStrictCalendarDateWbs74(raw, fieldName) {
   return { iso, epochDays: Math.floor(utcMs / WBS74_MS_PER_DAY) };
 }
 
+function parseStrictUnpaddedIsoDateWbs74(raw, fieldName) {
+  if (typeof raw !== "string") {
+    throw new TypeError(`'${fieldName}' deve ser string ISO estrita YYYY-MM-DD.`);
+  }
+  if (WBS74_CONTROL_CHARS_RE.test(raw)) {
+    throw new Error(`Campo '${fieldName}' contém caractere de controle não permitido.`);
+  }
+  const isoMatch = WBS74_ISO_DATE_RE.exec(raw);
+  if (!isoMatch) {
+    throw new RangeError(`'${fieldName}' deve estar no formato ISO estrito YYYY-MM-DD sem espaços.`);
+  }
+  const y = Number(isoMatch[1]);
+  const m = Number(isoMatch[2]);
+  const d = Number(isoMatch[3]);
+  if (y < WBS74_MIN_SAFE_YEAR || y > WBS74_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `Ano fora da faixa segura em '${fieldName}' (${WBS74_MIN_SAFE_YEAR}-${WBS74_MAX_SAFE_YEAR}).`,
+    );
+  }
+  const utcMs = Date.UTC(y, m - 1, d);
+  const dt = new Date(utcMs);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${raw}'.`);
+  }
+  return raw;
+}
+
 function addDaysFromEpochWbs74(epochDays, deltaDays) {
   const dt = new Date((epochDays + deltaDays) * WBS74_MS_PER_DAY);
   const y = String(dt.getUTCFullYear()).padStart(4, "0");
@@ -2355,7 +2426,20 @@ function validateAndResolveParamsWbs74(paramsBundle, competencia, refDateIso, fn
     if (!isPlainObjectWbs74(entry) || !Object.hasOwn(entry, "meta") || !isPlainObjectWbs74(entry.meta)) {
       throw new TypeError(`Entrada de competência inválida em 'parametros.${ver}'.`);
     }
-    parseStrictCalendarDateWbs74(entry.meta.effective_from, `parametros.${ver}.meta.effective_from`);
+    parseStrictUnpaddedIsoDateWbs74(
+      entry.meta.effective_from,
+      `parametros.${ver}.meta.effective_from`,
+    );
+    if (
+      Object.hasOwn(entry.meta, "effective_to") &&
+      entry.meta.effective_to !== undefined &&
+      entry.meta.effective_to !== null
+    ) {
+      parseStrictUnpaddedIsoDateWbs74(
+        entry.meta.effective_to,
+        `parametros.${ver}.meta.effective_to`,
+      );
+    }
   }
   if (
     Object.hasOwn(paramsBundle, "default_competencia") &&
@@ -2380,15 +2464,27 @@ function validateAndResolveParamsWbs74(paramsBundle, competencia, refDateIso, fn
   ) {
     throw new TypeError("'paramsBundle.canais_emergencia' deve ser array não vazio.");
   }
-  for (const ch of paramsBundle.canais_emergencia) {
+  const canaisSanitizados = [];
+  for (let idx = 0; idx < paramsBundle.canais_emergencia.length; idx += 1) {
+    const ch = paramsBundle.canais_emergencia[idx];
     if (!isPlainObjectWbs74(ch)) {
       throw new TypeError("Canal de emergência inválido em 'paramsBundle.canais_emergencia'.");
     }
+    assertExactKeysWbs74(ch, WBS74_CANAL_EMERG_KEYS, `canais_emergencia[${idx}]`);
+    const cleanCh = Object.create(null);
     for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
       if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
         throw new TypeError(`Campo '${key}' ausente ou inválido em 'canais_emergencia'.`);
       }
+      cleanCh[key] = ch[key];
     }
+    assertZeroPii(cleanCh, `canais_emergencia[${idx}]`);
+    canaisSanitizados.push({
+      servico: cleanCh.servico,
+      numero: cleanCh.numero,
+      descricao: cleanCh.descricao,
+      url_oficial: cleanCh.url_oficial,
+    });
   }
   if (
     !Object.hasOwn(paramsBundle, "aviso_legal") ||
@@ -2410,7 +2506,7 @@ function validateAndResolveParamsWbs74(paramsBundle, competencia, refDateIso, fn
     params,
     version,
     provisional: params.meta.provisional,
-    canaisEmergencia: paramsBundle.canais_emergencia.map((c) => ({ ...c })),
+    canaisEmergencia: canaisSanitizados,
     avisoLegal: paramsBundle.aviso_legal,
   };
 }
@@ -2499,6 +2595,7 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
   }
   const fr = params.filas_regulacao;
   const fs = params.falta_sus;
+  assertExactKeysWbs74(fr, WBS74_FILAS_PARAM_KEYS, "params.filas_regulacao");
   const prazoLaiDias = parseNonNegSafeIntParamWbs74(fr, "prazo_lai_dias", "filas_regulacao", false);
   const prorrogacaoLaiDias = parseNonNegSafeIntParamWbs74(
     fr,
@@ -2535,7 +2632,8 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
 
   const diasNaFila = dSol !== null ? dRef.epochDays - dSol.epochDays : null;
 
-  let prazoLaiTotal;
+  const prazoLaiMaximo = prazoLaiDias + prorrogacaoLaiDias;
+  let prazoLaiTotal = null;
   let dataLimiteLai = null;
   let diasAtrasoLai = null;
   let statusLai = "nao_aplicavel";
@@ -2545,11 +2643,10 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
     const diasDecorridos = dRef.epochDays - dProt.epochDays;
     diasAtrasoLai = Math.max(0, diasDecorridos - prazoLaiTotal);
     statusLai = diasDecorridos > prazoLaiTotal ? "vencido" : "no_prazo";
-  } else {
-    prazoLaiTotal = prazoLaiDias + prorrogacaoLaiDias;
   }
 
-  let prazoOuvsusTotal;
+  const prazoOuvsusMaximo = prazoOuvsusDias + prorrogacaoOuvsusDias;
+  let prazoOuvsusTotal = null;
   let dataLimiteOuvsus = null;
   let diasAtrasoOuvsus = null;
   let statusOuvsus = "nao_aplicavel";
@@ -2559,8 +2656,6 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
     const diasDecorridos = dRef.epochDays - dProt.epochDays;
     diasAtrasoOuvsus = Math.max(0, diasDecorridos - prazoOuvsusTotal);
     statusOuvsus = diasDecorridos > prazoOuvsusTotal ? "vencido" : "no_prazo";
-  } else {
-    prazoOuvsusTotal = prazoOuvsusDias + prorrogacaoOuvsusDias;
   }
 
   const escalonamento = [
@@ -2578,14 +2673,14 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
     {
       ordem: 2,
       canal: "Pedido LAI (e-SIC / Fala.BR)",
-      acao: `Registre pedido de acesso à informação solicitando posição atual na fila, critérios objetivos de priorização e tempo médio de espera do procedimento (prazo de ${prazoLaiDias} dias, prorrogável por +${prorrogacaoLaiDias} dias com justificativa expressa).`,
+      acao: `Registre pedido de acesso à informação solicitando posição atual na fila, critérios objetivos de priorização e tempo médio de espera do procedimento (prazo de ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por +${fmtDiasWbs74(prorrogacaoLaiDias)} com justificativa expressa).`,
       documentos_sugeridos: ["Data da solicitação na regulação e município/estado responsável."],
       url_oficial: WBS74_URL_FALABR,
     },
     {
       ordem: 3,
       canal: `OuvSUS ${ouvidoriaTel}`,
-      acao: `Caso não haja resposta satisfatória ou o prazo LAI seja descumprido, registre manifestação no Disque Saúde / OuvSUS ${ouvidoriaTel} (prazo de ${prazoOuvsusDias} dias, prorrogável por +${prorrogacaoOuvsusDias} dias).`,
+      acao: `Caso não haja resposta satisfatória ou o prazo LAI seja descumprido, registre manifestação no Disque Saúde / OuvSUS ${ouvidoriaTel} (prazo de ${fmtDiasWbs74(prazoOuvsusDias)}, prorrogável por +${fmtDiasWbs74(prorrogacaoOuvsusDias)}).`,
       documentos_sugeridos: [
         "Comprovante e data do pedido anterior (guardar fora de canais públicos).",
       ],
@@ -2613,8 +2708,8 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
 
   const direitosTransparencia = [
     "Direito de conhecer a posição na fila, os critérios objetivos de classificação de risco e o tempo médio estimado de espera para consultas, exames e cirurgias eletivas (PMAE — Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024).",
-    `Prazo legal de resposta via LAI (e-SIC / Fala.BR): ${prazoLaiDias} dias, prorrogável por mais ${prorrogacaoLaiDias} dias mediante justificativa expressa (Lei nº 12.527/2011, art. 11, §§ 1º e 2º).`,
-    `Prazo legal de resposta conclusiva via OuvSUS ${ouvidoriaTel}: ${prazoOuvsusDias} dias, prorrogável por mais ${prorrogacaoOuvsusDias} dias mediante justificativa expressa (Lei nº 13.460/2017, art. 16).`,
+    `Prazo legal de resposta via LAI (e-SIC / Fala.BR): ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoLaiDias)} mediante justificativa expressa (Lei nº 12.527/2011, art. 11, §§ 1º e 2º).`,
+    `Prazo legal de resposta conclusiva via OuvSUS ${ouvidoriaTel}: ${fmtDiasWbs74(prazoOuvsusDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoOuvsusDias)} mediante justificativa expressa (Lei nº 13.460/2017, art. 16).`,
     "A transparência de filas não deve expor publicamente dados pessoais identificáveis de outros usuários do SUS, sendo vedada a violação de sigilo médico ou LGPD.",
   ];
 
@@ -2623,13 +2718,13 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
       norma: "Lei nº 12.527/2011 (LAI)",
       dispositivo: "Art. 11, §§ 1º e 2º",
       url_oficial: WBS74_URL_LAI,
-      resumo: `Estabelece prazo de resposta de ${prazoLaiDias} dias, prorrogável por mais ${prorrogacaoLaiDias} dias mediante justificativa expressa.`,
+      resumo: `Estabelece prazo de resposta de ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoLaiDias)} mediante justificativa expressa.`,
     },
     {
       norma: "Lei nº 13.460/2017",
       dispositivo: `Art. 16 (OuvSUS ${ouvidoriaTel})`,
       url_oficial: WBS74_URL_LEI_13460,
-      resumo: `Fixa prazo de ${prazoOuvsusDias} dias para resposta conclusiva da ouvidoria pública, prorrogável por igual período (+${prorrogacaoOuvsusDias} dias).`,
+      resumo: `Fixa prazo de ${fmtDiasWbs74(prazoOuvsusDias)} para resposta conclusiva da ouvidoria pública, prorrogável por até +${fmtDiasWbs74(prorrogacaoOuvsusDias)}.`,
     },
     {
       norma: "Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024 (PMAE)",
@@ -2665,12 +2760,14 @@ export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
     dias_na_fila: diasNaFila,
     prazo_lai_dias: prazoLaiDias,
     prorrogacao_lai_dias: prorrogacaoLaiDias,
+    prazo_lai_maximo_dias: prazoLaiMaximo,
     prazo_lai_total_dias: prazoLaiTotal,
     data_limite_lai: dataLimiteLai,
     dias_atraso_lai: diasAtrasoLai,
     status_lai: statusLai,
     prazo_ouvsus_dias: prazoOuvsusDias,
     prorrogacao_ouvsus_dias: prorrogacaoOuvsusDias,
+    prazo_ouvsus_maximo_dias: prazoOuvsusMaximo,
     prazo_ouvsus_total_dias: prazoOuvsusTotal,
     data_limite_ouvsus: dataLimiteOuvsus,
     dias_atraso_ouvsus: diasAtrasoOuvsus,
@@ -2756,6 +2853,15 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
       "data_ultima_doacao_sangue não pode ser posterior a data_referencia.",
     );
   }
+  if (
+    dUlt !== null &&
+    dRef.epochDays - dUlt.epochDays < WBS74_DOACAO_JANELA_12_MESES_DIAS &&
+    doacoes12m === 0
+  ) {
+    throw new RangeError(
+      "doacoes_sangue_ultimos_12_meses deve ser >= 1 quando data_ultima_doacao_sangue estiver nos últimos 365 dias.",
+    );
+  }
 
   const { params, version, provisional, canaisEmergencia, avisoLegal } =
     validateAndResolveParamsWbs74(
@@ -2772,6 +2878,7 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
   }
   const ds = params.doacao_sangue_medula;
   const lbl = "doacao_sangue_medula";
+  assertExactKeysWbs74(ds, WBS74_DOACAO_PARAM_KEYS, "params.doacao_sangue_medula");
   const intervaloMasc = parseNonNegSafeIntParamWbs74(ds, "intervalo_sangue_masculino_dias", lbl, false);
   const maxMasc = parseNonNegSafeIntParamWbs74(ds, "max_doacoes_ano_masculino", lbl, false);
   const intervaloFem = parseNonNegSafeIntParamWbs74(ds, "intervalo_sangue_feminino_dias", lbl, false);
@@ -2833,14 +2940,15 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
 
   const requerAutorizacao = idade >= idadeMinSangue && idade < WBS74_MAIORIDADE_CIVIL_ANOS;
 
+  const elegivelSangue = enquadramentoSangue === "elegivel_etariamente";
   let dataProximaJanela = null;
   let janelaLiberada = null;
-  if (dUlt !== null) {
+  if (elegivelSangue && dUlt !== null) {
     dataProximaJanela = addDaysFromEpochWbs74(dUlt.epochDays, intervaloDias);
     janelaLiberada = dRef.epochDays - dUlt.epochDays >= intervaloDias;
   }
 
-  const doacoesRestantes = Math.max(0, maxDoacoesAno - doacoes12m);
+  const doacoesRestantes = elegivelSangue ? Math.max(0, maxDoacoesAno - doacoes12m) : 0;
   const limiteAnualAtingido = doacoes12m >= maxDoacoesAno;
 
   let enquadramentoRedome;
@@ -2858,14 +2966,14 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
       vinculo_trabalhista: "clt",
       folga_dias_por_12_meses: folgaClt,
       base_legal_folga: "CLT (Decreto-Lei nº 5.452/1943), art. 473, IV",
-      observacao: `Direito a ${folgaClt} dia de falta justificada (remunerada) a cada 12 meses de trabalho, mediante comprovação emitida pelo hemocentro.`,
+      observacao: `Direito a ${fmtDiasWbs74(folgaClt)} de falta justificada (remunerada) a cada 12 meses de trabalho, mediante comprovação emitida pelo hemocentro.`,
     };
   } else if (vinculo === "servidor_federal") {
     direitosTrab = {
       vinculo_trabalhista: "servidor_federal",
       folga_dias_por_12_meses: folgaServ,
       base_legal_folga: "Lei nº 8.112/1990, art. 97, I",
-      observacao: `Concessão de ${folgaServ} dia de ausência justificada ao servidor público federal para doação de sangue, mediante comprovação.`,
+      observacao: `Concessão de ${fmtDiasWbs74(folgaServ)} de ausência justificada ao servidor público federal para doação de sangue, mediante comprovação.`,
     };
   } else {
     direitosTrab = {
@@ -2900,13 +3008,13 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
       norma: "CLT (Decreto-Lei nº 5.452/1943)",
       dispositivo: "Art. 473, IV",
       url_oficial: WBS74_URL_CLT,
-      resumo: `Garante ${folgaClt} dia de folga remunerada a cada 12 meses em caso de doação voluntária de sangue devidamente comprovada.`,
+      resumo: `Garante ${fmtDiasWbs74(folgaClt)} de folga remunerada a cada 12 meses em caso de doação voluntária de sangue devidamente comprovada.`,
     },
     {
       norma: "Lei nº 8.112/1990",
       dispositivo: "Art. 97, I",
       url_oficial: WBS74_URL_LEI_8112,
-      resumo: `Permite ao servidor público federal ausentar-se por ${folgaServ} dia para doação de sangue comprovada.`,
+      resumo: `Permite ao servidor público federal ausentar-se por ${fmtDiasWbs74(folgaServ)} para doação de sangue comprovada.`,
     },
     {
       norma: "Portaria GM/MS nº 685/2021 (REDOME)",

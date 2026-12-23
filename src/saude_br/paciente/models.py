@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import date
 from typing import Any, Literal
 
@@ -240,15 +241,16 @@ class GerarRequerimentoResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ufeff]")
 _STRICT_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _STRICT_BR_DATE_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
 _MIN_SAFE_YEAR = 1900
 _MAX_SAFE_YEAR = 9998
+_DOACAO_JANELA_12_MESES_DIAS = 365
 
 
 def _reject_control_chars_in_mapping(data: Any) -> Any:
-    if isinstance(data, dict):
+    if isinstance(data, Mapping):
         for k, v in data.items():
             if isinstance(v, str) and _CONTROL_CHARS_RE.search(v):
                 raise ValueError(f"Campo '{k}' contém caractere de controle não permitido.")
@@ -351,6 +353,8 @@ class FilaRegulacaoSusInput(StrictZeroPIIModel):
                 raise ValueError(
                     "data_protocolo_pedido_info não pode ser posterior a data_referencia."
                 )
+            # Nota: permite-se data_protocolo_pedido_info < data_solicitacao_fila para
+            # pedidos gerais de transparência da fila protocolados antes de um encaminhamento.
         return self
 
 
@@ -375,13 +379,15 @@ class FilaRegulacaoSusResult(_OutModel):
     dias_na_fila: int | None
     prazo_lai_dias: int
     prorrogacao_lai_dias: int
-    prazo_lai_total_dias: int
+    prazo_lai_maximo_dias: int
+    prazo_lai_total_dias: int | None
     data_limite_lai: str | None
     dias_atraso_lai: int | None
     status_lai: StatusPrazoRegulacao
     prazo_ouvsus_dias: int
     prorrogacao_ouvsus_dias: int
-    prazo_ouvsus_total_dias: int
+    prazo_ouvsus_maximo_dias: int
+    prazo_ouvsus_total_dias: int | None
     data_limite_ouvsus: str | None
     dias_atraso_ouvsus: int | None
     status_ouvsus: StatusPrazoRegulacao
@@ -471,6 +477,15 @@ class DoacaoSangueMedulaInput(StrictZeroPIIModel):
             if ult > ref:
                 raise ValueError(
                     "data_ultima_doacao_sangue não pode ser posterior a data_referencia."
+                )
+            # Fronteira estrita de calendário UTC: 0 <= (ref - ult).days < 365
+            # exige ao menos 1 doação registrada nos últimos 12 meses.
+            if (ref - ult).days < _DOACAO_JANELA_12_MESES_DIAS and (
+                self.doacoes_sangue_ultimos_12_meses == 0
+            ):
+                raise ValueError(
+                    "doacoes_sangue_ultimos_12_meses deve ser >= 1 quando "
+                    "data_ultima_doacao_sangue estiver nos últimos 365 dias."
                 )
         return self
 
