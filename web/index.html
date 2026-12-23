@@ -635,58 +635,99 @@
     <!-- 2. Unidades SUS / CNES -->
     <section id="panel-unidades-sus" class="panel" hidden aria-label="Unidades SUS (CNES)">
       <h2>Rede Pública SUS (CNES offline)</h2>
-      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia — tipo 40) e Farmácia SUS por UF, município ou coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO e Farmácia SUS por UF ou município, com coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escopo dos códigos CNES (2201–2211) e fundamentação</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>CNES / DataSUS (Ministério da Saúde) — coordenadas quantizadas em 0,01° (~1,1 km).</li>
+            <li>Filtro <strong>CER II–IV e Oficina Ortopédica</strong> abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</li>
+            <li>Oncologia habilitada: códigos <code>1706–1713</code> (CACON / UNACON — Leis nº 12.732/2012 e nº 13.896/2019).</li>
+            <li>Hemocentros / Hemoterapia (tipo <code>69</code>) seguem disponíveis mesmo sem a camada opcional de habilitações especializadas.</li>
+          </ul>
+        </div>
+      </details>
       <p id="cnes-catalog-status" class="status-note">Verificando base local CNES…</p>
 
-      <form id="form-cnes">
-        <div class="form-grid">
-          <div class="field">
-            <label for="cnes-uf">UF</label>
-            <select id="cnes-uf" name="uf"></select>
-          </div>
-          <div class="field">
-            <label for="cnes-categoria">Tipo de unidade</label>
-            <select id="cnes-categoria" name="categoria">
-              <option value="todas">Todas as categorias</option>
-              <option value="ubs">UBS / Posto / Centro de Saúde</option>
-              <option value="upa">UPA 24h / Pronto Atendimento</option>
-              <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
-              <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
-              <option value="farmacia_sus">Farmácia Pública SUS</option>
-              <option value="hospital">Hospital</option>
-              <option value="pronto_socorro">Pronto-Socorro</option>
-              <option value="unidade_mista">Unidade Mista</option>
-              <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
-              <option value="policlinica">Policlínica</option>
-              <option value="clinica_especializada">Clínica especializada</option>
-              <option value="servico_habilitado">Serviço habilitado</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="cnes-habilitacao">Habilitação especializada SUS</label>
-            <select id="cnes-habilitacao" name="habilitacao">
-              <option value="todas">Todas as habilitações</option>
-              <option value="cacon_unacon">CACON / UNACON (Oncologia — 1706–1713)</option>
-              <option value="cer">CER II–IV e Oficina Ortopédica (2208–2211)</option>
-              <option value="hemocentro">Hemocentro / Hemorrede</option>
-              <option value="crie">CRIE (Imunobiológicos Especiais)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="cnes-municipio">Município ou IBGE (opcional)</label>
-            <input id="cnes-municipio" name="municipio" type="text" placeholder="Ex.: Recife, Manaus, 3550308">
-          </div>
-          <div class="field">
-            <label for="cnes-busca">Parte do nome (opcional)</label>
-            <input id="cnes-busca" name="busca_nome" type="text" placeholder="Ex.: Centro, Vila Nova">
+      <div class="split-grid split-grid-wide-form">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Filtrar unidades SUS</h3>
+            <div id="cnes-quick-chips" class="quick-chip-row" role="group" aria-label="Atalhos de tipo de unidade SUS">
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="ubs">UBS</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="upa">UPA 24h</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="caps">CAPS</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="ceo">CEO</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="hemocentro">Hemocentro</button>
+            </div>
+            <form id="form-cnes" data-result-target="result-cnes">
+              <div class="cnes-filter-row-1">
+                <div class="field">
+                  <label for="cnes-uf">UF</label>
+                  <select id="cnes-uf" name="uf"></select>
+                </div>
+                <div class="field">
+                  <label for="cnes-categoria">Tipo de unidade</label>
+                  <select id="cnes-categoria" name="categoria">
+                    <option value="todas">Todas as categorias</option>
+                    <option value="ubs">UBS / Posto / Centro de Saúde</option>
+                    <option value="upa">UPA 24h / Pronto Atendimento</option>
+                    <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
+                    <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
+                    <option value="farmacia_sus">Farmácia Pública SUS</option>
+                    <option value="hospital">Hospital</option>
+                    <option value="pronto_socorro">Pronto-Socorro</option>
+                    <option value="unidade_mista">Unidade Mista</option>
+                    <option value="hemocentro">Hemocentro / Hemoterapia</option>
+                    <option value="policlinica">Policlínica</option>
+                    <option value="clinica_especializada">Clínica especializada</option>
+                    <option value="servico_habilitado">Serviço habilitado</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cnes-habilitacao">Habilitação SUS</label>
+                  <select id="cnes-habilitacao" name="habilitacao">
+                    <option value="todas">Todas as habilitações</option>
+                    <option value="cacon_unacon">CACON / UNACON (Oncologia)</option>
+                    <option value="cer">CER II–IV e Oficina Ortopédica</option>
+                    <option value="hemocentro">Hemocentro / Hemorrede</option>
+                    <option value="crie">CRIE (Imunobiológicos Especiais)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="cnes-filter-row-2">
+                <div class="field">
+                  <label for="cnes-municipio">Município ou IBGE (opcional)</label>
+                  <input id="cnes-municipio" name="municipio" type="text" list="cnes-municipios-list" autocomplete="off" placeholder="Ex.: Recife, Manaus, 3550308">
+                  <datalist id="cnes-municipios-list"></datalist>
+                </div>
+                <div class="field">
+                  <label for="cnes-busca">Parte do nome (opcional)</label>
+                  <input id="cnes-busca" name="busca_nome" type="text" data-no-persist="true" autocomplete="off" placeholder="Ex.: Centro, Vila Nova">
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Buscar unidades SUS</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">A lista de municípios da UF é carregada localmente somente quando você seleciona a UF ou executa a busca.</p>
           </div>
         </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Buscar unidades SUS</button>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Unidades localizadas</h3>
+            <p class="result-sheet-sub">Coordenadas em grade de 0,01° (~1,1 km)</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Escolha um atalho acima, selecione a UF ou digite município/nome para carregar a rede da região.</p>
+            </div>
+            <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
+          </div>
         </div>
-      </form>
-      <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
-      <p class="status-note">Nota de escopo: o filtro de habilitação CER II–IV e Oficina Ortopédica abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</p>
+      </div>
     </section>
 
     <!-- 3. Farmácia Popular -->
@@ -914,37 +955,83 @@
     <!-- 5. Vacinas PNI 2026 -->
     <section id="panel-vacinas" class="panel" hidden aria-label="Vacinas PNI 2026">
       <h2>Calendário Nacional de Vacinação (PNI/MS 2026)</h2>
-      <p class="panel-lead">Consulta as vacinas oficiais por faixa etária ou grupo prioritário e gera lembrete <code>.ics</code> totalmente anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
+      <p class="panel-lead">Consulta a tabela oficial por público e gera lembrete <code>.ics</code> anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Calendário Nacional de Vacinação — Programa Nacional de Imunizações (PNI/MS, edição 2026).</li>
+            <li>Rede CRIE (Centros de Referência para Imunobiológicos Especiais) para indicações especiais avaliadas em unidade de saúde.</li>
+            <li>Os lembretes <code>.ics</code> gerados são estritamente genéricos e não armazenam nome, CPF, CNS nem data de nascimento.</li>
+          </ul>
+        </div>
+      </details>
 
-      <form id="form-vacinas">
-        <div class="form-grid">
-          <div class="field">
-            <label for="vac-grupo">Grupo</label>
-            <select id="vac-grupo" name="grupo">
-              <option value="crianca">Criança</option>
-              <option value="adolescente">Adolescente</option>
-              <option value="adulto" selected>Adulto</option>
-              <option value="idoso">Idoso (60+)</option>
-              <option value="gestante">Gestante</option>
-              <option value="povos_indigenas">Povos indígenas</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="vac-ano">Ano de referência</label>
-            <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
-          </div>
-          <div class="field">
-            <label for="vac-mes">Mês inicial do lembrete</label>
-            <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Selecionar público</h3>
+            <div id="vac-audience-chips" class="quick-chip-row" role="group" aria-label="Público-alvo do calendário vacinal">
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="crianca">Criança</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="adolescente">Adolescente</button>
+              <button type="button" class="preset-chip" aria-pressed="true" data-vac-grupo="adulto">Adulto</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="idoso">Idoso 60+</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="gestante">Gestante</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="povos_indigenas">Povos indígenas</button>
+            </div>
+            <form id="form-vacinas" data-result-target="result-vacinas">
+              <div class="sr-only">
+                <label for="vac-grupo">Grupo do calendário</label>
+                <select id="vac-grupo" name="grupo" tabindex="-1">
+                  <option value="crianca">Criança</option>
+                  <option value="adolescente">Adolescente</option>
+                  <option value="adulto" selected>Adulto</option>
+                  <option value="idoso">Idoso 60+</option>
+                  <option value="gestante">Gestante</option>
+                  <option value="povos_indigenas">Povos indígenas</option>
+                </select>
+              </div>
+              <div class="vac-ics-box">
+                <div class="vac-ics-head">
+                  <p class="vac-ics-title">Lembrete anônimo (.ics)</p>
+                  <p id="vac-ics-count" class="vac-ics-count">Calculando quantidade de lembretes…</p>
+                </div>
+                <div class="vac-ics-fields">
+                  <div class="field">
+                    <label for="vac-ano">Ano de referência</label>
+                    <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
+                  </div>
+                  <div class="field">
+                    <label for="vac-mes">Mês inicial</label>
+                    <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+                  </div>
+                </div>
+                <div class="actions-row" style="margin-top:0.2rem;">
+                  <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Listar vacinas</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Busca imunobiológicos especiais? <a href="./unidades-sus/" data-open-cnes-hab="crie">Localizar unidades CRIE no CNES →</a></p>
           </div>
         </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Listar vacinas</button>
-          <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Esquema oficial PNI/MS 2026</h3>
+            <p class="result-sheet-sub">Atualização automática · confirme sempre na sala de vacina</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Escolha um público ao lado para exibir as vacinas de rotina do PNI 2026.</p>
+            </div>
+            <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+          </div>
         </div>
-      </form>
-      <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
-      <p class="status-note">Busca imunobiológicos especiais? <a href="./unidades-sus/" data-open-cnes-hab="crie">Localizar unidades CRIE no CNES →</a></p>
+      </div>
     </section>
 
     <!-- 6. Reajuste e Faixa Etária ANS -->
@@ -1249,51 +1336,90 @@
 
     <!-- 8. Carências e Portabilidade ANS -->
     <section id="panel-carencias-portabilidade-ans" class="panel" aria-label="Carências e Portabilidade ANS" hidden>
-      <h2>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h2>
-      <p class="panel-lead">Confere tetos máximos de carência (24h urgência, 180 dias geral, 300 dias parto e 24 meses CPT) e requisitos para portabilidade de carências sem perder cobertura.</p>
-      <div class="card-subtle">
-        <h3>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h3>
-        <form id="form-ans-portab">
-          <div class="form-grid">
-            <div class="field">
-              <label for="ans-modo">Modo</label>
-              <select id="ans-modo" name="modo">
-                <option value="portabilidade">Portabilidade sem nova carência</option>
-                <option value="carencia">Conferir teto de carência</option>
-              </select>
+      <h2>Carências e Portabilidade ANS</h2>
+      <p class="panel-lead">Confere tetos máximos de carência (24h urgência, 180 dias geral, 300 dias parto e 24 meses CPT) e requisitos para portabilidade sem nova carência.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Lei nº 9.656/1998, art. 12, V (tetos máximos de carência e CPT).</li>
+            <li>Resolução Normativa ANS nº 438/2018 (portabilidade de carências e requisitos de permanência).</li>
+            <li>Resolução Normativa ANS nº 585/2023 (portabilidade extraordinária/especial em descredenciamento hospitalar).</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Simular carência ou portabilidade</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de carências e portabilidade">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"portabilidade","ans-anos":"2","ans-adimplente":true,"ans-descred":false,"ans-perda":false}'>Portabilidade 2 anos</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"portabilidade","ans-anos":"1","ans-adimplente":true,"ans-descred":true,"ans-perda":false}'>Especial RN 585</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"carencia","ans-proc-car":"parto_a_termo","ans-dias-cont":"200"}'>Parto a termo 200d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"carencia","ans-proc-car":"cpt_preexistente","ans-dias-cont":"540"}'>CPT 18 meses</button>
             </div>
-            <div class="field">
-              <label for="ans-anos">Anos no plano de origem</label>
-              <input id="ans-anos" name="anos_no_plano_origem" type="number" min="0" max="60" step="0.5" value="2">
-            </div>
-            <div class="field">
-              <label for="ans-proc-car">Procedimento (modo carência)</label>
-              <select id="ans-proc-car" name="tipo_procedimento_carencia">
-                <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
-                <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
-                <option value="parto_a_termo">Parto a termo (300 dias)</option>
-                <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="ans-dias-cont">Dias desde contratação</label>
-              <input id="ans-dias-cont" name="dias_desde_contratacao" type="number" min="0" max="1500" value="30">
-            </div>
+            <form id="form-ans-portab" data-result-target="result-ans-portab">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="ans-modo">Modo</label>
+                  <select id="ans-modo" name="modo">
+                    <option value="portabilidade">Portabilidade sem nova carência</option>
+                    <option value="carencia">Conferir teto de carência</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="ans-modo=portabilidade">
+                  <label for="ans-anos">Anos no plano de origem</label>
+                  <input id="ans-anos" name="anos_no_plano_origem" type="number" min="0" max="60" step="0.5" value="2">
+                </div>
+                <div class="field" data-show-when="ans-modo=carencia">
+                  <label for="ans-proc-car">Procedimento</label>
+                  <select id="ans-proc-car" name="tipo_procedimento_carencia">
+                    <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
+                    <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
+                    <option value="parto_a_termo">Parto a termo (300 dias)</option>
+                    <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="ans-modo=carencia">
+                  <label for="ans-dias-cont">Dias desde contratação</label>
+                  <input id="ans-dias-cont" name="dias_desde_contratacao" type="number" min="0" max="1500" value="30">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;" data-show-when="ans-modo=portabilidade">
+                <label class="field-check"><input id="ans-adimplente" type="checkbox" checked> Plano ativo e adimplente</label>
+                <label class="field-check"><input id="ans-descred" type="checkbox"> Descredenciamento hospitalar (RN 585)</label>
+                <label class="field-check"><input id="ans-perda" type="checkbox"> Perda de vínculo / extinção</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Verificar elegibilidade</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">
+              Atendimento de urgência/emergência em carência?
+              <a href="./urgencia-carencia-ans/" data-tool="urgencia-carencia-ans">Urgência em Carência ou CPT →</a>
+            </p>
+            <p class="status-note" style="margin-top:0.4rem;">
+              Vai trocar de operadora? Consulte indicadores públicos em
+              <a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS →</a>
+            </p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="ans-adimplente" type="checkbox" checked> Plano ativo e adimplente</label>
-            <label class="field-check"><input id="ans-descred" type="checkbox"> Descredenciamento hospitalar (RN 585)</label>
-            <label class="field-check"><input id="ans-perda" type="checkbox"> Perda de vínculo / extinção</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Elegibilidade ANS</h3>
+            <p class="result-sheet-sub">Lei nº 9.656/1998 · RN 438 / RN 585</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Verificar elegibilidade</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione o modo (portabilidade ou carência) e preencha os campos ao lado.</p>
+            </div>
+            <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
-        <p class="status-note" style="margin-top:0.75rem;">
-          Vai trocar de operadora? Consulte indicadores públicos (CADOP, IDSS, IGR e NIP com competências separadas) em
-          <a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS →</a>
-        </p>
+        </div>
       </div>
     </section>
 
@@ -1932,93 +2058,168 @@
     <!-- 13. Validador Administrativo de Receitas -->
     <section id="panel-validador-receitas" class="panel" hidden aria-label="Validador Administrativo de Receitas e Controlados">
       <h2>Validador Administrativo de Receitas e Controlados</h2>
-      <p class="panel-lead">Confere prazos de validade, retenção de via, guarda na farmácia, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011; Lei nº 9.965/2000; RDC nº 973/2025 e IN ANVISA nº 360/2025; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <p class="panel-lead">Confere validade, retenção de via, guarda na farmácia, assinatura ICP-Brasil e validade nacional. Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>RDC ANVISA nº 471/2021, arts. 6º e 9º (antimicrobianos).</li>
+            <li>Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (listas A, B1/B2, C1, C2, C3 e C5).</li>
+            <li>RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022) — controle de anorexígenos da Lista B2.</li>
+            <li>RDC ANVISA nº 11/2011 (talidomida — Lista C3, dispensação em unidade pública SUS).</li>
+            <li>Lei nº 9.965/2000 (anabolizantes — Lista C5, guarda por 5 anos).</li>
+            <li>RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025 (agonistas GLP-1 com retenção).</li>
+            <li>Lei nº 13.732/2018 (validade nacional de receitas em qualquer UF).</li>
+            <li>Lei nº 14.063/2020, arts. 13–15 (assinatura eletrônica qualificada ICP-Brasil).</li>
+            <li>Programa Farmácia Popular do Brasil (PFPB — 180 dias geral e 365 dias anticoncepcionais).</li>
+          </ul>
+        </div>
+      </details>
 
-      <div class="card-subtle">
-        <h3>Conferir regras administrativas da receita</h3>
-        <form id="form-receitas">
-          <div class="form-grid">
-            <div class="field">
-              <label for="rec-tipo">Tipo de receita</label>
-              <select id="rec-tipo" name="tipo_receita">
-                <option value="simples">Receita simples</option>
-                <option value="antimicrobiano">Antimicrobiano (RDC 471/2021 — 10 dias)</option>
-                <option value="controle_especial_c1">Controle especial Lista C1 (30 dias)</option>
-                <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
-                <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
-                <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
-                <option value="lista_c3">Talidomida Lista C3 (20 dias — unidade pública SUS)</option>
-                <option value="lista_c5">Anabolizantes Lista C5 (30 dias — guarda 5 anos)</option>
-                <option value="retencao_glp1">Agonistas GLP-1 com retenção (90 dias — IN 360/2025)</option>
-                <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
-                <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
-              </select>
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Conferir regras administrativas da receita</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de receitas">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"antimicrobiano","rec-formato":"fisica","rec-data":"","rec-dias":"10","rec-outra-uf":false,"rec-prolongado":false}'>Antibiótico 10d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"notificacao_b1_b2_azul","rec-formato":"fisica","rec-data":"","rec-dias":"5","rec-outra-uf":true,"rec-prolongado":false}'>Receita Azul B1</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"controle_especial_c1","rec-formato":"digital_sem_icp_brasil","rec-data":"","rec-dias":"0","rec-outra-uf":false,"rec-prolongado":false}'>Digital sem ICP</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"farmacia_popular_geral","rec-formato":"fisica","rec-data":"","rec-dias":"120","rec-outra-uf":false,"rec-prolongado":false}'>Farmácia Popular 180d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"retencao_glp1","rec-formato":"fisica","rec-data":"","rec-dias":"45","rec-outra-uf":false,"rec-prolongado":false}'>GLP-1 90d</button>
             </div>
-            <div class="field">
-              <label for="rec-formato">Formato da receita</label>
-              <select id="rec-formato" name="formato_receita">
-                <option value="fisica">Física (papel)</option>
-                <option value="digital_icp_brasil">Digital com assinatura ICP-Brasil</option>
-                <option value="digital_sem_icp_brasil">Digital sem assinatura ICP-Brasil</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="rec-data">Data de emissão (opcional, dd/mm/aaaa)</label>
-              <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
-              <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
-            </div>
+            <form id="form-receitas" data-result-target="result-receitas">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="rec-tipo">Tipo de receita</label>
+                  <select id="rec-tipo" name="tipo_receita">
+                    <option value="simples">Receita simples</option>
+                    <option value="antimicrobiano">Antimicrobiano (RDC 471/2021 — 10 dias)</option>
+                    <option value="controle_especial_c1">Controle especial Lista C1 (30 dias)</option>
+                    <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
+                    <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
+                    <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
+                    <option value="lista_c3">Talidomida Lista C3 (20 dias — unidade pública SUS)</option>
+                    <option value="lista_c5">Anabolizantes Lista C5 (30 dias — guarda 5 anos)</option>
+                    <option value="retencao_glp1">Agonistas GLP-1 com retenção (90 dias — IN 360/2025)</option>
+                    <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
+                    <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rec-formato">Formato da receita</label>
+                  <select id="rec-formato" name="formato_receita">
+                    <option value="fisica">Física (papel)</option>
+                    <option value="digital_icp_brasil">Digital com assinatura ICP-Brasil</option>
+                    <option value="digital_sem_icp_brasil">Digital sem assinatura ICP-Brasil</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rec-data">Data de emissão (opcional, dd/mm/aaaa)</label>
+                  <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
+                  <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="rec-outra-uf" type="checkbox"> Uso em UF diferente da emissão (Lei nº 13.732/2018)</label>
+                <label class="field-check" data-show-when="rec-tipo=antimicrobiano|controle_especial_c1"><input id="rec-prolongado" type="checkbox"> Uso prolongado (antimicrobiano) ou anticonvulsivante (Lista C1)</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Validar regras da receita</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">Preencher a data (dd/mm/aaaa) ou os dias sincroniza os dois campos automaticamente.</p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="rec-outra-uf" type="checkbox"> Uso em UF diferente da emissão (Lei nº 13.732/2018)</label>
-            <label class="field-check"><input id="rec-prolongado" type="checkbox"> Uso prolongado (antimicrobiano) ou anticonvulsivante (Lista C1)</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Parecer administrativo da receita</h3>
+            <p class="result-sheet-sub">Regras federais de dispensação · sem orientação clínica</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Validar regras da receita</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione o tipo, o formato e a data de emissão ou dias corridos ao lado.</p>
+            </div>
+            <div id="result-receitas" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-receitas" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
     <!-- 14. TFD — Tratamento Fora de Domicílio -->
     <section id="panel-tfd-sus" class="panel" hidden aria-label="TFD — Tratamento Fora de Domicílio no SUS">
       <h2>TFD — Tratamento Fora de Domicílio (SUS)</h2>
-      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD conforme a PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — distância igual ou superior a 50 km (&gt;= 50 km), vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante e nota sobre a Lei nº 15.390/2026 (vigência 16/04/2027) e a Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021.</p>
+      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD para deslocamentos intermunicipais com distância igual ou superior a 50 km (&gt;= 50 km), fora de região metropolitana.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — regra federal &gt;= 50 km e vedação em região metropolitana.</li>
+            <li>Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021 (organização do transporte sanitário eletivo e TFD).</li>
+            <li>Nota de transição normativa: Lei nº 15.390/2026 (vigência prevista em 16/04/2027).</li>
+          </ul>
+        </div>
+      </details>
 
-      <div class="card-subtle">
-        <h3>Verificar critérios do TFD</h3>
-        <form id="form-tfd">
-          <div class="form-grid">
-            <div class="field">
-              <label for="tfd-distancia">Distância até o município de destino (km)</label>
-              <input id="tfd-distancia" name="distancia_km" type="text" inputmode="decimal" required placeholder="Ex.: 120,5" value="80">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Verificar critérios do TFD</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de TFD">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"tfd-distancia":"120","tfd-modal":"terrestre","tfd-regiao-metropolitana":false,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":true,"tfd-acomp":true,"tfd-just-acomp":true}'>Terrestre 120 km + acomp.</button>
+              <button type="button" class="preset-chip" aria-pressed="false" aria-label="Região metropolitana (vedado)" data-preset='{"tfd-distancia":"60","tfd-modal":"terrestre","tfd-regiao-metropolitana":true,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":false,"tfd-acomp":false,"tfd-just-acomp":false}'>Região metropolitana</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"tfd-distancia":"600","tfd-modal":"aereo","tfd-regiao-metropolitana":false,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":true,"tfd-acomp":false,"tfd-just-acomp":false}'>Aéreo 600 km</button>
             </div>
-            <div class="field">
-              <label for="tfd-modal">Modal de transporte indicado</label>
-              <select id="tfd-modal" name="modal_transporte_indicado">
-                <option value="terrestre">Terrestre</option>
-                <option value="fluvial">Fluvial</option>
-                <option value="aereo">Aéreo (exige autorização prévia)</option>
-              </select>
+            <form id="form-tfd" data-result-target="result-tfd">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="tfd-distancia">Distância até o destino (km)</label>
+                  <input id="tfd-distancia" name="distancia_km" type="text" inputmode="decimal" required placeholder="Ex.: 120,5" value="80">
+                </div>
+                <div class="field">
+                  <label for="tfd-modal">Modal de transporte indicado</label>
+                  <select id="tfd-modal" name="modal_transporte_indicado">
+                    <option value="terrestre">Terrestre</option>
+                    <option value="fluvial">Fluvial</option>
+                    <option value="aereo">Aéreo (exige autorização prévia)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
+                <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
+                <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
+                <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
+                <label class="field-check"><input id="tfd-pernoite" type="checkbox"> Necessita pernoite fora do município</label>
+                <label class="field-check"><input id="tfd-acomp" type="checkbox"> Necessita acompanhante</label>
+                <label class="field-check" data-show-when="tfd-acomp:checked"><input id="tfd-just-acomp" type="checkbox"> Possui justificativa médica para acompanhante</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Avaliar elegibilidade TFD</button>
+              </div>
+            </form>
+          </div>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Parecer administrativo de TFD</h3>
+            <p class="result-sheet-sub">Critério federal: distância &gt;= 50 km fora de região metropolitana</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Informe a distância e os requisitos do deslocamento ao lado.</p>
             </div>
+            <div id="result-tfd" class="result-box" hidden aria-live="polite"></div>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
-            <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
-            <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
-            <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
-            <label class="field-check"><input id="tfd-pernoite" type="checkbox"> Necessita pernoite fora do município</label>
-            <label class="field-check"><input id="tfd-acomp" type="checkbox"> Necessita acompanhante</label>
-            <label class="field-check"><input id="tfd-just-acomp" type="checkbox"> Possui justificativa médica para acompanhante</label>
-          </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Avaliar elegibilidade TFD</button>
-          </div>
-        </form>
-        <div id="result-tfd" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
@@ -2347,39 +2548,76 @@
 
     <!-- 18. Operadoras ANS -->
     <section id="panel-operadoras-ans" class="panel" hidden aria-label="Operadoras ANS">
-      <h2>Operadoras ANS (CADOP, IDSS, IGR e Resolutividade NIP)</h2>
-      <p class="panel-lead">Pesquisa offline indicadores institucionais públicos de operadoras reguladas pela ANS. O IGR é medido por <strong>100 mil beneficiários</strong> (menor indica menos reclamações proporcionais) e as datas de referência de <strong>IGR</strong> e <strong>NIP</strong> são exibidas separadamente — nunca combinadas.</p>
+      <h2>Operadoras ANS (CADOP, IDSS, IGR e NIP)</h2>
+      <p class="panel-lead">Pesquisa offline indicadores institucionais públicos de operadoras reguladas pela ANS. O IGR é medido por <strong>100 mil beneficiários</strong> e as competências de <strong>IGR</strong> e <strong>NIP</strong> são mantidas sempre separadas.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escalas e separação de competências</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li><strong>IDSS</strong>: nota institucional anual (0,0000 a 1,0000; maior indica melhor desempenho no ano-base).</li>
+            <li><strong>IGR</strong>: índice geral de reclamações por 100 mil beneficiários (menor indica menor incidência proporcional).</li>
+            <li><strong>NIP</strong>: percentual de resolutividade na notificação de intermediação preliminar (maior indica maior resolução).</li>
+            <li>IGR e NIP podem se referir a competências mensais diferentes e nunca são combinados em uma única nota.</li>
+          </ul>
+        </div>
+      </details>
       <p id="ans-operadoras-status" class="status-note">Verificando catálogo local de operadoras ANS…</p>
-      <div class="card-subtle">
-        <h3>Buscar operadora</h3>
-        <form id="form-operadoras-ans">
-          <div class="form-grid">
-            <div class="field">
-              <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
-              <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: Unimed, Bradesco ou 326305">
-            </div>
-            <div class="field">
-              <label for="op-ans-uf">UF (opcional)</label>
-              <select id="op-ans-uf" name="uf" data-include-empty="true"></select>
-            </div>
-            <div class="field">
-              <label for="op-ans-situacao">Situação cadastral</label>
-              <select id="op-ans-situacao" name="situacao">
-                <option value="todas">Todas</option>
-                <option value="ativa">Ativa</option>
-                <option value="cancelada">Cancelada</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="op-ans-limite">Limite de resultados</label>
-              <input id="op-ans-limite" name="limite" type="number" min="1" max="50" value="10">
-            </div>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Buscar e comparar operadoras</h3>
+            <form id="form-operadoras-ans" data-result-target="result-operadoras-ans">
+              <div class="form-grid">
+                <div class="field field-full">
+                  <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
+                  <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" autocomplete="off" placeholder="Ex.: Unimed, Bradesco ou 326305">
+                </div>
+                <div class="field">
+                  <label for="op-ans-uf">UF (opcional)</label>
+                  <select id="op-ans-uf" name="uf" data-include-empty="true"></select>
+                </div>
+                <div class="field">
+                  <label for="op-ans-situacao">Situação cadastral</label>
+                  <select id="op-ans-situacao" name="situacao">
+                    <option value="todas">Todas</option>
+                    <option value="ativa">Ativa</option>
+                    <option value="cancelada">Cancelada</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="op-ans-limite">Limite de resultados</label>
+                    <input id="op-ans-limite" name="limite" type="number" min="1" max="50" value="10">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar operadoras</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">Você pode selecionar até 2 operadoras em memória para comparação lado a lado (sem salvar nem enviar dados).</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar operadoras</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Indicadores ANS e comparador</h3>
+            <p class="result-sheet-sub">IDSS anual · IGR / 100 mil e NIP (%) com competências distintas</p>
           </div>
-        </form>
-        <div id="result-operadoras-ans" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div id="op-ans-compare-bar" class="op-ans-compare-bar no-print" role="status" aria-live="polite" data-report-ignore="true" hidden></div>
+            <div id="op-ans-compare-table" class="op-ans-compare-box" role="region" aria-label="Comparação lado a lado de operadoras ANS" data-report-ignore="true" hidden></div>
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Digite ao menos 2 caracteres (nome ou registro ANS de 6 dígitos) para buscar operadoras.</p>
+            </div>
+            <div id="result-operadoras-ans" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2462,138 +2700,264 @@
     <!-- 20. Importação Excepcional PF -->
     <section id="panel-importacao-pf" class="panel" hidden aria-label="Importação Excepcional PF">
       <h2>Importação Excepcional PF (ANVISA e Receita Federal)</h2>
-      <p class="panel-lead">Checklist estritamente administrativo e aduaneiro conforme RDC ANVISA nº 81/2008 (Cap. XII), RDC nº 488/2021 (unidade de saúde/PJ), RDC nº 660/2022 (derivados de Cannabis), Portaria SVS/MS nº 344/1998 e normas da Receita Federal. Não recomenda uso, marca nem importador comercial. Datas em texto <code>dd/mm/aaaa</code>.</p>
-      <div class="card-subtle">
-        <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
-        <form id="form-importacao-pf">
-          <div class="form-grid">
-            <div class="field">
-              <label for="imp-categoria">Categoria do produto</label>
-              <select id="imp-categoria" name="categoria_produto">
-                <option value="medicamento_sem_registro">Medicamento sem registro (RDC 81/2008 Cap. XII)</option>
-                <option value="substancia_controlada_344">Substância controlada (Portaria SVS/MS 344/1998)</option>
-                <option value="derivado_cannabis_rdc660">Derivado de Cannabis (RDC 660/2022)</option>
-              </select>
+      <p class="panel-lead">Checklist administrativo e aduaneiro para importação excepcional por pessoa física ou unidade de saúde (PJ). Não recomenda uso, marca nem importador comercial.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>RDC ANVISA nº 81/2008, Capítulo XII (importação excepcional por pessoa física).</li>
+            <li>RDC ANVISA nº 488/2021 (unidades de saúde / pessoa jurídica).</li>
+            <li>RDC ANVISA nº 660/2022 (derivados de Cannabis para uso individual).</li>
+            <li>Portaria SVS/MS nº 344/1998 (substâncias sujeitas a controle especial).</li>
+            <li>IN RFB nº 1.059/2010 e normas da Receita Federal para bagagem acompanhada e remessa expressa/postal.</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de importação">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"derivado_cannabis_rdc660","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"350,00","imp-data-emissao":"","imp-prescricao":true,"imp-autorizacao":true}'>Cannabis RDC 660 via courier</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"2.500,00","imp-prescricao":true,"imp-autorizacao":false}'>Sem registro até US$ 10.000</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"substancia_controlada_344","imp-modalidade":"bagagem_acompanhada","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"400,00","imp-prescricao":true,"imp-autorizacao":false}'>Controlado 344 em bagagem</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"unidade_saude_pj","imp-valor-usd":"5.000,00","imp-prescricao":true,"imp-autorizacao":false}'>PJ / Clínica RDC 488</button>
             </div>
-            <div class="field">
-              <label for="imp-modalidade">Modalidade de transporte</label>
-              <select id="imp-modalidade" name="modalidade_transporte">
-                <option value="remessa_expressa_ou_postal">Remessa expressa ou postal (courier/Correios)</option>
-                <option value="bagagem_acompanhada">Bagagem acompanhada de viajante (IN RFB 1.059/2010)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="imp-destino">Destino de uso</label>
-              <select id="imp-destino" name="destino_uso">
-                <option value="uso_proprio_ou_individual">Uso próprio ou individual (PF)</option>
-                <option value="unidade_saude_pj">Unidade de saúde / pessoa jurídica (RDC 488/2021)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="imp-valor-usd">Valor estimado em USD (opcional)</label>
-              <input id="imp-valor-usd" name="valor_estimado_usd" type="text" inputmode="decimal" placeholder="Ex.: 250,00">
-            </div>
-            <div class="field">
-              <label for="imp-data-emissao">Data de emissão da autorização Cannabis (dd/mm/aaaa, opcional)</label>
-              <input id="imp-data-emissao" name="data_emissao_autorizacao_cannabis" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
-            </div>
-            <div class="field">
-              <label for="imp-data-ref">Data de referência (dd/mm/aaaa, obrigatória se informar emissão)</label>
-              <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
-            </div>
+            <form id="form-importacao-pf" data-result-target="result-importacao-pf">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="imp-categoria">Categoria do produto</label>
+                  <select id="imp-categoria" name="categoria_produto">
+                    <option value="medicamento_sem_registro">Medicamento sem registro (RDC 81/2008 Cap. XII)</option>
+                    <option value="substancia_controlada_344">Substância controlada (Portaria SVS/MS 344/1998)</option>
+                    <option value="derivado_cannabis_rdc660">Derivado de Cannabis (RDC 660/2022)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-modalidade">Modalidade de transporte</label>
+                  <select id="imp-modalidade" name="modalidade_transporte">
+                    <option value="remessa_expressa_ou_postal">Remessa expressa ou postal (courier/Correios)</option>
+                    <option value="bagagem_acompanhada">Bagagem acompanhada de viajante (IN RFB 1.059/2010)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-destino">Destino de uso</label>
+                  <select id="imp-destino" name="destino_uso">
+                    <option value="uso_proprio_ou_individual">Uso próprio ou individual (PF)</option>
+                    <option value="unidade_saude_pj">Unidade de saúde / pessoa jurídica (RDC 488/2021)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-valor-usd" id="imp-valor-label">Valor estimado em USD (opcional)</label>
+                  <input id="imp-valor-usd" name="valor_estimado_usd" type="text" inputmode="decimal" placeholder="Ex.: 250,00">
+                </div>
+                <div class="field" data-show-when="imp-categoria=derivado_cannabis_rdc660">
+                  <label for="imp-data-emissao">Data de emissão da autorização Cannabis (dd/mm/aaaa, opcional)</label>
+                  <input id="imp-data-emissao" name="data_emissao_autorizacao_cannabis" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field" data-show-when="imp-categoria=derivado_cannabis_rdc660">
+                  <label for="imp-data-ref">Data de referência (dd/mm/aaaa, obrigatória se informar emissão)</label>
+                  <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+              </div>
+              <p id="imp-destino-note" class="ans-privacy-hint" role="status" aria-live="polite" hidden></p>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> <span id="imp-prescricao-label">Possui prescrição médica válida</span></label>
+                <label class="field-check"><input id="imp-autorizacao" type="checkbox"> <span id="imp-autorizacao-label">Possui autorização / cadastro gov.br ANVISA</span></label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" id="imp-submit-btn" class="btn-primary">Avaliar importação PF</button>
+              </div>
+            </form>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> Possui prescrição médica válida</label>
-            <label class="field-check"><input id="imp-autorizacao" type="checkbox"> Possui autorização / cadastro gov.br ANVISA</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 id="imp-result-title" class="result-sheet-title">Enquadramento PF (ANVISA / Receita)</h3>
+            <p class="result-sheet-sub">Checklist administrativo e aduaneiro · datas em dd/mm/aaaa</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Avaliar importação</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione categoria, modalidade e destino ao lado para ver o checklist oficial.</p>
+            </div>
+            <div id="result-importacao-pf" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-importacao-pf" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
     <!-- 21. OPM SIGTAP (Grupo 07) -->
     <section id="panel-opm-sigtap" class="panel" hidden aria-label="OPM no SUS (Tabela SIGTAP Grupo 07)">
       <h2>OPM no SUS (Tabela SIGTAP — Grupo 07)</h2>
-      <p class="panel-lead">Pesquisa órteses, próteses e materiais especiais catalogados no Grupo 07 da Tabela SIGTAP/DataSUS, exibindo valores federais de referência (SA/SH/SP — não é preço de varejo) e fluxo administrativo de acesso gratuito pelo SUS.</p>
+      <p class="panel-lead">Pesquisa órteses, próteses e materiais especiais do Grupo 07 da Tabela SIGTAP/DataSUS (valores federais de referência SA/SH/SP — não é preço de varejo) e exibe o roteiro gratuito de acesso pelo SUS.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escopo dos códigos CER/Oficina (2208–2211) e fundamentação</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Tabela SIGTAP/DataSUS — Grupo 07 (subgrupos 0701 e 0702).</li>
+            <li>Rede de reabilitação habilitada no CNES: o filtro CER II–IV e Oficina Ortopédica inclui os códigos <code>2208–2210</code> (CER II–IV) e <code>2211</code> (Oficina Ortopédica). Serviços autônomos de ostomia devem ser confirmados na UBS/regulação local.</li>
+            <li>Os valores exibidos (SA, SH e SP) são tabelas federais de repasse e não correspondem a preço de varejo nem orçamento clínico.</li>
+          </ul>
+        </div>
+      </details>
       <p id="sigtap-opm-status" class="status-note">Verificando catálogo local SIGTAP OPM…</p>
-      <div class="card-subtle">
-        <form id="form-opm-sigtap">
-          <div class="form-grid">
-            <div class="field">
-              <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
-              <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Consultar órteses, próteses e materiais</h3>
+            <div id="opm-example-chips" class="quick-chip-row" role="group" aria-label="Exemplos rápidos de OPM SIGTAP">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="cadeira de rodas">Cadeira de rodas</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="prótese">Prótese</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="aparelho auditivo">Aparelho auditivo</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="ostomia">Ostomia</button>
             </div>
-            <div class="field">
-              <label for="opm-subgrupo">Subgrupo</label>
-              <select id="opm-subgrupo" name="subgrupo">
-                <option value="todos">Todos (0701 e 0702)</option>
-                <option value="0701">0701 — Não relacionados ao ato cirúrgico</option>
-                <option value="0702">0702 — Relacionados ao ato cirúrgico</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="opm-limite">Limite de resultados</label>
-              <input id="opm-limite" name="limite" type="number" min="1" max="50" value="15">
-            </div>
+            <form id="form-opm-sigtap" data-result-target="result-opm-sigtap">
+              <div class="form-grid">
+                <div class="field field-full">
+                  <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
+                  <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+                </div>
+                <div class="field">
+                  <label for="opm-subgrupo">Subgrupo</label>
+                  <select id="opm-subgrupo" name="subgrupo">
+                    <option value="todos">Todos (0701 e 0702)</option>
+                    <option value="0701">0701 — Não relacionados ao ato cirúrgico</option>
+                    <option value="0702">0702 — Relacionados ao ato cirúrgico</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="opm-limite">Limite de resultados</label>
+                    <input id="opm-limite" name="limite" type="number" min="1" max="50" value="15">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar OPM SIGTAP</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">
+              Rede habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a>
+            </p>
+            <p class="status-note" style="margin-top:0.35rem;">
+              Direitos e isenções PcD: <a href="https://vstiago.github.io/direitos-br/passe-livre-pcd/">Passe Livre e Isenções PcD (direitos-br) →</a>
+            </p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar OPM SIGTAP</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Roteiro SUS, checklist e procedimentos</h3>
+            <p class="result-sheet-sub">Acesso gratuito pelo SUS · SIGTAP Grupo 07</p>
           </div>
-        </form>
-        <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">O guia de acesso gratuito e o checklist documental são carregados automaticamente.</p>
+            </div>
+            <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <p class="status-note">Rede de reabilitação habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a> (atenção: o filtro CER II–IV e Oficina Ortopédica inclui tanto os códigos <code>2208–2210</code> — CER II–IV — quanto o código <code>2211</code> — Oficina Ortopédica; serviços autônomos de ostomia devem ser confirmados na UBS/regulação local).</p>
     </section>
 
     <!-- 22. CONITEC e PCDTs -->
     <section id="panel-conitec-pcdts" class="panel" hidden aria-label="Índice CONITEC e PCDTs">
       <h2>Índice CONITEC e PCDTs (Ministério da Saúde)</h2>
-      <p class="panel-lead">Consulta metadados regulatórios, portarias vigentes e status de recomendação/incorporação de tecnologias e protocolos oficiais (PCDT, DDT, diretrizes) publicados pela CONITEC. Conteúdo estritamente informativo, sem orientação terapêutica.</p>
+      <p class="panel-lead">Consulta metadados regulatórios, portarias vigentes e status de protocolos oficiais (PCDT, DDT, diretrizes) da CONITEC. Conteúdo estritamente informativo.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Lei nº 8.080/1990 (incorporação tecnológica no SUS e atuação da CONITEC).</li>
+            <li>Decreto nº 7.646/2011 (procedimentos administrativos e prazos de oferta no SUS).</li>
+            <li>Não constitui orientação terapêutica nem substitui avaliação médica presencial.</li>
+          </ul>
+        </div>
+      </details>
       <p id="conitec-pcdts-status" class="status-note">Verificando índice local CONITEC/PCDTs…</p>
-      <div class="card-subtle">
-        <form id="form-conitec-pcdts">
-          <div class="form-grid">
-            <div class="field">
-              <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
-              <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Pesquisar protocolos e recomendações</h3>
+            <div id="conitec-quick-chips" class="quick-chip-row" role="group" aria-label="Filtros rápidos de status e tipo CONITEC">
+              <button type="button" class="preset-chip" aria-pressed="true" data-conitec-chip="todos">Todos</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="tipo:pcdt">PCDT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="tipo:ddt">DDT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:vigente">Vigentes</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:incorporado">Incorporados</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:em_analise">Em análise</button>
             </div>
-            <div class="field">
-              <label for="conitec-status">Status de recomendação</label>
-              <select id="conitec-status" name="status">
-                <option value="todos">Todos os status</option>
-                <option value="vigente">Vigente</option>
-                <option value="incorporado">Incorporado</option>
-                <option value="nao_incorporado">Não incorporado</option>
-                <option value="em_analise">Em análise / Consulta pública</option>
-                <option value="excluido">Excluído</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="conitec-tipo">Tipo de documento</label>
-              <select id="conitec-tipo" name="tipo_documento">
-                <option value="todos">Todos os tipos</option>
-                <option value="pcdt">PCDT</option>
-                <option value="ddt">DDT</option>
-                <option value="protocolo_uso">Protocolo de uso</option>
-                <option value="diretriz">Diretriz</option>
-                <option value="recomendacao_tecnologia">Recomendação de tecnologia</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="conitec-limite">Limite de resultados</label>
-              <input id="conitec-limite" name="limite" type="number" min="1" max="50" value="15">
-            </div>
+            <form id="form-conitec-pcdts" data-result-target="result-conitec-pcdts">
+              <div class="form-grid">
+                <div class="field field-full">
+                  <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
+                  <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+                </div>
+                <div class="field">
+                  <label for="conitec-status">Status de recomendação</label>
+                  <select id="conitec-status" name="status">
+                    <option value="todos">Todos os status</option>
+                    <option value="vigente">Vigente</option>
+                    <option value="incorporado">Incorporado</option>
+                    <option value="nao_incorporado">Não incorporado</option>
+                    <option value="em_analise">Em análise / Consulta pública</option>
+                    <option value="excluido">Excluído</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="conitec-tipo">Tipo de documento</label>
+                  <select id="conitec-tipo" name="tipo_documento">
+                    <option value="todos">Todos os tipos</option>
+                    <option value="pcdt">PCDT</option>
+                    <option value="ddt">DDT</option>
+                    <option value="protocolo_uso">Protocolo de uso</option>
+                    <option value="diretriz">Diretriz</option>
+                    <option value="recomendacao_tecnologia">Recomendação de tecnologia</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="conitec-limite">Limite de resultados</label>
+                    <input id="conitec-limite" name="limite" type="number" min="1" max="50" value="15">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar CONITEC / PCDTs</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Dificuldade de retirada ou falta no SUS? <a href="./falta-sus/" data-tool="falta-sus">Abrir RENAME, Falta SUS e checklist LME →</a></p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar CONITEC / PCDTs</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Protocolos e atalhos LME</h3>
+            <p class="result-sheet-sub">Índice CONITEC · 12 checklists LME disponíveis offline</p>
           </div>
-        </form>
-        <div id="result-conitec-pcdts" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Digite ao menos 2 caracteres ao lado ou use um atalho LME abaixo.</p>
+            </div>
+            <div id="result-conitec-pcdts" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <p class="status-note">Dificuldade de retirada ou falta de medicamento no SUS? <a href="./falta-sus/" data-tool="falta-sus">Abrir RENAME, Falta SUS e checklist LME →</a></p>
     </section>
 
     <!-- 23. Filas de Regulação SUS -->
@@ -2672,53 +3036,89 @@
     <!-- 24. Doação de Sangue & Medula Óssea -->
     <section id="panel-doacao-sangue-medula" class="panel" hidden aria-label="Doação de Sangue e Medula Óssea">
       <h2>Doação de Sangue &amp; Medula Óssea (REDOME)</h2>
-      <p class="panel-lead">Consulta parâmetros administrativos de intervalo entre doações (PRC GM/MS nº 5/2017, Anexo IV-B e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei nº 13.656/2018). <strong>Zero triagem clínica:</strong> a aptidão é sempre avaliada presencialmente no hemocentro.</p>
-      <div class="card-subtle">
-        <form id="form-doacao-sangue-medula">
-          <div class="form-grid">
-            <div class="field">
-              <label for="doacao-categoria">Categoria administrativa de intervalo</label>
-              <select id="doacao-categoria" name="categoria_intervalo">
-                <option value="masculino">Masculino (60d / até 4 doações em 12 meses)</option>
-                <option value="feminino">Feminino (90d / até 3 doações em 12 meses)</option>
-              </select>
+      <p class="panel-lead">Consulta intervalos administrativos, folga trabalhista, cadastro REDOME e isenção em concursos. <strong>Zero triagem clínica:</strong> a aptidão é sempre avaliada presencialmente no hemocentro.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>PRC GM/MS nº 5/2017, Anexo IV-B (intervalos e limites anuais de doação de sangue) e transição Portaria GM/MS nº 11.685/2026.</li>
+            <li>CLT, art. 473, IV (1 dia de folga remunerada a cada 12 meses) e Lei nº 8.112/1990, art. 97, I (servidor público federal).</li>
+            <li>Lei nº 13.656/2018 (isenção em concursos públicos federais para doadores de medula óssea cadastrados no REDOME).</li>
+            <li>STF, ADI 5.543 (não discriminação nos critérios de doação).</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Consultar intervalos e direitos</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de doação">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"doacao-categoria":"masculino","doacao-idade":"28","doacao-vinculo":"clt","doacao-ja-doou":false,"doacao-qtd":"0","doacao-ultima":"","doacao-redome":false}'>1ª doação CLT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset-key="retorno60" data-preset='{"doacao-categoria":"masculino","doacao-idade":"32","doacao-vinculo":"clt","doacao-ja-doou":true,"doacao-qtd":"1","doacao-redome":false}'>Retorno após 60d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"doacao-categoria":"feminino","doacao-idade":"35","doacao-vinculo":"servidor_federal","doacao-ja-doou":false,"doacao-qtd":"0","doacao-ultima":"","doacao-redome":true}'>Servidor + REDOME</button>
             </div>
-            <div class="field">
-              <label for="doacao-idade">Idade em anos</label>
-              <input id="doacao-idade" name="idade_anos" type="number" min="0" max="120" required value="30">
-            </div>
-            <div class="field">
-              <label for="doacao-vinculo">Vínculo trabalhista</label>
-              <select id="doacao-vinculo" name="vinculo_trabalhista">
-                <option value="clt">CLT (art. 473, IV — 1 dia / 12 meses)</option>
-                <option value="servidor_federal">Servidor federal (Lei 8.112, art. 97, I)</option>
-                <option value="outro_regime">Outro regime (consultar estatuto local)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="doacao-qtd">Doações de sangue nos últimos 12 meses</label>
-              <input id="doacao-qtd" name="doacoes_sangue_ultimos_12_meses" type="number" min="0" max="20" value="0">
-            </div>
-            <div class="field">
-              <label for="doacao-ultima">Data da última doação (dd/mm/aaaa, se já doou)</label>
-              <input id="doacao-ultima" name="data_ultima_doacao_sangue" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="doacao-data-ref">Data de referência (dd/mm/aaaa)</label>
-              <input id="doacao-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
+            <form id="form-doacao-sangue-medula" data-result-target="result-doacao-sangue-medula">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="doacao-categoria">Categoria administrativa de intervalo</label>
+                  <select id="doacao-categoria" name="categoria_intervalo">
+                    <option value="masculino">Masculino (60d / até 4 doações em 12 meses)</option>
+                    <option value="feminino">Feminino (90d / até 3 doações em 12 meses)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doacao-idade">Idade em anos</label>
+                  <input id="doacao-idade" name="idade_anos" type="number" min="0" max="120" required value="30">
+                </div>
+                <div class="field">
+                  <label for="doacao-vinculo">Vínculo trabalhista</label>
+                  <select id="doacao-vinculo" name="vinculo_trabalhista">
+                    <option value="clt">CLT (art. 473, IV — 1 dia / 12 meses)</option>
+                    <option value="servidor_federal">Servidor federal (Lei 8.112, art. 97, I)</option>
+                    <option value="outro_regime">Outro regime (consultar estatuto local)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doacao-data-ref">Data de referência (dd/mm/aaaa)</label>
+                  <input id="doacao-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field" data-show-when="doacao-ja-doou:checked">
+                  <label for="doacao-qtd">Doações de sangue nos últimos 12 meses</label>
+                  <input id="doacao-qtd" name="doacoes_sangue_ultimos_12_meses" type="number" min="0" max="20" value="0">
+                </div>
+                <div class="field" data-show-when="doacao-ja-doou:checked">
+                  <label for="doacao-ultima">Data da última doação (dd/mm/aaaa)</label>
+                  <input id="doacao-ultima" name="data_ultima_doacao_sangue" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="doacao-ja-doou" type="checkbox"> Já doou sangue anteriormente</label>
+                <label class="field-check"><input id="doacao-redome" type="checkbox"> Já possui cadastro ativo no REDOME</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Ver intervalos e direitos</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Onde doar? <a href="./unidades-sus/" data-open-cnes-hab="hemocentro">Buscar hemocentro mais próximo →</a></p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="doacao-ja-doou" type="checkbox"> Já doou sangue anteriormente</label>
-            <label class="field-check"><input id="doacao-redome" type="checkbox"> Já possui cadastro ativo no REDOME</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Intervalos e direitos administrativos</h3>
+            <p class="result-sheet-sub">Sem triagem clínica · aptidão avaliada no hemocentro</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Ver intervalos e direitos</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Ajuste categoria, idade e vínculo ao lado para consultar janelas e direitos.</p>
+            </div>
+            <div id="result-doacao-sangue-medula" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-doacao-sangue-medula" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
-      <p class="status-note">Onde doar? <a href="./unidades-sus/" data-open-cnes-hab="hemocentro">Localizar hemocentros da Hemorrede no CNES →</a></p>
     </section>
 
     <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>

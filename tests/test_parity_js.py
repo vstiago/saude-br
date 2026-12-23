@@ -12041,3 +12041,813 @@ console.log(
     assert "'ouvsus_136'" not in js["filaErr"]
     assert "LAI / e-SIC / Fala.BR" in js["filaErr"]
     assert "OuvSUS 136" in js["filaErr"]
+
+
+def test_wbs96_modernized_tools_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (ROOT / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+    sw_js = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 0. Invariantes globais WBS 9.6
+    assert 'type="date"' not in html_src
+    for forbidden in ("localStorage", "sessionStorage"):
+        assert forbidden not in app_js, forbidden
+        assert forbidden not in shell_js, forbidden
+    assert '"./vendor/ecobr/compare-core.js"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    assert "absentManifests.add(key);" in app_js
+    assert 'if (key === "rol-ans") {\n        absentManifests.add(key);' not in app_js
+
+    # Todos os 6 calculadores puros em AUTO_RERUN_ON_PARAMS_READY
+    auto_block = app_js.split("const AUTO_RERUN_ON_PARAMS_READY = new Set([")[1].split("]);")[0]
+    for slug in (
+        "validador-receitas",
+        "importacao-pf",
+        "vacinas",
+        "tfd-sus",
+        "doacao-sangue-medula",
+        "carencias-portabilidade-ans",
+    ):
+        assert f'"{slug}"' in auto_block, slug
+
+    # 1. validador-receitas
+    rec_html = html_src.split('id="panel-validador-receitas"')[1].split("</section>")[0]
+    assert 'data-show-when="rec-tipo=antimicrobiano|controle_especial_c1"' in rec_html
+    assert 'id="rec-prolongado"' in rec_html
+    assert 'id="rec-dias"' in rec_html and 'value=""' in rec_html
+    assert rec_html.count("preset-chip") == 5
+    assert "Fundamentação legal" in rec_html
+    assert 'dateDaysSyncBySlug.set("validador-receitas"' in app_js
+    assert 'if (resolvedSharedSlug === "validador-receitas")' in app_js
+    assert "const refDateIso = payload.data_emissao ? todayIsoLocal() : null;" in app_js
+
+    # 2. importacao-pf
+    imp_html = html_src.split('id="panel-importacao-pf"')[1].split("</section>")[0]
+    assert imp_html.count('data-show-when="imp-categoria=derivado_cannabis_rdc660"') == 2
+    assert imp_html.count("preset-chip") == 4
+    assert "RDC 488" in app_js
+    assert "parseBrDecimal(valorRaw)" in app_js
+    assert "Enquadramento PJ / Clínica (RDC 488)" in app_js
+
+    # 3. vacinas
+    vac_html = html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    assert vac_html.count("data-vac-grupo=") == 6
+    assert 'id="vac-ics-count"' in vac_html
+    assert 'id="btn-download-ics"' in vac_html
+    assert "gestante-neonatal" in app_js
+
+    # 4. tfd-sus (>= 50 km obrigatório em todo o painel e JS!)
+    tfd_html = html_src.split('id="panel-tfd-sus"')[1].split("</section>")[0]
+    assert 'data-show-when="tfd-acomp:checked"' in tfd_html
+    assert 'id="tfd-regiao-metropolitana"' in tfd_html
+    assert tfd_html.count("preset-chip") == 3
+    assert "16/04/2027" in tfd_html
+    assert "solicitacao_tfd" in app_js
+    for bad_tfd in ("> 50 km", "&gt; 50 km", "supera 50 km"):
+        assert bad_tfd not in tfd_html, bad_tfd
+        assert bad_tfd not in app_js, bad_tfd
+
+    # 5. doacao-sangue-medula
+    doa_html = html_src.split('id="panel-doacao-sangue-medula"')[1].split("</section>")[0]
+    assert doa_html.count('data-show-when="doacao-ja-doou:checked"') == 2
+    assert doa_html.count("preset-chip") == 3
+    assert "Zero triagem clínica" in doa_html
+    assert "Buscar hemocentro mais próximo" in app_js
+    assert '"doacao-idade"' in app_js.split("const SESSION_FIELD_LINKS =")[1].split("});")[0]
+
+    # 6. carencias-portabilidade-ans
+    car_html = html_src.split('id="panel-carencias-portabilidade-ans"')[1].split("</section>")[0]
+    assert 'data-show-when="ans-modo=portabilidade"' in car_html
+    assert 'data-show-when="ans-modo=carencia"' in car_html
+    assert "urgencia-carencia-ans" in car_html
+    assert car_html.count("preset-chip") == 4
+    assert "descredenciamento_hospital_rn585" in app_js
+    assert "perda_vinculo_ou_extincao" in app_js
+
+    # 7. unidades-sus
+    cnes_html = html_src.split('id="panel-unidades-sus"')[1].split("</section>")[0]
+    assert "cnes-filter-row-1" in cnes_html
+    assert "cnes-filter-row-2" in cnes_html
+    assert cnes_html.count("data-cnes-cat=") == 5
+    assert 'id="cnes-municipios-list"' in cnes_html
+    assert "2201\u20132207" in cnes_html
+    assert "0,01°" in cnes_html
+    assert 'setPendingHandoff("unidades-sus"' in app_js
+    assert "autoSearch: true" in app_js
+
+    # 8. conitec-pcdts
+    con_html = html_src.split('id="panel-conitec-pcdts"')[1].split("</section>")[0]
+    assert "data-conitec-chip=" in con_html
+    assert "advanced-details" in con_html
+    assert "conitec-limite" in con_html.split('class="advanced-details"')[1].split("</details>")[0]
+    assert 'data-no-persist="true"' in con_html.split('id="conitec-consulta"')[1].split(">")[0]
+    assert "https://www.gov.br/conitec/pt-br" in app_js
+    assert "Ver checklist LME →" in app_js
+
+    # 9. opm-sigtap
+    opm_html = html_src.split('id="panel-opm-sigtap"')[1].split("</section>")[0]
+    assert opm_html.count("data-opm-query=") == 4
+    assert "https://vstiago.github.io/direitos-br/passe-livre-pcd/" in opm_html
+    assert "target=" not in opm_html.split("passe-livre-pcd/")[1].split(">")[0]
+    assert "advanced-details" in opm_html
+    assert "opm-limite" in opm_html.split('class="advanced-details"')[1].split("</details>")[0]
+
+    # 10. operadoras-ans
+    op_html = html_src.split('id="panel-operadoras-ans"')[1].split("</section>")[0]
+    assert "advanced-details" in op_html
+    assert "op-ans-limite" in op_html.split('class="advanced-details"')[1].split("</details>")[0]
+    assert 'id="op-ans-compare-table"' in op_html
+    assert 'data-report-ignore="true"' in op_html.split('id="op-ans-compare-table"')[0][-60:]
+
+    # Verificações comportamentais em Node
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+    citizen_src = app_js[
+        app_js.index("const FIELD_DISPLAY_NAMES =") : app_js.index("function formatUserError(")
+    ]
+    hab_missing_src = app_js[
+        app_js.index("function isCnesHabilitacoesMissing(") : app_js.index(
+            "function bindFilterChipGroup("
+        )
+    ]
+    compare_src = app_js[
+        app_js.index("function parseScaledBigInt(") : app_js.index("function wireOperadorasAns(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import {
+  compareScenarios,
+  createScenarioSnapshot,
+} from "./web/vendor/ecobr/compare-core.js";
+import { formatIsoToBrDate } from "./web/js/core.js";
+import { bindDateDaysSync } from "./web/js/shell.js";
+import { validarReceitaAdministrativa } from "./web/js/medicamentos.js";
+import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
+import { consultarOpmSigtap } from "./web/js/sus.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+
+const helpers = new Function(
+  "formatIsoToBrDate",
+  "compareScenarios",
+  "createScenarioSnapshot",
+  "formatDecimalPtBr",
+  `${input.fmtPctSrc}\n${input.citizenSrc}\n${input.habMissingSrc}\n${input.compareSrc}\n` +
+    "return { formatCitizenText, formatPctPtBr, isCnesHabilitacoesMissing, " +
+    "buildOperadorasComparison };",
+)(
+  formatIsoToBrDate,
+  compareScenarios,
+  createScenarioSnapshot,
+  (r) => {
+    const s = String(r ?? "").trim();
+    return /^-?\d+\.\d+$/.test(s) ? s.replace(".", ",") : String(r ?? "");
+  },
+);
+
+// A) validador-receitas date-only share sync
+const recDataEl = {
+  value: "18/12/2026",
+  setAttribute() {},
+  getAttribute: () => "dd/mm/aaaa",
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const recDiasEl = {
+  value: "",
+  validity: { badInput: false },
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const recSync = bindDateDaysSync({
+  dateInputEl: recDataEl,
+  daysInputEl: recDiasEl,
+  mode: "elapsed",
+  getTodayIso: () => "2026-12-23",
+});
+recSync.syncFromDate();
+const recRes = validarReceitaAdministrativa(
+  {
+    tipo_receita: "antimicrobiano",
+    formato_receita: "fisica",
+    data_emissao: "2026-12-18",
+    dias_desde_emissao: Number(recDiasEl.value),
+  },
+  params,
+  null,
+  "2026-12-23",
+);
+
+// B) isCnesHabilitacoesMissing + buscarUnidadesSusCnes sem camada habilitações
+const missingByFlag = helpers.isCnesHabilitacoesMissing({ has_habilitacoes: false });
+const missingByCounts = helpers.isCnesHabilitacoesMissing({
+  habilitacoes_counts: { cacon_unacon: 0, cer: 0, crie: 0, hemocentro: 5 },
+});
+const notMissing = helpers.isCnesHabilitacoesMissing({ has_habilitacoes: true });
+const cnesResMissing = buscarUnidadesSusCnes(
+  { uf: "PI", habilitacao: "cacon_unacon" },
+  {
+    uf: "PI",
+    has_habilitacoes: false,
+    municipios: ["TERESINA"],
+    bairros: ["CENTRO"],
+    tipos: ["Hospital"],
+    rows: [[
+      "1000001", "HOSP TESTE", 7, "05", 0, "221100", 0, 0, "RUA A", "64000000", "86", -5.09, -42.8,
+    ]],
+  },
+  params,
+);
+
+// C) opm-sigtap guia e checklist imediatos sem catálogo
+const opmGuide = consultarOpmSigtap(
+  { consulta: "cadeira de rodas", subgrupo: "todos", limite: 1 },
+  null,
+  params,
+);
+
+// D) operadoras-ans comparação lado a lado via compare-core.js com competências distintas
+const cmpSame = helpers.buildOperadorasComparison(
+  {
+    registro_ans: "111111",
+    nome_fantasia: "Operadora A",
+    nota_idss: "0.7500",
+    ano_base_idss: "2025",
+    igr: "15.50",
+    competencia_igr: "2026-08",
+    resolutividade_nip_pct: "82.00",
+    competencia_nip: "2026-07",
+  },
+  {
+    registro_ans: "222222",
+    nome_fantasia: "Operadora B",
+    nota_idss: "0.8000",
+    ano_base_idss: "2025",
+    igr: "13.00",
+    competencia_igr: "2026-08",
+    resolutividade_nip_pct: "86.00",
+    competencia_nip: "2026-07",
+  },
+);
+const cmpDiffComp = helpers.buildOperadorasComparison(
+  {
+    registro_ans: "111111",
+    nome_fantasia: "Operadora A",
+    nota_idss: "0.7500",
+    ano_base_idss: "2024",
+    igr: "15.50",
+    competencia_igr: "2026-08",
+    resolutividade_nip_pct: "82.00",
+    competencia_nip: "2026-07",
+  },
+  {
+    registro_ans: "222222",
+    nome_fantasia: "Operadora B",
+    nota_idss: "0.8000",
+    ano_base_idss: "2025",
+    igr: "13.00",
+    competencia_igr: "2026-06",
+    resolutividade_nip_pct: "86.00",
+    competencia_nip: "2026-05",
+  },
+);
+
+// E) Higienização de texto e preservação de leis/BRL
+const sampleText = helpers.formatPctPtBr(
+  helpers.formatCitizenText(
+    "Lei nº 13.896/2019 · R$ 1.250,00 · taxa 12.5% · campo data_emissao e dias_desde_emissao.",
+  ),
+);
+
+console.log(
+  JSON.stringify({
+    recDias: Number(recDiasEl.value),
+    recStatus: recRes.status,
+    missingByFlag,
+    missingByCounts,
+    notMissing,
+    cnesTotal: cnesResMissing.total_encontradas,
+    cnesHasRlEstab: cnesResMissing.resumo.includes("rlEstab"),
+    opmHasGuide: Boolean(opmGuide.roteiro_acesso?.fluxo_administrativo?.length),
+    opmHasChecklist: Boolean(opmGuide.checklist_documental?.length),
+    cmpSameRows: cmpSame.comparison.rows.map((r) => ({
+      key: r.key,
+      label: r.label,
+      delta: r.deltaFormatted,
+      tone: r.tone,
+    })),
+    cmpDiffRows: cmpDiffComp.comparison.rows.map((r) => ({
+      key: r.key,
+      delta: r.deltaFormatted,
+      tone: r.tone,
+    })),
+    sampleText,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "fmtPctSrc": fmt_pct_src,
+            "citizenSrc": citizen_src,
+            "habMissingSrc": hab_missing_src,
+            "compareSrc": compare_src,
+        },
+    )
+
+    assert js["recDias"] == 5
+    assert js["recStatus"] == "valida"
+    assert js["missingByFlag"] is True
+    assert js["missingByCounts"] is True
+    assert js["notMissing"] is False
+    assert js["cnesTotal"] == 0
+    assert js["cnesHasRlEstab"] is True
+    assert js["opmHasGuide"] is True
+    assert js["opmHasChecklist"] is True
+
+    same_by_key = {r["key"]: r for r in js["cmpSameRows"]}
+    assert "2025" in same_by_key["idss"]["label"]
+    assert same_by_key["idss"]["delta"] == "\u2191 +0,0500 pts (B melhor)"
+    assert same_by_key["idss"]["tone"] == "good"
+    assert "comp. IGR: 08/2026" in same_by_key["igr"]["label"]
+    assert same_by_key["igr"]["delta"] == "\u2193 -2,50 /100k (B melhor)"
+    assert same_by_key["igr"]["tone"] == "good"
+    assert "comp. NIP: 07/2026" in same_by_key["nip"]["label"]
+    assert same_by_key["nip"]["delta"] == "\u2191 +4,00 p.p. (B melhor)"
+    assert same_by_key["nip"]["tone"] == "good"
+
+    diff_by_key = {r["key"]: r for r in js["cmpDiffRows"]}
+    assert diff_by_key["idss"] == {
+        "key": "idss",
+        "delta": "Anos-base distintos",
+        "tone": "neutral",
+    }
+    assert diff_by_key["igr"] == {"key": "igr", "delta": "Comp. distintas", "tone": "neutral"}
+    assert diff_by_key["nip"] == {"key": "nip", "delta": "Comp. distintas", "tone": "neutral"}
+
+    assert "Lei nº 13.896/2019" in js["sampleText"]
+    assert "R$ 1.250,00" in js["sampleText"]
+    assert "12,5%" in js["sampleText"]
+    assert "data_emissao" not in js["sampleText"]
+    assert "dias_desde_emissao" not in js["sampleText"]
+
+
+def test_wbs96_round2_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. [BLOCKING] openTool executa autoRunReason DEPOIS de activate() e falta-sus em wireSus()
+    open_slice = app_js.split("function openTool(")[1].split("function initEcoUiPrefs(")[0]
+    assert "reactiveCtrl?.activate?.({ runInitial: effectiveRunInitial });" in open_slice
+    assert "if (autoRunReason) {" in open_slice
+    assert open_slice.index("reactiveCtrl?.activate?.") < open_slice.index(
+        "reactiveCtrl?.runNow?.(autoRunReason"
+    )
+    assert 'autoRunReason: "handoff", forceRun: true' in app_js
+    conitec_fn = app_js.split("function wireConitecPcdts()")[1].split(
+        "function wireFilasRegulacao()"
+    )[0]
+    assert 'handoffHandlers.set("falta-sus"' not in conitec_fn
+    sus_fn = app_js.split("function wireSus()")[1].split("function parseBrlDisplayToFloat(")[0]
+    assert 'handoffHandlers.set("falta-sus"' in sus_fn
+    for handoff_fn in ("cnesReactive.runNow", "portReactive.runNow"):
+        assert f'{handoff_fn}("handoff"' not in app_js
+
+    # 2. [MAJOR] importacao-pf US$ 10.000 e limpeza de imp-data-emissao no preset Cannabis
+    assert "Sem registro até US$ 10.000" in html_src
+    assert "Sem registro até USD 3.000" not in html_src
+    assert '"imp-data-emissao":""' in html_src
+    assert '"vence hoje"' in app_js
+
+    # 3. [MAJOR] carencias-portabilidade-ans urgencia_emergencia horas = dias * 24
+    assert 'horas_desde_contratacao: modo === "carencia" ? diasVal * 24 : 48' in app_js
+
+    # 4. [MAJOR] validador-receitas ICP-Brasil KPI e RDC 58/2007 Lista B2
+    assert "Recomenda-se ICP-Brasil (pode haver recusa)" in app_js
+    assert "Aceita digital simples" not in app_js
+    assert "controle de anorexígenos da Lista B2" in html_src
+
+    # 5. [MAJOR] doacao-sangue-medula faixa etária fora do limite
+    assert '"Fora da faixa etária"' in app_js
+    assert 's.enquadramento_etaria_administrativo !== "elegivel_etariamente"' in app_js
+
+    # 6. [MAJOR/MINOR] full-width search, amber tokens, min-width compare, legal print, CNES
+    assert ".field.field-full" in css_src
+    assert html_src.count('class="field field-full"') >= 3
+    assert "background: var(--civic-amber-soft);" in css_src.split(".op-ans-comp-badge.is-nip")[1]
+    assert "color: var(--civic-amber);" in css_src.split(".op-ans-comp-badge.is-nip")[1]
+    assert "--civic-amber-bg" not in css_src
+    assert "--civic-amber-text" not in css_src
+    assert "min-width: 560px;" in css_src
+    assert ".legal-details," in css_src.split("@media print")[1]
+    assert "Base da UF carregada" in app_js
+    assert "Shard local carregado" not in app_js
+    assert "Ex.: Recife, Manaus, 3550308" in html_src
+    assert "(tipo 69)" not in html_src.split('id="cnes-categoria"')[1].split("</select>")[0]
+    assert (
+        '"clinica_especializada"' in app_js.split("const VALID_CNES_CATEGORIAS")[1].split("]);")[0]
+    )
+    assert '"servico_habilitado"' in app_js.split("const VALID_CNES_CATEGORIAS")[1].split("]);")[0]
+    assert 'class="sr-only"' in html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    assert "Idoso (60+)" not in html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    assert '"op-ans-limite"' in app_js
+    assert '"opm-limite"' in app_js
+    assert '"conitec-limite"' in app_js
+    assert 'role="region" aria-label="Comparação lado a lado de operadoras ANS"' in html_src
+
+    # Verificações comportamentais em Node
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+    citizen_src = app_js[
+        app_js.index("const FIELD_DISPLAY_NAMES =") : app_js.index("function formatUserError(")
+    ]
+    compare_src = app_js[
+        app_js.index("function parseScaledBigInt(") : app_js.index("function wireOperadorasAns(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import {
+  compareScenarios,
+  createScenarioSnapshot,
+} from "./web/vendor/ecobr/compare-core.js";
+import { formatIsoToBrDate } from "./web/js/core.js";
+import {
+  bindDateDaysSync,
+  bindPresetButtons,
+  bindProgressiveDisclosure,
+  registerReactiveTool,
+} from "./web/js/shell.js";
+import { avaliarCarenciasEPortabilidadeAns } from "./web/js/ans.js";
+import { validarReceitaAdministrativa } from "./web/js/medicamentos.js";
+import { avaliarDireitosDoacaoSangueMedula } from "./web/js/paciente.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+
+const helpers = new Function(
+  "formatIsoToBrDate",
+  "compareScenarios",
+  "createScenarioSnapshot",
+  "formatDecimalPtBr",
+  `${input.fmtPctSrc}\n${input.citizenSrc}\n${input.compareSrc}\n` +
+    "return { formatPctPtBr, formatCitizenText, buildOperadorasComparison };",
+)(
+  formatIsoToBrDate,
+  compareScenarios,
+  createScenarioSnapshot,
+  (r) => {
+    const s = String(r ?? "").trim();
+    return /^-?\d+\.\d+$/.test(s) ? s.replace(".", ",") : String(r ?? "");
+  },
+);
+
+// 1. Sequência exata deactivate -> handoff -> activate -> autoRunReason
+const reasons = [];
+const ctrl = registerReactiveTool({
+  slug: "unidades-sus",
+  mode: "hybrid",
+  formEl: null,
+  guard: () => true,
+  startActive: false,
+  onRun: ({ reason }) => reasons.push(reason),
+});
+ctrl.deactivate();
+ctrl.runNow("handoff", { force: true }); // ignorado enquanto inativo
+const droppedCount = reasons.length;
+ctrl.activate({ runInitial: false });
+ctrl.runNow("handoff", { force: true }); // executado após activate()
+
+// 2. validador-receitas D+1: rec-data prevalece mesmo com rec-dias obsoleto
+const recDataEl = {
+  value: "18/12/2026",
+  setAttribute() {},
+  getAttribute: () => "dd/mm/aaaa",
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const recDiasEl = {
+  value: "5", // obsoleto em D+1 (24/12/2026 => real 6 dias)
+  validity: { badInput: false },
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const recSyncD1 = bindDateDaysSync({
+  dateInputEl: recDataEl,
+  daysInputEl: recDiasEl,
+  mode: "elapsed",
+  getTodayIso: () => "2026-12-24",
+});
+recSyncD1.syncFromDate();
+const recD1Res = validarReceitaAdministrativa(
+  {
+    tipo_receita: "antimicrobiano",
+    formato_receita: "fisica",
+    data_emissao: "2026-12-18",
+    dias_desde_emissao: Number(recDiasEl.value),
+  },
+  params,
+  null,
+  "2026-12-24",
+);
+
+// 3. carencias-portabilidade-ans urgência 0 dias => 0 horas => não cumprida
+const urg0 = avaliarCarenciasEPortabilidadeAns(
+  {
+    modo: "carencia",
+    anos_no_plano_origem: 2,
+    tipo_procedimento_carencia: "urgencia_emergencia",
+    dias_desde_contratacao: 0,
+    horas_desde_contratacao: 0,
+  },
+  params,
+);
+
+// 4. doacao-sangue-medula fora da faixa etária (15 anos)
+const doacao15 = avaliarDireitosDoacaoSangueMedula(
+  {
+    categoria_intervalo: "masculino",
+    idade_anos: 15,
+    ja_doou_sangue_antes: false,
+    doacoes_sangue_ultimos_12_meses: 0,
+    vinculo_trabalhista: "clt",
+    ja_cadastrado_redome: false,
+    data_referencia: "23/12/2026",
+  },
+  params,
+);
+
+// 5. doacao-sangue-medula uncheck manual -> click Retorno após 60d
+const makeEl = (id, tag, type, extra = {}) => {
+  const listeners = new Map();
+  const attrs = new Map(Object.entries(extra.attrs || {}));
+  return {
+    id,
+    tagName: tag,
+    type,
+    value: extra.value ?? "",
+    checked: Boolean(extra.checked),
+    disabled: false,
+    hidden: false,
+    options: extra.options || [],
+    parentElement: null,
+    classList: { add() {}, remove() {}, toggle() {} },
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    removeAttribute: (k) => attrs.delete(k),
+    addEventListener: (t, fn) => {
+      if (!listeners.has(t)) listeners.set(t, []);
+      listeners.get(t).push(fn);
+    },
+    removeEventListener: () => {},
+    dispatchEvent: (ev) => {
+      for (const fn of listeners.get(ev.type) || []) fn({ ...ev, target: ev.target });
+    },
+    querySelectorAll: () => [],
+    closest: () => null,
+  };
+};
+const jaDoou = makeEl("doacao-ja-doou", "INPUT", "checkbox", { checked: false });
+const qtdWrap = makeEl("qtd-wrap", "DIV", "", {
+  attrs: { "data-show-when": "doacao-ja-doou:checked" },
+});
+const qtd = makeEl("doacao-qtd", "INPUT", "number", { value: "0" });
+qtdWrap.querySelectorAll = () => [qtd];
+qtd.parentElement = qtdWrap;
+const btnRet = makeEl("btn-ret", "BUTTON", "button", {
+  attrs: {
+    "data-preset": JSON.stringify({ "doacao-ja-doou": true, "doacao-qtd": "1" }),
+  },
+});
+btnRet.closest = () => btnRet;
+const pListeners = new Map();
+const pAttrs = new Map();
+const panel = {
+  getAttribute: (k) => pAttrs.get(k) ?? null,
+  setAttribute: (k, v) => pAttrs.set(k, String(v)),
+  removeAttribute: (k) => pAttrs.delete(k),
+  contains: () => true,
+  querySelectorAll: (sel) =>
+    sel === "[data-show-when]" ? [qtdWrap] : sel === "[data-preset]" ? [btnRet] : [],
+  addEventListener: (t, fn) => {
+    if (!pListeners.has(t)) pListeners.set(t, []);
+    pListeners.get(t).push(fn);
+  },
+  removeEventListener: () => {},
+};
+const prevDoc = globalThis.document;
+globalThis.document = {
+  getElementById: (id) => ({ "doacao-ja-doou": jaDoou, "doacao-qtd": qtd })[id] || null,
+};
+try {
+  const disc = bindProgressiveDisclosure(panel);
+  bindPresetButtons(panel, { onApply: () => disc.update() });
+  jaDoou.checked = false;
+  for (const fn of pListeners.get("change") || []) fn({ target: jaDoou });
+  for (const fn of pListeners.get("click") || []) fn({ target: btnRet });
+} finally {
+  globalThis.document = prevDoc;
+}
+
+// 6. formatPctPtBr / formatCitizenText + compare sem tags [IDSS/IGR/NIP]
+const formatted = helpers.formatPctPtBr(
+  helpers.formatCitizenText(
+    "Distância 80.00 km (80.00 >= 50) · 1.5 ano(s) · modal aereo · " +
+      "Lei nº 13.896/2019 · R$ 1.250,00",
+  ),
+);
+const cmp = helpers.buildOperadorasComparison(
+  {
+    registro_ans: "111111",
+    nome_fantasia: "A",
+    nota_idss: "0.7500",
+    ano_base_idss: "2025",
+    igr: "15.50",
+    competencia_igr: "2026-08",
+    resolutividade_nip_pct: "82.00",
+    competencia_nip: "2026-07",
+  },
+  {
+    registro_ans: "222222",
+    nome_fantasia: "B",
+    nota_idss: "0.8000",
+    ano_base_idss: "2025",
+    igr: "13.00",
+    competencia_igr: "2026-08",
+    resolutividade_nip_pct: "86.00",
+    competencia_nip: "2026-07",
+  },
+);
+
+console.log(
+  JSON.stringify({
+    droppedCount,
+    reasons,
+    recD1Dias: Number(recDiasEl.value),
+    recD1Status: recD1Res.status,
+    urg0Elegivel: urg0.elegivel,
+    doacao15Enq: doacao15.sangue.enquadramento_etaria_administrativo,
+    presetJaDoou: jaDoou.checked,
+    presetQtd: qtd.value,
+    presetHidden: qtdWrap.hidden,
+    formatted,
+    cmpValuesA: cmp.comparison.rows.map((r) => r.valueAFormatted),
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {"fmtPctSrc": fmt_pct_src, "citizenSrc": citizen_src, "compareSrc": compare_src},
+    )
+
+    assert js["droppedCount"] == 0
+    assert js["reasons"] == ["handoff"]
+    assert js["recD1Dias"] == 6
+    assert js["recD1Status"] == "valida"
+    assert js["urg0Elegivel"] is False
+    assert js["doacao15Enq"] != "elegivel_etariamente"
+    assert js["presetJaDoou"] is True
+    assert js["presetQtd"] == "1"
+    assert js["presetHidden"] is False
+    assert "80,00 km" in js["formatted"]
+    assert "80,00 >= 50" in js["formatted"]
+    assert "1,5 ano(s)" in js["formatted"]
+    assert "modal aéreo" in js["formatted"]
+    assert "Lei nº 13.896/2019" in js["formatted"]
+    assert "R$ 1.250,00" in js["formatted"]
+    for val in js["cmpValuesA"]:
+        assert "[" not in val and "]" not in val, val
+
+
+def test_wbs96_round3_surgical_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. #vac-grupo mantém .sr-only e tabindex="-1", sem aria-hidden="true"
+    vac_html = html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    vac_sel_tag = vac_html.split('<select id="vac-grupo"')[1].split(">")[0]
+    assert 'tabindex="-1"' in vac_sel_tag
+    assert "aria-hidden" not in vac_sel_tag
+
+    # 2. Text hooks dos 5 minor fixes
+    assert '.replace(/\\bshard da UF\\b/gi, "base da UF")' in app_js
+    assert "/\\b(\\d{4})-(0[1-9]|1[0-2])\\b/g" in app_js
+    assert "formatDecimalPtBr(res.distancia_km)" in app_js
+    assert 'modal === "aereo"' in app_js
+    assert "Elegibilidade pendente de documentação — confira as pendências abaixo." in app_js
+
+    # Verificações comportamentais em Node: collectPanelFieldValues + findMatchingLmeSlug + atual
+    norm_src = app_js[
+        app_js.index("function normalizeCatalogText(") : app_js.index(
+            "function resolvePfpbIndicacaoForMedItem("
+        )
+    ]
+    find_lme_src = app_js[
+        app_js.index("const findMatchingLmeSlug =") : app_js.index(
+            "const renderLmeShortcutsFallback ="
+        )
+    ]
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { collectPanelFieldValues } from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+
+// A) collectPanelFieldValues inclui vac-grupo="gestante" dentro de div.sr-only sem aria-hidden
+const srDiv = {
+  hidden: false,
+  parentElement: null,
+  style: {},
+  getAttribute: () => null,
+};
+const vacSel = {
+  id: "vac-grupo",
+  tagName: "SELECT",
+  type: "select-one",
+  value: "gestante",
+  disabled: false,
+  hidden: false,
+  parentElement: srDiv,
+  style: {},
+  getAttribute: (name) => (name === "tabindex" ? "-1" : null),
+  matches: () => false,
+  closest: () => null,
+};
+const panelVac = {
+  id: "panel-vacinas",
+  hidden: false,
+  style: {},
+  getAttribute: () => null,
+  querySelectorAll: (sel) => (sel.includes("select") ? [vacSel] : []),
+};
+srDiv.parentElement = panelVac;
+const collected = collectPanelFieldValues(panelVac);
+
+// B) findMatchingLmeSlug() em UPPERCASE sem fallback cego para tipo 2
+const helpers = new Function(
+  "runtime",
+  `${input.normSrc}\n${input.findLmeSrc}\n${input.fmtPctSrc}\n` +
+    "return { findMatchingLmeSlug, formatPctPtBr };",
+)({ paramsBundle: params });
+
+const lmeMatches = {
+  t1: helpers.findMatchingLmeSlug({ titulo: "Diabetes mellitus tipo 1" }),
+  t2: helpers.findMatchingLmeSlug({ titulo: "Diabetes mellitus tipo 2" }),
+  dpoc: helpers.findMatchingLmeSlug({ titulo: "DPOC" }),
+  alzheimer: helpers.findMatchingLmeSlug({ titulo: "Doença de Alzheimer" }),
+  parkinson: helpers.findMatchingLmeSlug({ titulo: "Doença de Parkinson" }),
+  gestacional: helpers.findMatchingLmeSlug({ titulo: "Diabetes gestacional" }),
+  insipidus: helpers.findMatchingLmeSlug({ titulo: "Diabetes insipidus" }),
+};
+
+// C) formatPctPtBr "(atual: 1.5)" -> "(atual: 1,5)"
+const atualFormatted = helpers.formatPctPtBr(
+  "Permanência mínima exigida: 2 ano(s) (atual: 1.5).",
+);
+
+console.log(JSON.stringify({ collected, lmeMatches, atualFormatted }));
+"""
+    js = _run_node(
+        script,
+        {
+            "normSrc": norm_src,
+            "findLmeSrc": find_lme_src,
+            "fmtPctSrc": fmt_pct_src,
+        },
+    )
+
+    assert js["collected"].get("vac-grupo") == "gestante"
+    assert js["lmeMatches"] == {
+        "t1": "diabetes_melito_tipo_1",
+        "t2": "diabetes_melito_tipo_2",
+        "dpoc": "dpoc",
+        "alzheimer": "doenca_de_alzheimer",
+        "parkinson": "doenca_de_parkinson",
+        "gestacional": "",
+        "insipidus": "",
+    }
+    assert js["atualFormatted"] == "Permanência mínima exigida: 2 ano(s) (atual: 1,5)."
