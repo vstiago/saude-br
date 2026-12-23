@@ -122,22 +122,86 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert 'type="date"' not in root_html.lower()
     assert "2211" in root_html
     assert "Oficina Ortopédica" in root_html
+    assert "20 ferramentas" not in root_html
+    assert "Exibindo 20 de 20" not in root_html
+    assert "Exibindo 24 de 24 ferramentas" in root_html
+    meta_desc = _extract_meta(
+        root_html, r'<meta name="description" content="([^"]+)">', "meta desc"
+    )
+    assert "24 ferramentas" in meta_desc
+    assert "24 ferramentas" in root_types["WebApplication"]["description"]
+    assert len(root_types["WebApplication"]["featureList"]) == 24
+
+    # #quick-calc-select deve listar os 24 MODULE_SPECS com optgroups (7), (5), (12)
+    from html.parser import HTMLParser
+
+    class _QuickSelectParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self._in_select = False
+            self.optgroups: list[str] = []
+            self.values: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            amap = dict(attrs)
+            if tag == "select" and amap.get("id") == "quick-calc-select":
+                self._in_select = True
+            elif self._in_select and tag == "optgroup" and amap.get("label"):
+                self.optgroups.append(str(amap["label"]))
+            elif self._in_select and tag == "option" and amap.get("value"):
+                self.values.append(str(amap["value"]))
+
+        def handle_endtag(self, tag: str) -> None:
+            if self._in_select and tag == "select":
+                self._in_select = False
+
+    parser = _QuickSelectParser()
+    parser.feed(root_html)
+    assert parser.optgroups == [
+        "Medicamentos & Acesso (7)",
+        "Rede Pública SUS & Prevenção (5)",
+        "Planos de Saúde & Direitos (12)",
+    ]
+    assert set(parser.values) == {s.slug for s in MODULE_SPECS}
+    assert len(parser.values) == 24
 
 
 def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None:
+    import pytest
+
     sigtap_dir = tmp_path / "sigtap"
     conitec_dir = tmp_path / "conitec"
     sigtap_dir.mkdir()
     conitec_dir.mkdir()
     (sigtap_dir / "opm-sigtap-manifest.json").write_text("{}", encoding="utf-8")
+    (sigtap_dir / "opm-sigtap.json.gz").write_bytes(b"\x1f\x8b")
     (conitec_dir / "conitec-pcdts-manifest.json").write_text("{}", encoding="utf-8")
+    (conitec_dir / "conitec-pcdts.json.gz").write_bytes(b"\x1f\x8b")
 
     out_with = tmp_path / "site_with"
     build_site(out_with, sigtap_dir=sigtap_dir, conitec_dir=conitec_dir)
     assert (out_with / "data" / "sigtap" / "opm-sigtap-manifest.json").exists()
+    assert (out_with / "data" / "sigtap" / "opm-sigtap.json.gz").exists()
     assert (out_with / "data" / "conitec" / "conitec-pcdts-manifest.json").exists()
+    assert (out_with / "data" / "conitec" / "conitec-pcdts.json.gz").exists()
 
     out_without = tmp_path / "site_without"
     build_site(out_without, sigtap_dir=tmp_path / "missing_s", conitec_dir=tmp_path / "missing_c")
     assert not (out_without / "data" / "sigtap").exists()
     assert not (out_without / "data" / "conitec").exists()
+
+    # Rejeitar extensão fora de (.json, .json.gz)
+    bad_ext = tmp_path / "bad_ext"
+    bad_ext.mkdir()
+    (bad_ext / "evil.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="Extensão não permitida"):
+        build_site(tmp_path / "site_bad_ext", sigtap_dir=bad_ext)
+
+    # Rejeitar symlink em sigtap_dir / conitec_dir
+    target = tmp_path / "real.json"
+    target.write_text("{}", encoding="utf-8")
+    sym_dir = tmp_path / "sym_dir"
+    sym_dir.mkdir()
+    (sym_dir / "link.json").symlink_to(target)
+    with pytest.raises(ValueError, match="Symlink não permitido"):
+        build_site(tmp_path / "site_sym", conitec_dir=sym_dir)

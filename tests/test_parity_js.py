@@ -6292,6 +6292,44 @@ def test_sw_v070_shard_caches_and_app_relative_data_urls() -> None:
     assert 'rootAssetUrl("data/conitec/conitec-pcdts-manifest.json")' in app_src
     assert "localStorage" not in app_src
     assert "sessionStorage" not in app_src
+    assert 'document.getElementById("cnes-categoria")' in app_src
+    assert 'catSel.value = "todas"' in app_src
+
+    match = re.search(
+        r"function parseStrictNonNegInt\([\s\S]*?\n\}",
+        app_src,
+    )
+    assert match is not None
+    node_script = (
+        match.group(0)
+        + r"""
+const checks = [];
+const p = parseStrictNonNegInt;
+const qOpts = { allowEmptyDefault: 0, min: 0, max: 20 };
+const lOpts = { allowEmptyDefault: 15, min: 1, max: 50 };
+const iOpts = { allowEmptyDefault: null, min: 0, max: 120 };
+function mustThrow(fn, label) {
+  try { fn(); checks.push({ label, ok: false }); }
+  catch { checks.push({ label, ok: true }); }
+}
+checks.push({ label: "qtd_empty_default", ok: p("", "Q", qOpts) === 0 });
+checks.push({ label: "qtd_ws_default", ok: p("   ", "Q", qOpts) === 0 });
+checks.push({ label: "lim_empty_default", ok: p("", "L", lOpts) === 15 });
+checks.push({ label: "idade_zero", ok: p("0", "I", iOpts) === 0 });
+checks.push({ label: "idade_120", ok: p(" 120 ", "I", iOpts) === 120 });
+mustThrow(() => p("", "I", iOpts), "idade_empty");
+mustThrow(() => p("   ", "I", iOpts), "idade_ws");
+mustThrow(() => p("18abc", "I", iOpts), "alpha_tail");
+mustThrow(() => p("1e2", "I", iOpts), "sci");
+mustThrow(() => p("-0", "Q", qOpts), "neg_zero");
+mustThrow(() => p("-1", "Q", qOpts), "neg");
+mustThrow(() => p("3.5", "I", iOpts), "float");
+mustThrow(() => p("121", "I", iOpts), "over_max");
+process.stdout.write(JSON.stringify({ allOk: checks.every((c) => c.ok), checks }));
+"""
+    )
+    res = _run_node(node_script, {})
+    assert res["allOk"] is True, res["checks"]
 
 
 def test_pr85_review_regressions_ui_loader_and_dynamic_citations() -> None:
