@@ -123,3 +123,55 @@ def test_medicamentos_rejects_pii_and_invalid_uf() -> None:
         ConsultarMedicamentoInput.model_validate({"consulta": "losartana", "cns": "123"})
     with pytest.raises(ValidationError, match="UF inválida"):
         ConsultarMedicamentoInput.model_validate({"consulta": "losartana", "uf": "XX"})
+
+
+def test_consultar_medicamento_unificado_classificacao_receita() -> None:
+    from saude_br.medicamentos.engine import (
+        FLAG_ANTIMICROBIANO,
+        FLAG_CONTROLADO_LISTA_B1,
+        FLAG_RETENCAO_GLP1,
+    )
+
+    idx = [
+        ["LOSARTANA POTASSICA", "Losartana potássica", [], "L", FLAG_FARMACIA_POPULAR],
+        ["SEMAGLUTIDA", "Semaglutida", ["OZEMPIC"], "S", FLAG_RETENCAO_GLP1],
+        ["AMOXICILINA + CLAVULANATO DE POTASSIO", "Amoxicilina + clavulanato", [], "A", 0],
+        ["SUBSTANCIA CUSTOM B1", "Substância custom B1", [], "S", FLAG_CONTROLADO_LISTA_B1],
+        ["COMBO CUSTOM", "Combo custom", [], "C", FLAG_CONTROLADO_LISTA_B1 | FLAG_ANTIMICROBIANO],
+    ]
+
+    r_los = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="losartana", uf="SP"), index_items=idx
+    ).resultados[0]
+    assert r_los.classificacao_receita.classe_regulatoria == "isento_ou_simples"
+    assert r_los.classificacao_receita.retencao_receita is False
+    assert r_los.classificacao_receita.rota_validador_receitas == "/validador-receitas/"
+    assert "NÃO comprova" in r_los.classificacao_receita.nota_dispensacao
+
+    r_sema = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="ozempic", uf="SP"), index_items=idx
+    ).resultados[0]
+    assert r_sema.classificacao_receita.classe_regulatoria == "retencao_glp1"
+    assert r_sema.classificacao_receita.validade_dias == 90
+    assert r_sema.classificacao_receita.retencao_receita is True
+    assert r_sema.classificacao_receita.tipo_receita_wbs52 is None
+    assert r_sema.classificacao_receita.versao_lista_regulatoria == "2026-12"
+
+    r_amox = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="amoxicilina", uf="SP"), index_items=idx
+    ).resultados[0]
+    assert r_amox.classificacao_receita.classe_regulatoria == "antimicrobiano"
+    assert r_amox.classificacao_receita.validade_dias == 10
+    assert r_amox.classificacao_receita.tipo_receita_wbs52 == "antimicrobiano"
+
+    r_flag = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="substancia custom", uf="SP"), index_items=idx
+    ).resultados[0]
+    assert r_flag.classificacao_receita.classe_regulatoria == "lista_b1"
+    assert r_flag.classificacao_receita.tipo_receita_wbs52 == "notificacao_b1_b2_azul"
+
+    r_combo = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="combo custom", uf="SP"), index_items=idx
+    ).resultados[0]
+    assert r_combo.classificacao_receita.classe_regulatoria == "lista_b1"
+    assert r_combo.classificacao_receita.classes_detectadas == ["lista_b1", "antimicrobiano"]

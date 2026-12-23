@@ -5715,3 +5715,139 @@ process.stdout.write(JSON.stringify({ unicodeRes, pfpbRes }));
     ).model_dump(mode="json")
     assert js["pfpbRes"] == py_pfpb
     assert py_pfpb["itens_gratuitos_sus_pfpb"] == 0
+
+
+def test_python_js_parity_controlados_classificacao_receita() -> None:
+    from saude_br.medicamentos.controlados import (
+        FLAG_ANTIMICROBIANO,
+        FLAG_CONTROLADO_LISTA_B1,
+        FLAG_RETENCAO_GLP1,
+        classificar_receita_medicamento,
+    )
+
+    cases: list[tuple[str, int]] = [
+        ("MORFINA", 0),
+        ("PARACETAMOL + FOSFATO DE CODEINA", 0),
+        ("CLONAZEPAM", 0),
+        ("HEMITARTARATO DE ZOLPIDEM", 0),
+        ("CLORIDRATO DE SIBUTRAMINA MONOIDRATADO", 0),
+        ("CLORIDRATO DE SERTRALINA", 0),
+        ("SUCCINATO DE DESVENLAFAXINA MONOIDRATADO", 0),
+        ("VALPROATO DE SODIO", 0),
+        ("CARBONATO DE LITIO", 0),
+        ("ISOTRETINOINA", 0),
+        ("TALIDOMIDA", 0),
+        ("CIPIONATO DE TESTOSTERONA", 0),
+        ("AMOXICILINA TRI-HIDRATADA", 0),
+        ("AMOXICILINA + CLAVULANATO DE POTASSIO", 0),
+        ("SULFAMETOXAZOL + TRIMETOPRIMA", 0),
+        ("SEMAGLUTIDA", 0),
+        ("TIRZEPATIDA", 0),
+        ("DIAZEPAM / TALIDOMIDA", 0),
+        ("AMOXICILINA + SERTRALINA", 0),
+        ("EXENATIDA", 0),
+        ("FLUCONAZOL", 0),
+        ("POLITIAZIDA", 0),
+        ("LOSARTANA POTASSICA", FLAG_FARMACIA_POPULAR),
+        ("DESCONHECIDO FLAG B1", FLAG_CONTROLADO_LISTA_B1),
+        ("DESCONHECIDO COMBO", FLAG_ANTIMICROBIANO | FLAG_RETENCAO_GLP1),
+    ]
+
+    med_index: list[Any] = [
+        ["SEMAGLUTIDA", "Semaglutida", ["OZEMPIC"], "S", FLAG_RETENCAO_GLP1],
+        ["HEMITARTARATO DE ZOLPIDEM", "Hemitartarato de zolpidem", [], "H", 0],
+        ["LOSARTANA POTASSICA", "Losartana potássica", [], "L", FLAG_FARMACIA_POPULAR],
+    ]
+
+    script = r"""
+import fs from "node:fs";
+import {
+  classificarReceitaMedicamento,
+  consultarMedicamentoUnificado,
+  CONTROLADOS_FLAGS_MASK,
+  FLAG_CONTROLADO_LISTA_A,
+  FLAG_RETENCAO_GLP1,
+} from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const classified = input.cases.map(([paNorm, flags]) =>
+  classificarReceitaMedicamento(paNorm, flags, params),
+);
+
+const meds = [
+  consultarMedicamentoUnificado({ consulta: "ozempic", uf: "SP" }, params, input.medIndex, {}),
+  consultarMedicamentoUnificado({ consulta: "zolpidem", uf: "SP" }, params, input.medIndex, {}),
+  consultarMedicamentoUnificado({ consulta: "losartana", uf: "SP" }, params, input.medIndex, {}),
+];
+
+function mustThrow(label, fn) {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error(`Expected rejection for: ${label}`);
+}
+
+const clone = () => structuredClone(params);
+
+const pMissing = clone();
+delete pMissing.controlados_antimicrobianos;
+mustThrow("missing controlados_antimicrobianos", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pMissing),
+);
+mustThrow("consultar missing controlados_antimicrobianos", () =>
+  consultarMedicamentoUnificado({ consulta: "ozempic", uf: "SP" }, pMissing, input.medIndex, {}),
+);
+
+const pBadBit = clone();
+pBadBit.controlados_antimicrobianos.classes.lista_a.flag_bit = 999;
+mustThrow("bad flag_bit", () => classificarReceitaMedicamento("MORFINA", 0, pBadBit));
+
+const pMissingCls = clone();
+delete pMissingCls.controlados_antimicrobianos.substancias.retencao_glp1;
+mustThrow("missing active class", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pMissingCls),
+);
+
+const pDup = clone();
+pDup.controlados_antimicrobianos.substancias.antimicrobiano.push("SEMAGLUTIDA");
+mustThrow("duplicate substance across classes", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pDup),
+);
+
+const pSym = clone();
+pSym.controlados_antimicrobianos.classes[Symbol("bad")] = {};
+mustThrow("symbol key in classes", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pSym),
+);
+
+process.stdout.write(JSON.stringify({
+  classified,
+  meds,
+  mask: CONTROLADOS_FLAGS_MASK,
+  flagA: FLAG_CONTROLADO_LISTA_A,
+  flagGlp1: FLAG_RETENCAO_GLP1,
+}));
+"""
+    js = _run_node(script, {"cases": cases, "medIndex": med_index})
+    assert js["mask"] == 32704
+    assert js["flagA"] == 64
+    assert js["flagGlp1"] == 16384
+
+    py_classified = [
+        classificar_receita_medicamento(pa, flags).model_dump(mode="json") for pa, flags in cases
+    ]
+    assert js["classified"] == py_classified
+
+    py_meds = [
+        consultar_medicamento_unificado(
+            ConsultarMedicamentoInput(consulta=q, uf="SP"), index_items=med_index
+        ).model_dump(mode="json")
+        for q in ("ozempic", "zolpidem", "losartana")
+    ]
+    for js_m, py_m in zip(js["meds"], py_meds, strict=True):
+        assert js_m["resultados"] == py_m["resultados"]
