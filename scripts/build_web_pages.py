@@ -286,37 +286,70 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("PRC SAES/MS 1/2022", ">= 50 km", "Acompanhante"),
     ),
     ModulePageSpec(
-        slug="direitos-paciente",
-        title="Direitos do Paciente: Oncologia 30/60d e Acompanhante — saude-br",
-        short_title="Direitos do Paciente",
+        slug="oncologia-prazos",
+        title="Prazos da Oncologia no SUS (30 e 60 dias) — saude-br",
+        short_title="Oncologia (30/60d)",
         category="Planos & Direitos",
         description=(
-            "Prazos legais da Oncologia no SUS (Leis 13.896/2019 e 12.732/2012) e direito a "
-            "acompanhante (Lei 14.737/2023, parto, ECA, Pessoa Idosa e LBI)."
+            "Calcule os prazos legais da Oncologia no SUS (30 dias para diagnóstico — Lei "
+            "13.896/2019; 60 dias para tratamento — Lei 12.732/2012) com atalho CACON/UNACON."
         ),
-        pills=("30/60 dias", "Lei 14.737/2023", "Parto / ECA / LBI"),
+        pills=("Lei 13.896 (30d)", "Lei 12.732 (60d)", "CACON / UNACON"),
     ),
     ModulePageSpec(
-        slug="prontuario-lme",
-        title="Acesso ao Prontuário (LGPD/20 anos) e Calendário LME/CEAF — saude-br",
-        short_title="Prontuário & LME",
+        slug="direito-acompanhante",
+        title="Direito a Acompanhante no SUS e Rede Privada — saude-br",
+        short_title="Direito a Acompanhante",
         category="Planos & Direitos",
         description=(
-            "Consulte guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo LGPD (15 dias), "
-            "CFM 1.821/2007, CEM 2.217/2018, Recomendação CFM nº 3/2014 e calendário LME/CEAF."
+            "Verifique o direito legal a acompanhante para mulheres (Lei 14.737/2023), parto "
+            "(Lei 11.108/2005), crianças/adolescentes (ECA), idosos 60+ e pessoas com deficiência."
         ),
-        pills=("Lei 13.787/2018", "LGPD 15 dias", "Exporta .ics LME"),
+        pills=("Lei 14.737/2023", "Parto / ECA / 60+", "LBI"),
     ),
     ModulePageSpec(
-        slug="gestante-raps",
-        title="Direitos da Gestante, Triagem Neonatal e Roteador RAPS — saude-br",
-        short_title="Gestante & RAPS",
+        slug="acesso-prontuario",
+        title="Acesso ao Prontuário Médico (LGPD e 20 anos) — saude-br",
+        short_title="Acesso ao Prontuário",
         category="Planos & Direitos",
         description=(
-            "Direitos da gestante (Leis 11.634/2007, 14.721/2023 e 14.737/2023, Rede Alyne), "
-            "5 testes neonatais gratuitos (Lei 14.154/2021) e RAPS (PRC GM/MS nº 3/2017)."
+            "Consulte legitimidade, guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo "
+            "LGPD (15 dias), CFM 1.821/2007, CEM 2.217/2018 e vedação de retenção por dívida."
         ),
-        pills=("Lei 11.634 / Rede Alyne", "5 testes neonatais", "RAPS / CVV 188"),
+        pills=("Lei 13.787/2018", "LGPD 15 dias", "Sigilo médico"),
+    ),
+    ModulePageSpec(
+        slug="calendario-lme",
+        title="Calendário Administrativo LME / CEAF (.ics anônimo) — saude-br",
+        short_title="Calendário LME/CEAF",
+        category="Medicamentos & Acesso",
+        description=(
+            "Calcule validade de protocolo e datas sugeridas de renovação do LME no CEAF "
+            "com exportação de lembrete .ics anônimo e vínculo ao checklist PCDT."
+        ),
+        pills=("CEAF / Alto Custo", "Exporta .ics", "Anônimo"),
+    ),
+    ModulePageSpec(
+        slug="gestante-neonatal",
+        title="Direitos da Gestante, Parto e Triagem Neonatal — saude-br",
+        short_title="Gestante & Neonatal",
+        category="Rede SUS & Prevenção",
+        description=(
+            "Consulte direitos do pré-natal, vinculação à maternidade (Lei 11.634/2007, Rede "
+            "Alyne), parto/pós-parto e os 5 testes neonatais gratuitos no SUS (Lei 14.154/2021)."
+        ),
+        pills=("Lei 11.634 / Rede Alyne", "Parto / 10 dias", "5 testes neonatais"),
+    ),
+    ModulePageSpec(
+        slug="saude-mental-raps",
+        title="Saúde Mental e Roteador RAPS / CAPS (CVV 188) — saude-br",
+        short_title="Saúde Mental / RAPS",
+        category="Planos & Direitos",
+        description=(
+            "Roteador administrativo de porta aberta da RAPS/CAPS (PRC GM/MS nº 3/2017), apoio "
+            "CVV 188 e prazo legal de 72h ao MP na internação involuntária (Lei 10.216/2001)."
+        ),
+        pills=("CAPS porta aberta", "CVV 188", "Lei 10.216 (72h MP)"),
     ),
     ModulePageSpec(
         slug="requerimentos",
