@@ -68,7 +68,7 @@ _PII_VALUE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("e-mail", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     (
         "telefone/celular",
-        re.compile(r"\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]?9?\d{4}[-\s]?\d{4}\b"),
+        re.compile(r"\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]{0,3}9?\d{4}[-\s]?\d{4}\b"),
     ),
     (
         "código CID",

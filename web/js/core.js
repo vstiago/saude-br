@@ -29,7 +29,7 @@ export const FORBIDDEN_PII_KEYS = new Set([...ECO_FORBIDDEN_PII_KEYS, ...HEALTH_
 // Padrões adicionais além dos cobertos por `vendor/ecobr/pii-guard.js`.
 const HEALTH_EXTRA_PATTERNS = Object.freeze([
   ["CNS (15 dígitos)", /\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b/],
-  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]?9?\d{4}[-\s]?\d{4}\b/],
+  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]{0,3}9?\d{4}[-\s]?\d{4}\b/],
   ["código CID", /\bCID[-_\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b/i],
 ]);
 
