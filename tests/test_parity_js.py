@@ -7262,6 +7262,17 @@ const badInputs = [
   () => consultarConitecPcdts({ consulta: 'asma', limite: true }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'asma', limite: '2' }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'asma\\n' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma\\u0085' }, payload, paramsBundle),
+  () => avaliarAcessoRenameEFaltaSus(
+    JSON.parse(
+      '{"__proto__":{"cpf":"123.456.789-01"},' +
+      '"componente_suspeito":"cbaf_basico","medicamento_ou_tecnologia":"asma"}',
+    ),
+    paramsBundle,
+    null,
+    null,
+    payload,
+  ),
   () => consultarConitecPcdts({ consulta: 'asma', status: 'outro' }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'asma', tipo_documento: 'bula' }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'a' }, payload, paramsBundle),

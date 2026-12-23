@@ -207,6 +207,8 @@ def test_strict_input_and_payload_validation() -> None:
     with pytest.raises(ValidationError):
         ConsultarConitecPcdtsInput.model_validate({"consulta": "asma\n"})
     with pytest.raises(ValidationError):
+        ConsultarConitecPcdtsInput.model_validate({"consulta": "asma\x85"})
+    with pytest.raises(ValidationError):
         ConsultarConitecPcdtsInput.model_validate({"consulta": "asma", "limite": True})
     with pytest.raises(ValidationError):
         ConsultarConitecPcdtsInput.model_validate({"consulta": "asma", "status": "outro"})
@@ -260,6 +262,8 @@ def test_strict_input_and_payload_validation() -> None:
         AcessoRenameFaltaSusInput.model_validate(
             {"medicamento_ou_tecnologia": "   " + "a" * 120 + "   "}
         )
+    with pytest.raises(ValidationError):
+        AcessoRenameFaltaSusInput.model_validate({"medicamento_ou_tecnologia": "asma\x85"})
 
 
 def test_rename_integration_token_boundary_and_backwards_compat(tmp_path: Path) -> None:
