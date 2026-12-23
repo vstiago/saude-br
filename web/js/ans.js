@@ -2291,3 +2291,633 @@ export function avaliarReembolsoEDescredenciamentoAns(
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+// ============================================================================
+// Consulta offline de operadoras ANS (CADOP, IDSS e IGR/NIP)
+// Paridade exata com src/saude_br/ans/operadoras.py.
+// ============================================================================
+
+export const OPERADORAS_ANS_CACHE_DEFAULT = "saude-br-ans-operadoras-v1";
+export const AVISO_NAO_COMERCIAL_OPERADORAS_ANS =
+  "Aviso não comercial: este resultado NÃO faz recomendação comercial de contratação nem " +
+  "ranking promocional de operadoras. Exibe exclusivamente indicadores públicos oficiais da " +
+  "ANS (CADOP, IDSS e IGR/NIP) com suas respectivas datas de referência.";
+
+export const OPERADORAS_ANS_CITATIONS = Object.freeze([
+  Object.freeze({
+    norma: "Portal de Dados Abertos da ANS (CADOP)",
+    dispositivo: "Cadastro de operadoras ativas e canceladas",
+    url_oficial:
+      "https://www.gov.br/ans/pt-br/acesso-a-informacao/perfil-do-setor/dados-abertos-1",
+    resumo:
+      "Base pública oficial de pessoas jurídicas reguladas pela ANS com registro, " +
+      "situação cadastral, modalidade e município/UF.",
+  }),
+  Object.freeze({
+    norma: "Programa de Qualificação de Operadoras — IDSS (ANS)",
+    dispositivo: "Índice de Desempenho da Saúde Suplementar (escala 0,0000 a 1,0000)",
+    url_oficial:
+      "https://www.gov.br/ans/pt-br/assuntos/informacoes-e-avaliacoes-de-operadoras/qualificacao-ans",
+    resumo:
+      "Avaliação anual oficial do desempenho das operadoras com indicação explícita " +
+      "do ano-base de referência.",
+  }),
+  Object.freeze({
+    norma: "RN ANS nº 641, de 05/08/2025 e RN ANS nº 489/2022",
+    dispositivo: "Arts. 101 e 102 (Índice Geral de Reclamações — IGR)",
+    url_oficial:
+      "https://www.gov.br/ans/pt-br/assuntos/informacoes-e-avaliacoes-de-operadoras/indice-geral-de-reclamacoes-igr",
+    resumo:
+      "Disciplina o cálculo e a divulgação do Índice Geral de Reclamações (IGR) e " +
+      "indicadores de atendimento/NIP por competência.",
+  }),
+  Object.freeze({
+    norma: "RN ANS nº 623/2024",
+    dispositivo:
+      "Atendimento, prazos de resposta e Notificação de Intermediação Preliminar (NIP)",
+    url_oficial:
+      "https://www.gov.br/ans/pt-br/canais_atendimento/canais-de-atendimento-ao-consumidor-1",
+    resumo:
+      "Regras de relacionamento com beneficiários, resposta protocolada e intermediação " +
+      "de conflitos via Disque ANS (0800 701 9656).",
+  }),
+]);
+
+const OPERADORA_SAFE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.json\.gz$/;
+const OPERADORA_SHA256_RE = /^[0-9a-f]{64}$/;
+const OPERADORA_REGISTRO_ANS_RE = /^[0-9]{6}$/;
+const OPERADORA_ANO_RE = /^[0-9]{4}$/;
+const OPERADORA_COMPETENCIA_RE = /^[0-9]{4}-(?:0[1-9]|1[0-2])$/;
+const OPERADORA_ISO_DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const OPERADORA_STRICT_DEC_RE = /^[0-9]+(?:\.[0-9]+)?$/;
+const OPERADORA_CTRL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const OPERADORA_REQUIRED_ROW_LEN = 14;
+
+const OPERADORA_VALID_UFS = new Set([
+  "AC",
+  "AL",
+  "AM",
+  "AP",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MG",
+  "MS",
+  "MT",
+  "PA",
+  "PB",
+  "PE",
+  "PI",
+  "PR",
+  "RJ",
+  "RN",
+  "RO",
+  "RR",
+  "RS",
+  "SC",
+  "SE",
+  "SP",
+  "TO",
+]);
+const OPERADORA_SITUACOES = new Set(["todas", "ativa", "cancelada"]);
+const OPERADORA_ALLOWED_INPUT_KEYS = new Set(["consulta", "uf", "situacao", "limite"]);
+const OPERADORA_ALLOWED_OPTIONS_KEYS = new Set(["payload", "paramsBundle"]);
+const OPERADORA_ALLOWED_LOAD_OPTS_KEYS = new Set(["baseUrl", "cacheName"]);
+const OPERADORA_ALLOWED_PAYLOAD_KEYS = new Set([
+  "schema_version",
+  "snapshot_tag",
+  "ano_base_idss",
+  "competencia_igr",
+  "modalidades",
+  "ufs",
+  "municipios",
+  "rows",
+]);
+
+const _operadorasAnsMemCache = new Map();
+
+function isStrictPlainObjectOperadora(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function assertAllowedKeysOperadora(obj, allowedSet, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Campo Symbol não permitido em ${label}: ${String(key)}.`);
+    }
+    if (!allowedSet.has(key)) {
+      throw new Error(`Campo desconhecido em ${label}: '${key}'.`);
+    }
+  }
+}
+
+function parseStrictSafeIntOperadora(value, label, minVal, maxVal) {
+  if (typeof value !== "number") {
+    throw new TypeError(`'${label}' deve ser inteiro seguro.`);
+  }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${label}' não aceita -0.`);
+  }
+  if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`'${label}' deve ser inteiro seguro.`);
+  }
+  if (value < minVal || value > maxVal) {
+    throw new RangeError(`'${label}' deve estar entre ${minVal} e ${maxVal}.`);
+  }
+  return value;
+}
+
+function foldOperadoraAnsText(value) {
+  return String(value)
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7F]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function validateOperadoraStrTable(value, name) {
+  if (!Array.isArray(value)) {
+    throw new Error(`Payload operadoras ANS inválido: '${name}' deve ser lista de strings.`);
+  }
+  const out = [];
+  for (let i = 0; i < value.length; i += 1) {
+    if (!Object.hasOwn(value, i) || typeof value[i] !== "string") {
+      throw new Error(`Payload operadoras ANS inválido: '${name}[${i}]' deve ser string.`);
+    }
+    out.push(value[i]);
+  }
+  return out;
+}
+
+function validateOperadoraOptionalPattern(value, re, label) {
+  if (value === null) return null;
+  if (typeof value !== "string" || !re.test(value)) {
+    throw new Error(`Payload operadoras ANS inválido: '${label}' malformado (${String(value)}).`);
+  }
+  return value;
+}
+
+function validateOperadoraOptionalIsoDate(value, label) {
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw new Error(`Payload operadoras ANS inválido: '${label}' inválido.`);
+  }
+  const m = OPERADORA_ISO_DATE_RE.exec(value);
+  if (!m) {
+    throw new Error(`Payload operadoras ANS inválido: '${label}' inválido (${value}).`);
+  }
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== mo ||
+    check.getUTCDate() !== d
+  ) {
+    throw new Error(
+      `Payload operadoras ANS inválido: '${label}' inexistente no calendário (${value}).`,
+    );
+  }
+  return value;
+}
+
+function validateOperadoraOptionalDecimal(value, label, scale, maxScaled) {
+  if (value === null) return null;
+  if (typeof value !== "string" || !OPERADORA_STRICT_DEC_RE.test(value)) {
+    throw new Error(`Payload operadoras ANS inválido: '${label}' inválido (${String(value)}).`);
+  }
+  const dotIdx = value.indexOf(".");
+  const intPart = dotIdx === -1 ? value : value.slice(0, dotIdx);
+  const fracPart = dotIdx === -1 ? "" : value.slice(dotIdx + 1);
+  const fracLen = fracPart.length;
+  const rawBig = BigInt(intPart + fracPart);
+  const rawPow = 10n ** BigInt(fracLen);
+  const targetPow = 10n ** BigInt(scale);
+  if (maxScaled !== null && rawBig * targetPow > maxScaled * rawPow) {
+    throw new RangeError(`Payload operadoras ANS inválido: '${label}' fora de faixa (${value}).`);
+  }
+  const rounded =
+    fracLen <= scale
+      ? rawBig * 10n ** BigInt(scale - fracLen)
+      : divHalfUpBigInt(rawBig, 10n ** BigInt(fracLen - scale));
+  if (maxScaled !== null && rounded > maxScaled) {
+    throw new RangeError(`Payload operadoras ANS inválido: '${label}' fora de faixa (${value}).`);
+  }
+  const intOut = rounded / targetPow;
+  const fracOut = (rounded % targetPow).toString().padStart(scale, "0");
+  return `${intOut}.${fracOut}`;
+}
+
+function validateAndDecodeOperadorasPayload(payload) {
+  if (!isStrictPlainObjectOperadora(payload)) {
+    throw new TypeError("Payload operadoras ANS inválido: objeto JSON esperado.");
+  }
+  assertAllowedKeysOperadora(payload, OPERADORA_ALLOWED_PAYLOAD_KEYS, "payload operadoras ANS");
+
+  if (Object.hasOwn(payload, "schema_version")) {
+    parseStrictSafeIntOperadora(payload.schema_version, "schema_version", 2, 2);
+  }
+  if (Object.hasOwn(payload, "snapshot_tag") && typeof payload.snapshot_tag !== "string") {
+    throw new TypeError("Payload operadoras ANS inválido: 'snapshot_tag' deve ser string.");
+  }
+  for (const required of ["modalidades", "ufs", "municipios", "rows"]) {
+    if (!Object.hasOwn(payload, required)) {
+      throw new Error(`Payload operadoras ANS inválido: campo '${required}' ausente.`);
+    }
+  }
+
+  const anoBase = Object.hasOwn(payload, "ano_base_idss")
+    ? validateOperadoraOptionalPattern(payload.ano_base_idss, OPERADORA_ANO_RE, "ano_base_idss")
+    : null;
+  const compIgr = Object.hasOwn(payload, "competencia_igr")
+    ? validateOperadoraOptionalPattern(
+        payload.competencia_igr,
+        OPERADORA_COMPETENCIA_RE,
+        "competencia_igr",
+      )
+    : null;
+  const modalidades = validateOperadoraStrTable(payload.modalidades, "modalidades");
+  const ufs = validateOperadoraStrTable(payload.ufs, "ufs");
+  for (let i = 0; i < ufs.length; i += 1) {
+    if (ufs[i] !== "" && !OPERADORA_VALID_UFS.has(ufs[i])) {
+      throw new Error(`Payload operadoras ANS inválido: 'ufs[${i}]' inválida (${ufs[i]}).`);
+    }
+  }
+  const municipios = validateOperadoraStrTable(payload.municipios, "municipios");
+
+  if (!Array.isArray(payload.rows)) {
+    throw new Error("Payload operadoras ANS inválido: 'rows' deve ser lista.");
+  }
+  const items = [];
+  for (let i = 0; i < payload.rows.length; i += 1) {
+    if (!Object.hasOwn(payload.rows, i)) {
+      throw new Error(`Payload operadoras ANS inválido: 'rows[${i}]' ausente.`);
+    }
+    const row = payload.rows[i];
+    if (!Array.isArray(row) || row.length !== OPERADORA_REQUIRED_ROW_LEN) {
+      throw new Error(
+        `Payload operadoras ANS inválido: 'rows[${i}]' deve conter ${OPERADORA_REQUIRED_ROW_LEN} elementos.`,
+      );
+    }
+    for (let j = 0; j < OPERADORA_REQUIRED_ROW_LEN; j += 1) {
+      if (!Object.hasOwn(row, j)) {
+        throw new Error(`Payload operadoras ANS inválido: 'rows[${i}][${j}]' ausente.`);
+      }
+    }
+    const reg = row[0];
+    if (typeof reg !== "string" || !OPERADORA_REGISTRO_ANS_RE.test(reg)) {
+      throw new Error(
+        `Payload operadoras ANS inválido: 'rows[${i}][0]' registro_ans inválido (${String(reg)}).`,
+      );
+    }
+    const razao = row[1];
+    if (typeof razao !== "string" || razao.trim() === "") {
+      throw new Error(`Payload operadoras ANS inválido: 'rows[${i}][1]' razao_social inválida.`);
+    }
+    const fantasia = row[2];
+    if (typeof fantasia !== "string") {
+      throw new Error(`Payload operadoras ANS inválido: 'rows[${i}][2]' nome_fantasia inválida.`);
+    }
+    const modIdx = parseStrictSafeIntOperadora(
+      row[3],
+      `rows[${i}][3]`,
+      0,
+      modalidades.length - 1,
+    );
+    const ufIdx = parseStrictSafeIntOperadora(row[4], `rows[${i}][4]`, 0, ufs.length - 1);
+    const munIdx = parseStrictSafeIntOperadora(
+      row[5],
+      `rows[${i}][5]`,
+      0,
+      municipios.length - 1,
+    );
+    const sitFlag = parseStrictSafeIntOperadora(row[6], `rows[${i}][6]`, 0, 1);
+
+    items.push({
+      registro_ans: reg,
+      razao_social: razao,
+      nome_fantasia: fantasia,
+      modalidade: modalidades[modIdx],
+      uf: ufs[ufIdx],
+      municipio: municipios[munIdx],
+      situacao: sitFlag === 1 ? "ativa" : "cancelada",
+      nota_idss: validateOperadoraOptionalDecimal(row[7], `rows[${i}].nota_idss`, 4, 10000n),
+      ano_base_idss: validateOperadoraOptionalPattern(
+        row[8],
+        OPERADORA_ANO_RE,
+        `rows[${i}].ano_base_idss`,
+      ),
+      igr: validateOperadoraOptionalDecimal(row[9], `rows[${i}].igr`, 2, null),
+      resolutividade_nip_pct: validateOperadoraOptionalDecimal(
+        row[10],
+        `rows[${i}].resolutividade_nip_pct`,
+        2,
+        10000n,
+      ),
+      competencia_igr: validateOperadoraOptionalPattern(
+        row[11],
+        OPERADORA_COMPETENCIA_RE,
+        `rows[${i}].competencia_igr`,
+      ),
+      data_registro_ans: validateOperadoraOptionalIsoDate(
+        row[12],
+        `rows[${i}].data_registro_ans`,
+      ),
+      data_cancelamento: validateOperadoraOptionalIsoDate(
+        row[13],
+        `rows[${i}].data_cancelamento`,
+      ),
+    });
+  }
+  return { items, anoBase, compIgr };
+}
+
+export async function loadOperadorasAns(manifest, opts = {}) {
+  if (!isStrictPlainObjectOperadora(manifest)) {
+    throw new TypeError("Manifesto de operadoras ANS inválido: objeto simples esperado.");
+  }
+  if (!isStrictPlainObjectOperadora(opts)) {
+    throw new TypeError("Opções de loadOperadorasAns inválidas: objeto simples esperado.");
+  }
+  assertAllowedKeysOperadora(opts, OPERADORA_ALLOWED_LOAD_OPTS_KEYS, "loadOperadorasAns options");
+
+  if (!Object.hasOwn(manifest, "filename") || typeof manifest.filename !== "string") {
+    throw new Error("Manifesto de operadoras ANS inválido: 'filename' ausente ou inválido.");
+  }
+  const fname = manifest.filename;
+  if (fname.includes("..") || !OPERADORA_SAFE_FILENAME_RE.test(fname)) {
+    throw new Error(`Manifesto de operadoras ANS inválido: nome de arquivo inseguro '${fname}'.`);
+  }
+
+  if (!Object.hasOwn(manifest, "sha256") || typeof manifest.sha256 !== "string") {
+    throw new Error("Manifesto de operadoras ANS inválido: 'sha256' ausente ou inválido.");
+  }
+  const expectedSha = manifest.sha256;
+  if (!OPERADORA_SHA256_RE.test(expectedSha)) {
+    throw new Error("Hash SHA-256 inválido no manifesto de operadoras ANS.");
+  }
+
+  if (Object.hasOwn(manifest, "schema_version")) {
+    parseStrictSafeIntOperadora(manifest.schema_version, "manifest.schema_version", 2, 2);
+  }
+  const expectedByteSize = Object.hasOwn(manifest, "byte_size")
+    ? parseStrictSafeIntOperadora(manifest.byte_size, "manifest.byte_size", 1, Number.MAX_SAFE_INTEGER)
+    : null;
+  const expectedRecordCount = Object.hasOwn(manifest, "record_count")
+    ? parseStrictSafeIntOperadora(
+        manifest.record_count,
+        "manifest.record_count",
+        0,
+        Number.MAX_SAFE_INTEGER,
+      )
+    : null;
+
+  let baseUrl = "./data/ans/";
+  if (Object.hasOwn(opts, "baseUrl") && opts.baseUrl !== undefined) {
+    if (typeof opts.baseUrl !== "string" || opts.baseUrl.trim() === "") {
+      throw new TypeError("'baseUrl' deve ser string não vazia.");
+    }
+    baseUrl = opts.baseUrl.replace(/\/?$/, "/");
+  }
+  let cacheName = OPERADORAS_ANS_CACHE_DEFAULT;
+  if (Object.hasOwn(opts, "cacheName") && opts.cacheName !== undefined) {
+    if (typeof opts.cacheName !== "string" || opts.cacheName.trim() === "") {
+      throw new TypeError("'cacheName' deve ser string não vazia.");
+    }
+    cacheName = opts.cacheName;
+  }
+
+  const memKey = `${baseUrl}${fname}#${expectedSha}`;
+  if (_operadorasAnsMemCache.has(memKey)) {
+    return _operadorasAnsMemCache.get(memKey);
+  }
+
+  const verifyAndParse = async (bytes) => {
+    if (expectedByteSize !== null && bytes.byteLength !== expectedByteSize) {
+      throw new Error(
+        `Tamanho inválido para ${fname}: esperado ${expectedByteSize}, obtido ${bytes.byteLength}.`,
+      );
+    }
+    const actualSha = await computeSha256Hex(bytes);
+    if (actualSha !== expectedSha) {
+      throw new Error(`Integridade SHA-256 inválida para ${fname}.`);
+    }
+    const parsed = await decompressGzipJson(bytes);
+    validateAndDecodeOperadorasPayload(parsed);
+    if (expectedRecordCount !== null && parsed.rows.length !== expectedRecordCount) {
+      throw new Error(
+        `Contagem divergente em ${fname}: esperado ${expectedRecordCount}, obtido ${parsed.rows.length}.`,
+      );
+    }
+    return parsed;
+  };
+
+  const cacheKeyUrl = `${baseUrl}${fname}?sha256=${expectedSha}`;
+  let cacheHandle = null;
+  if (typeof caches !== "undefined") {
+    try {
+      cacheHandle = await caches.open(cacheName);
+      const cached = await cacheHandle.match(cacheKeyUrl);
+      if (cached) {
+        const bytes = new Uint8Array(await cached.arrayBuffer());
+        try {
+          const parsed = await verifyAndParse(bytes);
+          _operadorasAnsMemCache.set(memKey, parsed);
+          return parsed;
+        } catch {
+          await cacheHandle.delete(cacheKeyUrl);
+        }
+      }
+    } catch {
+      cacheHandle = null;
+    }
+  }
+
+  const resp = await fetch(`${baseUrl}${fname}`);
+  if (!resp.ok) {
+    throw new Error(`Falha ao baixar base de operadoras ANS (${resp.status}).`);
+  }
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  const parsed = await verifyAndParse(bytes);
+  if (cacheHandle) {
+    try {
+      await cacheHandle.put(cacheKeyUrl, new Response(bytes));
+    } catch {
+      // ignora quota
+    }
+  }
+  _operadorasAnsMemCache.set(memKey, parsed);
+  return parsed;
+}
+
+export function consultarOperadoraAns(rawInput, options = {}) {
+  if (!isStrictPlainObjectOperadora(rawInput)) {
+    throw new TypeError("Entrada inválida para consultarOperadoraAns.");
+  }
+  assertZeroPii(rawInput);
+  assertAllowedKeysOperadora(rawInput, OPERADORA_ALLOWED_INPUT_KEYS, "consultarOperadoraAns");
+
+  if (!Object.hasOwn(rawInput, "consulta") || typeof rawInput.consulta !== "string") {
+    throw new TypeError("'consulta' deve ser string.");
+  }
+  if (OPERADORA_CTRL_CHAR_RE.test(rawInput.consulta)) {
+    throw new Error("'consulta' não pode conter caracteres de controle ASCII.");
+  }
+  const consulta = rawInput.consulta.trim();
+  if (consulta.length < 2 || consulta.length > 120) {
+    throw new RangeError("'consulta' deve ter entre 2 e 120 caracteres.");
+  }
+
+  let uf = null;
+  if (Object.hasOwn(rawInput, "uf") && rawInput.uf !== undefined && rawInput.uf !== null) {
+    if (typeof rawInput.uf !== "string") {
+      throw new TypeError("'uf' deve ser string ou null.");
+    }
+    if (!OPERADORA_VALID_UFS.has(rawInput.uf)) {
+      throw new Error(
+        `'uf' inválida: '${rawInput.uf}'. Informe uma das 27 siglas oficiais em maiúsculas.`,
+      );
+    }
+    uf = rawInput.uf;
+  }
+
+  let situacao = "todas";
+  if (Object.hasOwn(rawInput, "situacao") && rawInput.situacao !== undefined) {
+    if (typeof rawInput.situacao !== "string") {
+      throw new TypeError("'situacao' deve ser string.");
+    }
+    if (!OPERADORA_SITUACOES.has(rawInput.situacao)) {
+      throw new Error(
+        `'situacao' inválida: '${rawInput.situacao}'. Use 'todas', 'ativa' ou 'cancelada'.`,
+      );
+    }
+    situacao = rawInput.situacao;
+  }
+
+  const limite =
+    Object.hasOwn(rawInput, "limite") && rawInput.limite !== undefined
+      ? parseStrictSafeIntOperadora(rawInput.limite, "limite", 1, 50)
+      : 10;
+
+  if (!isStrictPlainObjectOperadora(options)) {
+    throw new TypeError("Opções inválidas para consultarOperadoraAns.");
+  }
+  assertAllowedKeysOperadora(options, OPERADORA_ALLOWED_OPTIONS_KEYS, "options");
+
+  const hasPayload =
+    Object.hasOwn(options, "payload") && options.payload !== undefined && options.payload !== null;
+  const paramsBundle =
+    Object.hasOwn(options, "paramsBundle") &&
+    options.paramsBundle !== undefined &&
+    options.paramsBundle !== null
+      ? options.paramsBundle
+      : null;
+  if (paramsBundle !== null && !isStrictPlainObjectOperadora(paramsBundle)) {
+    throw new TypeError("'paramsBundle' deve ser objeto simples ou null.");
+  }
+  const canaisEmergencia =
+    paramsBundle !== null &&
+    Object.hasOwn(paramsBundle, "canais_emergencia") &&
+    Array.isArray(paramsBundle.canais_emergencia)
+      ? paramsBundle.canais_emergencia
+      : [];
+  const avisoLegal =
+    paramsBundle !== null &&
+    Object.hasOwn(paramsBundle, "aviso_legal") &&
+    typeof paramsBundle.aviso_legal === "string"
+      ? paramsBundle.aviso_legal
+      : "";
+
+  if (!hasPayload) {
+    return {
+      consulta,
+      uf_filtrada: uf,
+      situacao_filtrada: situacao,
+      limite,
+      fonte_dados: "catalogo_nao_baixado",
+      ano_base_idss: null,
+      competencia_igr: null,
+      total_encontrado: 0,
+      resultados: [],
+      resumo:
+        "Base offline de operadoras ANS (CADOP/IDSS/IGR) ainda não baixada neste ambiente. " +
+        "Execute o sincronizador de catálogo ou forneça o arquivo operadoras-ans.json.gz.",
+      aviso_nao_comercial: AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
+      citacoes: OPERADORAS_ANS_CITATIONS,
+      canais_emergencia: canaisEmergencia,
+      aviso_legal: avisoLegal,
+    };
+  }
+
+  const { items, anoBase, compIgr } = validateAndDecodeOperadorasPayload(options.payload);
+  const isExactRegQuery = OPERADORA_REGISTRO_ANS_RE.test(consulta);
+  const needle = foldOperadoraAnsText(consulta);
+  const tokens = needle ? needle.split(" ") : [];
+
+  const matches = [];
+  for (const item of items) {
+    if (uf !== null && item.uf !== uf) continue;
+    if (situacao !== "todas" && item.situacao !== situacao) continue;
+
+    const regExact = isExactRegQuery && item.registro_ans === consulta;
+    const fantasiaNorm = foldOperadoraAnsText(item.nome_fantasia);
+    const razaoNorm = foldOperadoraAnsText(item.razao_social);
+    const fantasiaSub = Boolean(needle) && fantasiaNorm.includes(needle);
+    const razaoSub = Boolean(needle) && razaoNorm.includes(needle);
+    const combined = `${fantasiaNorm} ${razaoNorm}`.trim();
+    const tokensHit = tokens.length > 0 && tokens.every((tok) => combined.includes(tok));
+
+    if (!regExact && !fantasiaSub && !razaoSub && !tokensHit) continue;
+
+    matches.push({
+      exactRank: regExact ? 0 : 1,
+      sitRank: item.situacao === "ativa" ? 0 : 1,
+      textRank: fantasiaSub ? 0 : razaoSub ? 1 : 2,
+      item,
+    });
+  }
+
+  matches.sort((a, b) => {
+    if (a.exactRank !== b.exactRank) return a.exactRank - b.exactRank;
+    if (a.sitRank !== b.sitRank) return a.sitRank - b.sitRank;
+    if (a.textRank !== b.textRank) return a.textRank - b.textRank;
+    if (a.item.registro_ans < b.item.registro_ans) return -1;
+    if (a.item.registro_ans > b.item.registro_ans) return 1;
+    return 0;
+  });
+
+  const total = matches.length;
+  const resultados = matches.slice(0, limite).map((m) => m.item);
+  const resumo =
+    total > 0
+      ? `${total} operadora(s) ANS encontrada(s) (exibindo ${resultados.length}; ` +
+        `IDSS ano-base: ${anoBase || "não informado"}, IGR competência: ${compIgr || "não informada"}).`
+      : "Nenhuma operadora ANS localizada para os filtros informados.";
+
+  return {
+    consulta,
+    uf_filtrada: uf,
+    situacao_filtrada: situacao,
+    limite,
+    fonte_dados: "catalogo_local",
+    ano_base_idss: anoBase,
+    competencia_igr: compIgr,
+    total_encontrado: total,
+    resultados,
+    resumo,
+    aviso_nao_comercial: AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
+    citacoes: OPERADORAS_ANS_CITATIONS,
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
+  };
+}
