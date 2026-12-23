@@ -331,3 +331,51 @@ def test_27_shard_gzip_size_overhead_is_minimal(tmp_path: Path) -> None:
     overhead_ratio = (ext_total - legacy_total) / legacy_total
     # O 14º elemento inteiro 0..15 deve acrescentar sobrecarga mínima (< 5% gzip).
     assert overhead_ratio < 0.05
+
+
+def test_default_official_servico_class_codes_and_scope_exclusions(tmp_path: Path) -> None:
+    assert frozenset({("128", "001")}) == cnes_parse.HEMOCENTRO_SERVICO_CLASS_CODES
+    assert frozenset({("174", "002")}) == cnes_parse.CRIE_SERVICO_CLASS_CODES
+
+    hab_csv = tmp_path / "rlEstabServClass.csv"
+    hab_csv.write_text(
+        "CO_CNES;CO_SERVICO;CO_CLASSIFICACAO_SERVICO;DS_SERVICO;DS_CLASSIFICACAO_SERVICO;"
+        "NO_FANTASIA\n"
+        # Positivos oficiais (padded e unpadded) usando mapa DEFAULT
+        "1000001;128;001;SERVICO DE HEMOTERAPIA;OBTENCAO DE SANGUE;\n"
+        "1000002;128;1;;;\n"
+        "1000003;174;002;IMUNIZACAO;GRUPOS ESPECIAIS;\n"
+        "1000004;174;2;;;\n"
+        # Unidade combinando 128/001 + 174/002 -> flag 4 | 8 = 12
+        "1000005;128;001;;;\n"
+        "1000005;174;002;;;\n"
+        # Exclusões explícitas: NÃO devem ativar flag mesmo com texto canônico em DS_*
+        "2000001;128;002;SERVICO DE HEMOTERAPIA;DIAGNOSTICO EM HEMOTERAPIA;\n"
+        "2000002;128;003;SERVICO DE HEMOTERAPIA;PROCEDIMENTOS ESPECIAIS;\n"
+        "2000003;128;004;SERVICO DE HEMOTERAPIA;MEDICINA TRANSFUSIONAL HOSPITALAR;\n"
+        "2000004;174;001;IMUNIZACAO;INDIVIDUOS EM GERAL;\n"
+        "2000005;174;001;IMUNIZACAO;CRIE - IMUNOBIOLOGICOS ESPECIAIS;\n"
+        # NO_FANTASIA nunca deve disparar fallback textual
+        "3000001;;;;;HEMOCENTRO CRIE UNACON CER II\n",
+        encoding="utf-8",
+    )
+
+    hmap = parse_cnes_habilitacoes_input(hab_csv, reference_competencia="202612")
+    assert hmap == {
+        "1000001": FLAG_CNES_HEMOCENTRO,
+        "1000002": FLAG_CNES_HEMOCENTRO,
+        "1000003": FLAG_CNES_CRIE,
+        "1000004": FLAG_CNES_CRIE,
+        "1000005": FLAG_CNES_HEMOCENTRO | FLAG_CNES_CRIE,
+    }
+
+    # parse_cnes_input também não deve inferir habilitações a partir de NO_FANTASIA
+    estab_csv = tmp_path / "estab_fantasia.csv"
+    estab_csv.write_text(
+        _ESTAB_HEADER + "3000001;UBS HEMOCENTRO CRIE CACON CER II;PREF;02;SP;355030;SAO PAULO;SE;"
+        "RUA X;1;01001000;1100000000;S;;-23,55;-46,63\n",
+        encoding="utf-8",
+    )
+    rows = list(parse_cnes_input(estab_csv, habilitacoes_map=hmap))
+    assert len(rows) == 1
+    assert rows[0].habilitacoes_mask == 0
