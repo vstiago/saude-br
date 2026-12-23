@@ -83,6 +83,7 @@ export function registerReactiveTool({
   onClear = null,
   hybridInstantIds = [],
   hybridDebouncedIds = [],
+  startActive = true,
 } = {}) {
   if (!["instant", "debounced", "hybrid"].includes(mode)) {
     throw new Error(`Modo reativo inválido: '${mode}'.`);
@@ -97,7 +98,7 @@ export function registerReactiveTool({
 
   let timerId = null;
   let runSeq = 0;
-  let active = true;
+  let active = Boolean(startActive);
   let destroyed = false;
 
   const cancel = () => {
@@ -144,7 +145,10 @@ export function registerReactiveTool({
     if (destroyed || !active) return;
     const target = ev?.target || null;
     if (shouldIgnoreInputEvent(target)) return;
-    if (target?.validity?.badInput) return;
+    if (target?.validity?.badInput) {
+      cancel();
+      return;
+    }
     if (mode === "instant") {
       execute("input", ev);
     } else if (mode === "debounced") {
@@ -159,7 +163,10 @@ export function registerReactiveTool({
   const handleChange = (ev) => {
     if (destroyed || !active) return;
     const target = ev?.target || null;
-    if (target?.validity?.badInput) return;
+    if (target?.validity?.badInput) {
+      cancel();
+      return;
+    }
     if (mode === "instant") {
       execute("change", ev);
     } else if (mode === "debounced") {
@@ -225,6 +232,13 @@ export function registerReactiveTool({
   };
 }
 
+function escapeCssId(id) {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(id);
+  }
+  return String(id).replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
+}
+
 function getControlById(rootEl, id) {
   if (!id) return null;
   const doc = rootEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
@@ -233,51 +247,59 @@ function getControlById(rootEl, id) {
     if (found) return found;
   }
   if (rootEl && typeof rootEl.querySelector === "function") {
-    return rootEl.querySelector(`#${id}`);
+    return rootEl.querySelector(`#${escapeCssId(id)}`);
   }
   return null;
 }
 
 function evaluateAtomicShowWhen(clause, rootEl) {
   const token = String(clause || "").trim();
-  if (!token) return true;
+  if (!token) return false;
 
   if (token.endsWith(":checked")) {
     const id = token.slice(0, -":checked".length).trim();
+    if (!id) return false;
     const ctrl = getControlById(rootEl, id);
-    return Boolean(ctrl?.checked);
+    if (!ctrl) return false;
+    return Boolean(ctrl.checked);
   }
   if (token.endsWith(":unchecked")) {
     const id = token.slice(0, -":unchecked".length).trim();
+    if (!id) return false;
     const ctrl = getControlById(rootEl, id);
-    return !ctrl?.checked;
+    if (!ctrl) return false;
+    return !ctrl.checked;
   }
 
   const neqIdx = token.indexOf("!=");
   if (neqIdx > 0) {
     const id = token.slice(0, neqIdx).trim();
+    if (!id) return false;
+    const ctrl = getControlById(rootEl, id);
+    if (!ctrl) return false;
     const expected = token
       .slice(neqIdx + 2)
       .split("|")
       .map((s) => s.trim());
-    const ctrl = getControlById(rootEl, id);
-    const actual = String(ctrl?.value ?? "");
+    const actual = String(ctrl.value ?? "");
     return !expected.includes(actual);
   }
 
   const eqIdx = token.indexOf("=");
   if (eqIdx > 0) {
     const id = token.slice(0, eqIdx).trim();
+    if (!id) return false;
+    const ctrl = getControlById(rootEl, id);
+    if (!ctrl) return false;
     const expected = token
       .slice(eqIdx + 1)
       .split("|")
       .map((s) => s.trim());
-    const ctrl = getControlById(rootEl, id);
-    const actual = String(ctrl?.value ?? "");
+    const actual = String(ctrl.value ?? "");
     return expected.includes(actual);
   }
 
-  return true;
+  return false;
 }
 
 /**
@@ -310,34 +332,33 @@ export function isControlConditionallyHidden(ctrl, scopeEl = null) {
   return false;
 }
 
-function setConditionalGroupVisibility(groupEl, visible) {
-  groupEl.hidden = !visible;
-  if (visible) {
-    groupEl.removeAttribute?.("data-conditionally-hidden");
-  } else {
-    groupEl.setAttribute?.("data-conditionally-hidden", "true");
+function hasHiddenConditionalAncestor(el, rootEl) {
+  let cur = el?.parentElement || null;
+  while (cur && cur !== rootEl) {
+    if (cur.getAttribute?.("data-conditionally-hidden") === "true") return true;
+    cur = cur.parentElement;
   }
+  return false;
+}
 
-  const controls = groupEl.querySelectorAll?.("input, select, textarea") || [];
-  for (const ctrl of controls) {
-    if (!visible) {
-      if (!ctrl.disabled) {
-        ctrl.disabled = true;
-        ctrl.setAttribute?.("data-pd-disabled", "1");
-      }
-      if (ctrl.getAttribute?.("data-report-ignore") !== "true") {
-        ctrl.setAttribute?.("data-report-ignore", "true");
-        ctrl.setAttribute?.("data-pd-ignored", "1");
-      }
-    } else {
-      if (ctrl.getAttribute?.("data-pd-disabled") === "1") {
-        ctrl.disabled = false;
-        ctrl.removeAttribute?.("data-pd-disabled");
-      }
-      if (ctrl.getAttribute?.("data-pd-ignored") === "1") {
-        ctrl.removeAttribute?.("data-report-ignore");
-        ctrl.removeAttribute?.("data-pd-ignored");
-      }
+function syncControlDisabledByDisclosure(ctrl, shouldHide) {
+  if (shouldHide) {
+    if (!ctrl.disabled) {
+      ctrl.disabled = true;
+      ctrl.setAttribute?.("data-pd-disabled", "1");
+    }
+    if (ctrl.getAttribute?.("data-report-ignore") !== "true") {
+      ctrl.setAttribute?.("data-report-ignore", "true");
+      ctrl.setAttribute?.("data-pd-ignored", "1");
+    }
+  } else {
+    if (ctrl.getAttribute?.("data-pd-disabled") === "1") {
+      ctrl.disabled = false;
+      ctrl.removeAttribute?.("data-pd-disabled");
+    }
+    if (ctrl.getAttribute?.("data-pd-ignored") === "1") {
+      ctrl.removeAttribute?.("data-report-ignore");
+      ctrl.removeAttribute?.("data-pd-ignored");
     }
   }
 }
@@ -350,10 +371,27 @@ export function bindProgressiveDisclosure(rootEl) {
 
   const update = () => {
     const nodes = Array.from(rootEl.querySelectorAll?.("[data-show-when]") || []);
+    // Primeiro atualiza todos os grupos para que o estado de ancestrais esteja consistente.
     for (const node of nodes) {
       const expr = node.getAttribute?.("data-show-when") || "";
       const visible = evaluateShowWhen(expr, rootEl);
-      setConditionalGroupVisibility(node, visible);
+      node.hidden = !visible;
+      if (visible) {
+        node.removeAttribute?.("data-conditionally-hidden");
+      } else {
+        node.setAttribute?.("data-conditionally-hidden", "true");
+      }
+    }
+    const seen = new Set();
+    for (const node of nodes) {
+      const controls = node.querySelectorAll?.("input, select, textarea") || [];
+      for (const ctrl of controls) {
+        if (seen.has(ctrl)) continue;
+        seen.add(ctrl);
+        const hiddenByAnc =
+          node.hidden || hasHiddenConditionalAncestor(ctrl, rootEl);
+        syncControlDisabledByDisclosure(ctrl, hiddenByAnc);
+      }
     }
   };
 
@@ -408,6 +446,25 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
     return { destroy: () => {} };
   }
 
+  let applyingPreset = false;
+
+  const clearActiveChips = (scope = rootEl) => {
+    const chips = scope?.querySelectorAll?.("[data-preset]") || [];
+    for (const chip of chips) {
+      chip.classList?.remove("is-active");
+      chip.setAttribute?.("aria-pressed", "false");
+    }
+  };
+
+  const handleManualEdit = (ev) => {
+    if (applyingPreset) return;
+    const target = ev?.target;
+    if (!target) return;
+    const tag = String(target.tagName || "").toUpperCase();
+    if (tag !== "INPUT" && tag !== "SELECT" && tag !== "TEXTAREA") return;
+    clearActiveChips(rootEl);
+  };
+
   const handleClick = (ev) => {
     const rawTarget = ev?.target;
     const btn =
@@ -430,22 +487,22 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
     if (!values) return;
 
     const row = typeof btn.closest === "function" ? btn.closest(".preset-row") : null;
-    if (row && typeof row.querySelectorAll === "function") {
-      for (const chip of row.querySelectorAll("[data-preset]")) {
-        chip.classList?.remove("is-active");
-        chip.setAttribute?.("aria-pressed", "false");
-      }
-    }
+    clearActiveChips(row || rootEl);
     btn.classList?.add("is-active");
     btn.setAttribute?.("aria-pressed", "true");
 
     const updatedIds = [];
-    for (const [fieldId, val] of Object.entries(values)) {
-      const ctrl = getControlById(rootEl, fieldId);
-      if (applyValueToControl(ctrl, val)) {
-        updatedIds.push(fieldId);
-        emitChangeEvent(ctrl);
+    applyingPreset = true;
+    try {
+      for (const [fieldId, val] of Object.entries(values)) {
+        const ctrl = getControlById(rootEl, fieldId);
+        if (applyValueToControl(ctrl, val)) {
+          updatedIds.push(fieldId);
+          emitChangeEvent(ctrl);
+        }
       }
+    } finally {
+      applyingPreset = false;
     }
     onApply?.({
       button: btn,
@@ -456,9 +513,13 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
   };
 
   rootEl.addEventListener("click", handleClick);
+  rootEl.addEventListener("input", handleManualEdit);
+  rootEl.addEventListener("change", handleManualEdit);
   return {
     destroy: () => {
       rootEl.removeEventListener?.("click", handleClick);
+      rootEl.removeEventListener?.("input", handleManualEdit);
+      rootEl.removeEventListener?.("change", handleManualEdit);
     },
   };
 }
@@ -475,6 +536,18 @@ export function formatBrDateMaskValue(raw) {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
+function mapDigitsCountToCursorPos(formatted, targetDigits) {
+  if (targetDigits <= 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < formatted.length; i += 1) {
+    if (/\d/.test(formatted[i])) {
+      seen += 1;
+      if (seen === targetDigits) return i + 1;
+    }
+  }
+  return formatted.length;
+}
+
 /**
  * Aplica máscara dd/mm/aaaa em <input type="text" inputmode="numeric" maxlength="10">.
  */
@@ -487,9 +560,22 @@ export function applyBrDateMask(inputEl) {
   }
 
   const handleMaskInput = () => {
-    const next = formatBrDateMaskValue(inputEl.value);
-    if (inputEl.value !== next) {
+    const raw = String(inputEl.value ?? "");
+    const selStart =
+      typeof inputEl.selectionStart === "number" ? inputEl.selectionStart : null;
+    const digitsBefore =
+      selStart !== null ? raw.slice(0, selStart).replace(/\D/g, "").length : null;
+    const next = formatBrDateMaskValue(raw);
+    if (raw !== next) {
       inputEl.value = next;
+      if (digitsBefore !== null && typeof inputEl.setSelectionRange === "function") {
+        const nextPos = mapDigitsCountToCursorPos(next, digitsBefore);
+        try {
+          inputEl.setSelectionRange(nextPos, nextPos);
+        } catch {
+          // Alguns tipos de input não permitem ajuste programático do cursor.
+        }
+      }
     }
   };
 
@@ -562,31 +648,46 @@ export function bindDateDaysSync({
     return parseCompleteBrDateIso(getTodayIso()) || defaultTodayIsoLocal();
   };
 
+  const setPairedValue = (targetEl, nextVal) => {
+    if (String(targetEl.value ?? "") === nextVal) return;
+    syncing = true;
+    try {
+      targetEl.value = nextVal;
+      emitChangeEvent(targetEl);
+    } finally {
+      syncing = false;
+    }
+  };
+
   const syncFromDate = () => {
     if (syncing) return;
-    const dateIso = parseCompleteBrDateIso(dateInputEl.value);
+    const rawDate = String(dateInputEl.value ?? "").trim();
+    if (rawDate === "") {
+      setPairedValue(daysInputEl, "");
+      return;
+    }
+    const dateIso = parseCompleteBrDateIso(rawDate);
     if (!dateIso) return;
     const refIso = resolveRefIso();
     const dateEpoch = isoToUtcEpochDays(dateIso);
     const refEpoch = isoToUtcEpochDays(refIso);
     if (dateEpoch === null || refEpoch === null) return;
     const diff = mode === "elapsed" ? refEpoch - dateEpoch : dateEpoch - refEpoch;
-    if (diff < 0) return;
-    const nextStr = String(diff);
-    if (String(daysInputEl.value ?? "") === nextStr) return;
-    syncing = true;
-    try {
-      daysInputEl.value = nextStr;
-      emitChangeEvent(daysInputEl);
-    } finally {
-      syncing = false;
+    if (diff < 0) {
+      setPairedValue(daysInputEl, "");
+      return;
     }
+    setPairedValue(daysInputEl, String(diff));
   };
 
   const syncFromDays = () => {
     if (syncing) return;
     if (daysInputEl.validity?.badInput) return;
     const rawDays = String(daysInputEl.value ?? "").trim();
+    if (rawDays === "") {
+      setPairedValue(dateInputEl, "");
+      return;
+    }
     if (!/^\d+$/.test(rawDays)) return;
     const days = Number.parseInt(rawDays, 10);
     if (!Number.isSafeInteger(days) || days < 0 || days > 36500) return;
@@ -597,15 +698,7 @@ export function bindDateDaysSync({
     } catch {
       return;
     }
-    const nextBr = formatIsoToBrDate(targetIso);
-    if (String(dateInputEl.value ?? "") === nextBr) return;
-    syncing = true;
-    try {
-      dateInputEl.value = nextBr;
-      emitChangeEvent(dateInputEl);
-    } finally {
-      syncing = false;
-    }
+    setPairedValue(dateInputEl, formatIsoToBrDate(targetIso));
   };
 
   const onDateEvent = () => syncFromDate();
@@ -761,7 +854,7 @@ export function mountResultSheet(
     slot.setAttribute("data-result-sheet-toolbar", "true");
     const head = sheetEl.querySelector(".result-sheet-head");
     if (head) {
-      head.insertAdjacentElement("afterend", slot);
+      sheetEl.insertBefore(slot, head.nextSibling || null);
     } else {
       sheetEl.insertBefore(slot, sheetEl.firstChild || null);
     }
@@ -794,19 +887,95 @@ export function mountResultSheet(
 }
 
 /**
- * Controla o feedback visual do botão mobile #btn-jump-result ("Ver resultado ↓" / "atualizado").
+ * Controla o feedback e visibilidade do botão mobile #btn-jump-result via IntersectionObserver.
  */
 export function createJumpResultIndicator(btnEl) {
-  const defaultLabel = "Ver resultado ↓";
-  const updatedLabel = "Ver resultado (atualizado) ↓";
+  const defaultLong = "Ver resultado ↓";
+  const updatedLong = "Ver resultado (atualizado) ↓";
+  const defaultShort = "Resultado ↓";
+  const updatedShort = "Resultado atualizado ↓";
 
-  const setLabel = (text) => {
+  let observer = null;
+  let observedBoxes = [];
+  const intersectingBoxes = new Set();
+
+  const setLabel = (longText, shortText) => {
     if (!btnEl) return;
+    const longSpan = btnEl.querySelector?.(".jump-label-long");
+    const shortSpan = btnEl.querySelector?.(".jump-label-short");
+    if (longSpan || shortSpan) {
+      if (longSpan) longSpan.textContent = longText;
+      if (shortSpan) shortSpan.textContent = shortText;
+      return;
+    }
     const labelSpan = btnEl.querySelector?.(".jump-label");
     if (labelSpan) {
-      labelSpan.textContent = text;
+      labelSpan.textContent = longText;
     } else {
-      btnEl.textContent = text;
+      btnEl.textContent = longText;
+    }
+  };
+
+  const resetLabel = () => {
+    if (!btnEl) return;
+    btnEl.classList?.remove("has-update");
+    btnEl.setAttribute?.("aria-label", defaultLong);
+    setLabel(defaultLong, defaultShort);
+  };
+
+  const syncHiddenFromVisibility = () => {
+    if (!btnEl) return;
+    if (observedBoxes.length === 0) {
+      btnEl.hidden = true;
+      return;
+    }
+    if (observer && intersectingBoxes.size > 0) {
+      btnEl.hidden = true;
+      resetLabel();
+      return;
+    }
+    btnEl.hidden = false;
+  };
+
+  const disconnect = () => {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    observedBoxes = [];
+    intersectingBoxes.clear();
+    if (btnEl) btnEl.hidden = true;
+  };
+
+  const observePanel = (panelEl) => {
+    disconnect();
+    if (!btnEl || !panelEl) return;
+    observedBoxes = Array.from(panelEl.querySelectorAll?.(".result-box:not([hidden])") || []);
+    if (observedBoxes.length === 0) {
+      btnEl.hidden = true;
+      return;
+    }
+    if (typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              intersectingBoxes.add(entry.target);
+            } else {
+              intersectingBoxes.delete(entry.target);
+            }
+          }
+          syncHiddenFromVisibility();
+        },
+        { threshold: 0.1 },
+      );
+      for (const box of observedBoxes) {
+        observer.observe(box);
+      }
+      // Fallback imediato antes do primeiro callback do observer.
+      btnEl.hidden = false;
+    } else {
+      btnEl.hidden = false;
     }
   };
 
@@ -814,14 +983,16 @@ export function createJumpResultIndicator(btnEl) {
     markUpdated() {
       if (!btnEl) return;
       btnEl.classList?.add("has-update");
-      btnEl.setAttribute?.("aria-label", updatedLabel);
-      setLabel(updatedLabel);
+      btnEl.setAttribute?.("aria-label", updatedLong);
+      setLabel(updatedLong, updatedShort);
+      if (observedBoxes.length > 0 && intersectingBoxes.size === 0) {
+        btnEl.hidden = false;
+      }
     },
     clear() {
-      if (!btnEl) return;
-      btnEl.classList?.remove("has-update");
-      btnEl.setAttribute?.("aria-label", defaultLabel);
-      setLabel(defaultLabel);
+      resetLabel();
     },
+    observePanel,
+    disconnect,
   };
 }
