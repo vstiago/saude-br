@@ -5715,3 +5715,265 @@ process.stdout.write(JSON.stringify({ unicodeRes, pfpbRes }));
     ).model_dump(mode="json")
     assert js["pfpbRes"] == py_pfpb
     assert py_pfpb["itens_gratuitos_sus_pfpb"] == 0
+
+
+def test_python_js_parity_controlados_classificacao_receita() -> None:
+    from saude_br.medicamentos.controlados import (
+        FLAG_ANTIMICROBIANO,
+        FLAG_CONTROLADO_LISTA_B1,
+        FLAG_RETENCAO_GLP1,
+        classificar_receita_medicamento,
+    )
+
+    cases: list[tuple[str, int]] = [
+        ("MORFINA", 0),
+        ("PARACETAMOL + FOSFATO DE CODEINA", 0),
+        ("CLONAZEPAM", 0),
+        ("HEMITARTARATO DE ZOLPIDEM", 0),
+        ("CLORIDRATO DE SIBUTRAMINA MONOIDRATADO", 0),
+        ("CLORIDRATO DE SERTRALINA", 0),
+        ("SUCCINATO DE DESVENLAFAXINA MONOIDRATADO", 0),
+        ("VALPROATO DE SODIO", 0),
+        ("CARBONATO DE LITIO", 0),
+        ("ISOTRETINOINA", 0),
+        ("TALIDOMIDA", 0),
+        ("CIPIONATO DE TESTOSTERONA", 0),
+        ("AMOXICILINA TRI-HIDRATADA", 0),
+        ("AMOXICILINA + CLAVULANATO DE POTASSIO", 0),
+        ("SULFAMETOXAZOL + TRIMETOPRIMA", 0),
+        ("SEMAGLUTIDA", 0),
+        ("TIRZEPATIDA", 0),
+        ("DIAZEPAM / TALIDOMIDA", 0),
+        ("AMOXICILINA + SERTRALINA", 0),
+        ("EXENATIDA", 0),
+        ("FLUCONAZOL", 0),
+        ("POLITIAZIDA", 0),
+        ("LOSARTANA POTASSICA", FLAG_FARMACIA_POPULAR),
+        ("DESCONHECIDO FLAG B1", FLAG_CONTROLADO_LISTA_B1),
+        ("DESCONHECIDO COMBO", FLAG_ANTIMICROBIANO | FLAG_RETENCAO_GLP1),
+        # Per-substance caveats & non-bleeding
+        ("METILFENIDATO", 0),
+        ("TRAMADOL", 0),
+        ("ZOLPIDEM", 0),
+        ("SIBUTRAMINA", 0),
+        ("ANFEPRAMONA", 0),
+        ("ACITRETINA", 0),
+        ("TRETINOINA", 0),
+        ("NEOMICINA", 0),
+        # All 15 real ANVISA salt/hydrate/ester probes
+        ("CEFTRIAXONA DISSODICA", 0),
+        ("CEFTRIAXONA DISSODICA HEMIEPTAHIDRATADA", 0),
+        ("CEFTRIAXONA DISSODICA HEMIEPTAIDRATADA", 0),
+        ("CEFTAZIDIMA PENTAIDRATADA", 0),
+        ("CEFTAZIDIMA PENTA-HIDRATADA", 0),
+        ("FOSFOMICINA TROMETAMOL", 0),
+        ("BENZOATO DE METRONIDAZOL", 0),
+        ("SULFADIAZINA DE PRATA", 0),
+        ("FOSFATO DE CODEINA HEMIIDRATADO", 0),
+        ("SULFATO DE MORFINA PENTAIDRATADO", 0),
+        ("AZITROMICINA DIIDRATADA", 0),
+        ("AMOXICILINA TRIIDRATADA", 0),
+        ("ISOCAPROATO DE TESTOSTERONA", 0),
+        ("FENILPROPIONATO DE TESTOSTERONA", 0),
+        ("VALPROATO DE MAGNESIO", 0),
+    ]
+
+    med_index: list[Any] = [
+        ["SEMAGLUTIDA", "Semaglutida", ["OZEMPIC"], "S", FLAG_RETENCAO_GLP1],
+        ["HEMITARTARATO DE ZOLPIDEM", "Hemitartarato de zolpidem", [], "H", 0],
+        ["LOSARTANA POTASSICA", "Losartana potássica", [], "L", FLAG_FARMACIA_POPULAR],
+    ]
+
+    script = r"""
+import fs from "node:fs";
+import {
+  classificarReceitaMedicamento,
+  consultarMedicamentoUnificado,
+  CONTROLADOS_FLAGS_MASK,
+  FLAG_CONTROLADO_LISTA_A,
+  FLAG_RETENCAO_GLP1,
+} from "./web/js/medicamentos.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const classified = input.cases.map(([paNorm, flags]) =>
+  classificarReceitaMedicamento(paNorm, flags, params),
+);
+
+const meds = [
+  consultarMedicamentoUnificado({ consulta: "ozempic", uf: "SP" }, params, input.medIndex, {}),
+  consultarMedicamentoUnificado({ consulta: "zolpidem", uf: "SP" }, params, input.medIndex, {}),
+  consultarMedicamentoUnificado({ consulta: "losartana", uf: "SP" }, params, input.medIndex, {}),
+];
+
+function mustThrow(label, fn) {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error(`Expected rejection for: ${label}`);
+}
+
+const clone = () => structuredClone(params);
+
+// Strict flags rejections (parity with Python validate_flags_int)
+const badFlagsList = [
+  -1,
+  -64,
+  -0,
+  "64",
+  [128],
+  { valueOf: () => 64 },
+  64.9,
+  16384n,
+  2 ** 32 + 64,
+  "true",
+  true,
+  null,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  32768,
+];
+for (const bf of badFlagsList) {
+  mustThrow(`bad flag ${String(bf)}`, () =>
+    classificarReceitaMedicamento("LOSARTANA POTASSICA", bf, params),
+  );
+  mustThrow(`consultar bad entry[4] ${String(bf)}`, () =>
+    consultarMedicamentoUnificado(
+      { consulta: "losartana", uf: "SP" },
+      params,
+      [["LOSARTANA POTASSICA", "Losartana", [], "L", bf]],
+      {},
+    ),
+  );
+}
+
+const pMissing = clone();
+delete pMissing.controlados_antimicrobianos;
+mustThrow("missing controlados_antimicrobianos", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pMissing),
+);
+mustThrow("consultar missing controlados_antimicrobianos", () =>
+  consultarMedicamentoUnificado({ consulta: "ozempic", uf: "SP" }, pMissing, input.medIndex, {}),
+);
+
+const pBadBit = clone();
+pBadBit.controlados_antimicrobianos.classes.lista_a.flag_bit = 999;
+mustThrow("bad flag_bit", () => classificarReceitaMedicamento("MORFINA", 0, pBadBit));
+
+const pNegZeroBit = clone();
+pNegZeroBit.controlados_antimicrobianos.classes.isento_ou_simples.flag_bit = -0;
+mustThrow("isento_ou_simples flag_bit -0", () =>
+  classificarReceitaMedicamento("LOSARTANA", 0, pNegZeroBit),
+);
+
+const pExtraTop = clone();
+pExtraTop.controlados_antimicrobianos.extra = 1;
+mustThrow("extra top key", () => classificarReceitaMedicamento("SEMAGLUTIDA", 0, pExtraTop));
+
+const pSymTop = clone();
+pSymTop.controlados_antimicrobianos[Symbol("bad")] = 1;
+mustThrow("symbol top key", () => classificarReceitaMedicamento("SEMAGLUTIDA", 0, pSymTop));
+
+const pExtraMeta = clone();
+pExtraMeta.controlados_antimicrobianos.meta.extra = 1;
+mustThrow("extra meta key", () => classificarReceitaMedicamento("SEMAGLUTIDA", 0, pExtraMeta));
+
+const pSymMeta = clone();
+pSymMeta.controlados_antimicrobianos.meta[Symbol("bad")] = 1;
+mustThrow("symbol meta key", () => classificarReceitaMedicamento("SEMAGLUTIDA", 0, pSymMeta));
+
+const pExtraRule = clone();
+pExtraRule.controlados_antimicrobianos.classes.lista_a.extra = 1;
+mustThrow("extra rule key", () => classificarReceitaMedicamento("MORFINA", 0, pExtraRule));
+
+const pSymRule = clone();
+pSymRule.controlados_antimicrobianos.classes.lista_a[Symbol("bad")] = 1;
+mustThrow("symbol rule key", () => classificarReceitaMedicamento("MORFINA", 0, pSymRule));
+
+for (const badVer of [undefined, 0, "bad", 2, -0]) {
+  const pVer = clone();
+  if (badVer === undefined) delete pVer.controlados_antimicrobianos.meta.controlados_flags_version;
+  else pVer.controlados_antimicrobianos.meta.controlados_flags_version = badVer;
+  mustThrow(`bad controlados_flags_version ${String(badVer)}`, () =>
+    classificarReceitaMedicamento("SEMAGLUTIDA", 0, pVer),
+  );
+}
+
+for (const badDate of ["2026-02-30", "nope", "2026-13-01", "0000-01-01"]) {
+  const pDate = clone();
+  pDate.controlados_antimicrobianos.meta.data_atualizacao = badDate;
+  mustThrow(`bad data_atualizacao ${badDate}`, () =>
+    classificarReceitaMedicamento("SEMAGLUTIDA", 0, pDate),
+  );
+}
+
+const pBadPrio = clone();
+pBadPrio.controlados_antimicrobianos.classes.lista_a.prioridade = 0;
+mustThrow("prioridade 0", () => classificarReceitaMedicamento("MORFINA", 0, pBadPrio));
+
+const pBadRotulo = clone();
+pBadRotulo.controlados_antimicrobianos.classes.lista_a.rotulo = "";
+mustThrow("empty rotulo", () => classificarReceitaMedicamento("MORFINA", 0, pBadRotulo));
+
+const pBadWbs52 = clone();
+pBadWbs52.controlados_antimicrobianos.classes.lista_a.tipo_receita_wbs52 = "bogus";
+mustThrow("bogus tipo_receita_wbs52", () => classificarReceitaMedicamento("MORFINA", 0, pBadWbs52));
+
+const pUnsorted = clone();
+pUnsorted.controlados_antimicrobianos.substancias.retencao_glp1.reverse();
+mustThrow("unsorted substancias", () => classificarReceitaMedicamento("SEMAGLUTIDA", 0, pUnsorted));
+
+const pBadObs = clone();
+pBadObs.controlados_antimicrobianos.observacoes_substancias.INEXISTENTE = ["x"];
+mustThrow("unknown observacoes_substancias key", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pBadObs),
+);
+
+const pMissingCls = clone();
+delete pMissingCls.controlados_antimicrobianos.substancias.retencao_glp1;
+mustThrow("missing active class", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pMissingCls),
+);
+
+const pDup = clone();
+pDup.controlados_antimicrobianos.substancias.antimicrobiano.push("SEMAGLUTIDA");
+mustThrow("duplicate substance across classes", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pDup),
+);
+
+const pSym = clone();
+pSym.controlados_antimicrobianos.classes[Symbol("bad")] = {};
+mustThrow("symbol key in classes", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, pSym),
+);
+
+process.stdout.write(JSON.stringify({
+  classified,
+  meds,
+  mask: CONTROLADOS_FLAGS_MASK,
+  flagA: FLAG_CONTROLADO_LISTA_A,
+  flagGlp1: FLAG_RETENCAO_GLP1,
+}));
+"""
+    js = _run_node(script, {"cases": cases, "medIndex": med_index})
+    assert js["mask"] == 32704
+    assert js["flagA"] == 64
+    assert js["flagGlp1"] == 16384
+
+    py_classified = [
+        classificar_receita_medicamento(pa, flags).model_dump(mode="json") for pa, flags in cases
+    ]
+    assert js["classified"] == py_classified
+
+    py_meds = [
+        consultar_medicamento_unificado(
+            ConsultarMedicamentoInput(consulta=q, uf="SP"), index_items=med_index
+        ).model_dump(mode="json")
+        for q in ("ozempic", "zolpidem", "losartana")
+    ]
+    for js_m, py_m in zip(js["meds"], py_meds, strict=True):
+        assert js_m["resultados"] == py_m["resultados"]

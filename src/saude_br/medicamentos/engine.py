@@ -8,11 +8,34 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from saude_br.core.citations import ActionStep, LegalCitation
 from saude_br.core.money import format_brl_from_cents, to_cents
-from saude_br.core.params import load_farmacia_popular_elenco, load_icms_uf
+from saude_br.core.params import (
+    ClasseRegulatoriaControlado,
+    load_controlados_antimicrobianos,
+    load_farmacia_popular_elenco,
+    load_icms_uf,
+)
+from saude_br.medicamentos.controlados import (
+    CONTROLADOS_FLAGS_MASK,
+    CONTROLADOS_FLAGS_VERSION,
+    FLAG_ANTIMICROBIANO,
+    FLAG_CONTROLADO_LISTA_A,
+    FLAG_CONTROLADO_LISTA_B1,
+    FLAG_CONTROLADO_LISTA_B2,
+    FLAG_CONTROLADO_LISTA_C1,
+    FLAG_CONTROLADO_LISTA_C2,
+    FLAG_CONTROLADO_LISTA_C3,
+    FLAG_CONTROLADO_LISTA_C5,
+    FLAG_RETENCAO_GLP1,
+    build_substance_class_map,
+    classificar_receita_medicamento,
+    classify_dcb_matches,
+    flags_from_classes,
+    validate_flags_int,
+)
 from saude_br.medicamentos.models import (
     AuditarPrecoCmedInput,
     AuditarPrecoCmedResult,
@@ -191,9 +214,35 @@ def _query_sqlite_index(sqlite_path: Path, consulta: str) -> list[list[Any]]:
                 b["aliases"].add(prod_norm)
             b["flags"] |= FLAG_TEM_PRECO_CMED
 
+        ctrl_exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='anvisa_controlados'"
+        ).fetchone()
+        sqlite_ctrl_map: dict[str, ClasseRegulatoriaControlado] = {}
+        if ctrl_exists:
+            valid_classes = {
+                "lista_a",
+                "lista_b1",
+                "lista_b2",
+                "lista_c1",
+                "lista_c2",
+                "lista_c3",
+                "lista_c5",
+                "antimicrobiano",
+                "retencao_glp1",
+            }
+            for sub_norm, cls_name in conn.execute(
+                "SELECT substancia_norm, classe_regulatoria FROM anvisa_controlados"
+            ).fetchall():
+                cls_str = str(cls_name)
+                if cls_str in valid_classes:
+                    sqlite_ctrl_map[str(sub_norm)] = cast(ClasseRegulatoriaControlado, cls_str)
+
         out: list[list[Any]] = []
         for pa_norm in sorted(rows.keys()):
             b = rows[pa_norm]
+            if sqlite_ctrl_map:
+                _, matched_classes = classify_dcb_matches(pa_norm, sqlite_ctrl_map)
+                b["flags"] |= flags_from_classes(matched_classes)
             shard = pa_norm[0] if pa_norm and "A" <= pa_norm[0] <= "Z" else "0"
             out.append([pa_norm, b["label"], sorted(b["aliases"])[:12], shard, b["flags"]])
         return out
@@ -253,13 +302,15 @@ def consultar_medicamento_unificado(
         source_index = _builtin_pfpb_index()
 
     matches = search_meds_index(inp.consulta, source_index, limite=inp.limite)
+    ctrl_table = load_controlados_antimicrobianos()
+    ctrl_sub_map = build_substance_class_map(ctrl_table)
     resultados: list[MedicamentoMatchItem] = []
 
     for score, entry in matches:
         pa_norm = str(entry[0])
         pa_label = str(entry[1])
         shard_key = str(entry[3])
-        flags = int(entry[4])
+        flags = validate_flags_int(entry[4])
 
         detail: dict[str, Any] | None = None
         if shard_loader is not None:
@@ -317,6 +368,12 @@ def consultar_medicamento_unificado(
                 pmc_aliquota_usada=pmc_aliq,
                 pmvg_0_brl=pmvg_0_brl,
                 rename_componentes=rename_comps,
+                classificacao_receita=classificar_receita_medicamento(
+                    pa_norm,
+                    flags,
+                    table=ctrl_table,
+                    substance_map=ctrl_sub_map,
+                ),
             )
         )
 
@@ -454,13 +511,25 @@ def auditar_preco_cmed(
 
 
 __all__ = [
+    "CONTROLADOS_FLAGS_MASK",
+    "CONTROLADOS_FLAGS_VERSION",
+    "FLAG_ANTIMICROBIANO",
+    "FLAG_CONTROLADO_LISTA_A",
+    "FLAG_CONTROLADO_LISTA_B1",
+    "FLAG_CONTROLADO_LISTA_B2",
+    "FLAG_CONTROLADO_LISTA_C1",
+    "FLAG_CONTROLADO_LISTA_C2",
+    "FLAG_CONTROLADO_LISTA_C3",
+    "FLAG_CONTROLADO_LISTA_C5",
     "FLAG_FARMACIA_POPULAR",
     "FLAG_RENAME_CBAF",
     "FLAG_RENAME_CEAF",
     "FLAG_RENAME_CESAF",
+    "FLAG_RETENCAO_GLP1",
     "FLAG_TEM_GENERICO",
     "FLAG_TEM_PRECO_CMED",
     "auditar_preco_cmed",
+    "classificar_receita_medicamento",
     "consultar_medicamento_unificado",
     "resolve_pmc_for_uf",
     "search_meds_index",

@@ -180,7 +180,7 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
         ):
             row = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()
             counts[tbl] = int(row[0]) if row else 0
-        for opt_tbl in ("pfpb_farmacias", "rol_ans", "ans_operadoras"):
+        for opt_tbl in ("pfpb_farmacias", "rol_ans", "ans_operadoras", "anvisa_controlados"):
             opt_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                 (opt_tbl,),

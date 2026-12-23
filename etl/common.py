@@ -463,6 +463,23 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX idx_ans_op_uf_sit ON ans_operadoras(uf, situacao);
         CREATE INDEX idx_ans_op_razao_norm ON ans_operadoras(razao_social_norm);
         CREATE INDEX idx_ans_op_fantasia_norm ON ans_operadoras(nome_fantasia_norm);
+
+        DROP TABLE IF EXISTS anvisa_controlados;
+        CREATE TABLE anvisa_controlados (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            substancia_norm TEXT NOT NULL UNIQUE,
+            classe_regulatoria TEXT NOT NULL,
+            flag_bit INTEGER NOT NULL,
+            tipo_receita_wbs52 TEXT,
+            validade_dias INTEGER,
+            retencao_receita INTEGER NOT NULL,
+            norma_base TEXT NOT NULL,
+            versao_lista TEXT NOT NULL,
+            data_atualizacao TEXT NOT NULL,
+            origem TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_anvisa_ctrl_classe ON anvisa_controlados(classe_regulatoria);
         """
     )
     conn.commit()
