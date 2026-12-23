@@ -7094,3 +7094,373 @@ process.stdout.write(JSON.stringify({
     assert js["deletionsAfterCorrupt"] == 1
     assert js["badUrlsAllRejected"] is True
     assert js["badManifestsAllRejected"] is True
+
+
+def _sample_conitec_payload() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "dataset": "conitec_pcdts",
+        "snapshot_tag": "parity-conitec",
+        "data_atualizacao": "2026-12-10",
+        "tipos_documento": ["pcdt", "ddt", "recomendacao_tecnologia"],
+        "statuses_recomendacao": ["vigente", "incorporado", "nao_incorporado", "em_analise"],
+        "rows": [
+            [
+                "PCDT-ASMA-01",
+                "Asma",
+                0,
+                "Portaria Conjunta SAES/SCTIE/MS nº 43/2026",
+                "2026-04-02",
+                0,
+                "Asma",
+                "https://www.gov.br/conitec/pt-br/asma",
+            ],
+            [
+                "PCDT-ASMA-02",
+                "PCDT de Asma Grave",
+                0,
+                "Portaria Conjunta SAES/SCTIE/MS nº 50/2026",
+                "2026-05-10",
+                1,
+                "Mepolizumabe para asma grave",
+                "https://www.gov.br/conitec/pt-br/asma-grave",
+            ],
+            [
+                "REC-ASMA-NULL",
+                "Atualização Asma",
+                2,
+                "",
+                None,
+                3,
+                "Tezepelumabe para asma",
+                "https://www.gov.br/conitec/pt-br/tezepelumabe",
+            ],
+            [
+                "DDT-PLASMO",
+                "DDT de Plasmocitoma",
+                1,
+                "Portaria SAS/MS nº 100/2025",
+                "2025-11-20",
+                0,
+                "Plasmocitoma solitário",
+                "https://www.gov.br/conitec/pt-br/plasmocitoma",
+            ],
+            [
+                "REC-AMIDIP",
+                "Recomendação Amidipirona",
+                2,
+                "Portaria SCTIE/MS nº 12/2024",
+                "2024-03-10",
+                2,
+                "Amidipirona",
+                "https://bvsms.saude.gov.br/bvs/saudelegis/sctie/2024/prt0012.html",
+            ],
+        ],
+    }
+
+
+def test_parity_conitec_pcdts_engine_and_rename_integration() -> None:
+    from saude_br.sus import ConsultarConitecPcdtsInput, consultar_conitec_pcdts
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    payload = _sample_conitec_payload()
+
+    cases: list[dict[str, Any]] = [
+        {"consulta": "asma"},
+        {"consulta": "asma", "status": "incorporado", "tipo_documento": "pcdt"},
+        {"consulta": "asma", "limite": 2},
+        {"consulta": "portaria conjunta saes/sctie/ms n 43"},
+        {"consulta": "€€"},
+        {"consulta": "  plasmocitoma  "},
+    ]
+
+    rename_cases: list[dict[str, Any]] = [
+        {"componente_suspeito": "ceaf_especializado", "pcdt_slug": "asma"},
+        {"componente_suspeito": "cbaf_basico", "medicamento_ou_tecnologia": "dipirona"},
+        {"componente_suspeito": "ceaf_especializado", "medicamento_ou_tecnologia": "asma"},
+    ]
+
+    script = """
+import fs from 'node:fs';
+import { avaliarAcessoRenameEFaltaSus, consultarConitecPcdts } from './web/js/sus.js';
+
+const { payload, paramsBundle, cases, renameCases } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const results = cases.map((inp) => consultarConitecPcdts(inp, payload, paramsBundle));
+const missingRes = consultarConitecPcdts({ consulta: 'asma' }, null, paramsBundle);
+const renameResults = renameCases.map((inp) =>
+  avaliarAcessoRenameEFaltaSus(inp, paramsBundle, null, null, payload),
+);
+const renameCompat = avaliarAcessoRenameEFaltaSus(
+  { componente_suspeito: 'ceaf_especializado', pcdt_slug: 'asma' },
+  paramsBundle,
+);
+
+let getterReads = 0;
+const hostileInput = {};
+Object.defineProperty(hostileInput, 'consulta', {
+  enumerable: true,
+  get() {
+    getterReads += 1;
+    return getterReads === 1 ? 'asma' : 'CPF 123.456.789-00';
+  },
+});
+const getterRes = consultarConitecPcdts(hostileInput, payload, paramsBundle);
+
+const mustThrow = (fn) => {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const nullProto = Object.create(null);
+nullProto.consulta = 'asma';
+class CustomInput { constructor() { this.consulta = 'asma'; } }
+const symInput = { consulta: 'asma', [Symbol('x')]: 1 };
+const baseCh = {
+  servico: 'SAMU',
+  numero: '192',
+  descricao: 'Urgência',
+  url_oficial: 'https://www.gov.br/saude',
+};
+
+const badInputs = [
+  () => consultarConitecPcdts(null, payload, paramsBundle),
+  () => consultarConitecPcdts([], payload, paramsBundle),
+  () => consultarConitecPcdts(nullProto, payload, paramsBundle),
+  () => consultarConitecPcdts(new CustomInput(), payload, paramsBundle),
+  () => consultarConitecPcdts(symInput, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', extra: 1 }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', limite: -0 }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', limite: true }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', limite: '2' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma\\n' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', status: 'outro' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', tipo_documento: 'bula' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'a' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma', cpf: '000.000.000-00' }, payload, paramsBundle),
+  () => consultarConitecPcdts({ consulta: 'asma' }, payload, {}),
+  () => consultarConitecPcdts({ consulta: 'asma' }, payload, { aviso_legal: 'ok', canais_emergencia: [] }),
+  () => consultarConitecPcdts(
+    { consulta: 'asma' },
+    payload,
+    { aviso_legal: 'ok', canais_emergencia: [{ ...baseCh, extra: 'x' }] },
+  ),
+];
+
+const dupPayload = structuredClone(payload);
+dupPayload.rows.push(structuredClone(dupPayload.rows[0]));
+const badIdxPayload = structuredClone(payload);
+badIdxPayload.rows[0][2] = 99;
+const badUrlPayload = structuredClone(payload);
+badUrlPayload.rows[0][7] = 'https://evil.example/pcdt';
+const badDatePayload = structuredClone(payload);
+badDatePayload.rows[0][4] = '2026-02-30';
+const badEnumPayload = structuredClone(payload);
+badEnumPayload.statuses_recomendacao.push('invalido');
+const sparsePayload = structuredClone(payload);
+delete sparsePayload.rows[0];
+
+const badPayloads = [
+  dupPayload,
+  badIdxPayload,
+  badUrlPayload,
+  badDatePayload,
+  badEnumPayload,
+  sparsePayload,
+].map((bad) => mustThrow(() => consultarConitecPcdts({ consulta: 'asma' }, bad, paramsBundle)));
+
+process.stdout.write(JSON.stringify({
+  results,
+  missingRes,
+  renameResults,
+  renameCompat,
+  getterReads,
+  getterConsulta: getterRes.consulta,
+  badInputsAllThrew: badInputs.every(mustThrow),
+  badPayloadsAllThrew: badPayloads.every(Boolean),
+}));
+"""
+    js = _run_node(
+        script,
+        {
+            "payload": payload,
+            "paramsBundle": params_bundle,
+            "cases": cases,
+            "renameCases": rename_cases,
+        },
+    )
+
+    for inp_dict, js_res in zip(cases, js["results"], strict=True):
+        py_res = consultar_conitec_pcdts(
+            ConsultarConitecPcdtsInput.model_validate(inp_dict),
+            payload=payload,
+        )
+        assert js_res == py_res.model_dump(mode="json")
+
+    py_missing = consultar_conitec_pcdts(ConsultarConitecPcdtsInput(consulta="asma"), payload=None)
+    assert js["missingRes"] == py_missing.model_dump(mode="json")
+
+    for inp_dict, js_r in zip(rename_cases, js["renameResults"], strict=True):
+        py_r = avaliar_acesso_rename_e_falta_sus(
+            AcessoRenameFaltaSusInput.model_validate(inp_dict),
+            conitec_payload=payload,
+        ).model_dump(mode="json")
+        assert js_r["conitec_matches"] == py_r["conitec_matches"]
+        assert js_r["nota_conitec"] == py_r["nota_conitec"]
+
+    assert js["renameCompat"]["conitec_matches"] == []
+    assert js["renameCompat"]["nota_conitec"] is None
+    assert js["getterReads"] == 1
+    assert js["getterConsulta"] == "asma"
+    assert js["badInputsAllThrew"] is True
+    assert js["badPayloadsAllThrew"] is True
+
+
+def test_parity_load_conitec_pcdts_and_baseurl_hardening() -> None:
+    payload = _sample_conitec_payload()
+    raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    gz_bytes = gzip.compress(raw_bytes, mtime=0)
+    sha256_hex = hashlib.sha256(gz_bytes).hexdigest()
+    manifest = {
+        "schema_version": 1,
+        "dataset": "conitec_pcdts",
+        "snapshot_tag": "parity-conitec",
+        "generated_at": "2026-12-23T00:00:00Z",
+        "filename": "conitec-pcdts.json.gz",
+        "sha256": sha256_hex,
+        "byte_size": len(gz_bytes),
+        "record_count": len(payload["rows"]),
+        "data_atualizacao": "2026-12-10",
+        "stats": {"duplicates_skipped": 0},
+    }
+
+    script = """
+import fs from 'node:fs';
+import { loadConitecPcdts } from './web/js/sus.js';
+
+const { manifest, gzB64 } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const gzBytes = Uint8Array.from(Buffer.from(gzB64, 'base64'));
+
+const store = new Map();
+let deletions = 0;
+globalThis.caches = {
+  async open() {
+    return {
+      async match(k) { return store.has(k) ? new Response(store.get(k)) : undefined; },
+      async put(k, resp) { store.set(k, new Uint8Array(await resp.arrayBuffer())); },
+      async delete(k) { deletions += 1; store.delete(k); },
+    };
+  },
+};
+
+let fetchCount = 0;
+globalThis.fetch = async () => {
+  fetchCount += 1;
+  return new Response(gzBytes, { status: 200 });
+};
+
+const first = await loadConitecPcdts(manifest, {
+  baseUrl: 'https://example.org/data/conitec',
+  cacheName: 'test-conitec-cache',
+});
+first.rows.pop();
+const second = await loadConitecPcdts(manifest, {
+  baseUrl: 'https://example.org/data/conitec/',
+  cacheName: 'test-conitec-cache',
+});
+const third = await loadConitecPcdts(manifest, {
+  baseUrl: './data/conitec',
+  cacheName: 'test-conitec-cache-rel',
+});
+const fetchCountAfterValid = fetchCount;
+
+const mustReject = async (fn) => {
+  try {
+    await fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const badBaseUrls = [
+  'http://example.org/data',
+  '//example.org/data',
+  '%2f%2fexample.org/data',
+  '%252f%252fexample.org/data',
+  'https://example.org/data\\\\evil',
+  'https://example.org/data/%2e%2e/x',
+  'https://example.org/a/%252e%252e/b',
+  'data/conitec/%252e%252e/evil',
+  'https://example.org/a/%2e/b',
+  './data/%2e/conitec',
+  '../data/conitec',
+  'https://example.org/data?x=1',
+  'https://example.org/data#frag',
+  'https://user:pass@example.org/data',
+  'https://',
+  'javascript:alert(1)',
+  'data:text/plain,hi',
+];
+const badUrlResults = await Promise.all(
+  badBaseUrls.map((u) => mustReject(() => loadConitecPcdts(manifest, { baseUrl: u }))),
+);
+
+const symManifest = { ...manifest, [Symbol('k')]: 1 };
+const badManifests = [
+  () => loadConitecPcdts(null),
+  () => loadConitecPcdts(symManifest),
+  () => loadConitecPcdts({ ...manifest, extra: 1 }),
+  () => loadConitecPcdts({ ...manifest, schema_version: 2 }),
+  () => loadConitecPcdts({ ...manifest, dataset: 'other' }),
+  () => loadConitecPcdts({ ...manifest, filename: '../conitec-pcdts.json.gz' }),
+  () => loadConitecPcdts({ ...manifest, sha256: 'bad' }),
+  () => loadConitecPcdts({ ...manifest, byte_size: -0 }),
+  () => loadConitecPcdts({ ...manifest, record_count: 999 }),
+  () => loadConitecPcdts({ ...manifest, data_atualizacao: '2026-02-30' }),
+];
+const badManifestResults = await Promise.all(badManifests.map(mustReject));
+const deletionsAfterWrongCount = deletions;
+const storeSizeAfterWrongCount = store.size;
+
+// Corrompe blob em cache e confirma evicção + re-fetch.
+const corruptKey = `https://example.org/corrupt/${manifest.filename}?sha256=${manifest.sha256}&bytes=${manifest.byte_size}&rows=${manifest.record_count}`;
+store.set(corruptKey, new Uint8Array([1, 2, 3]));
+await loadConitecPcdts(manifest, {
+  baseUrl: 'https://example.org/corrupt',
+  cacheName: 'test-conitec-cache-corrupt',
+});
+const deletionsAfterCorrupt = deletions;
+
+process.stdout.write(JSON.stringify({
+  fetchCountAfterValid,
+  firstCount: first.rows.length,
+  secondCount: second.rows.length,
+  thirdCount: third.rows.length,
+  deletionsAfterWrongCount,
+  storeSizeAfterWrongCount,
+  deletionsAfterCorrupt,
+  badUrlsAllRejected: badUrlResults.every(Boolean),
+  badManifestsAllRejected: badManifestResults.every(Boolean),
+}));
+"""
+    js = _run_node(
+        script,
+        {
+            "manifest": manifest,
+            "gzB64": base64.b64encode(gz_bytes).decode("ascii"),
+        },
+    )
+    assert js["fetchCountAfterValid"] == 2
+    assert js["firstCount"] == len(payload["rows"]) - 1
+    assert js["secondCount"] == len(payload["rows"])
+    assert js["thirdCount"] == len(payload["rows"])
+    assert js["deletionsAfterWrongCount"] == 0
+    assert js["storeSizeAfterWrongCount"] == 2
+    assert js["deletionsAfterCorrupt"] == 1
+    assert js["badUrlsAllRejected"] is True
+    assert js["badManifestsAllRejected"] is True
+

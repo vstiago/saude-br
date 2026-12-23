@@ -1,0 +1,369 @@
+"""Testes do ETL streaming CONITEC (PCDTs, DDTs e recomendações — CSV e JSON)."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+from etl.common import init_saude_sqlite_schema
+from etl.conitec import (
+    CONITEC_PCDTS_DATASET,
+    CONITEC_PCDTS_FILENAME,
+    CONITEC_PCDTS_MANIFEST_FILENAME,
+    CONITEC_PCDTS_MAX_GZIP_BYTES,
+    CONITEC_PCDTS_SCHEMA_VERSION,
+    build_conitec_pcdts_artifacts,
+    normalize_data_publicacao,
+    normalize_status_recomendacao,
+    normalize_tipo_documento,
+    parse_conitec_csv,
+    parse_conitec_json,
+    validate_official_conitec_url,
+    validate_strict_iso_date,
+)
+
+from saude_br.core.catalog_store import get_catalog_status
+
+
+def test_normalizers_and_validators() -> None:
+    assert normalize_tipo_documento("PCDT") == "pcdt"
+    assert normalize_tipo_documento("Protocolo Clínico e Diretrizes Terapêuticas") == "pcdt"
+    assert normalize_tipo_documento("Diretriz Diagnóstica e Terapêutica") == "ddt"
+    assert normalize_tipo_documento("Protocolo de Uso") == "protocolo_uso"
+    assert normalize_tipo_documento("Diretriz Nacional") == "diretriz"
+    assert normalize_tipo_documento("Relatório de Recomendação") == "recomendacao_tecnologia"
+    assert normalize_tipo_documento("desconhecido") is None
+    assert normalize_tipo_documento("pcdt\n") is None
+
+    assert normalize_status_recomendacao("Incorporado ao SUS") == "incorporado"
+    assert normalize_status_recomendacao("Recomendação Desfavorável") == "nao_incorporado"
+    assert normalize_status_recomendacao("Consulta Pública") == "em_analise"
+    assert normalize_status_recomendacao("Desincorporado") == "excluido"
+    assert normalize_status_recomendacao("Em vigor") == "vigente"
+    assert normalize_status_recomendacao("talvez") is None
+
+    assert validate_strict_iso_date("2026-04-02") == "2026-04-02"
+    assert validate_strict_iso_date("2026-02-30") is None
+    assert validate_strict_iso_date("0000-01-01") is None
+    assert validate_strict_iso_date("02/04/2026") is None
+
+    assert normalize_data_publicacao("02/04/2026") == "2026-04-02"
+    assert normalize_data_publicacao("2026-11-28") == "2026-11-28"
+    assert normalize_data_publicacao("31/02/2026") is None
+    assert normalize_data_publicacao("2026-13-01") is None
+
+    assert validate_official_conitec_url("https://www.gov.br/conitec/") == (
+        "https://www.gov.br/conitec/"
+    )
+    assert validate_official_conitec_url(
+        "https://bvsms.saude.gov.br/bvs/saudelegis/saes/2026/prt0043.html"
+    )
+    assert validate_official_conitec_url("https://antigo-conitec.saude.gov.br/images/pcdt.pdf")
+    assert validate_official_conitec_url("https://www.in.gov.br/web/dou/-/portaria-123")
+    assert validate_official_conitec_url("https://www.gov.br/conitec/pagina?ref=@ok")
+
+    for bad_url in (
+        "http://www.gov.br/conitec/",
+        "//www.gov.br/conitec/",
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "https://",
+        "https://user:pass@www.gov.br/conitec/",
+        "https://www.gov.br\\evil",
+        "https://www.gov.br/conitec/\nbad",
+        "https://evil.example/conitec",
+        "https://gov.br.evil.com/conitec",
+        "https://www.gov.br./conitec/",
+        "https://www.gov.br:8443/conitec/",
+    ):
+        assert validate_official_conitec_url(bad_url) is None, f"Should reject {bad_url!r}"
+
+
+def test_parse_conitec_csv_strict_validation_and_dedup(tmp_path: Path) -> None:
+    csv_path = tmp_path / "conitec.csv"
+    csv_path.write_text(
+        "\ufeffid_registro;titulo;tipo_documento;portaria_vigente;data_publicacao;"
+        "status_recomendacao;tecnologia_ou_condicao;url_oficial\n"
+        "PCDT-01;PCDT de Asma;Protocolo Clínico e Diretrizes Terapêuticas;"
+        "Portaria Conjunta SAES/SCTIE/MS nº 43;02/04/2026;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/asma\n"
+        "PCDT-01;Duplicado Ignorado;PCDT;Portaria 99;03/04/2026;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/dup\n"
+        "REC-01;Nova Tecnologia Em Análise;Relatório de Recomendação;;;Em consulta pública;"
+        "Insulina Análoga;https://www.gov.br/conitec/pt-br/rec-01\n"
+        "BAD-DATE;Data Ruim;PCDT;Portaria 1;2026-02-30;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/bad-date\n"
+        "BAD-URL;URL Ruim;PCDT;Portaria 2;2026-01-10;Vigente;Asma;"
+        "http://www.gov.br/conitec/pt-br/bad-url\n"
+        "BAD-DOMAIN;Dominio Externo;PCDT;Portaria 3;2026-01-10;Vigente;Asma;"
+        "https://example.org/pcdt\n"
+        "BAD-STATUS;Status Ruim;PCDT;Portaria 4;2026-01-10;Desconhecido;Asma;"
+        "https://www.gov.br/conitec/pt-br/bad-status\n"
+        "BAD-TIPO;Tipo Ruim;Bula;Portaria 5;2026-01-10;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/bad-tipo\n"
+        "../EVIL;ID Ruim;PCDT;Portaria 6;2026-01-10;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/bad-id\n"
+        "EXTRA-01;Coluna Extra;PCDT;Portaria 7;2026-01-10;Vigente;Asma;"
+        "https://www.gov.br/conitec/pt-br/extra;COLUNA_SOBRANDO\n"
+        "TRUNC-01;Linha Truncada;PCDT\n",
+        encoding="utf-8",
+    )
+
+    from etl.conitec import ConitecPcdtsEtlStats
+
+    stats = ConitecPcdtsEtlStats()
+    rows = parse_conitec_csv(csv_path, stats=stats)
+    assert [r.id_registro for r in rows] == ["PCDT-01", "REC-01"]
+    assert rows[0].titulo == "PCDT de Asma"
+    assert rows[0].tipo_documento == "pcdt"
+    assert rows[0].data_publicacao == "2026-04-02"
+    assert rows[0].status_recomendacao == "vigente"
+    assert rows[1].data_publicacao is None
+    assert rows[1].status_recomendacao == "em_analise"
+    assert rows[1].tipo_documento == "recomendacao_tecnologia"
+
+    assert stats.total_rows_read == 11
+    assert stats.duplicates_skipped == 1
+    assert stats.rejected_dates == 1
+    assert stats.rejected_urls == 2
+    assert stats.rejected_status == 1
+    assert stats.rejected_tipo == 1
+    assert stats.rejected_ids == 1
+    assert stats.rejected_lines == 2
+
+
+def test_parse_conitec_csv_deterministic_id_fallback_when_column_omitted(tmp_path: Path) -> None:
+    csv_path = tmp_path / "sem_id.csv"
+    csv_path.write_text(
+        "titulo,tipo_documento,portaria_vigente,data_publicacao,status_recomendacao,"
+        "tecnologia_ou_condicao,url_oficial\n"
+        "PCDT de Osteoporose,PCDT,Portaria 22,22/10/2025,Vigente,Osteoporose,"
+        "https://www.gov.br/conitec/pt-br/osteoporose\n",
+        encoding="utf-8",
+    )
+    rows1 = parse_conitec_csv(csv_path)
+    rows2 = parse_conitec_csv(csv_path)
+    assert len(rows1) == 1
+    assert rows1[0].id_registro.startswith("conitec-")
+    assert len(rows1[0].id_registro) == len("conitec-") + 16
+    assert rows1[0].id_registro == rows2[0].id_registro
+
+
+def test_parse_conitec_csv_cp1252_past_64kb(tmp_path: Path) -> None:
+    header = (
+        "id_registro;titulo;tipo_documento;portaria_vigente;data_publicacao;"
+        "status_recomendacao;tecnologia_ou_condicao;url_oficial\n"
+    )
+    ascii_rows = [
+        f"ID-{i:04d};Protocolo Simples {i};PCDT;Portaria {i};2026-01-01;Vigente;"
+        f"Condicao {i};https://www.gov.br/conitec/p/{i}\n"
+        for i in range(650)
+    ]
+    accented = (
+        "ID-9999;Diretriz de Doença Pulmonar Crônica;DDT;Portaria nº 99;15/03/2026;"
+        "Incorporado;Doença Pulmonar;https://www.gov.br/conitec/p/9999\n"
+    )
+    raw_bytes = (header + "".join(ascii_rows) + accented).encode("cp1252")
+    assert len(raw_bytes) > 65_536
+
+    csv_path = tmp_path / "cp1252_big.csv"
+    csv_path.write_bytes(raw_bytes)
+
+    rows = parse_conitec_csv(csv_path)
+    last = next(r for r in rows if r.id_registro == "ID-9999")
+    assert last.titulo == "Diretriz de Doença Pulmonar Crônica"
+    assert "\ufffd" not in last.titulo
+    assert last.portaria_vigente == "Portaria nº 99"
+
+
+def test_parse_conitec_json_rejects_non_string_coercion(tmp_path: Path) -> None:
+    json_path = tmp_path / "conitec.json"
+    payload = {
+        "data_atualizacao": "2026-12-01",
+        "records": [
+            {
+                "id_registro": "OK-1",
+                "titulo": "PCDT de Epilepsia",
+                "tipo_documento": "PCDT",
+                "portaria_vigente": "Portaria Conjunta nº 17",
+                "data_publicacao": "2018-06-21",
+                "status_recomendacao": "Vigente",
+                "tecnologia_ou_condicao": "Epilepsia",
+                "url_oficial": "https://www.gov.br/conitec/epilepsia",
+            },
+            {
+                "id_registro": 123,
+                "titulo": "ID numérico",
+                "tipo_documento": "PCDT",
+                "portaria_vigente": "Portaria 1",
+                "data_publicacao": "2026-01-01",
+                "status_recomendacao": "Vigente",
+                "tecnologia_ou_condicao": "Cond",
+                "url_oficial": "https://www.gov.br/conitec/123",
+            },
+            {
+                "id_registro": "BOOL-1",
+                "titulo": True,
+                "tipo_documento": "PCDT",
+                "portaria_vigente": "Portaria 2",
+                "data_publicacao": "2026-01-01",
+                "status_recomendacao": "Vigente",
+                "tecnologia_ou_condicao": "Cond",
+                "url_oficial": "https://www.gov.br/conitec/bool",
+            },
+            {
+                "id_registro": "NUM-DATE",
+                "titulo": "Data numérica",
+                "tipo_documento": "PCDT",
+                "portaria_vigente": "Portaria 3",
+                "data_publicacao": 20260101,
+                "status_recomendacao": "Vigente",
+                "tecnologia_ou_condicao": "Cond",
+                "url_oficial": "https://www.gov.br/conitec/date",
+            },
+            {
+                "id_registro": "LIST-PORT",
+                "titulo": "Portaria lista",
+                "tipo_documento": "PCDT",
+                "portaria_vigente": ["Portaria 4"],
+                "data_publicacao": None,
+                "status_recomendacao": "Em análise",
+                "tecnologia_ou_condicao": "Cond",
+                "url_oficial": "https://www.gov.br/conitec/list",
+            },
+        ],
+    }
+    json_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    from etl.conitec import ConitecPcdtsEtlStats
+
+    stats = ConitecPcdtsEtlStats()
+    rows = parse_conitec_json(json_path, stats=stats)
+    assert [r.id_registro for r in rows] == ["OK-1"]
+    assert stats.rejected_lines == 4
+
+
+def test_build_artifacts_manifest_sqlite_roundtrip_and_budget(tmp_path: Path) -> None:
+    src = tmp_path / "fixture.json"
+    src.write_text(
+        json.dumps(
+            {
+                "data_atualizacao": "2026-12-10",
+                "records": [
+                    {
+                        "id_registro": "PCDT-ASMA",
+                        "titulo": "Asma",
+                        "tipo_documento": "PCDT",
+                        "portaria_vigente": "Portaria Conjunta SAES/SCTIE/MS nº 43/2026",
+                        "data_publicacao": "02/04/2026",
+                        "status_recomendacao": "Vigente",
+                        "tecnologia_ou_condicao": "Asma",
+                        "url_oficial": "https://www.gov.br/conitec/asma",
+                    },
+                    {
+                        "id_registro": "REC-BIOLOGICO",
+                        "titulo": "Biológico para Asma Grave",
+                        "tipo_documento": "Recomendação de Tecnologia",
+                        "portaria_vigente": "",
+                        "data_publicacao": None,
+                        "status_recomendacao": "Em análise",
+                        "tecnologia_ou_condicao": "Asma grave",
+                        "url_oficial": "https://www.gov.br/conitec/biologico",
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    out_dir = tmp_path / "out"
+    db_path = tmp_path / "saude.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    manifest = build_conitec_pcdts_artifacts(
+        input_path=src,
+        output_dir=out_dir,
+        snapshot_tag="test-conitec",
+        sqlite_conn=conn,
+    )
+    conn.close()
+
+    gz_path = out_dir / "conitec" / CONITEC_PCDTS_FILENAME
+    manifest_path = out_dir / "conitec" / CONITEC_PCDTS_MANIFEST_FILENAME
+    assert gz_path.exists()
+    assert manifest_path.exists()
+    assert manifest["schema_version"] == CONITEC_PCDTS_SCHEMA_VERSION
+    assert manifest["dataset"] == CONITEC_PCDTS_DATASET
+    assert manifest["filename"] == CONITEC_PCDTS_FILENAME
+    assert manifest["data_atualizacao"] == "2026-12-10"
+    assert manifest["record_count"] == 2
+    assert manifest["byte_size"] < CONITEC_PCDTS_MAX_GZIP_BYTES
+    assert manifest["sha256"] == hashlib.sha256(gz_path.read_bytes()).hexdigest()
+
+    decoded = json.loads(gzip.decompress(gz_path.read_bytes()).decode("utf-8"))
+    assert decoded["dataset"] == CONITEC_PCDTS_DATASET
+    assert len(decoded["rows"]) == 2
+
+    status = get_catalog_status(db_path)
+    assert status["counts"]["conitec_pcdts"] == 2
+
+    # Extensão inválida e data_atualizacao inválida falham explicitamente.
+    bad_ext = tmp_path / "dados.txt"
+    bad_ext.write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="Extensão"):
+        build_conitec_pcdts_artifacts(input_path=bad_ext, output_dir=out_dir, snapshot_tag="t")
+
+    with pytest.raises(ValueError, match="data_atualizacao"):
+        build_conitec_pcdts_artifacts(
+            input_path=src,
+            output_dir=out_dir,
+            snapshot_tag="t",
+            data_atualizacao="2026-02-30",
+        )
+
+
+def test_oversized_gzip_unlinks_and_does_not_commit_sqlite(tmp_path: Path) -> None:
+    src = tmp_path / "big.json"
+    src.write_text(
+        json.dumps(
+            [
+                {
+                    "id_registro": f"PCDT-{i}",
+                    "titulo": f"Protocolo Oficial {i}",
+                    "tipo_documento": "PCDT",
+                    "portaria_vigente": f"Portaria {i}",
+                    "data_publicacao": "2026-01-15",
+                    "status_recomendacao": "Vigente",
+                    "tecnologia_ou_condicao": f"Tecnologia {i}",
+                    "url_oficial": f"https://www.gov.br/conitec/p/{i}",
+                }
+                for i in range(25)
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_over"
+    db_path = tmp_path / "over.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    try:
+        with pytest.raises(ValueError, match="excedeu o orçamento"):
+            build_conitec_pcdts_artifacts(
+                input_path=src,
+                output_dir=out_dir,
+                snapshot_tag="over",
+                sqlite_conn=conn,
+                enforce_max_bytes=True,
+                max_gzip_bytes=32,
+            )
+        assert not (out_dir / "conitec" / CONITEC_PCDTS_FILENAME).exists()
+        assert not (out_dir / "conitec" / CONITEC_PCDTS_MANIFEST_FILENAME).exists()
+        count = conn.execute("SELECT COUNT(*) FROM conitec_pcdts").fetchone()[0]
+        assert count == 0
+    finally:
+        conn.close()
