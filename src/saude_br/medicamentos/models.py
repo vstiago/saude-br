@@ -16,7 +16,7 @@ from saude_br.core.citations import (
     EmergencyChannel,
     LegalCitation,
 )
-from saude_br.core.params import load_icms_uf
+from saude_br.core.params import ClasseRegulatoriaControlado, load_icms_uf
 from saude_br.core.zero_pii import StrictZeroPIIModel
 
 
@@ -60,6 +60,23 @@ class AuditarPrecoCmedInput(StrictZeroPIIModel):
         return _validate_uf(value)
 
 
+class ClassificacaoReceitaInfo(_OutModel):
+    """Classificação regulatória/sanitária de receita (sem orientação clínica)."""
+
+    classe_regulatoria: ClasseRegulatoriaControlado
+    classes_detectadas: list[ClasseRegulatoriaControlado] = Field(default_factory=list)
+    tipo_receita_wbs52: TipoReceita | None = None
+    validade_dias: int | None = None
+    retencao_receita: bool
+    exigencia_documental: str
+    norma_base: str
+    versao_lista_regulatoria: str
+    data_atualizacao_lista: str
+    rota_validador_receitas: str = "/validador-receitas/"
+    nota_dispensacao: str
+    observacoes_adendo: list[str] = Field(default_factory=list)
+
+
 class MedicamentoMatchItem(_OutModel):
     principio_ativo: str
     principio_ativo_norm: str
@@ -77,6 +94,7 @@ class MedicamentoMatchItem(_OutModel):
     pmc_aliquota_usada: str | None = None
     pmvg_0_brl: str | None = None
     rename_componentes: list[str] = Field(default_factory=list)
+    classificacao_receita: ClassificacaoReceitaInfo
 
 
 class ConsultarMedicamentoResult(_OutModel):
@@ -503,6 +521,8 @@ __all__ = [
     "AuditarPrecoCmedResult",
     "BaseCalculoEconomiaCesta",
     "CanalRetirada",
+    "ClasseRegulatoriaControlado",
+    "ClassificacaoReceitaInfo",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
     "CorrespondenciaApresentacaoCesta",

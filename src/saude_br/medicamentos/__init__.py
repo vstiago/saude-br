@@ -6,6 +6,7 @@ from saude_br.medicamentos.cesta import (
     ROTEIRO_CANAL_ORDEM,
     planejar_cesta_medicamentos,
 )
+from saude_br.medicamentos.controlados import classificar_receita_medicamento
 from saude_br.medicamentos.engine import (
     auditar_preco_cmed,
     consultar_medicamento_unificado,
@@ -19,6 +20,8 @@ from saude_br.medicamentos.models import (
     AuditarPrecoCmedResult,
     BaseCalculoEconomiaCesta,
     CanalRetirada,
+    ClasseRegulatoriaControlado,
+    ClassificacaoReceitaInfo,
     ConsultarMedicamentoInput,
     ConsultarMedicamentoResult,
     CorrespondenciaApresentacaoCesta,
@@ -47,6 +50,8 @@ __all__ = [
     "AuditarPrecoCmedResult",
     "BaseCalculoEconomiaCesta",
     "CanalRetirada",
+    "ClasseRegulatoriaControlado",
+    "ClassificacaoReceitaInfo",
     "ConsultarMedicamentoInput",
     "ConsultarMedicamentoResult",
     "CorrespondenciaApresentacaoCesta",
@@ -63,6 +68,7 @@ __all__ = [
     "ValidarReceitaInput",
     "ValidarReceitaResult",
     "auditar_preco_cmed",
+    "classificar_receita_medicamento",
     "consultar_medicamento_unificado",
     "planejar_cesta_medicamentos",
     "resolve_pmc_for_uf",

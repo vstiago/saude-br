@@ -13,6 +13,20 @@ from typing import Any, Literal
 from saude_br.core.citations import ActionStep, LegalCitation
 from saude_br.core.money import format_brl_from_cents, to_cents
 from saude_br.core.params import load_farmacia_popular_elenco, load_icms_uf
+from saude_br.medicamentos.controlados import (
+    CONTROLADOS_FLAGS_MASK,
+    CONTROLADOS_FLAGS_VERSION,
+    FLAG_ANTIMICROBIANO,
+    FLAG_CONTROLADO_LISTA_A,
+    FLAG_CONTROLADO_LISTA_B1,
+    FLAG_CONTROLADO_LISTA_B2,
+    FLAG_CONTROLADO_LISTA_C1,
+    FLAG_CONTROLADO_LISTA_C2,
+    FLAG_CONTROLADO_LISTA_C3,
+    FLAG_CONTROLADO_LISTA_C5,
+    FLAG_RETENCAO_GLP1,
+    classificar_receita_medicamento,
+)
 from saude_br.medicamentos.models import (
     AuditarPrecoCmedInput,
     AuditarPrecoCmedResult,
@@ -317,6 +331,7 @@ def consultar_medicamento_unificado(
                 pmc_aliquota_usada=pmc_aliq,
                 pmvg_0_brl=pmvg_0_brl,
                 rename_componentes=rename_comps,
+                classificacao_receita=classificar_receita_medicamento(pa_norm, flags),
             )
         )
 
@@ -454,13 +469,25 @@ def auditar_preco_cmed(
 
 
 __all__ = [
+    "CONTROLADOS_FLAGS_MASK",
+    "CONTROLADOS_FLAGS_VERSION",
+    "FLAG_ANTIMICROBIANO",
+    "FLAG_CONTROLADO_LISTA_A",
+    "FLAG_CONTROLADO_LISTA_B1",
+    "FLAG_CONTROLADO_LISTA_B2",
+    "FLAG_CONTROLADO_LISTA_C1",
+    "FLAG_CONTROLADO_LISTA_C2",
+    "FLAG_CONTROLADO_LISTA_C3",
+    "FLAG_CONTROLADO_LISTA_C5",
     "FLAG_FARMACIA_POPULAR",
     "FLAG_RENAME_CBAF",
     "FLAG_RENAME_CEAF",
     "FLAG_RENAME_CESAF",
+    "FLAG_RETENCAO_GLP1",
     "FLAG_TEM_GENERICO",
     "FLAG_TEM_PRECO_CMED",
     "auditar_preco_cmed",
+    "classificar_receita_medicamento",
     "consultar_medicamento_unificado",
     "resolve_pmc_for_uf",
     "search_meds_index",
