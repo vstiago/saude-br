@@ -597,8 +597,9 @@ class OperadoraAnsItem(_OutModel):
     nota_idss: str | None = None
     ano_base_idss: str | None = None
     igr: str | None = None
-    resolutividade_nip_pct: str | None = None
     competencia_igr: str | None = None
+    resolutividade_nip_pct: str | None = None
+    competencia_nip: str | None = None
     data_registro_ans: str | None = None
     data_cancelamento: str | None = None
 
@@ -613,6 +614,7 @@ class ConsultarOperadoraAnsResult(_OutModel):
     fonte_dados: Literal["catalogo_local", "sqlite_local", "catalogo_nao_baixado"]
     ano_base_idss: str | None = None
     competencia_igr: str | None = None
+    competencia_nip: str | None = None
     total_encontrado: int
     resultados: list[OperadoraAnsItem] = Field(default_factory=list)
     resumo: str

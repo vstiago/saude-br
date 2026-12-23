@@ -1,4 +1,4 @@
-"""Consulta offline determinística de operadoras ANS (CADOP, IDSS e IGR/NIP)."""
+"""Consulta offline determinística de operadoras ANS (CADOP, IDSS, IGR e TR/NIP)."""
 
 from __future__ import annotations
 
@@ -68,19 +68,28 @@ OPERADORAS_ANS_CITATIONS: tuple[LegalCitation, ...] = (
         dispositivo="Arts. 101 e 102 (Índice Geral de Reclamações — IGR)",
         url_oficial=_URL_ANS_IGR,
         resumo=(
-            "Disciplina o cálculo e a divulgação do Índice Geral de Reclamações (IGR) e "
-            "indicadores de atendimento/NIP por competência."
+            "Disciplina o IGR e a Meta de Excelência (2,4 médico-hospitalares e 0,6 "
+            "exclusivamente odontológicas); administradoras de benefícios não possuem "
+            "IGR calculado (RN ANS nº 515/2022, art. 2º)."
+        ),
+    ),
+    LegalCitation(
+        norma="RN ANS nº 483, de 29/03/2022",
+        dispositivo="Arts. 5º, 12, 14 e 20 (Notificação de Intermediação Preliminar — NIP)",
+        url_oficial=_URL_ANS_CANAIS,
+        resumo=(
+            "Regulamenta classificação, natureza (Assistencial e Não Assistencial), "
+            "taxa de resolutividade e prazos da NIP (5 dias úteis assistencial e "
+            "10 dias úteis não assistencial)."
         ),
     ),
     LegalCitation(
         norma="RN ANS nº 623/2024",
-        dispositivo=(
-            "Atendimento, prazos de resposta e Notificação de Intermediação Preliminar (NIP)"
-        ),
+        dispositivo="Atendimento, solicitação, autorização e negativa de procedimentos",
         url_oficial=_URL_ANS_CANAIS,
         resumo=(
-            "Regras de relacionamento com beneficiários, resposta protocolada e intermediação "
-            "de conflitos via Disque ANS (0800 701 9656)."
+            "Disciplina relacionamento com beneficiários, emissão de protocolo e prazos "
+            "de resposta às solicitações e negativas de cobertura (Disque ANS: 0800 701 9656)."
         ),
     ),
 )
@@ -90,13 +99,16 @@ _ANO_RE = re.compile(r"^[0-9]{4}$")
 _COMPETENCIA_RE = re.compile(r"^[0-9]{4}-(?:0[1-9]|1[0-2])$")
 _ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _STRICT_DEC_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
-_REQUIRED_ROW_LEN = 14
+_REQUIRED_ROW_LEN = 15
+_MAX_INT_DIGITS = 12
+_MAX_FRAC_DIGITS = 12
 _ALLOWED_PAYLOAD_KEYS: frozenset[str] = frozenset(
     {
         "schema_version",
         "snapshot_tag",
         "ano_base_idss",
         "competencia_igr",
+        "competencia_nip",
         "modalidades",
         "ufs",
         "municipios",
@@ -106,6 +118,7 @@ _ALLOWED_PAYLOAD_KEYS: frozenset[str] = frozenset(
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _HUNDRED = Decimal("100")
+_MAX_IGR = Decimal("999999999999.99")
 _Q_IDSS = Decimal("0.0001")
 _Q_PCT = Decimal("0.01")
 
@@ -167,32 +180,35 @@ def _validate_optional_decimal(
     value: Any,
     label: str,
     *,
-    max_value: Decimal | None,
+    max_value: Decimal,
     quant: Decimal,
 ) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str) or not _STRICT_DEC_RE.match(value):
         raise ValueError(f"Payload operadoras ANS inválido: '{label}' inválido ({value!r}).")
+    int_part, _, frac_part = value.partition(".")
+    if len(int_part.lstrip("0") or "0") > _MAX_INT_DIGITS or len(frac_part) > _MAX_FRAC_DIGITS:
+        raise ValueError(
+            f"Payload operadoras ANS inválido: '{label}' excede precisão máxima ({value!r})."
+        )
     try:
         dec = Decimal(value)
     except InvalidOperation as exc:
         raise ValueError(
             f"Payload operadoras ANS inválido: '{label}' não é decimal válido ({value!r})."
         ) from exc
-    if not dec.is_finite() or dec < _ZERO:
-        raise ValueError(f"Payload operadoras ANS inválido: '{label}' fora de faixa ({value!r}).")
-    if max_value is not None and dec > max_value:
+    if not dec.is_finite() or dec < _ZERO or dec > max_value:
         raise ValueError(f"Payload operadoras ANS inválido: '{label}' fora de faixa ({value!r}).")
     quantized = dec.quantize(quant, rounding=ROUND_HALF_UP)
-    if max_value is not None and quantized > max_value:
+    if quantized > max_value:
         raise ValueError(f"Payload operadoras ANS inválido: '{label}' fora de faixa ({value!r}).")
     return format(quantized, "f")
 
 
 def _validate_and_decode_payload(
     payload: Any,
-) -> tuple[list[OperadoraAnsItem], str | None, str | None]:
+) -> tuple[list[OperadoraAnsItem], str | None, str | None, str | None]:
     if not isinstance(payload, dict):
         raise ValueError("Payload operadoras ANS inválido: objeto JSON esperado.")
     unknown_keys = [k for k in payload if k not in _ALLOWED_PAYLOAD_KEYS]
@@ -216,6 +232,9 @@ def _validate_and_decode_payload(
     comp_igr = _validate_optional_pattern(
         payload.get("competencia_igr"), _COMPETENCIA_RE, "competencia_igr"
     )
+    comp_nip = _validate_optional_pattern(
+        payload.get("competencia_nip"), _COMPETENCIA_RE, "competencia_nip"
+    )
     modalidades = _validate_str_table(payload["modalidades"], "modalidades")
     ufs = _validate_str_table(payload["ufs"], "ufs")
     for idx, uf_val in enumerate(ufs):
@@ -230,6 +249,7 @@ def _validate_and_decode_payload(
         raise ValueError("Payload operadoras ANS inválido: 'rows' deve ser lista.")
 
     items: list[OperadoraAnsItem] = []
+    seen_registros: set[str] = set()
     for idx, row in enumerate(raw_rows):
         if not isinstance(row, (list, tuple)) or len(row) != _REQUIRED_ROW_LEN:
             raise ValueError(
@@ -242,6 +262,12 @@ def _validate_and_decode_payload(
                 f"Payload operadoras ANS inválido: 'rows[{idx}][0]' registro_ans inválido "
                 f"({reg!r})."
             )
+        if reg in seen_registros:
+            raise ValueError(
+                f"Payload operadoras ANS inválido: 'registro_ans' duplicado ({reg!r})."
+            )
+        seen_registros.add(reg)
+
         razao = row[1]
         if not isinstance(razao, str) or not razao.strip():
             raise ValueError(
@@ -287,27 +313,30 @@ def _validate_and_decode_payload(
                     row[8], _ANO_RE, f"rows[{idx}].ano_base_idss"
                 ),
                 igr=_validate_optional_decimal(
-                    row[9], f"rows[{idx}].igr", max_value=None, quant=_Q_PCT
+                    row[9], f"rows[{idx}].igr", max_value=_MAX_IGR, quant=_Q_PCT
+                ),
+                competencia_igr=_validate_optional_pattern(
+                    row[10], _COMPETENCIA_RE, f"rows[{idx}].competencia_igr"
                 ),
                 resolutividade_nip_pct=_validate_optional_decimal(
-                    row[10],
+                    row[11],
                     f"rows[{idx}].resolutividade_nip_pct",
                     max_value=_HUNDRED,
                     quant=_Q_PCT,
                 ),
-                competencia_igr=_validate_optional_pattern(
-                    row[11], _COMPETENCIA_RE, f"rows[{idx}].competencia_igr"
+                competencia_nip=_validate_optional_pattern(
+                    row[12], _COMPETENCIA_RE, f"rows[{idx}].competencia_nip"
                 ),
                 data_registro_ans=_validate_optional_iso_date(
-                    row[12], f"rows[{idx}].data_registro_ans"
+                    row[13], f"rows[{idx}].data_registro_ans"
                 ),
                 data_cancelamento=_validate_optional_iso_date(
-                    row[13], f"rows[{idx}].data_cancelamento"
+                    row[14], f"rows[{idx}].data_cancelamento"
                 ),
             )
         )
 
-    return items, ano_base, comp_igr
+    return items, ano_base, comp_igr, comp_nip
 
 
 def _filter_and_rank(
@@ -374,7 +403,7 @@ def _escape_like(value: str) -> str:
 def _load_from_sqlite(
     db_path: Path,
     inp: ConsultarOperadoraAnsInput,
-) -> tuple[list[OperadoraAnsItem], str | None, str | None] | None:
+) -> tuple[list[OperadoraAnsItem], str | None, str | None, str | None] | None:
     if not db_path.exists():
         return None
     uri = f"file:{urllib.parse.quote(str(db_path.resolve()), safe='/')}?mode=ro"
@@ -391,7 +420,8 @@ def _load_from_sqlite(
         ).fetchone()
         meta_rows = (
             conn.execute(
-                "SELECT key, value FROM meta WHERE key IN ('ano_base_idss', 'competencia_igr')"
+                "SELECT key, value FROM meta "
+                "WHERE key IN ('ano_base_idss', 'competencia_igr', 'competencia_nip')"
             ).fetchall()
             if has_meta
             else []
@@ -400,6 +430,9 @@ def _load_from_sqlite(
         ano_base = _validate_optional_pattern(meta_map.get("ano_base_idss"), _ANO_RE, "ano_base")
         comp_igr = _validate_optional_pattern(
             meta_map.get("competencia_igr"), _COMPETENCIA_RE, "competencia_igr"
+        )
+        comp_nip = _validate_optional_pattern(
+            meta_map.get("competencia_nip"), _COMPETENCIA_RE, "competencia_nip"
         )
 
         where: list[str] = []
@@ -429,15 +462,15 @@ def _load_from_sqlite(
                 params_sql.extend([pat, pat])
             clauses.append("(" + " AND ".join(token_parts) + ")")
         if not clauses:
-            return [], ano_base, comp_igr
+            return [], ano_base, comp_igr, comp_nip
         where.append("(" + " OR ".join(clauses) + ")")
 
         where_sql = " AND ".join(where)
         raw_rows = conn.execute(
             f"""
             SELECT registro_ans, razao_social, nome_fantasia, modalidade, uf, municipio,
-                   situacao, nota_idss, ano_base_idss, igr, resolutividade_nip_pct,
-                   competencia_igr, data_registro_ans, data_cancelamento
+                   situacao, nota_idss, ano_base_idss, igr, competencia_igr,
+                   resolutividade_nip_pct, competencia_nip, data_registro_ans, data_cancelamento
             FROM ans_operadoras
             WHERE {where_sql}
             """,
@@ -446,20 +479,29 @@ def _load_from_sqlite(
 
         items: list[OperadoraAnsItem] = []
         for idx, r in enumerate(raw_rows):
-            reg = str(r[0])
-            if not _REGISTRO_ANS_RE.match(reg):
+            reg = r[0]
+            if not isinstance(reg, str) or not _REGISTRO_ANS_RE.match(reg):
                 raise ValueError(f"Tabela ans_operadoras inválida: registro_ans {reg!r}.")
-            sit_raw = str(r[6])
-            if sit_raw not in {"ativa", "cancelada"}:
+            razao = r[1]
+            if not isinstance(razao, str) or not razao.strip():
+                raise ValueError(f"Tabela ans_operadoras inválida: razao_social ({reg!r}).")
+            fantasia = r[2]
+            if not isinstance(fantasia, str):
+                raise ValueError(f"Tabela ans_operadoras inválida: nome_fantasia ({reg!r}).")
+            uf_val = r[4]
+            if not isinstance(uf_val, str) or (uf_val != "" and uf_val not in VALID_UF_SET):
+                raise ValueError(f"Tabela ans_operadoras inválida: uf {uf_val!r} ({reg!r}).")
+            sit_raw = r[6]
+            if not isinstance(sit_raw, str) or sit_raw not in {"ativa", "cancelada"}:
                 raise ValueError(f"Tabela ans_operadoras inválida: situacao {sit_raw!r}.")
             situacao: AnsOperadoraSituacao = "ativa" if sit_raw == "ativa" else "cancelada"
             items.append(
                 OperadoraAnsItem(
                     registro_ans=reg,
-                    razao_social=str(r[1]),
-                    nome_fantasia=str(r[2]),
+                    razao_social=razao,
+                    nome_fantasia=fantasia,
                     modalidade=str(r[3]),
-                    uf=str(r[4]),
+                    uf=uf_val,
                     municipio=str(r[5]),
                     situacao=situacao,
                     nota_idss=_validate_optional_decimal(
@@ -469,26 +511,29 @@ def _load_from_sqlite(
                         r[8], _ANO_RE, f"sqlite[{idx}].ano_base_idss"
                     ),
                     igr=_validate_optional_decimal(
-                        r[9], f"sqlite[{idx}].igr", max_value=None, quant=_Q_PCT
+                        r[9], f"sqlite[{idx}].igr", max_value=_MAX_IGR, quant=_Q_PCT
+                    ),
+                    competencia_igr=_validate_optional_pattern(
+                        r[10], _COMPETENCIA_RE, f"sqlite[{idx}].competencia_igr"
                     ),
                     resolutividade_nip_pct=_validate_optional_decimal(
-                        r[10],
+                        r[11],
                         f"sqlite[{idx}].resolutividade_nip_pct",
                         max_value=_HUNDRED,
                         quant=_Q_PCT,
                     ),
-                    competencia_igr=_validate_optional_pattern(
-                        r[11], _COMPETENCIA_RE, f"sqlite[{idx}].competencia_igr"
+                    competencia_nip=_validate_optional_pattern(
+                        r[12], _COMPETENCIA_RE, f"sqlite[{idx}].competencia_nip"
                     ),
                     data_registro_ans=_validate_optional_iso_date(
-                        r[12], f"sqlite[{idx}].data_registro_ans"
+                        r[13], f"sqlite[{idx}].data_registro_ans"
                     ),
                     data_cancelamento=_validate_optional_iso_date(
-                        r[13], f"sqlite[{idx}].data_cancelamento"
+                        r[14], f"sqlite[{idx}].data_cancelamento"
                     ),
                 )
             )
-        return items, ano_base, comp_igr
+        return items, ano_base, comp_igr, comp_nip
     finally:
         conn.close()
 
@@ -500,7 +545,7 @@ def consultar_operadora_ans(
     sqlite_path: Path | None = None,
     payload: Any = None,
 ) -> ConsultarOperadoraAnsResult:
-    """Consulta offline operadoras ANS (CADOP, IDSS e IGR/NIP) via JSON ou SQLite."""
+    """Consulta offline operadoras ANS (CADOP, IDSS, IGR e TR/NIP) via JSON ou SQLite."""
     inp = (
         input_data
         if isinstance(input_data, ConsultarOperadoraAnsInput)
@@ -510,11 +555,14 @@ def consultar_operadora_ans(
     fonte: Literal["catalogo_local", "sqlite_local", "catalogo_nao_baixado"]
     ano_base_idss: str | None = None
     competencia_igr: str | None = None
+    competencia_nip: str | None = None
     resultados: list[OperadoraAnsItem] = []
     total = 0
 
     if payload is not None:
-        all_items, ano_base_idss, competencia_igr = _validate_and_decode_payload(payload)
+        all_items, ano_base_idss, competencia_igr, competencia_nip = _validate_and_decode_payload(
+            payload
+        )
         total, resultados = _filter_and_rank(all_items, inp)
         fonte = "catalogo_local"
     else:
@@ -523,21 +571,22 @@ def consultar_operadora_ans(
         if sq_res is None:
             fonte = "catalogo_nao_baixado"
         else:
-            sq_items, ano_base_idss, competencia_igr = sq_res
+            sq_items, ano_base_idss, competencia_igr, competencia_nip = sq_res
             total, resultados = _filter_and_rank(sq_items, inp)
             fonte = "sqlite_local"
 
     if fonte == "catalogo_nao_baixado":
         resumo = (
-            "Base offline de operadoras ANS (CADOP/IDSS/IGR) ainda não baixada neste ambiente. "
+            "Base offline de operadoras ANS (CADOP/IDSS/IGR/NIP) ainda não baixada neste ambiente. "
             "Execute o sincronizador de catálogo ou forneça o arquivo operadoras-ans.json.gz."
         )
     elif total > 0:
         ref_idss = ano_base_idss or "não informado"
         ref_igr = competencia_igr or "não informada"
+        ref_nip = competencia_nip or "não informada"
         resumo = (
             f"{total} operadora(s) ANS encontrada(s) (exibindo {len(resultados)}; "
-            f"IDSS ano-base: {ref_idss}, IGR competência: {ref_igr})."
+            f"IDSS ano-base: {ref_idss}, IGR competência: {ref_igr}, NIP competência: {ref_nip})."
         )
     else:
         resumo = "Nenhuma operadora ANS localizada para os filtros informados."
@@ -550,6 +599,7 @@ def consultar_operadora_ans(
         fonte_dados=fonte,
         ano_base_idss=ano_base_idss,
         competencia_igr=competencia_igr,
+        competencia_nip=competencia_nip,
         total_encontrado=total,
         resultados=resultados,
         resumo=resumo,
