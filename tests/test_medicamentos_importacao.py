@@ -264,6 +264,26 @@ def test_importacao_usa_parametros_toml_dinamicos(monkeypatch: pytest.MonkeyPatc
     assert res.limite_aliquota_zero_ii_usd == "US$ 5.000,00"
     assert res.excede_limite_aliquota_zero_ii is True
     assert res.status == "atencao_pendencias"
+    rdc660 = next(c for c in res.citacoes if c.norma == "RDC ANVISA nº 660/2022")
+    assert "cadastro válido por 3 anos" in rdc660.dispositivo
+    assert "2 anos" not in rdc660.dispositivo
+
+    custom_1 = base.model_copy(
+        update={
+            "importacao_pf": base.importacao_pf.model_copy(
+                update={"validade_autorizacao_cannabis_anos": 1}
+            )
+        }
+    )
+    monkeypatch.setattr("saude_br.medicamentos.importacao.load_params", lambda _c=None: custom_1)
+    res_1 = avaliar_importacao_excepcional_pf(
+        AvaliarImportacaoPfInput(
+            categoria_produto="derivado_cannabis_rdc660",
+            modalidade_transporte="remessa_expressa_ou_postal",
+        )
+    )
+    rdc660_1 = next(c for c in res_1.citacoes if c.norma == "RDC ANVISA nº 660/2022")
+    assert "cadastro válido por 1 ano)" in rdc660_1.dispositivo
 
 
 def test_lista_c5_inclui_nome_e_endereco_paciente() -> None:

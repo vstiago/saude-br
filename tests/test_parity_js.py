@@ -1489,6 +1489,7 @@ const existingCaches = [
   "saude-br-cnes-shards-v1",
   "saude-br-pfpb-shards-v1",
   "saude-br-ans-rol-v1",
+  "saude-br-ans-operadoras-v1",
   "outro-app-v1",
 ];
 let claimed = false;
@@ -1550,6 +1551,7 @@ console.log(JSON.stringify({ deleted, kept, claimed }));
         "saude-br-cnes-shards-v1",
         "saude-br-pfpb-shards-v1",
         "saude-br-ans-rol-v1",
+        "saude-br-ans-operadoras-v1",
         "outro-app-v1",
     ]
 
@@ -6174,8 +6176,10 @@ process.stdout.write(JSON.stringify({ results }));
 
 
 def test_webmcp_26_tools_schema_parity() -> None:
+    import asyncio
+
     from saude_br.ans import ConsultarOperadoraAnsInput
-    from saude_br.mcp_server import TOOL_NAMES
+    from saude_br.mcp_server import TOOL_NAMES, create_mcp_server
     from saude_br.medicamentos import (
         AvaliarImportacaoPfInput,
         PlanejarCestaMedicamentosInput,
@@ -6192,6 +6196,7 @@ const out = tools.map((t) => ({
   readOnlyHint: t.annotations?.readOnlyHint,
   properties: Object.keys(t.inputSchema?.properties || {}).sort(),
   required: [...(t.inputSchema?.required || [])].sort(),
+  propSchemas: t.inputSchema?.properties || {},
 }));
 process.stdout.write(JSON.stringify(out));
 """
@@ -6200,6 +6205,22 @@ process.stdout.write(JSON.stringify(out));
     assert len(TOOL_NAMES) == 26
     assert {t["name"] for t in js_tools} == set(TOOL_NAMES)
     assert all(t["readOnlyHint"] is True for t in js_tools)
+
+    server = create_mcp_server()
+
+    async def _list() -> dict[str, Any]:
+        mcp_tools = await server.list_tools()
+        return {t.name: t.input_schema for t in mcp_tools}
+
+    mcp_schemas = asyncio.run(_list())
+
+    def _extract_enum(prop_schema: dict[str, Any]) -> list[str] | None:
+        if "enum" in prop_schema:
+            return sorted(str(v) for v in prop_schema["enum"])
+        for branch in prop_schema.get("anyOf", []):
+            if isinstance(branch, dict) and "enum" in branch:
+                return sorted(str(v) for v in branch["enum"])
+        return None
 
     by_name = {t["name"]: t for t in js_tools}
     for name, model_cls in (
@@ -6211,3 +6232,180 @@ process.stdout.write(JSON.stringify(out));
         assert by_name[name]["properties"] == expected_props, (
             f"Schema mismatch em {name}: {by_name[name]['properties']} vs {expected_props}"
         )
+        # Paridade 1:1 de enums (incl. 27 UFs em consultar_operadora_ans e planejar_cesta)
+        mcp_root = mcp_schemas[name]
+        mcp_defs = mcp_root.get("$defs", {})
+        mcp_props = mcp_root.get("properties", {})
+        if "entrada" in mcp_props and "$ref" in mcp_props["entrada"]:
+            ent_key = mcp_props["entrada"]["$ref"].split("/")[-1]
+            mcp_props = mcp_defs.get(ent_key, {}).get("properties", {})
+        for prop_name, js_prop_schema in by_name[name]["propSchemas"].items():
+            prop_def = mcp_props.get(prop_name, {})
+            mcp_enum = _extract_enum(prop_def)
+            if mcp_enum is None and "$ref" in prop_def:
+                ref_key = prop_def["$ref"].split("/")[-1]
+                mcp_enum = _extract_enum(mcp_defs.get(ref_key, {}))
+            js_enum = _extract_enum(js_prop_schema)
+            assert js_enum == mcp_enum, (
+                f"Enum mismatch em {name}.{prop_name}: JS={js_enum} vs MCP={mcp_enum}"
+            )
+            if prop_name == "uf":
+                assert js_enum is not None and len(js_enum) == 27
+
+
+def test_pr85_review_regressions_ui_loader_and_dynamic_citations() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'operadorasAnsBaseUrl: new URL("data/ans/", ROOT_URL).pathname' in app_js
+    assert 'precoRaw.replace(",", ".")' not in app_js
+    assert "parseBrDecimal(precoRaw)" in app_js
+    assert "parseBrDecimal(valorRaw)" in app_js
+    assert "vencida há" in app_js
+    assert "vence em" in app_js
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { loadOperadorasAns } from "./web/js/ans.js";
+import {
+  avaliarImportacaoExcepcionalPf,
+  planejarCestaMedicamentos,
+} from "./web/js/medicamentos.js";
+
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf8"));
+
+// 1. Dynamic citation interpolation in JS (3 anos and 1 ano)
+const p3 = structuredClone(params);
+p3.parametros["2026-10"].importacao_pf.validade_autorizacao_cannabis_anos = 3;
+const r3 = avaliarImportacaoExcepcionalPf(
+  {
+    categoria_produto: "derivado_cannabis_rdc660",
+    modalidade_transporte: "remessa_expressa_ou_postal",
+  },
+  p3,
+);
+const c3 = r3.citacoes.find((c) => c.norma === "RDC ANVISA nº 660/2022");
+if (!c3.dispositivo.includes("cadastro válido por 3 anos")) {
+  throw new Error(`Dispositivo RDC 660 não interpolou 3 anos: ${c3.dispositivo}`);
+}
+
+const p1 = structuredClone(params);
+p1.parametros["2026-10"].importacao_pf.validade_autorizacao_cannabis_anos = 1;
+const r1 = avaliarImportacaoExcepcionalPf(
+  {
+    categoria_produto: "derivado_cannabis_rdc660",
+    modalidade_transporte: "remessa_expressa_ou_postal",
+  },
+  p1,
+);
+const c1 = r1.citacoes.find((c) => c.norma === "RDC ANVISA nº 660/2022");
+if (!c1.dispositivo.includes("cadastro válido por 1 ano)")) {
+  throw new Error(`Dispositivo RDC 660 não interpolou 1 ano: ${c1.dispositivo}`);
+}
+
+// 2. Same-origin relative baseUrl works, external http:// still rejected
+const payloadObj = {
+  schema_version: 2,
+  snapshot_tag: "test",
+  ano_base_idss: "2024",
+  competencia_igr: "2026-09",
+  competencia_nip: "2026-08",
+  modalidades: ["Cooperativa Médica"],
+  ufs: ["SP"],
+  municipios: ["SAO PAULO"],
+  rows: [],
+};
+const gzBytes = gzipSync(Buffer.from(JSON.stringify(payloadObj)));
+const sha = createHash("sha256").update(gzBytes).digest("hex");
+const manifest = {
+  schema_version: 2,
+  filename: "operadoras-ans.json.gz",
+  sha256: sha,
+  byte_size: gzBytes.length,
+  record_count: 0,
+};
+const seenUrls = [];
+const origFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  seenUrls.push(String(url));
+  return {
+    ok: true,
+    status: 200,
+    async arrayBuffer() {
+      return gzBytes.buffer.slice(gzBytes.byteOffset, gzBytes.byteOffset + gzBytes.byteLength);
+    },
+  };
+};
+let rejectedEvil = false;
+try {
+  await loadOperadorasAns(manifest, { baseUrl: "/data/ans/" });
+  await loadOperadorasAns(manifest, { baseUrl: "/saude-br/data/ans/" });
+  if (seenUrls[0] !== "/data/ans/operadoras-ans.json.gz") {
+    throw new Error(`URL relativa inesperada: ${seenUrls[0]}`);
+  }
+  if (seenUrls[1] !== "/saude-br/data/ans/operadoras-ans.json.gz") {
+    throw new Error(`URL relativa subpath inesperada: ${seenUrls[1]}`);
+  }
+  try {
+    await loadOperadorasAns(manifest, { baseUrl: "http://evil.example/data/ans" });
+  } catch (_e) {
+    rejectedEvil = true;
+  }
+  if (!rejectedEvil) {
+    throw new Error("Esperava rejeição de http://evil.example/data/ans");
+  }
+} finally {
+  globalThis.fetch = origFetch;
+}
+
+// 3. parseBrDecimal exact mirror feeding engines ("1.234,56", "10.000,00", "10.000,01")
+const parseBrDecimal = (raw) => {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (s.includes(",") && s.includes(".")) return s.replaceAll(".", "").replace(",", ".");
+  return s.replace(",", ".");
+};
+const impEq = avaliarImportacaoExcepcionalPf(
+  {
+    categoria_produto: "medicamento_sem_registro",
+    modalidade_transporte: "remessa_expressa_ou_postal",
+    valor_estimado_usd: parseBrDecimal("10.000,00"),
+  },
+  params,
+);
+const impOver = avaliarImportacaoExcepcionalPf(
+  {
+    categoria_produto: "medicamento_sem_registro",
+    modalidade_transporte: "remessa_expressa_ou_postal",
+    valor_estimado_usd: parseBrDecimal("10.000,01"),
+  },
+  params,
+);
+const cestaRes = planejarCestaMedicamentos(
+  {
+    itens: [
+      {
+        consulta: "losartana",
+        caixas_por_mes: 1,
+        preco_referencia_pago_brl: parseBrDecimal("1.234,56"),
+      },
+    ],
+    uf: "SP",
+  },
+  { paramsBundle: params },
+);
+
+process.stdout.write(JSON.stringify({
+  impEqZero: impEq.aliquota_zero_ii_aplicavel,
+  impOverZero: impOver.aliquota_zero_ii_aplicavel,
+  cestaPaid: cestaRes.itens[0].preco_referencia_pago_brl,
+  rejectedEvil,
+}));
+"""
+    js = _run_node(script, {})
+    assert js == {
+        "impEqZero": True,
+        "impOverZero": False,
+        "cestaPaid": "R$ 1.234,56",
+        "rejectedEvil": True,
+    }
