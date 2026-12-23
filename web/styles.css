@@ -1148,6 +1148,17 @@ th {
     padding: 0;
   }
 
+  .card-subtle,
+  .result-box {
+    border-color: #cbd5e1;
+    background: #ffffff !important;
+    box-shadow: none;
+  }
+
+  .disclaimer-banner {
+    display: none !important;
+  }
+
   .panel[hidden] {
     display: none !important;
   }

@@ -27,11 +27,93 @@ export const EMERGENCY_FOOTER_TEXT =
   "Emergência: SAMU 192 · Bombeiros 193 · CVV 188 · Disque Saúde / OuvSUS 136 · ANS 0800 701 9656.";
 
 const PII_OPTIONS = { allowedKeys: ALLOWED_NON_PII_KEYS };
+const NON_SHAREABLE_SLUGS = new Set(["cesta-medicamentos"]);
 
-export function collectPanelFieldValues(panelEl) {
-  if (!panelEl) return {};
+function isHiddenWithin(el, boundary) {
+  let cur = el;
+  while (cur && cur !== boundary) {
+    if (cur.hidden || cur.getAttribute?.("aria-hidden") === "true") return true;
+    if (cur.style && cur.style.display === "none") return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function findResultBoxForForm(panelEl, formEl) {
+  if (!panelEl || !formEl) return null;
+  let sib = formEl.nextElementSibling;
+  while (sib) {
+    if (sib.tagName === "FORM") break;
+    if (sib.classList?.contains("result-box")) {
+      return !sib.hidden && !isHiddenWithin(sib, panelEl) ? sib : null;
+    }
+    const nested = sib.querySelector?.(".result-box");
+    if (nested) {
+      return !nested.hidden && !isHiddenWithin(nested, panelEl) ? nested : null;
+    }
+    sib = sib.nextElementSibling;
+  }
+  const parent = formEl.parentElement;
+  if (parent && parent !== panelEl && typeof parent.querySelectorAll === "function") {
+    const boxes = Array.from(parent.querySelectorAll(".result-box")).filter(
+      (b) => !b.hidden && !isHiddenWithin(b, panelEl),
+    );
+    if (boxes.length === 1) return boxes[0];
+  }
+  return null;
+}
+
+export function resolveReportScope(panelEl, activeForm = null) {
+  if (!panelEl) return { scope: null, form: null };
+  if (
+    activeForm &&
+    panelEl.contains?.(activeForm) &&
+    activeForm.isConnected !== false &&
+    !isHiddenWithin(activeForm, panelEl)
+  ) {
+    return { scope: activeForm, form: activeForm };
+  }
+  const forms = Array.from(panelEl.querySelectorAll?.("form") || []).filter(
+    (f) => !f.closest?.("[data-report-toolbar]") && !isHiddenWithin(f, panelEl),
+  );
+  if (forms.length === 1) {
+    return { scope: forms[0], form: forms[0] };
+  }
+  if (forms.length > 1) {
+    const formWithResult = forms.find((f) => Boolean(findResultBoxForForm(panelEl, f)));
+    const chosen = formWithResult || forms[0];
+    return { scope: chosen, form: chosen };
+  }
+  return { scope: panelEl, form: null };
+}
+
+export function resolveFormForFields(panelEl, fields) {
+  if (!panelEl || !fields || typeof fields !== "object") return null;
+  const forms = Array.from(panelEl.querySelectorAll?.("form") || []).filter(
+    (f) => !f.closest?.("[data-report-toolbar]"),
+  );
+  if (forms.length === 0) return null;
+  let bestForm = null;
+  let bestCount = 0;
+  for (const form of forms) {
+    let count = 0;
+    for (const id of Object.keys(fields)) {
+      const ctrl = document.getElementById(id);
+      if (ctrl && form.contains(ctrl)) count += 1;
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      bestForm = form;
+    }
+  }
+  return bestForm;
+}
+
+export function collectPanelFieldValues(panelEl, { activeForm = null } = {}) {
+  const { scope } = resolveReportScope(panelEl, activeForm);
+  if (!scope) return {};
   const fields = {};
-  for (const ctrl of panelEl.querySelectorAll("input, select, textarea")) {
+  for (const ctrl of scope.querySelectorAll("input, select, textarea")) {
     if (!ctrl.id || ctrl.disabled) continue;
     if (ctrl.type === "button" || ctrl.type === "submit" || ctrl.type === "reset") continue;
     if (
@@ -41,6 +123,7 @@ export function collectPanelFieldValues(panelEl) {
     ) {
       continue;
     }
+    if (isHiddenWithin(ctrl, scope)) continue;
     if (ctrl.type === "checkbox") {
       fields[ctrl.id] = Boolean(ctrl.checked);
     } else {
@@ -95,16 +178,24 @@ export function parseIncomingShareHash(rawHash) {
   return parsed;
 }
 
-function collectActiveResultLines(panelEl) {
+export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
   if (!panelEl) return [];
-  const boxes = Array.from(panelEl.querySelectorAll(".result-box:not([hidden])"));
+  const { form } = resolveReportScope(panelEl, activeForm);
+  let targetBox = null;
+  if (form) {
+    targetBox = findResultBoxForForm(panelEl, form);
+  } else {
+    targetBox =
+      Array.from(panelEl.querySelectorAll(".result-box:not([hidden])")).find(
+        (b) => !isHiddenWithin(b, panelEl),
+      ) || null;
+  }
+  if (!targetBox) return [];
   const lines = [];
-  for (const box of boxes) {
-    const boxLines = extractResultLines(box, { maxLines: 20 });
-    for (const line of boxLines) {
-      if (lines.length < 24 && !lines.includes(line)) {
-        lines.push(line);
-      }
+  const boxLines = extractResultLines(targetBox, { maxLines: 24 });
+  for (const line of boxLines) {
+    if (lines.length < 24 && !lines.includes(line)) {
+      lines.push(line);
     }
   }
   return lines;
@@ -122,8 +213,8 @@ function flashButtonLabel(btnEl, message, defaultLabel) {
   btnEl.dataset.flashTimer = String(timer);
 }
 
-function buildSafeShareUrl(baseUrl, tool, panelEl) {
-  const rawFields = collectPanelFieldValues(panelEl);
+function buildSafeShareUrl(baseUrl, tool, panelEl, activeForm = null) {
+  const rawFields = collectPanelFieldValues(panelEl, { activeForm });
   assertZeroPii(rawFields, "compartilhamento");
   const cleanFields = sanitizeShareFields(rawFields, { piiOptions: PII_OPTIONS });
   assertZeroPii(cleanFields, "compartilhamento");
@@ -153,6 +244,8 @@ export function createReportController({
   printFooterEl,
   baseUrl,
   getActiveTool,
+  getActiveForm = null,
+  getCompetenciaLabel = null,
 }) {
   let qrDialog = null;
   let qrContainer = null;
@@ -233,35 +326,53 @@ export function createReportController({
     statusEl.classList.toggle("is-error", Boolean(isError));
   }
 
+  function isShareableTool(tool) {
+    return Boolean(tool && !NON_SHAREABLE_SLUGS.has(tool.slug));
+  }
+
+  function getCompetenciaText() {
+    const raw =
+      typeof getCompetenciaLabel === "function" ? String(getCompetenciaLabel() || "").trim() : "";
+    return raw || "regras oficiais locais";
+  }
+
   function getActiveContext() {
     const tool = getActiveTool?.();
     if (!tool) return null;
     const panelEl = document.getElementById(`panel-${tool.slug}`);
     if (!panelEl) return null;
-    return { tool, panelEl };
+    const rawForm = typeof getActiveForm === "function" ? getActiveForm(tool, panelEl) : null;
+    const { scope, form } = resolveReportScope(panelEl, rawForm);
+    return { tool, panelEl, activeForm: form, scope };
   }
 
   function preparePrintDossier() {
     const ctx = getActiveContext();
     if (!ctx) return;
-    const { tool, panelEl } = ctx;
-    const paramsLines = collectPanelParameters(panelEl);
+    const { tool, panelEl, activeForm, scope } = ctx;
+    const paramsLines = scope ? collectPanelParameters(scope) : [];
+    const shareable = isShareableTool(tool);
     let shareUrl = "";
-    try {
-      shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl);
-    } catch {
-      shareUrl = "";
+    if (shareable) {
+      try {
+        shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl, activeForm);
+      } catch {
+        shareUrl = "";
+      }
     }
+    const comp = getCompetenciaText();
+    const compDossier =
+      comp === "regras oficiais locais" ? comp : `${comp} (regras oficiais locais)`;
     populatePrintDossier({
       headerEl: printHeaderEl,
       footerEl: printFooterEl,
       appName: "saude-br",
       title: tool.title,
       category: tool.categoryLabel,
-      competencia: "2026 (regras oficiais locais)",
+      competencia: compDossier,
       paramsLines,
       shareUrl,
-      includeQr: Boolean(shareUrl),
+      includeQr: shareable && Boolean(shareUrl),
       legalNotice: `${LEGAL_NOTICE} ${EMERGENCY_FOOTER_TEXT}`,
       generatedAtLabel: formatNowBr(),
       darkColor: "#182430",
@@ -276,13 +387,13 @@ export function createReportController({
   async function handleCopySummary(btn) {
     const ctx = getActiveContext();
     if (!ctx) return;
-    const { tool, panelEl } = ctx;
-    const paramsLines = collectPanelParameters(panelEl);
-    const resultLines = collectActiveResultLines(panelEl);
+    const { tool, panelEl, activeForm, scope } = ctx;
+    const paramsLines = scope ? collectPanelParameters(scope) : [];
+    const resultLines = collectActiveResultLines(panelEl, { activeForm });
     const text = buildPlainTextSummary({
       appName: "saude-br",
       title: tool.title,
-      competencia: "2026",
+      competencia: getCompetenciaText(),
       paramsLines,
       resultLines,
       legalNotice: `${LEGAL_NOTICE} ${EMERGENCY_FOOTER_TEXT}`,
@@ -300,9 +411,16 @@ export function createReportController({
   async function handleCopyLink(btn) {
     const ctx = getActiveContext();
     if (!ctx) return;
-    const { tool, panelEl } = ctx;
+    const { tool, panelEl, activeForm } = ctx;
+    if (!isShareableTool(tool)) {
+      setStatus(
+        "A cesta fica apenas em memória nesta aba — link compartilhável não é gerado. Use Imprimir / Salvar PDF ou Copiar resumo.",
+        false,
+      );
+      return;
+    }
     try {
-      const shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl);
+      const shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl, activeForm);
       const ok = await copyTextToClipboard(shareUrl);
       flashButtonLabel(btn, ok ? "Link copiado!" : "Falha ao copiar", "Copiar link");
       setStatus(
@@ -331,10 +449,17 @@ export function createReportController({
   function handleOpenQr() {
     const ctx = getActiveContext();
     if (!ctx) return;
-    const { tool, panelEl } = ctx;
+    const { tool, panelEl, activeForm } = ctx;
+    if (!isShareableTool(tool)) {
+      setStatus(
+        "A cesta fica apenas em memória nesta aba — QR Code não é gerado. Use Imprimir / Salvar PDF ou Copiar resumo.",
+        false,
+      );
+      return;
+    }
     let shareUrl = "";
     try {
-      shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl);
+      shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl, activeForm);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const isTooLarge = msg.includes("tamanho máximo");
@@ -366,6 +491,8 @@ export function createReportController({
 
   function renderToolbar() {
     if (!toolbarHost) return;
+    const tool = getActiveTool?.();
+    const shareable = isShareableTool(tool);
     mountReportToolbar(toolbarHost, {
       buttons: [
         {
@@ -397,11 +524,28 @@ export function createReportController({
 
     const bar = toolbarHost.querySelector("[data-report-toolbar]");
     if (bar) {
+      if (!shareable) {
+        for (const btnId of ["btn-report-link", "btn-report-qr"]) {
+          const btnEl = bar.querySelector(`#${btnId}`);
+          if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.setAttribute("aria-disabled", "true");
+            btnEl.title =
+              "Cesta mantida apenas em memória desta aba — link e QR Code não são gerados.";
+          }
+        }
+      }
       const hint = document.createElement("span");
       hint.className = "report-toolbar-status";
       hint.setAttribute("role", "status");
       hint.setAttribute("aria-live", "polite");
-      hint.hidden = true;
+      if (!shareable && tool) {
+        hint.textContent =
+          "A cesta fica apenas em memória nesta aba — link e QR Code não são gerados. Use Imprimir / Salvar PDF ou Copiar resumo.";
+        hint.hidden = false;
+      } else {
+        hint.hidden = true;
+      }
       bar.appendChild(hint);
     }
   }

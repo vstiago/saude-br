@@ -10,6 +10,7 @@ import {
   normalizeSearchText,
 } from "../vendor/ecobr/eco-shell.js";
 import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
+import { copyTextToClipboard } from "../vendor/ecobr/report-core.js";
 import {
   auditarFaixasEtariasAns,
   auditarReajustePlanoSaude,
@@ -46,6 +47,7 @@ import {
   createReportController,
   hydratePanelFields,
   parseIncomingShareHash,
+  resolveFormForFields,
 } from "./report.js";
 import {
   avaliarAcessoRenameEFaltaSus,
@@ -329,7 +331,19 @@ const navState = {
   activeTool: null,
   activeCategory: "all",
   reportCtrl: null,
+  activeFormByPanel: new Map(),
 };
+
+function getCompetenciaLabel() {
+  const bundle = runtime.paramsBundle;
+  const def = bundle?.default_competencia;
+  if (typeof def === "string" && def.trim()) return def.trim();
+  const versions =
+    bundle?.parametros && typeof bundle.parametros === "object"
+      ? Object.keys(bundle.parametros).sort()
+      : [];
+  return versions.length > 0 ? versions[versions.length - 1] : "";
+}
 
 function getActiveToolMeta() {
   return navState.activeTool ? TOOL_MAP[navState.activeTool] || null : null;
@@ -1264,21 +1278,50 @@ function wireSus() {
           appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
         }
         appendList(card, "Observações administrativas", item.observacoes_administrativas);
-        const btnRow = el("div", { class: "actions-row" });
+        const btnRow = el("div", { class: "actions-row no-print" });
         const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
         copyBtn.addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText(item.checklist_imprimivel_texto);
-            copyBtn.textContent = "Copiado!";
-            setTimeout(() => {
-              copyBtn.textContent = "Copiar checklist";
-            }, 2500);
-          } catch {
-            copyBtn.textContent = "Falha ao copiar";
-          }
+          const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
+          copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
+          setTimeout(() => {
+            copyBtn.textContent = "Copiar checklist";
+          }, 2500);
         });
         const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
         printBtn.addEventListener("click", () => {
+          const panelEl = document.getElementById("panel-falta-sus");
+          const tempHidden = [];
+          const hideTemp = (node) => {
+            if (!node || node.classList.contains("no-print")) return;
+            node.classList.add("no-print");
+            tempHidden.push(node);
+          };
+          if (panelEl) {
+            for (const child of panelEl.children) {
+              if (!child.contains(card)) {
+                hideTemp(child);
+              }
+            }
+            const checklistCard = formPcdt?.closest(".card-subtle");
+            if (checklistCard) {
+              for (const child of checklistCard.children) {
+                if (!child.contains(card)) {
+                  hideTemp(child);
+                }
+              }
+            }
+            for (const child of outPcdt.children) {
+              if (child !== card) {
+                hideTemp(child);
+              }
+            }
+          }
+          const cleanup = () => {
+            for (const node of tempHidden) {
+              node.classList.remove("no-print");
+            }
+          };
+          window.addEventListener("afterprint", cleanup, { once: true });
           window.print();
         });
         btnRow.appendChild(copyBtn);
@@ -2535,15 +2578,11 @@ function wireRequerimentos() {
       const btnRow = el("div", { class: "actions-row no-print" });
       const copyBtn = el("button", { type: "button", class: "btn-primary" }, "Copiar texto");
       copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(res.texto_modelo);
-          copyBtn.textContent = "Copiado!";
-          setTimeout(() => {
-            copyBtn.textContent = "Copiar texto";
-          }, 2500);
-        } catch {
-          copyBtn.textContent = "Falha ao copiar";
-        }
+        const ok = await copyTextToClipboard(res.texto_modelo);
+        copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
+        setTimeout(() => {
+          copyBtn.textContent = "Copiar texto";
+        }, 2500);
       });
       const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir modelo");
       printBtn.addEventListener("click", () => {
@@ -2585,24 +2624,67 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  const recordActiveForm = (target) => {
+    if (!(target instanceof Element)) return;
+    const form = target.closest("section.panel form");
+    const panel = form?.closest("section.panel");
+    if (form && panel?.id) {
+      navState.activeFormByPanel.set(panel.id, form);
+    }
+  };
+  for (const evtName of ["submit", "change", "input", "focusin"]) {
+    document.addEventListener(evtName, (ev) => recordActiveForm(ev.target), true);
+  }
+
   navState.reportCtrl = createReportController({
     toolbarHost: document.getElementById("active-report-toolbar"),
     printHeaderEl: document.getElementById("print-dossier-header"),
     printFooterEl: document.getElementById("print-dossier-footer"),
     baseUrl: ROOT_URL.toString(),
     getActiveTool: getActiveToolMeta,
+    getActiveForm: (_tool, panelEl) =>
+      panelEl ? navState.activeFormByPanel.get(panelEl.id) || null : null,
+    getCompetenciaLabel,
   });
 
   setupHubFiltering();
   setupNavigationBindings();
 
+  const triggerAutoCalculate = (panelEl, formEl) => {
+    if (!panelEl || !formEl) return;
+    if (typeof formEl.checkValidity === "function" && !formEl.checkValidity()) return;
+    if (typeof formEl.requestSubmit === "function") {
+      formEl.requestSubmit();
+    } else {
+      formEl.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
+  };
+
+  let initialDataPromise = Promise.resolve();
+  let routeSeq = 0;
+
   const applyRouteFromHash = (rawHash, { scrollTop = false } = {}) => {
+    const seq = ++routeSeq;
     const shared = parseIncomingShareHash(rawHash);
     if (shared?.slug && MODULE_IDS.includes(shared.slug)) {
       openTool(shared.slug, { updateHash: false, scrollTop });
       const panel = document.getElementById(`panel-${shared.slug}`);
-      if (shared.payload?.fields) {
-        hydratePanelFields(panel, shared.payload.fields);
+      const fields = shared.payload?.fields;
+      if (panel && fields && typeof fields === "object") {
+        hydratePanelFields(panel, fields);
+        const initialForm = resolveFormForFields(panel, fields);
+        if (initialForm) navState.activeFormByPanel.set(panel.id, initialForm);
+        void (async () => {
+          await initialDataPromise;
+          await ensureManifestsForTool(shared.slug);
+          if (seq !== routeSeq) return;
+          hydratePanelFields(panel, fields);
+          const targetForm = resolveFormForFields(panel, fields);
+          if (targetForm) {
+            navState.activeFormByPanel.set(panel.id, targetForm);
+            triggerAutoCalculate(panel, targetForm);
+          }
+        })();
       }
       return true;
     }
@@ -2613,6 +2695,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     return false;
   };
+
+  wireMedicamentos();
+  wireCnes();
+  wireSus();
+  wireAns();
+  wireVacinas();
+  wirePaciente();
+  wireReceitas();
+  wireTfd();
+  wireProntuarioLme();
+  wireGestanteRaps();
+  wireRequerimentos();
+  wireOperadorasAns();
+  wireCestaMedicamentos();
+  wireImportacaoPf();
+  wireOpmSigtap();
+  wireConitecPcdts();
+  wireFilasRegulacao();
+  wireDoacaoSangueMedula();
+  initialDataPromise = loadInitialData();
 
   const handledHash = applyRouteFromHash(window.location.hash, { scrollTop: false });
   if (!handledHash) {
@@ -2643,25 +2745,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  wireMedicamentos();
-  wireCnes();
-  wireSus();
-  wireAns();
-  wireVacinas();
-  wirePaciente();
-  wireReceitas();
-  wireTfd();
-  wireProntuarioLme();
-  wireGestanteRaps();
-  wireRequerimentos();
-  wireOperadorasAns();
-  wireCestaMedicamentos();
-  wireImportacaoPf();
-  wireOpmSigtap();
-  wireConitecPcdts();
-  wireFilasRegulacao();
-  wireDoacaoSangueMedula();
-  loadInitialData();
   registerSw();
 });
 
