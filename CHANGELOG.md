@@ -3,6 +3,18 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.7.0] — 2026-12-23
+
+### Adicionado
+- **Habilitações CNES (`WBS 7.1`, `#67`):** bitmask de 4 bits (`CACON/UNACON` códigos `1706–1713`, `CER` códigos `2208–2211` incluindo Oficina Ortopédica, `Hemocentro` tipo `69`, `CRIE`) restrita a colunas canônicas `DS_*` / códigos numéricos (nunca `NO_FANTASIA`), com filtro `habilitacao` na CLI (`cnes --habilitacao`), MCP, WebMCP e PWA.
+- **OPM SIGTAP Grupo 07 (`WBS 7.2`, `#68`):** pipeline ETL streaming (`etl/sigtap/opm.py`) com layout posicional DataSUS e CSV, orçamento gzip < 250 KB, valores em centavos inteiros exatos (SA/SH/SP de referência federal) e motor Python ↔ JS (`consultar_opm_sigtap` / `consultarOpmSigtap`) com roteiro CER/Oficina Ortopédica e atenção a ostomias.
+- **Índice CONITEC e PCDTs (`WBS 7.3`, `#69`):** pipeline ETL streaming (`etl/conitec/pcdts.py`) com validação estrita `https://` `gov.br`, orçamento gzip < 250 KB, motor Python ↔ JS (`consultar_conitec_pcdts` / `consultarConitecPcdts`) e cruzamento opcional em `avaliar_acesso_rename_e_falta_sus`.
+- **Filas de Regulação SUS e Doação de Sangue & Medula (`WBS 7.4`, `#70`):** seções TOML `[filas_regulacao]` e `[doacao_sangue_medula]` em `2026-10.toml` e `2027-01.toml`, motores Python ↔ JS (`avaliar_fila_regulacao_sus` / `avaliarFilaRegulacaoSus` com prazos LAI `20+10d`, OuvSUS 136 `30+30d`, PMAE e oncologia `30/60d`; e `avaliar_direitos_doacao_sangue_medula` / `avaliarDireitosDoacaoSangueMedula` com PRC GM/MS nº 5/2017, transição Portaria GM/MS nº 11.685/2026, CLT art. 473 IV, Lei nº 8.112/1990 art. 97 I, REDOME, Lei nº 13.656/2018, nota STF ADI 5.543 e **zero triagem clínica**).
+- **Consolidação ETL Mensal, PWA/SW, 30 Tools MCP/WebMCP & SEO 24 Rotas (`WBS 7.5`, `#71`):**
+  - Integração opcional de habilitações CNES, SIGTAP OPM e CONITEC PCDTs em `etl/build_all.py`, `.github/workflows/etl-saude-monthly.yml` e cópia tolerante em `.github/workflows/pages.yml` (`--sigtap-dir`, `--conitec-dir`).
+  - Service Worker atualizado para `saude-br-v0.7.0-hub1` preservando `saude-br-sigtap-opm-v1` e `saude-br-conitec-pcdts-v1` em `SHARD_CACHES` e `bypassPathPrefixes`.
+  - **30 ferramentas `readOnlyHint=True`** em MCP e WebMCP com paridade 1:1 de schema/enums/required, novos comandos CLI (`opm-sigtap`, `conitec-pcdts`, `filas-regulacao`, `doacao-sangue-medula`), **24 rotas estáticas SEO** (`/opm-sigtap/`, `/conitec-pcdts/`, `/filas-regulacao/`, `/doacao-sangue-medula/`) e links contextuais (`OPM → CER`, `Falta SUS → CONITEC`, `Vacinas → CRIE`, `Oncologia/Filas → CACON/UNACON`, `Doação → Hemocentros`).
+
 ## [0.6.0] — 2026-12-23
 
 ### Adicionado

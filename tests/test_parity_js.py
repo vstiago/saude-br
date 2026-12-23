@@ -1039,9 +1039,9 @@ process.stdout.write(JSON.stringify({
     assert js["rolVerifOut"]["ressalvas"]
     assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
 
-    # 14. WebMCP registra exatamente as 26 tools canônicas e rejeita PII variada
+    # 14. WebMCP registra exatamente as 30 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 26
+    assert js["registeredCount"] == 30
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert js["brDateHelpersOk"] is True
@@ -6175,14 +6175,21 @@ process.stdout.write(JSON.stringify({ results }));
     assert js["results"] == py_results
 
 
-def test_webmcp_26_tools_schema_parity() -> None:
+def test_webmcp_30_tools_schema_parity() -> None:
     import asyncio
 
     from saude_br.ans import ConsultarOperadoraAnsInput
+    from saude_br.cnes import CnesUnidadesInput
     from saude_br.mcp_server import TOOL_NAMES, create_mcp_server
     from saude_br.medicamentos import (
         AvaliarImportacaoPfInput,
         PlanejarCestaMedicamentosInput,
+    )
+    from saude_br.paciente import DoacaoSangueMedulaInput, FilaRegulacaoSusInput
+    from saude_br.sus import (
+        AcessoRenameFaltaSusInput,
+        ConsultarConitecPcdtsInput,
+        ConsultarOpmSigtapInput,
     )
 
     script = r"""
@@ -6201,8 +6208,8 @@ const out = tools.map((t) => ({
 process.stdout.write(JSON.stringify(out));
 """
     js_tools = _run_node(script, {})
-    assert len(js_tools) == 26
-    assert len(TOOL_NAMES) == 26
+    assert len(js_tools) == 30
+    assert len(TOOL_NAMES) == 30
     assert {t["name"] for t in js_tools} == set(TOOL_NAMES)
     assert all(t["readOnlyHint"] is True for t in js_tools)
 
@@ -6224,21 +6231,35 @@ process.stdout.write(JSON.stringify(out));
 
     by_name = {t["name"]: t for t in js_tools}
     for name, model_cls in (
+        ("buscar_unidades_sus_cnes", CnesUnidadesInput),
+        ("avaliar_acesso_rename_e_falta_sus", AcessoRenameFaltaSusInput),
         ("consultar_operadora_ans", ConsultarOperadoraAnsInput),
         ("planejar_cesta_medicamentos", PlanejarCestaMedicamentosInput),
         ("avaliar_importacao_excepcional_pf", AvaliarImportacaoPfInput),
+        ("consultar_opm_sigtap", ConsultarOpmSigtapInput),
+        ("consultar_conitec_pcdts", ConsultarConitecPcdtsInput),
+        ("avaliar_fila_regulacao_sus", FilaRegulacaoSusInput),
+        ("avaliar_direitos_doacao_sangue_medula", DoacaoSangueMedulaInput),
     ):
         expected_props = sorted(model_cls.model_fields.keys())
         assert by_name[name]["properties"] == expected_props, (
             f"Schema mismatch em {name}: {by_name[name]['properties']} vs {expected_props}"
         )
-        # Paridade 1:1 de enums (incl. 27 UFs em consultar_operadora_ans e planejar_cesta)
+        # Paridade 1:1 de required (exceto CNES que aceita uf OU codigo_ibge OU lat/lon)
         mcp_root = mcp_schemas[name]
         mcp_defs = mcp_root.get("$defs", {})
+        mcp_ent: dict[str, Any] = mcp_root
         mcp_props = mcp_root.get("properties", {})
         if "entrada" in mcp_props and "$ref" in mcp_props["entrada"]:
             ent_key = mcp_props["entrada"]["$ref"].split("/")[-1]
-            mcp_props = mcp_defs.get(ent_key, {}).get("properties", {})
+            mcp_ent = mcp_defs.get(ent_key, {})
+            mcp_props = mcp_ent.get("properties", {})
+        if name != "buscar_unidades_sus_cnes":
+            expected_req = sorted(str(r) for r in mcp_ent.get("required", []))
+            assert by_name[name]["required"] == expected_req, (
+                f"Required mismatch em {name}: JS={by_name[name]['required']} vs MCP={expected_req}"
+            )
+        # Paridade 1:1 de enums (incl. 27 UFs, CNES habilitação, OPM, CONITEC, Filas, Doação)
         for prop_name, js_prop_schema in by_name[name]["propSchemas"].items():
             prop_def = mcp_props.get(prop_name, {})
             mcp_enum = _extract_enum(prop_def)
@@ -6249,8 +6270,66 @@ process.stdout.write(JSON.stringify(out));
             assert js_enum == mcp_enum, (
                 f"Enum mismatch em {name}.{prop_name}: JS={js_enum} vs MCP={mcp_enum}"
             )
-            if prop_name == "uf":
+            if prop_name == "uf" and name in {
+                "consultar_operadora_ans",
+                "planejar_cesta_medicamentos",
+            }:
                 assert js_enum is not None and len(js_enum) == 27
+
+
+def test_sw_v070_shard_caches_and_app_relative_data_urls() -> None:
+    sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "saude-br-v0.7.0-hub1"' in sw_src
+    for cache_name in ("saude-br-sigtap-opm-v1", "saude-br-conitec-pcdts-v1"):
+        assert f'"{cache_name}"' in sw_src
+    for prefix in ('"/data/sigtap/"', '"/data/conitec/"'):
+        assert prefix in sw_src
+
+    app_src = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'new URL("data/sigtap/", ROOT_URL).pathname' in app_src
+    assert 'new URL("data/conitec/", ROOT_URL).pathname' in app_src
+    assert 'rootAssetUrl("data/sigtap/opm-sigtap-manifest.json")' in app_src
+    assert 'rootAssetUrl("data/conitec/conitec-pcdts-manifest.json")' in app_src
+    assert "localStorage" not in app_src
+    assert "sessionStorage" not in app_src
+    assert 'document.getElementById("cnes-categoria")' in app_src
+    assert 'catSel.value = "todas"' in app_src
+
+    match = re.search(
+        r"function parseStrictNonNegInt\([\s\S]*?\n\}",
+        app_src,
+    )
+    assert match is not None
+    node_script = (
+        match.group(0)
+        + r"""
+const checks = [];
+const p = parseStrictNonNegInt;
+const qOpts = { allowEmptyDefault: 0, min: 0, max: 20 };
+const lOpts = { allowEmptyDefault: 15, min: 1, max: 50 };
+const iOpts = { allowEmptyDefault: null, min: 0, max: 120 };
+function mustThrow(fn, label) {
+  try { fn(); checks.push({ label, ok: false }); }
+  catch { checks.push({ label, ok: true }); }
+}
+checks.push({ label: "qtd_empty_default", ok: p("", "Q", qOpts) === 0 });
+checks.push({ label: "qtd_ws_default", ok: p("   ", "Q", qOpts) === 0 });
+checks.push({ label: "lim_empty_default", ok: p("", "L", lOpts) === 15 });
+checks.push({ label: "idade_zero", ok: p("0", "I", iOpts) === 0 });
+checks.push({ label: "idade_120", ok: p(" 120 ", "I", iOpts) === 120 });
+mustThrow(() => p("", "I", iOpts), "idade_empty");
+mustThrow(() => p("   ", "I", iOpts), "idade_ws");
+mustThrow(() => p("18abc", "I", iOpts), "alpha_tail");
+mustThrow(() => p("1e2", "I", iOpts), "sci");
+mustThrow(() => p("-0", "Q", qOpts), "neg_zero");
+mustThrow(() => p("-1", "Q", qOpts), "neg");
+mustThrow(() => p("3.5", "I", iOpts), "float");
+mustThrow(() => p("121", "I", iOpts), "over_max");
+process.stdout.write(JSON.stringify({ allOk: checks.every((c) => c.ok), checks }));
+"""
+    )
+    res = _run_node(node_script, {})
+    assert res["allOk"] is True, res["checks"]
 
 
 def test_pr85_review_regressions_ui_loader_and_dynamic_citations() -> None:

@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão alvo: `0.6.0`
+- Versão alvo: `0.7.0`
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
 - NÃO substitui atendimento médico, farmacêutico ou jurídico.
@@ -14,10 +14,10 @@
 - **Disque Saúde / OuvSUS:** 136
 - **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
 
-## Ferramentas MCP / WebMCP (26 tools `readOnlyHint=True`)
+## Ferramentas MCP / WebMCP (30 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
-3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
+3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40), Farmácia SUS e habilitações (`cacon_unacon`, `cer` 2208–2211 incl. Oficina Ortopédica, `hemocentro`, `crie`) no CNES com coordenadas quantizadas em 0,01°.
 4. `avaliar_farmacia_popular`: verifica elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita e procuração.
 5. `buscar_farmacias_credenciadas_pfpb`: localiza drogarias e farmácias privadas credenciadas no Aqui Tem Farmácia Popular por UF e município.
 6. `avaliar_acesso_rename_e_falta_sus`: roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF Súmulas Vinculantes 60/61 (Temas 1.234, 6 e 500).
@@ -41,6 +41,10 @@
 24. `consultar_operadora_ans`: consulta offline indicadores públicos de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
 25. `planejar_cesta_medicamentos`: planeja cesta anônima de 1 a 25 medicamentos por UF com projeção financeira em centavos inteiros, roteiro gratuito SUS/PFPB/genéricos e aviso de não substituição.
 26. `avaliar_importacao_excepcional_pf`: avalia regras burocráticas e aduaneiras de importação excepcional (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, Decreto-Lei nº 1.804/1980, Portaria MF nº 156/1999, IN RFB nº 1.737/2017, IN RFB nº 1.059/2010 e Fala.BR).
+27. `consultar_opm_sigtap`: consulta procedimentos do Grupo 07 da Tabela SIGTAP/DataSUS (OPM), valores federais de referência SA/SH/SP, checklist documental e roteiro CER/Oficina Ortopédica (filtro CNES `cer` cobre 2208–2211).
+28. `consultar_conitec_pcdts`: consulta metadados regulatórios, portarias vigentes e status de recomendação/incorporação de PCDTs/DDTs na CONITEC com links oficiais `gov.br`.
+29. `avaliar_fila_regulacao_sus`: calcula prazos legais de transparência em filas de regulação no SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e cruzamento com prazos oncológicos (30/60d).
+30. `avaliar_direitos_doacao_sangue_medula`: consulta intervalos administrativos de doação de sangue (PRC GM/MS nº 5/2017 e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei 13.656/2018), com nota STF ADI 5.543 e zero triagem clínica.
 
 ## Resources MCP (5)
 - `saude-br://parametros/{competencia}`

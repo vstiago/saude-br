@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.">
+  <meta name="description" content="24 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF/CONITEC), rede SUS (CNES/TFD/OPM SIGTAP/doação de sangue e medula), planos de saúde (ANS/operadoras), vacinas PNI 2026, filas de regulação, prontuário/LME, gestante/RAPS e modelos de requerimento.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
   <link rel="canonical" href="https://vstiago.github.io/saude-br/">
@@ -40,7 +40,7 @@
         "@type": "WebApplication",
         "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
         "url": "https://vstiago.github.io/saude-br/",
-        "description": "20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.",
+        "description": "24 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF/CONITEC), rede SUS (CNES/TFD/OPM SIGTAP/doação de sangue e medula), planos de saúde (ANS/operadoras), vacinas PNI 2026, filas de regulação, prontuário/LME, gestante/RAPS e modelos de requerimento.",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
@@ -72,7 +72,11 @@
           "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros",
           "Consulta offline de operadoras ANS (CADOP, IDSS, IGR e resolutividade NIP em competências distintas)",
           "Planejador local em memória de cesta de medicamentos (SUS, Farmácia Popular e genéricos)",
-          "Avaliador documental e aduaneiro de importação excepcional PF (RDC 81/488/660 e Receita Federal)"
+          "Avaliador documental e aduaneiro de importação excepcional PF (RDC 81/488/660 e Receita Federal)",
+          "Índice offline de PCDTs, DDTs e status de incorporação na CONITEC com links oficiais gov.br",
+          "Consulta OPM no SUS (Tabela SIGTAP Grupo 07, valores de referência SA/SH/SP e atalho para CER 2208–2211)",
+          "Transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d, PMAE e oncologia 30/60d)",
+          "Direitos e intervalos administrativos de doação de sangue e medula óssea (PRC 5/2017, CLT 473 IV, Lei 8.112 e REDOME)"
         ]
       },
       {
@@ -180,20 +184,23 @@
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
-            <optgroup label="Medicamentos &amp; Acesso (6)">
+            <optgroup label="Medicamentos &amp; Acesso (7)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
               <option value="falta-sus">RENAME, Falta SUS e LME</option>
               <option value="validador-receitas">Validador de Receitas</option>
               <option value="cesta-medicamentos">Cesta de Medicamentos</option>
               <option value="importacao-pf">Importação Excepcional PF</option>
+              <option value="conitec-pcdts">Índice CONITEC e PCDTs</option>
             </optgroup>
-            <optgroup label="Rede Pública SUS &amp; Prevenção (3)">
+            <optgroup label="Rede Pública SUS &amp; Prevenção (5)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
               <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
+              <option value="opm-sigtap">OPM SIGTAP (Grupo 07)</option>
+              <option value="doacao-sangue-medula">Doação de Sangue &amp; Medula</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (11)">
+            <optgroup label="Planos de Saúde &amp; Direitos (12)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
@@ -205,6 +212,7 @@
               <option value="prontuario-lme">Prontuário &amp; Calendário LME</option>
               <option value="gestante-raps">Gestante &amp; RAPS</option>
               <option value="requerimentos">Modelos de Requerimento</option>
+              <option value="filas-regulacao">Filas de Regulação SUS</option>
             </optgroup>
           </select>
         </label>
@@ -227,7 +235,7 @@
           <h2>Escolha a ferramenta de saúde</h2>
           <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 20 de 20 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 24 de 24 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
@@ -258,10 +266,10 @@
       </details>
 
       <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
-        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (20)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (6)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (3)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (11)</button>
+        <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (24)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (7)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (5)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (12)</button>
       </div>
 
       <div id="hub-empty" class="hub-empty" hidden>
@@ -311,6 +319,12 @@
             <p class="hub-card-desc">Checklist regulatório e aduaneiro para medicamento sem registro, controlado (344), Cannabis (RDC 660), redirecionamento PJ e bagagem.</p>
             <span class="hub-card-cta">Avaliar regras de importação →</span>
           </a>
+          <a class="hub-card" href="./conitec-pcdts/" data-tool="conitec-pcdts" data-category="medicamentos-acesso">
+            <span class="hub-card-kicker">PCDT · DDT · Incorporação SUS</span>
+            <h4 class="hub-card-title">Índice CONITEC e PCDTs</h4>
+            <p class="hub-card-desc">Consulta offline portarias vigentes, PCDTs, DDTs e status de incorporação de tecnologias na CONITEC com links oficiais gov.br.</p>
+            <span class="hub-card-cta">Consultar índice CONITEC →</span>
+          </a>
         </div>
       </div>
 
@@ -337,6 +351,18 @@
             <h4 class="hub-card-title">TFD — Tratamento Fora de Domicílio (SUS)</h4>
             <p class="hub-card-desc">Verifica critérios de distância (&gt;= 50 km fora de região metropolitana), transporte, ajuda de custo, acompanhante e Lei nº 15.390/2026.</p>
             <span class="hub-card-cta">Avaliar elegibilidade TFD →</span>
+          </a>
+          <a class="hub-card" href="./opm-sigtap/" data-tool="opm-sigtap" data-category="sus-prevencao">
+            <span class="hub-card-kicker">SIGTAP Grupo 07 · CER / Oficina</span>
+            <h4 class="hub-card-title">OPM no SUS (Tabela SIGTAP Grupo 07)</h4>
+            <p class="hub-card-desc">Busca órteses, próteses e materiais especiais com valores de referência federal SA/SH/SP, checklist documental e atalho para CER (incl. 2211).</p>
+            <span class="hub-card-cta">Consultar catálogo OPM →</span>
+          </a>
+          <a class="hub-card" href="./doacao-sangue-medula/" data-tool="doacao-sangue-medula" data-category="sus-prevencao">
+            <span class="hub-card-kicker">PRC 5/2017 · CLT 473 IV · REDOME</span>
+            <h4 class="hub-card-title">Doação de Sangue &amp; Medula Óssea</h4>
+            <p class="hub-card-desc">Intervalos administrativos, folga remunerada (CLT / Lei 8.112), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.</p>
+            <span class="hub-card-cta">Ver prazos e direitos →</span>
           </a>
         </div>
       </div>
@@ -412,6 +438,12 @@
             <h4 class="hub-card-title">Gerador Local de Requerimentos Administrativos</h4>
             <p class="hub-card-desc">Gera textos prontos para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e arts. 30–31 sem coletar dados.</p>
             <span class="hub-card-cta">Gerar modelo administrativo →</span>
+          </a>
+          <a class="hub-card" href="./filas-regulacao/" data-tool="filas-regulacao" data-category="planos-direitos">
+            <span class="hub-card-kicker">LAI 20+10d · OuvSUS 30+30d · PMAE</span>
+            <h4 class="hub-card-title">Filas de Regulação SUS</h4>
+            <p class="hub-card-desc">Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Decreto 9.492/2018), alerta oncológico 30/60d e referência PMAE.</p>
+            <span class="hub-card-cta">Avaliar prazos da fila →</span>
           </a>
         </div>
       </div>
@@ -516,6 +548,20 @@
               <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
               <option value="farmacia_sus">Farmácia Pública SUS</option>
               <option value="hospital">Hospital</option>
+              <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
+              <option value="policlinica">Policlínica</option>
+              <option value="clinica_especializada">Clínica especializada</option>
+              <option value="servico_habilitado">Serviço habilitado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cnes-habilitacao">Habilitação especializada SUS</label>
+            <select id="cnes-habilitacao" name="habilitacao">
+              <option value="todas">Todas as habilitações</option>
+              <option value="cacon_unacon">CACON / UNACON (Oncologia — 1706–1713)</option>
+              <option value="cer">CER II–IV e Oficina Ortopédica (2208–2211)</option>
+              <option value="hemocentro">Hemocentro / Hemorrede</option>
+              <option value="crie">CRIE (Imunobiológicos Especiais)</option>
             </select>
           </div>
           <div class="field">
@@ -532,6 +578,7 @@
         </div>
       </form>
       <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
+      <p class="status-note">Nota de escopo: o filtro de habilitação <code>cer</code> abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</p>
     </section>
 
     <!-- 3. Farmácia Popular -->
@@ -714,6 +761,7 @@
         </form>
         <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite"></div>
       </div>
+      <p class="status-note">Precisa consultar portarias e status de incorporação no SUS? <a href="./conitec-pcdts/" data-tool="conitec-pcdts">Abrir Índice CONITEC e PCDTs →</a></p>
     </section>
 
     <!-- 5. Vacinas PNI 2026 -->
@@ -749,6 +797,7 @@
         </div>
       </form>
       <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+      <p class="status-note">Busca imunobiológicos especiais? <a href="./unidades-sus/" data-open-cnes-hab="crie">Localizar unidades CRIE no CNES →</a></p>
     </section>
 
     <!-- 6. Reajuste e Faixa Etária ANS -->
@@ -1272,6 +1321,7 @@
             </div>
           </form>
           <div id="result-paciente-onco" class="result-box" hidden aria-live="polite"></div>
+          <p class="status-note">Atendimento oncológico habilitado no SUS: <a href="./unidades-sus/" data-open-cnes-hab="cacon_unacon">Buscar unidades CACON/UNACON no CNES →</a> · <a href="./filas-regulacao/" data-tool="filas-regulacao">Avaliar prazos de fila (LAI/OuvSUS) →</a></p>
         </div>
 
         <div class="card-subtle">
@@ -1730,15 +1780,198 @@
       </div>
     </section>
 
+    <!-- 21. OPM SIGTAP (Grupo 07) -->
+    <section id="panel-opm-sigtap" class="panel" hidden aria-label="OPM no SUS (Tabela SIGTAP Grupo 07)">
+      <h2>OPM no SUS (Tabela SIGTAP — Grupo 07)</h2>
+      <p class="panel-lead">Pesquisa órteses, próteses e materiais especiais catalogados no Grupo 07 da Tabela SIGTAP/DataSUS, exibindo valores federais de referência (SA/SH/SP — não é preço de varejo) e fluxo administrativo de acesso gratuito pelo SUS.</p>
+      <p id="sigtap-opm-status" class="status-note">Verificando catálogo local SIGTAP OPM…</p>
+      <div class="card-subtle">
+        <form id="form-opm-sigtap">
+          <div class="form-grid">
+            <div class="field">
+              <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
+              <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+            </div>
+            <div class="field">
+              <label for="opm-subgrupo">Subgrupo</label>
+              <select id="opm-subgrupo" name="subgrupo">
+                <option value="todos">Todos (0701 e 0702)</option>
+                <option value="0701">0701 — Não relacionados ao ato cirúrgico</option>
+                <option value="0702">0702 — Relacionados ao ato cirúrgico</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="opm-limite">Limite de resultados</label>
+              <input id="opm-limite" name="limite" type="number" min="1" max="50" value="15">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Consultar OPM SIGTAP</button>
+          </div>
+        </form>
+        <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
+      </div>
+      <p class="status-note">Rede de reabilitação habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a> (atenção: o filtro <code>cer</code> inclui tanto os códigos <code>2208–2210</code> — CER II–IV — quanto o código <code>2211</code> — Oficina Ortopédica; serviços autônomos de ostomia devem ser confirmados na UBS/regulação local).</p>
+    </section>
+
+    <!-- 22. CONITEC e PCDTs -->
+    <section id="panel-conitec-pcdts" class="panel" hidden aria-label="Índice CONITEC e PCDTs">
+      <h2>Índice CONITEC e PCDTs (Ministério da Saúde)</h2>
+      <p class="panel-lead">Consulta metadados regulatórios, portarias vigentes e status de recomendação/incorporação de tecnologias e protocolos oficiais (PCDT, DDT, diretrizes) publicados pela CONITEC. Conteúdo estritamente informativo, sem orientação terapêutica.</p>
+      <p id="conitec-pcdts-status" class="status-note">Verificando índice local CONITEC/PCDTs…</p>
+      <div class="card-subtle">
+        <form id="form-conitec-pcdts">
+          <div class="form-grid">
+            <div class="field">
+              <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
+              <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+            </div>
+            <div class="field">
+              <label for="conitec-status">Status de recomendação</label>
+              <select id="conitec-status" name="status">
+                <option value="todos">Todos os status</option>
+                <option value="vigente">Vigente</option>
+                <option value="incorporado">Incorporado</option>
+                <option value="nao_incorporado">Não incorporado</option>
+                <option value="em_analise">Em análise / Consulta pública</option>
+                <option value="excluido">Excluído</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="conitec-tipo">Tipo de documento</label>
+              <select id="conitec-tipo" name="tipo_documento">
+                <option value="todos">Todos os tipos</option>
+                <option value="pcdt">PCDT</option>
+                <option value="ddt">DDT</option>
+                <option value="protocolo_uso">Protocolo de uso</option>
+                <option value="diretriz">Diretriz</option>
+                <option value="recomendacao_tecnologia">Recomendação de tecnologia</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="conitec-limite">Limite de resultados</label>
+              <input id="conitec-limite" name="limite" type="number" min="1" max="50" value="15">
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Consultar CONITEC / PCDTs</button>
+          </div>
+        </form>
+        <div id="result-conitec-pcdts" class="result-box" hidden aria-live="polite"></div>
+      </div>
+      <p class="status-note">Dificuldade de retirada ou falta de medicamento no SUS? <a href="./falta-sus/" data-tool="falta-sus">Abrir RENAME, Falta SUS e checklist LME →</a></p>
+    </section>
+
+    <!-- 23. Filas de Regulação SUS -->
+    <section id="panel-filas-regulacao" class="panel" hidden aria-label="Filas de Regulação SUS">
+      <h2>Filas de Regulação SUS (LAI, OuvSUS 136 e Oncologia)</h2>
+      <p class="panel-lead">Calcula prazos legais de transparência em filas de espera (Lei nº 12.527/2011 — LAI 20+10 dias; Decreto nº 9.492/2018 — OuvSUS 136 30+30 dias), referência PMAE e cruzamento com a Lei da Oncologia (30/60 dias). Não recebe número de protocolo, CNS ou CPF.</p>
+      <div class="card-subtle">
+        <form id="form-filas-regulacao">
+          <div class="form-grid">
+            <div class="field">
+              <label for="fila-tipo">Tipo de demanda</label>
+              <select id="fila-tipo" name="tipo_demanda">
+                <option value="consulta_especializada">Consulta especializada</option>
+                <option value="exame_diagnostico">Exame diagnóstico</option>
+                <option value="cirurgia_eletiva">Cirurgia eletiva</option>
+                <option value="oncologia_suspeita_ou_confirmada">Oncologia (suspeita ou confirmada)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fila-canal">Canal de pedido de informação</label>
+              <select id="fila-canal" name="canal_pedido">
+                <option value="nenhum">Ainda não registrei pedido</option>
+                <option value="lai_esic">LAI / e-SIC / Fala.BR (20 + 10 dias)</option>
+                <option value="ouvsus_136">OuvSUS 136 (30 + 30 dias)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fila-data-sol">Data da solicitação na fila (dd/mm/aaaa, opcional)</label>
+              <input id="fila-data-sol" name="data_solicitacao_fila" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="fila-data-prot">Data do protocolo LAI/OuvSUS (dd/mm/aaaa, se houver)</label>
+              <input id="fila-data-prot" name="data_protocolo_pedido_info" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="fila-data-ref">Data de referência (dd/mm/aaaa)</label>
+              <input id="fila-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="fila-prorrogado" type="checkbox"> Houve prorrogação legal justificada pelo órgão</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Avaliar prazos da fila</button>
+          </div>
+        </form>
+        <div id="result-filas-regulacao" class="result-box" hidden aria-live="polite"></div>
+      </div>
+      <p class="status-note">Demanda oncológica? <a href="./unidades-sus/" data-open-cnes-hab="cacon_unacon">Localizar CACON/UNACON no CNES →</a></p>
+    </section>
+
+    <!-- 24. Doação de Sangue & Medula Óssea -->
+    <section id="panel-doacao-sangue-medula" class="panel" hidden aria-label="Doação de Sangue e Medula Óssea">
+      <h2>Doação de Sangue &amp; Medula Óssea (REDOME)</h2>
+      <p class="panel-lead">Consulta parâmetros administrativos de intervalo entre doações (PRC GM/MS nº 5/2017, Anexo IV-B e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei nº 13.656/2018). <strong>Zero triagem clínica:</strong> a aptidão é sempre avaliada presencialmente no hemocentro.</p>
+      <div class="card-subtle">
+        <form id="form-doacao-sangue-medula">
+          <div class="form-grid">
+            <div class="field">
+              <label for="doacao-categoria">Categoria administrativa de intervalo</label>
+              <select id="doacao-categoria" name="categoria_intervalo">
+                <option value="masculino">Masculino (60d / até 4 doações em 12 meses)</option>
+                <option value="feminino">Feminino (90d / até 3 doações em 12 meses)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="doacao-idade">Idade em anos</label>
+              <input id="doacao-idade" name="idade_anos" type="number" min="0" max="120" required value="30">
+            </div>
+            <div class="field">
+              <label for="doacao-vinculo">Vínculo trabalhista</label>
+              <select id="doacao-vinculo" name="vinculo_trabalhista">
+                <option value="clt">CLT (art. 473, IV — 1 dia / 12 meses)</option>
+                <option value="servidor_federal">Servidor federal (Lei 8.112, art. 97, I)</option>
+                <option value="outro_regime">Outro regime (consultar estatuto local)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="doacao-qtd">Doações de sangue nos últimos 12 meses</label>
+              <input id="doacao-qtd" name="doacoes_sangue_ultimos_12_meses" type="number" min="0" max="20" value="0">
+            </div>
+            <div class="field">
+              <label for="doacao-ultima">Data da última doação (dd/mm/aaaa, se já doou)</label>
+              <input id="doacao-ultima" name="data_ultima_doacao_sangue" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="doacao-data-ref">Data de referência (dd/mm/aaaa)</label>
+              <input id="doacao-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
+            </div>
+          </div>
+          <div class="form-grid" style="margin-top:0.5rem;">
+            <label class="field-check"><input id="doacao-ja-doou" type="checkbox"> Já doou sangue anteriormente</label>
+            <label class="field-check"><input id="doacao-redome" type="checkbox"> Já possui cadastro ativo no REDOME</label>
+          </div>
+          <div class="actions-row">
+            <button type="submit" class="btn-primary">Ver intervalos e direitos</button>
+          </div>
+        </form>
+        <div id="result-doacao-sangue-medula" class="result-box" hidden aria-live="polite"></div>
+      </div>
+      <p class="status-note">Onde doar? <a href="./unidades-sus/" data-open-cnes-hab="hemocentro">Localizar hemocentros da Hemorrede no CNES →</a></p>
+    </section>
+
     <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>
   </main>
 
   <footer class="site-footer eco-footer no-print">
     <div class="container">
-      <nav class="tool-directory" aria-label="Mapa das 20 ferramentas">
+      <nav class="tool-directory" aria-label="Mapa das 24 ferramentas">
         <div class="tool-directory-grid">
           <div class="tool-directory-group">
-            <h3>Medicamentos &amp; Acesso (6)</h3>
+            <h3>Medicamentos &amp; Acesso (7)</h3>
             <ul class="tool-directory-list">
               <li><a href="./medicamentos/" data-tool="medicamentos">Medicamentos e Teto CMED</a></li>
               <li><a href="./farmacia-popular/" data-tool="farmacia-popular">Farmácia Popular (41 itens)</a></li>
@@ -1746,18 +1979,21 @@
               <li><a href="./validador-receitas/" data-tool="validador-receitas">Validador de Receitas</a></li>
               <li><a href="./cesta-medicamentos/" data-tool="cesta-medicamentos">Cesta de Medicamentos</a></li>
               <li><a href="./importacao-pf/" data-tool="importacao-pf">Importação Excepcional PF</a></li>
+              <li><a href="./conitec-pcdts/" data-tool="conitec-pcdts">Índice CONITEC e PCDTs</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Rede SUS &amp; Prevenção (3)</h3>
+            <h3>Rede SUS &amp; Prevenção (5)</h3>
             <ul class="tool-directory-list">
               <li><a href="./unidades-sus/" data-tool="unidades-sus">Unidades SUS (CNES offline)</a></li>
               <li><a href="./vacinas/" data-tool="vacinas">Calendário Vacinal PNI 2026</a></li>
               <li><a href="./tfd-sus/" data-tool="tfd-sus">TFD no SUS (&gt;= 50 km)</a></li>
+              <li><a href="./opm-sigtap/" data-tool="opm-sigtap">OPM SIGTAP (Grupo 07)</a></li>
+              <li><a href="./doacao-sangue-medula/" data-tool="doacao-sangue-medula">Doação de Sangue &amp; Medula</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Planos &amp; Direitos (11)</h3>
+            <h3>Planos &amp; Direitos (12)</h3>
             <ul class="tool-directory-list">
               <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
               <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
@@ -1770,6 +2006,7 @@
               <li><a href="./prontuario-lme/" data-tool="prontuario-lme">Prontuário &amp; Calendário LME</a></li>
               <li><a href="./gestante-raps/" data-tool="gestante-raps">Gestante &amp; RAPS</a></li>
               <li><a href="./requerimentos/" data-tool="requerimentos">Modelos de Requerimento</a></li>
+              <li><a href="./filas-regulacao/" data-tool="filas-regulacao">Filas de Regulação SUS</a></li>
             </ul>
           </div>
         </div>

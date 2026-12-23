@@ -1,4 +1,4 @@
-"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 26 tools MCP."""
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 30 tools MCP."""
 
 from __future__ import annotations
 
@@ -70,6 +70,19 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
         "categoria_produto": "medicamento_sem_registro",
         "modalidade_transporte": "remessa_expressa_ou_postal",
         "valor_estimado_usd": "100.00",
+    },
+    "consultar_opm_sigtap": {"consulta": "cadeira de rodas"},
+    "consultar_conitec_pcdts": {"consulta": "asma"},
+    "avaliar_fila_regulacao_sus": {
+        "tipo_demanda": "consulta_especializada",
+        "canal_pedido": "lai_esic",
+        "data_protocolo_pedido_info": "2026-10-01",
+        "data_referencia": "2026-10-15",
+    },
+    "avaliar_direitos_doacao_sangue_medula": {
+        "categoria_intervalo": "masculino",
+        "idade_anos": 30,
+        "data_referencia": "2026-10-15",
     },
 }
 

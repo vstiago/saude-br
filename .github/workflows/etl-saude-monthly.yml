@@ -25,6 +25,21 @@ on:
         required: false
         default: ""
         type: string
+      cnes_habilitacoes_url:
+        description: "URL opcional de habilitações CNES (rlEstabSipac/serviços, CSV/ZIP)"
+        required: false
+        default: ""
+        type: string
+      sigtap_opm_url:
+        description: "URL opcional da Tabela SIGTAP (ZIP posicional oficial ou CSV)"
+        required: false
+        default: ""
+        type: string
+      conitec_pcdts_url:
+        description: "URL opcional do índice oficial CONITEC PCDTs (JSON/CSV)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -51,6 +66,9 @@ jobs:
           INPUT_TAG: ${{ inputs.snapshot_tag }}
           CMED_XLS_URL: ${{ inputs.cmed_xls_url }}
           PFPB_URL: ${{ inputs.pfpb_url }}
+          CNES_HAB_URL: ${{ inputs.cnes_habilitacoes_url }}
+          SIGTAP_OPM_URL: ${{ inputs.sigtap_opm_url }}
+          CONITEC_PCDTS_URL: ${{ inputs.conitec_pcdts_url }}
         run: |
           if [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
@@ -63,6 +81,9 @@ jobs:
             --snapshot-tag "${TAG}" \
             --cmed-xls-url "${CMED_XLS_URL}" \
             --pfpb-url "${PFPB_URL}" \
+            --cnes-habilitacoes-url "${CNES_HAB_URL}" \
+            --sigtap-opm-url "${SIGTAP_OPM_URL}" \
+            --conitec-pcdts-url "${CONITEC_PCDTS_URL}" \
             --include-operadoras-ans \
             --min-anvisa-rows 50000 \
             --min-cmed-rows 15000 \
@@ -93,12 +114,24 @@ jobs:
               etl_out/ans/operadoras-ans.json.gz
             )
           fi
+          if [ -f etl_out/sigtap/opm-sigtap-manifest.json ]; then
+            ASSETS+=(
+              etl_out/sigtap/opm-sigtap-manifest.json
+              etl_out/sigtap/opm-sigtap.json.gz
+            )
+          fi
+          if [ -f etl_out/conitec/conitec-pcdts-manifest.json ]; then
+            ASSETS+=(
+              etl_out/conitec/conitec-pcdts-manifest.json
+              etl_out/conitec/conitec-pcdts.json.gz
+            )
+          fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${ASSETS[@]}" --clobber
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
-              --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS Operadoras Offline Snapshot)" \
-              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camada opcional PFPB. Verifique os manifestos JSON para hashes SHA-256." \
+              --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS + SIGTAP/CONITEC Offline Snapshot)" \
+              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40 e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, SIGTAP Grupo 07 OPM e CONITEC PCDTs. Verifique os manifestos JSON para hashes SHA-256." \
               --latest=false
           fi
 

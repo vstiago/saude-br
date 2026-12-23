@@ -444,3 +444,99 @@ def test_build_all_with_operadoras_ans_and_controlados(tmp_path: Path) -> None:
     assert conn.execute("SELECT COUNT(*) FROM ans_operadoras").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM anvisa_controlados").fetchone()[0] > 0
     conn.close()
+
+
+def test_build_all_with_wbs75_cnes_hab_sigtap_and_conitec(tmp_path: Path) -> None:
+    anvisa, cmed, cnes = _write_fixtures(tmp_path)
+    # Sem opcionais WBS 7.5 -> has_* devem ser False com precisão
+    base_manifest = build_all_snapshots(
+        output_dir=tmp_path / "etl_base",
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+    )
+    assert base_manifest["has_cnes_habilitacoes"] is False
+    assert base_manifest["has_sigtap_opm"] is False
+    assert base_manifest["has_conitec_pcdts"] is False
+
+    # Com habilitações CNES (DS_HABILITACAO canônica), SIGTAP OPM e CONITEC PCDTs
+    hab_csv = tmp_path / "cnes_hab.csv"
+    hab_csv.write_text(
+        "CO_CNES;CO_CODIGO_HABILITACAO;DS_HABILITACAO;DT_COMPETENCIA\n"
+        "9000001;2208;CENTRO ESPECIALIZADO EM REABILITACAO II;202611\n",
+        encoding="utf-8",
+    )
+    sigtap_csv = tmp_path / "sigtap_opm.csv"
+    sigtap_csv.write_text(
+        "CO_PROCEDIMENTO;NO_PROCEDIMENTO;VL_SA;VL_SH;VL_SP;DT_COMPETENCIA\n"
+        "0701010010;CADEIRA DE RODAS PADRAO;594,00;0,00;0,00;202611\n"
+        "0301010072;CONSULTA MEDICA;10,00;0,00;0,00;202611\n",
+        encoding="utf-8",
+    )
+    conitec_json = tmp_path / "conitec.json"
+    conitec_json.write_text(
+        json.dumps(
+            {
+                "data_atualizacao": "2026-12-10",
+                "records": [
+                    {
+                        "id_registro": "pcdt-asma-2026",
+                        "titulo": "PCDT Asma",
+                        "tipo_documento": "pcdt",
+                        "portaria_vigente": "Portaria Conjunta SAES/SCTIE/MS nº 14/2026",
+                        "data_publicacao": "2026-05-01",
+                        "status_recomendacao": "vigente",
+                        "tecnologia_ou_condicao": "Asma",
+                        "url_oficial": "https://www.gov.br/conitec/pt-br/midias/protocolos/pcdt-asma",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out = tmp_path / "etl_full"
+    manifest = build_all_snapshots(
+        output_dir=out,
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+        cnes_habilitacoes_input=hab_csv,
+        sigtap_opm_file=sigtap_csv,
+        conitec_pcdts_file=conitec_json,
+    )
+    assert manifest["has_cnes_habilitacoes"] is True
+    assert manifest["has_sigtap_opm"] is True
+    assert manifest["has_conitec_pcdts"] is True
+    assert manifest["counts"]["sigtap_opm"] == 1
+    assert manifest["counts"]["conitec_pcdts"] == 1
+    assert manifest["manifests"]["sigtap_opm"] == "sigtap/opm-sigtap-manifest.json"
+    assert manifest["manifests"]["conitec_pcdts"] == "conitec/conitec-pcdts-manifest.json"
+    assert (out / "sigtap" / "opm-sigtap.json.gz").exists()
+    assert (out / "sigtap" / "opm-sigtap-manifest.json").exists()
+    assert (out / "conitec" / "conitec-pcdts.json.gz").exists()
+    assert (out / "conitec" / "conitec-pcdts-manifest.json").exists()
+    assert sha256_file(out / "sigtap" / "opm-sigtap.json.gz") == manifest["sigtap_opm"]["sha256"]
+    assert (
+        sha256_file(out / "conitec" / "conitec-pcdts.json.gz")
+        == manifest["conitec_pcdts"]["sha256"]
+    )
+
+    conn = sqlite3.connect(str(out / "saude.sqlite"))
+    assert conn.execute("SELECT COUNT(*) FROM sigtap_opm").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM conitec_pcdts").fetchone()[0] == 1
+    assert conn.execute("SELECT habilitacoes_mask FROM cnes_estabelecimentos").fetchone()[0] == 2
+    conn.close()
+
+    # Extensão inválida em URL CONITEC deve falhar claramente
+    with pytest.raises(ValueError, match=r"json.*csv"):
+        build_all_snapshots(
+            output_dir=tmp_path / "etl_bad_url",
+            snapshot_tag="data-saude-2026-12",
+            anvisa_csv=anvisa,
+            cmed_file=cmed,
+            cnes_input=cnes,
+            conitec_pcdts_url="https://www.gov.br/conitec/export.xml",
+        )

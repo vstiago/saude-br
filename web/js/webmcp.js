@@ -1,5 +1,5 @@
 /**
- * Adaptador WebMCP (`navigator.modelContext`) expondo as 26 ferramentas read-only
+ * Adaptador WebMCP (`navigator.modelContext`) expondo as 30 ferramentas read-only
  * determinísticas do saude-br diretamente no navegador, com proteção estrita de privacidade.
  */
 
@@ -34,7 +34,9 @@ import {
 } from "./medicamentos.js";
 import {
   avaliarAcessoProntuario,
+  avaliarDireitosDoacaoSangueMedula,
   avaliarDireitosPaciente,
+  avaliarFilaRegulacaoSus,
   avaliarGestanteERaps,
   gerarRequerimentoAdministrativo,
 } from "./paciente.js";
@@ -45,6 +47,10 @@ import {
   buscarFarmaciasCredenciadasPfpb,
   calcularCalendarioLmeCeaf,
   consultarChecklistLmePcdt,
+  consultarConitecPcdts,
+  consultarOpmSigtap,
+  loadConitecPcdts,
+  loadOpmSigtap,
   loadPfpbShard,
 } from "./sus.js";
 import { consultarCalendarioVacinalPni } from "./vacinas.js";
@@ -165,15 +171,38 @@ export function buildWebMcpTools(runtime) {
     {
       name: "buscar_unidades_sus_cnes",
       description:
-        "Localiza unidades SUS no CNES (UBS, UPA 24h, CAPS, CEO, Farmácia SUS) por UF, município, IBGE ou raio aproximado (0,01°).",
+        "Localiza unidades SUS no CNES (UBS, UPA 24h, CAPS, CEO, CACON/UNACON, CER, Hemocentro, CRIE) por UF, município, IBGE, habilitação ou raio aproximado (0,01°).",
       inputSchema: {
         type: "object",
         required: ["uf"],
         properties: {
           uf: { type: "string" },
-          categoria: { type: "string" },
-          municipio: { type: "string" },
           codigo_ibge: { type: "string" },
+          municipio: { type: "string" },
+          categoria: {
+            type: "string",
+            enum: [
+              "todas",
+              "ubs",
+              "upa",
+              "caps",
+              "ceo",
+              "farmacia_sus",
+              "policlinica",
+              "hospital",
+              "pronto_socorro",
+              "unidade_mista",
+              "hemocentro",
+              "clinica_especializada",
+              "servico_habilitado",
+            ],
+          },
+          habilitacao: {
+            type: "string",
+            enum: ["todas", "cacon_unacon", "cer", "hemocentro", "crie"],
+            description:
+              "Filtro de habilitação SUS (nota: 'cer' cobre códigos 2208-2211, incluindo Oficina Ortopédica).",
+          },
           busca_nome: { type: "string" },
           latitude: { type: "number" },
           longitude: { type: "number" },
@@ -256,8 +285,22 @@ export function buildWebMcpTools(runtime) {
       inputSchema: {
         type: "object",
         properties: {
-          componente_suspeito: { type: "string" },
-          grupo_ceaf: { type: "string" },
+          componente_suspeito: {
+            type: "string",
+            enum: [
+              "nao_sei",
+              "cbaf_basico",
+              "cesaf_estrategico",
+              "ceaf_especializado",
+              "oncologia_cacon_unacon",
+              "hospitalar",
+              "nao_incorporado",
+            ],
+          },
+          grupo_ceaf: {
+            type: "string",
+            enum: ["nao_informado", "grupo_1a", "grupo_1b", "grupo_2", "grupo_3"],
+          },
           consta_na_rename: { type: "boolean" },
           possui_registro_anvisa: { type: "boolean" },
           possui_prescricao_dcb: { type: "boolean" },
@@ -271,9 +314,27 @@ export function buildWebMcpTools(runtime) {
           renda_familiar_sm: { type: ["string", "number"] },
           tratamento_oncologico: { type: "boolean" },
           pcdt_slug: { type: "string" },
+          medicamento_ou_tecnologia: { type: "string", maxLength: 120 },
         },
       },
-      execute: wrapToolExecute((input) => avaliarAcessoRenameEFaltaSus(input, getParams())),
+      execute: wrapToolExecute(async (input) => {
+        const med =
+          typeof input.medicamento_ou_tecnologia === "string"
+            ? input.medicamento_ou_tecnologia.trim()
+            : "";
+        if (med && !runtime?.conitecPcdtsData && runtime?.conitecPcdtsManifest) {
+          runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
+            baseUrl: runtime.conitecPcdtsBaseUrl || "./data/conitec/",
+          });
+        }
+        return avaliarAcessoRenameEFaltaSus(
+          input,
+          getParams(),
+          null,
+          null,
+          runtime?.conitecPcdtsData || null,
+        );
+      }),
     },
     {
       name: "consultar_checklist_lme_pcdt",
@@ -840,6 +901,122 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute((input) => avaliarImportacaoExcepcionalPf(input, getParams())),
+    },
+    {
+      name: "consultar_opm_sigtap",
+      description:
+        "Consulta procedimentos do Grupo 07 da Tabela SIGTAP (OPM), valores de referência federal SA/SH/SP e roteiro administrativo CER/Oficina Ortopédica.",
+      inputSchema: {
+        type: "object",
+        required: ["consulta"],
+        properties: {
+          consulta: { type: "string", minLength: 2, maxLength: 120 },
+          subgrupo: { type: "string", enum: ["todos", "0701", "0702"] },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        if (!runtime?.opmSigtapData && runtime?.opmSigtapManifest) {
+          runtime.opmSigtapData = await loadOpmSigtap(runtime.opmSigtapManifest, {
+            baseUrl: runtime.opmSigtapBaseUrl || "./data/sigtap/",
+          });
+        }
+        return consultarOpmSigtap(input, runtime?.opmSigtapData || null, getParams());
+      }),
+    },
+    {
+      name: "consultar_conitec_pcdts",
+      description:
+        "Consulta o índice oficial de PCDTs e recomendações CONITEC (portarias vigentes, status de incorporação e links oficiais gov.br).",
+      inputSchema: {
+        type: "object",
+        required: ["consulta"],
+        properties: {
+          consulta: { type: "string", minLength: 2, maxLength: 120 },
+          status: {
+            type: "string",
+            enum: [
+              "todos",
+              "incorporado",
+              "nao_incorporado",
+              "em_analise",
+              "excluido",
+              "vigente",
+            ],
+          },
+          tipo_documento: {
+            type: "string",
+            enum: [
+              "todos",
+              "pcdt",
+              "ddt",
+              "protocolo_uso",
+              "diretriz",
+              "recomendacao_tecnologia",
+            ],
+          },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+      },
+      execute: wrapToolExecute(async (input) => {
+        if (!runtime?.conitecPcdtsData && runtime?.conitecPcdtsManifest) {
+          runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
+            baseUrl: runtime.conitecPcdtsBaseUrl || "./data/conitec/",
+          });
+        }
+        return consultarConitecPcdts(input, runtime?.conitecPcdtsData || null, getParams());
+      }),
+    },
+    {
+      name: "avaliar_fila_regulacao_sus",
+      description:
+        "Calcula prazos legais de transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e alerta oncológico (30/60d).",
+      inputSchema: {
+        type: "object",
+        required: ["tipo_demanda", "data_referencia"],
+        properties: {
+          competencia: { type: "string" },
+          tipo_demanda: {
+            type: "string",
+            enum: [
+              "consulta_especializada",
+              "exame_diagnostico",
+              "cirurgia_eletiva",
+              "oncologia_suspeita_ou_confirmada",
+            ],
+          },
+          data_solicitacao_fila: { type: "string" },
+          data_protocolo_pedido_info: { type: "string" },
+          canal_pedido: { type: "string", enum: ["nenhum", "lai_esic", "ouvsus_136"] },
+          houve_prorrogacao_justificada: { type: "boolean" },
+          data_referencia: { type: "string" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarFilaRegulacaoSus(input, getParams())),
+    },
+    {
+      name: "avaliar_direitos_doacao_sangue_medula",
+      description:
+        "Consulta intervalos administrativos, limites anuais, folga remunerada (CLT art. 473 IV / Lei 8.112), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.",
+      inputSchema: {
+        type: "object",
+        required: ["categoria_intervalo", "idade_anos", "data_referencia"],
+        properties: {
+          competencia: { type: "string" },
+          categoria_intervalo: { type: "string", enum: ["masculino", "feminino"] },
+          idade_anos: { type: "integer", minimum: 0, maximum: 120 },
+          ja_doou_sangue_antes: { type: "boolean" },
+          data_ultima_doacao_sangue: { type: "string" },
+          doacoes_sangue_ultimos_12_meses: { type: "integer", minimum: 0, maximum: 20 },
+          vinculo_trabalhista: {
+            type: "string",
+            enum: ["clt", "servidor_federal", "outro_regime"],
+          },
+          ja_cadastrado_redome: { type: "boolean" },
+          data_referencia: { type: "string" },
+        },
+      },
+      execute: wrapToolExecute((input) => avaliarDireitosDoacaoSangueMedula(input, getParams())),
     },
   ];
 

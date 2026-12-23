@@ -1,4 +1,4 @@
-"""Servidor MCP v2 stdio do saude-br (26 tools read-only, 5 resources, 4 prompts Zero-PII)."""
+"""Servidor MCP v2 stdio do saude-br (30 tools read-only, 5 resources, 4 prompts Zero-PII)."""
 
 from __future__ import annotations
 
@@ -57,9 +57,13 @@ from saude_br.paciente import (
     AcessoProntuarioInput,
     AvaliarGestanteRapsInput,
     DireitosPacienteInput,
+    DoacaoSangueMedulaInput,
+    FilaRegulacaoSusInput,
     GerarRequerimentoInput,
     avaliar_acesso_prontuario,
+    avaliar_direitos_doacao_sangue_medula,
     avaliar_direitos_paciente,
+    avaliar_fila_regulacao_sus,
     avaliar_gestante_e_raps,
     gerar_requerimento_administrativo,
 )
@@ -69,6 +73,8 @@ from saude_br.sus import (
     BuscarFarmaciasPfpbInput,
     CalendarioLmeCeafInput,
     ConsultarChecklistPcdtInput,
+    ConsultarConitecPcdtsInput,
+    ConsultarOpmSigtapInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
@@ -76,6 +82,8 @@ from saude_br.sus import (
     buscar_farmacias_credenciadas_pfpb,
     calcular_calendario_lme_ceaf,
     consultar_checklist_lme_pcdt,
+    consultar_conitec_pcdts,
+    consultar_opm_sigtap,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -113,6 +121,10 @@ TOOL_NAMES: tuple[str, ...] = (
     "consultar_operadora_ans",
     "planejar_cesta_medicamentos",
     "avaliar_importacao_excepcional_pf",
+    "consultar_opm_sigtap",
+    "consultar_conitec_pcdts",
+    "avaliar_fila_regulacao_sus",
+    "avaliar_direitos_doacao_sangue_medula",
 )
 
 RESOURCE_URIS: tuple[str, ...] = (
@@ -137,7 +149,7 @@ def _active_sqlite_path() -> Any:
 
 
 def create_mcp_server() -> MCPServer:
-    """Instancia e registra as 26 tools, 5 resources e 4 prompts do saude-br."""
+    """Instancia e registra as 30 tools, 5 resources e 4 prompts do saude-br."""
     server = MCPServer(
         name="saude-br",
         instructions=(
@@ -179,11 +191,13 @@ def create_mcp_server() -> MCPServer:
 
     @server.tool(
         name="buscar_unidades_sus_cnes",
-        title="Buscar Unidades SUS no CNES (UBS, UPA, CAPS, CEO, Farmácia SUS)",
+        title=(
+            "Buscar Unidades SUS no CNES (UBS, UPA, CAPS, CEO, CACON/UNACON, CER, Hemocentro, CRIE)"
+        ),
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def buscar_unidades_sus_cnes_tool(entrada: CnesUnidadesInput) -> dict[str, Any]:
-        """Localiza unidades SUS por UF, IBGE ou raio aproximado (0,01° Zero-PII)."""
+        """Localiza unidades SUS por UF, IBGE, habilitação ou raio aproximado (0,01° Zero-PII)."""
         try:
             res = buscar_unidades_sus_cnes(entrada, sqlite_path=_active_sqlite_path())
             return res.model_dump(mode="json")
@@ -228,7 +242,9 @@ def create_mcp_server() -> MCPServer:
     ) -> dict[str, Any]:
         """Roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF SVs 60/61 (Temas 1.234/6/500)."""
         try:
-            return avaliar_acesso_rename_e_falta_sus(entrada).model_dump(mode="json")
+            return avaliar_acesso_rename_e_falta_sus(
+                entrada, sqlite_path=_active_sqlite_path()
+            ).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 
@@ -518,6 +534,60 @@ def create_mcp_server() -> MCPServer:
         """Avalia regras burocráticas e aduaneiras de importação excepcional (sem uso clínico)."""
         try:
             return avaliar_importacao_excepcional_pf(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_opm_sigtap",
+        title="Consultar OPM na Tabela SIGTAP (Grupo 07) e Roteiro CER/Oficina",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_opm_sigtap_tool(entrada: ConsultarOpmSigtapInput) -> dict[str, Any]:
+        """Busca offline procedimentos Grupo 07 (OPM), valores SA/SH/SP e roteiro SUS."""
+        try:
+            return consultar_opm_sigtap(entrada, sqlite_path=_active_sqlite_path()).model_dump(
+                mode="json"
+            )
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="consultar_conitec_pcdts",
+        title="Consultar Índice CONITEC e PCDTs (Ministério da Saúde)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def consultar_conitec_pcdts_tool(entrada: ConsultarConitecPcdtsInput) -> dict[str, Any]:
+        """Consulta metadados regulatórios, portarias e status de recomendação CONITEC."""
+        try:
+            return consultar_conitec_pcdts(entrada, sqlite_path=_active_sqlite_path()).model_dump(
+                mode="json"
+            )
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_fila_regulacao_sus",
+        title="Avaliar Prazos de Transparência em Filas de Regulação do SUS",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_fila_regulacao_sus_tool(entrada: FilaRegulacaoSusInput) -> dict[str, Any]:
+        """Calcula prazos LAI (20+10d), OuvSUS 136 (30+30d), PMAE e alerta oncológico 30/60d."""
+        try:
+            return avaliar_fila_regulacao_sus(entrada).model_dump(mode="json")
+        except (ValueError, ValidationError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    @server.tool(
+        name="avaliar_direitos_doacao_sangue_medula",
+        title="Avaliar Direitos e Intervalos de Doação de Sangue & Medula (REDOME)",
+        annotations=READ_ONLY_ANNOTATIONS,
+    )
+    def avaliar_direitos_doacao_sangue_medula_tool(
+        entrada: DoacaoSangueMedulaInput,
+    ) -> dict[str, Any]:
+        """Regras administrativas PRC 5/2017, CLT 473 IV, Lei 8.112 e REDOME (zero triagem)."""
+        try:
+            return avaliar_direitos_doacao_sangue_medula(entrada).model_dump(mode="json")
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 
