@@ -109,6 +109,28 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("Portaria 344/98", "RDC 471 / 58", "ICP-Brasil"),
     ),
     ModulePageSpec(
+        slug="cesta-medicamentos",
+        title="Planejador de Cesta de Medicamentos (SUS / PFPB / Genéricos) — saude-br",
+        short_title="Cesta de Medicamentos",
+        category="Medicamentos & Acesso",
+        description=(
+            "Compare até 25 medicamentos por UF em memória local, com projeção de custo em "
+            "centavos e roteiro entre Farmácia Popular, SUS e genéricos registrados."
+        ),
+        pills=("Até 25 itens", "SUS & PFPB", "Somente em memória"),
+    ),
+    ModulePageSpec(
+        slug="importacao-pf",
+        title="Importação Excepcional PF (ANVISA e Receita Federal) — saude-br",
+        short_title="Importação Excepcional PF",
+        category="Medicamentos & Acesso",
+        description=(
+            "Confira checklist regulatório e aduaneiro para medicamento sem registro (RDC 81), "
+            "controlado (Portaria 344), derivado de Cannabis (RDC 660), PJ (RDC 488) e bagagem."
+        ),
+        pills=("RDC 81 / 488 / 660", "Remessa vs Bagagem", "Fala.BR"),
+    ),
+    ModulePageSpec(
         slug="plano-saude",
         title="Reajuste e Faixa Etária em Planos de Saúde (ANS) — saude-br",
         short_title="Reajuste ANS",
@@ -173,6 +195,17 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
             "(CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585)."
         ),
         pills=("30d / Integral", "CONSU 8", "RN 585"),
+    ),
+    ModulePageSpec(
+        slug="operadoras-ans",
+        title="Consulta de Operadoras ANS (CADOP, IDSS, IGR e NIP) — saude-br",
+        short_title="Operadoras ANS",
+        category="Planos & Direitos",
+        description=(
+            "Pesquise offline operadoras reguladas pela ANS por nome, registro ANS, UF e "
+            "situação cadastral, exibindo IDSS, IGR e resolutividade NIP em competências distintas."
+        ),
+        pills=("CADOP / IDSS", "IGR / 100 mil", "NIP separada"),
     ),
     ModulePageSpec(
         slug="vacinas",
@@ -478,6 +511,7 @@ def build_site(
     *,
     meds_dir: Path | None = None,
     cnes_dir: Path | None = None,
+    ans_dir: Path | None = None,
 ) -> None:
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -518,6 +552,14 @@ def build_site(
             if src.is_file():
                 shutil.copy2(src, dst / src.name)
 
+    if ans_dir and ans_dir.exists():
+        ans_files = [src for src in ans_dir.iterdir() if src.is_file()]
+        if ans_files:
+            dst = output_dir / "data" / "ans"
+            dst.mkdir(parents=True, exist_ok=True)
+            for src in ans_files:
+                shutil.copy2(src, dst / src.name)
+
 
 def run_audit(target_dir: Path) -> list[str]:
     cfg = WebAuditConfig(
@@ -539,6 +581,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "_site")
     parser.add_argument("--meds-dir", type=Path, default=None)
     parser.add_argument("--cnes-dir", type=Path, default=None)
+    parser.add_argument("--ans-dir", type=Path, default=None)
     parser.add_argument("--write-web-assets", action="store_true")
     parser.add_argument("--check-sitemap", action="store_true")
     parser.add_argument("--check-audit", action="store_true")
@@ -572,7 +615,12 @@ def main(argv: list[str] | None = None) -> int:
         print("OK: web/sitemap.xml sincronizado.")
         return 0
 
-    build_site(args.output_dir, meds_dir=args.meds_dir, cnes_dir=args.cnes_dir)
+    build_site(
+        args.output_dir,
+        meds_dir=args.meds_dir,
+        cnes_dir=args.cnes_dir,
+        ans_dir=args.ans_dir,
+    )
     print(f"Site estático gerado em {args.output_dir} ({len(MODULE_SPECS)} rotas).")
 
     if args.check_audit:

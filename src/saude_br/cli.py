@@ -17,6 +17,7 @@ from saude_br.ans import (
     AvaliarManutencaoRescisaoAnsInput,
     AvaliarReembolsoDescredenciamentoAnsInput,
     AvaliarRnUrgenciaCarenciaAnsInput,
+    ConsultarOperadoraAnsInput,
     ConsultarRolAnsInput,
     ReajustePlanoSaudeInput,
     auditar_faixas_etarias_ans,
@@ -24,6 +25,7 @@ from saude_br.ans import (
     avaliar_manutencao_rescisao_ans,
     avaliar_reembolso_descredenciamento_ans,
     avaliar_rn_e_urgencia_carencia_ans,
+    consultar_operadora_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -36,10 +38,14 @@ from saude_br.core.catalog_store import (
 from saude_br.core.params import list_competencias, load_params
 from saude_br.medicamentos import (
     AuditarPrecoCmedInput,
+    AvaliarImportacaoPfInput,
     ConsultarMedicamentoInput,
+    PlanejarCestaMedicamentosInput,
     ValidarReceitaInput,
     auditar_preco_cmed,
+    avaliar_importacao_excepcional_pf,
     consultar_medicamento_unificado,
+    planejar_cesta_medicamentos,
     validar_receita_administrativa,
 )
 from saude_br.paciente import (
@@ -1066,6 +1072,189 @@ def requerimento_cmd(
     if not as_json:
         click.echo(res.texto_modelo)
         return
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("operadoras-ans")
+@click.option("--consulta", required=True, help="Nome fantasia, razão social ou registro ANS.")
+@click.option("--uf", default=None, help="Sigla da UF (opcional, ex.: SP).")
+@click.option(
+    "--situacao",
+    default="todas",
+    type=click.Choice(["todas", "ativa", "cancelada"]),
+    show_default=True,
+)
+@click.option("--limite", default=10, type=int, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def operadoras_ans_cmd(
+    consulta: str,
+    uf: str | None,
+    situacao: str,
+    limite: int,
+    as_json: bool,
+) -> None:
+    """Consulta offline operadoras ANS (CADOP, IDSS, IGR e resolutividade NIP)."""
+    db = get_sqlite_path()
+    payload: dict[str, Any] = {
+        "consulta": consulta,
+        "situacao": situacao,
+        "limite": limite,
+    }
+    if uf is not None:
+        payload["uf"] = uf
+    try:
+        inp = ConsultarOperadoraAnsInput.model_validate(payload)
+        res = consultar_operadora_ans(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("cesta-medicamentos")
+@click.option(
+    "--itens-json",
+    default=None,
+    help=(
+        "Lista JSON de itens: "
+        "[{'consulta':'...','caixas_por_mes':1,'preco_referencia_pago_brl':'10.00'}]."
+    ),
+)
+@click.option(
+    "--item",
+    "item_specs",
+    multiple=True,
+    help="Atalho repetível no formato 'consulta[:caixas[:preco_brl]]'.",
+)
+@click.option("--uf", required=True, help="Sigla da UF (maiúsculas, ex.: SP).")
+@click.option(
+    "--meses", default=12, type=int, show_default=True, help="Horizonte em meses (1..24)."
+)
+@click.option("--json", "as_json", is_flag=True)
+def cesta_medicamentos_cmd(
+    itens_json: str | None,
+    item_specs: tuple[str, ...],
+    uf: str,
+    meses: int,
+    as_json: bool,
+) -> None:
+    """Planeja cesta de medicamentos offline (SUS/PFPB/genéricos e projeção em centavos)."""
+    if bool(itens_json) == bool(item_specs):
+        raise click.ClickException("Informe exatamente uma opção: --itens-json OU --item.")
+    itens_payload: list[dict[str, Any]] = []
+    try:
+        if itens_json is not None:
+            parsed = json.loads(itens_json)
+            if not isinstance(parsed, list):
+                raise ValueError("--itens-json deve ser uma lista JSON.")
+            itens_payload = parsed
+        else:
+            for spec in item_specs:
+                parts = spec.split(":")
+                if len(parts) > 3:
+                    raise ValueError(
+                        f"Formato inválido em --item '{spec}'. Use 'consulta[:caixas[:preco_brl]]'."
+                    )
+                entry: dict[str, Any] = {"consulta": parts[0], "caixas_por_mes": 1}
+                if len(parts) >= 2 and parts[1].strip():
+                    entry["caixas_por_mes"] = int(parts[1].strip())
+                if len(parts) == 3 and parts[2].strip():
+                    entry["preco_referencia_pago_brl"] = parts[2].strip()
+                itens_payload.append(entry)
+        inp = PlanejarCestaMedicamentosInput.model_validate(
+            {
+                "itens": itens_payload,
+                "uf": uf,
+                "meses_projecao": meses,
+            }
+        )
+        db = get_sqlite_path()
+        res = planejar_cesta_medicamentos(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError, json.JSONDecodeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("importacao-pf")
+@click.option(
+    "--categoria",
+    required=True,
+    type=click.Choice(
+        [
+            "medicamento_sem_registro",
+            "substancia_controlada_344",
+            "derivado_cannabis_rdc660",
+        ]
+    ),
+)
+@click.option(
+    "--modalidade",
+    required=True,
+    type=click.Choice(["remessa_expressa_ou_postal", "bagagem_acompanhada"]),
+)
+@click.option(
+    "--valor-usd",
+    default=None,
+    help="Valor estimado em USD (ASCII estrito, ex.: '150.00' ou '10000,00').",
+)
+@click.option(
+    "--destino",
+    default="uso_proprio_ou_individual",
+    type=click.Choice(["uso_proprio_ou_individual", "unidade_saude_pj"]),
+    show_default=True,
+)
+@click.option("--sem-prescricao", is_flag=True, help="Indica ausência de prescrição médica válida.")
+@click.option(
+    "--autorizacao-anvisa",
+    is_flag=True,
+    help="Indica autorização prévia / cadastro gov.br ANVISA já emitido.",
+)
+@click.option(
+    "--data-emissao-cannabis",
+    default=None,
+    help="Data de emissão da autorização RDC 660 (AAAA-MM-DD ou dd/mm/aaaa).",
+)
+@click.option(
+    "--data-referencia",
+    default=None,
+    help=(
+        "Data de referência explícita (AAAA-MM-DD ou dd/mm/aaaa; obrigatória com data de emissão)."
+    ),
+)
+@click.option("--competencia", default=None, help="Competência normativa TOML (opcional).")
+@click.option("--json", "as_json", is_flag=True)
+def importacao_pf_cmd(
+    categoria: str,
+    modalidade: str,
+    valor_usd: str | None,
+    destino: str,
+    sem_prescricao: bool,
+    autorizacao_anvisa: bool,
+    data_emissao_cannabis: str | None,
+    data_referencia: str | None,
+    competencia: str | None,
+    as_json: bool,
+) -> None:
+    """Avalia regras regulatórias e aduaneiras de importação excepcional PF (RDC 81/488/660)."""
+    payload: dict[str, Any] = {
+        "categoria_produto": categoria,
+        "modalidade_transporte": modalidade,
+        "destino_uso": destino,
+        "possui_prescricao_valida": not sem_prescricao,
+        "possui_autorizacao_anvisa": autorizacao_anvisa,
+    }
+    if valor_usd is not None:
+        payload["valor_estimado_usd"] = valor_usd
+    if data_emissao_cannabis is not None:
+        payload["data_emissao_autorizacao_cannabis"] = data_emissao_cannabis
+    if data_referencia is not None:
+        payload["data_referencia"] = data_referencia
+    if competencia is not None:
+        payload["competencia"] = competencia
+    try:
+        inp = AvaliarImportacaoPfInput.model_validate(payload)
+        res = avaliar_importacao_excepcional_pf(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 

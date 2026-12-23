@@ -18,7 +18,9 @@ import {
   avaliarPrazosECoberturaAns,
   avaliarReembolsoEDescredenciamentoAns,
   avaliarRnEUrgenciaCarenciaAns,
+  consultarOperadoraAns,
   consultarRolAnsTuss,
+  loadOperadorasAns,
   loadRolAns,
 } from "./ans.js";
 import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
@@ -26,8 +28,10 @@ import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
 import {
   auditarPrecoCmed,
+  avaliarImportacaoExcepcionalPf,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
+  planejarCestaMedicamentos,
   validarReceitaAdministrativa,
 } from "./medicamentos.js";
 import {
@@ -77,6 +81,9 @@ const runtime = {
   rolAnsManifest: null,
   rolAnsData: null,
   rolAnsBaseUrl: rootAssetUrl("data/ans"),
+  operadorasAnsManifest: null,
+  operadorasAnsData: null,
+  operadorasAnsBaseUrl: rootAssetUrl("data/ans"),
   lastVacinasResult: null,
 };
 
@@ -130,7 +137,7 @@ function parseBrDecimal(raw) {
 }
 
 function populateUfSelects() {
-  for (const id of ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf"]) {
+  for (const id of ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf", "cesta-uf"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     sel.innerHTML = "";
@@ -138,6 +145,14 @@ function populateUfSelects() {
       const opt = el("option", { value: uf }, uf);
       if (uf === "SP") opt.selected = true;
       sel.appendChild(opt);
+    }
+  }
+  const opUf = document.getElementById("op-ans-uf");
+  if (opUf) {
+    opUf.innerHTML = "";
+    opUf.appendChild(el("option", { value: "" }, "Todas as UFs"));
+    for (const uf of UFS) {
+      opUf.appendChild(el("option", { value: uf }, uf));
     }
   }
 }
@@ -496,6 +511,20 @@ async function loadInitialData() {
       "O índice offline do Rol ANS/TUSS será carregado sob demanda quando publicado no snapshot.";
   }
 
+  const opManifest = await fetchJsonOptional(rootAssetUrl("data/ans/operadoras-ans-manifest.json"));
+  const opStatus = document.getElementById("ans-operadoras-status");
+  if (opManifest) {
+    runtime.operadorasAnsManifest = opManifest;
+    if (opStatus) {
+      const igrComp = opManifest.competencia_igr || "n/d";
+      const nipComp = opManifest.competencia_nip || "n/d";
+      opStatus.textContent = `Base local de operadoras ANS pronta (${opManifest.record_count ?? 0} registros · IDSS: ${opManifest.ano_base_idss || "n/d"} · IGR: ${igrComp} · NIP: ${nipComp}).`;
+    }
+  } else if (opStatus) {
+    opStatus.textContent =
+      "Base offline de operadoras ANS (operadoras-ans.json.gz) ainda não está no pacote local; ao publicar o snapshot mensal, será carregada sob demanda.";
+  }
+
   await registerSaudeBrWebMcp(runtime);
 }
 
@@ -539,6 +568,39 @@ function wireMedicamentos() {
           }
           if (item.pmc_uf_brl) {
             li.appendChild(document.createTextNode(` — PMC: ${item.pmc_uf_brl}`));
+          }
+          const cr = item.classificacao_receita;
+          if (cr && typeof cr === "object") {
+            li.appendChild(document.createTextNode(" "));
+            const badgeTone = cr.retencao_receita ? "badge badge-accent" : "badge badge-blue";
+            const valLabel = cr.validade_dias ? ` · validade ${cr.validade_dias}d` : "";
+            li.appendChild(
+              el("span", { class: badgeTone }, `Receita: ${cr.classe_regulatoria}${valLabel}`),
+            );
+            const metaDiv = el("div", { class: "status-note", style: "margin-top:0.25rem;" });
+            metaDiv.appendChild(
+              document.createTextNode(
+                `${cr.exigencia_documental} (${cr.norma_base} · lista regulatória ${cr.versao_lista_regulatoria}, atualizada em ${cr.data_atualizacao_lista}). `,
+              ),
+            );
+            const valLink = el(
+              "a",
+              { href: "./validador-receitas/", "data-tool": "validador-receitas" },
+              "Abrir Validador de Receitas →",
+            );
+            valLink.addEventListener("click", (ev) => {
+              ev.preventDefault();
+              openTool("validador-receitas");
+            });
+            metaDiv.appendChild(valLink);
+            li.appendChild(metaDiv);
+            if (Array.isArray(cr.observacoes_adendo) && cr.observacoes_adendo.length > 0) {
+              const obsUl = el("ul", { class: "result-list", style: "margin-top:0.25rem;" });
+              for (const obs of cr.observacoes_adendo) {
+                obsUl.appendChild(el("li", {}, String(obs)));
+              }
+              li.appendChild(obsUl);
+            }
           }
           ul.appendChild(li);
         }
@@ -2121,6 +2183,357 @@ document.addEventListener("DOMContentLoaded", () => {
   wireProntuarioLme();
   wireGestanteRaps();
   wireRequerimentos();
+  wireOperadorasAns();
+  wireCestaMedicamentos();
+  wireImportacaoPf();
   loadInitialData();
   registerSw();
 });
+
+function wireOperadorasAns() {
+  const form = document.getElementById("form-operadoras-ans");
+  const out = document.getElementById("result-operadoras-ans");
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      const consulta = (document.getElementById("op-ans-consulta")?.value || "").trim();
+      const ufVal = (document.getElementById("op-ans-uf")?.value || "").trim();
+      const situacao = document.getElementById("op-ans-situacao")?.value || "todas";
+      const limiteEl = document.getElementById("op-ans-limite");
+      if (limiteEl?.validity?.badInput) {
+        throw new Error("Limite de resultados deve ser um número inteiro entre 1 e 50.");
+      }
+      const limite = Number(limiteEl?.value || 10);
+
+      if (!runtime.operadorasAnsData && runtime.operadorasAnsManifest) {
+        runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
+          baseUrl: runtime.operadorasAnsBaseUrl,
+        });
+      }
+      const payload = { consulta, situacao, limite };
+      if (ufVal) payload.uf = ufVal;
+      const res = consultarOperadoraAns(payload, {
+        payload: runtime.operadorasAnsData || null,
+        paramsBundle: runtime.paramsBundle,
+      });
+
+      clearAndShow(out, res.total_encontrado > 0 ? "ok" : "warn");
+      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      out.appendChild(
+        el(
+          "p",
+          { class: "status-note" },
+          `Escala IGR: reclamações por 100 mil beneficiários (menor indica menor incidência proporcional). Competências mantidas separadamente — IDSS: ${res.ano_base_idss || "n/d"} · IGR: ${res.competencia_igr || "n/d"} · NIP: ${res.competencia_nip || "n/d"}.`,
+        ),
+      );
+      if (res.resultados?.length) {
+        const wrap = el("div", { class: "table-wrap" });
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of [
+          "Registro ANS",
+          "Operadora",
+          "UF / Município",
+          "Situação",
+          "IDSS",
+          "IGR (por 100 mil)",
+          "NIP (%)",
+        ]) {
+          hr.appendChild(el("th", {}, h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const item of res.resultados) {
+          const tr = el("tr");
+          tr.appendChild(el("td", {}, item.registro_ans));
+          const nameLabel = item.nome_fantasia
+            ? `${item.nome_fantasia} (${item.razao_social})`
+            : item.razao_social;
+          tr.appendChild(el("td", {}, nameLabel));
+          tr.appendChild(el("td", {}, `${item.uf} · ${item.municipio || "-"}`));
+          tr.appendChild(el("td", {}, item.situacao));
+          tr.appendChild(
+            el(
+              "td",
+              {},
+              item.nota_idss
+                ? `${item.nota_idss}${item.ano_base_idss ? ` (${item.ano_base_idss})` : ""}`
+                : "n/d",
+            ),
+          );
+          tr.appendChild(
+            el(
+              "td",
+              {},
+              item.igr
+                ? `${item.igr}${item.competencia_igr ? ` [comp. IGR: ${item.competencia_igr}]` : ""}`
+                : "n/d",
+            ),
+          );
+          tr.appendChild(
+            el(
+              "td",
+              {},
+              item.resolutividade_nip_pct
+                ? `${item.resolutividade_nip_pct}%${item.competencia_nip ? ` [comp. NIP: ${item.competencia_nip}]` : ""}`
+                : "n/d",
+            ),
+          );
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        out.appendChild(wrap);
+      }
+      if (res.aviso_nao_comercial) {
+        out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_comercial));
+      }
+      if (res.aviso_legal) {
+        out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      }
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
+
+function wireCestaMedicamentos() {
+  // Estado estritamente em memória da aba (ZERO localStorage / sessionStorage).
+  const cestaItens = [];
+  const formAdd = document.getElementById("form-cesta-add");
+  const formCalc = document.getElementById("form-cesta-calcular");
+  const listaEl = document.getElementById("cesta-itens-lista");
+  const btnLimpar = document.getElementById("btn-cesta-limpar");
+  const out = document.getElementById("result-cesta-medicamentos");
+
+  const renderLista = () => {
+    if (!listaEl) return;
+    listaEl.innerHTML = "";
+    if (cestaItens.length === 0) {
+      listaEl.textContent = "Nenhum item adicionado ainda (estado mantido somente em memória).";
+      return;
+    }
+    const ul = el("ul", { class: "result-list" });
+    cestaItens.forEach((it, idx) => {
+      const li = el("li");
+      const precoInfo = it.preco_referencia_pago_brl
+        ? ` · pago R$ ${it.preco_referencia_pago_brl}`
+        : "";
+      li.appendChild(
+        document.createTextNode(`${it.consulta} — ${it.caixas_por_mes} caixa(s)/mês${precoInfo} `),
+      );
+      const rmBtn = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Remover");
+      rmBtn.addEventListener("click", () => {
+        cestaItens.splice(idx, 1);
+        renderLista();
+      });
+      li.appendChild(rmBtn);
+      ul.appendChild(li);
+    });
+    listaEl.appendChild(ul);
+  };
+
+  formAdd?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      const consultaEl = document.getElementById("cesta-item-consulta");
+      const caixasEl = document.getElementById("cesta-item-caixas");
+      const precoEl = document.getElementById("cesta-item-preco");
+      const consulta = (consultaEl?.value || "").trim();
+      if (caixasEl?.validity?.badInput) {
+        throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
+      }
+      const caixas = Number(caixasEl?.value || 1);
+      const precoRaw = (precoEl?.value || "").trim();
+      if (cestaItens.length >= 25) {
+        throw new Error("Limite máximo de 25 medicamentos por cesta atingido.");
+      }
+      if (consulta.length < 2) {
+        throw new Error("Informe pelo menos 2 caracteres para o nome/princípio ativo.");
+      }
+      const item = { consulta, caixas_por_mes: caixas };
+      if (precoRaw) {
+        item.preco_referencia_pago_brl = precoRaw.replace(",", ".");
+      }
+      cestaItens.push(item);
+      if (consultaEl) consultaEl.value = "";
+      if (precoEl) precoEl.value = "";
+      renderLista();
+    } catch (err) {
+      if (out) renderError(out, err);
+    }
+  });
+
+  btnLimpar?.addEventListener("click", () => {
+    cestaItens.length = 0;
+    renderLista();
+    if (out) {
+      out.hidden = true;
+      out.innerHTML = "";
+    }
+  });
+
+  formCalc?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      if (cestaItens.length === 0) {
+        throw new Error("Adicione pelo menos 1 item à cesta antes de calcular.");
+      }
+      const uf = document.getElementById("cesta-uf")?.value || "SP";
+      const mesesEl = document.getElementById("cesta-meses");
+      if (mesesEl?.validity?.badInput) {
+        throw new Error("Horizonte de projeção deve ser um inteiro entre 1 e 24.");
+      }
+      const mesesProjecao = Number(mesesEl?.value || 12);
+
+      for (const it of cestaItens) {
+        await ensureMedsShardsForQuery(runtime, it.consulta, 10);
+      }
+      const res = planejarCestaMedicamentos(
+        {
+          itens: cestaItens.map((it) => ({ ...it })),
+          uf,
+          meses_projecao: mesesProjecao,
+        },
+        {
+          paramsBundle: runtime.paramsBundle,
+          indexItems: runtime.medsIndex.length > 0 ? runtime.medsIndex : null,
+          shardByKey: Object.keys(runtime.medsShards).length > 0 ? runtime.medsShards : null,
+        },
+      );
+
+      clearAndShow(out, "ok");
+      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      out.appendChild(
+        el(
+          "p",
+          { class: "status-note" },
+          `UF: ${res.uf} (ICMS modal ${res.icms_uf_pct}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${res.base_calculo_economia}.`,
+        ),
+      );
+      if (res.itens?.length) {
+        const ul = el("ul", { class: "result-list" });
+        for (const it of res.itens) {
+          const li = el("li");
+          const label = it.principio_ativo || it.consulta;
+          li.appendChild(el("strong", {}, label));
+          li.appendChild(
+            document.createTextNode(` — Canal: ${it.canal_principal} (${it.caixas_por_mes} cx/mês)`),
+          );
+          if (it.custo_mensal_pmc_brl) {
+            li.appendChild(document.createTextNode(` · PMC/mês: ${it.custo_mensal_pmc_brl}`));
+          }
+          if (it.custo_mensal_menor_generico_brl) {
+            li.appendChild(
+              document.createTextNode(` · Menor genérico/mês: ${it.custo_mensal_menor_generico_brl}`),
+            );
+          }
+          if (
+            Array.isArray(it.outros_principios_encontrados) &&
+            it.outros_principios_encontrados.length > 0
+          ) {
+            li.appendChild(
+              el(
+                "p",
+                { class: "status-note", style: "margin:0.25rem 0;color:#8a1c2e;font-weight:700;" },
+                `Atenção — confirme o sal exato na embalagem/receita! Outros princípios encontrados para "${it.consulta}": ${it.outros_principios_encontrados.join(", ")}.`,
+              ),
+            );
+          }
+          if (Array.isArray(it.observacoes) && it.observacoes.length > 0) {
+            const obsUl = el("ul", { class: "result-list" });
+            for (const obs of it.observacoes) {
+              obsUl.appendChild(el("li", {}, String(obs)));
+            }
+            li.appendChild(obsUl);
+          }
+          ul.appendChild(li);
+        }
+        out.appendChild(ul);
+      }
+      if (res.roteiro_canais?.length) {
+        appendList(
+          out,
+          "Roteiro sugerido por canal de retirada",
+          res.roteiro_canais.map(
+            (r) => `${r.canal}: ${r.itens.join(", ")} — ${r.orientacao}`,
+          ),
+        );
+      }
+      out.appendChild(el("p", { class: "status-note" }, res.nota_economia));
+      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_substituicao));
+      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
+
+function wireImportacaoPf() {
+  const form = document.getElementById("form-importacao-pf");
+  const out = document.getElementById("result-importacao-pf");
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!out) return;
+    try {
+      const categoria = document.getElementById("imp-categoria")?.value || "medicamento_sem_registro";
+      const modalidade =
+        document.getElementById("imp-modalidade")?.value || "remessa_expressa_ou_postal";
+      const destino = document.getElementById("imp-destino")?.value || "uso_proprio_ou_individual";
+      const valorRaw = (document.getElementById("imp-valor-usd")?.value || "").trim();
+      const emissaoRaw = (document.getElementById("imp-data-emissao")?.value || "").trim();
+      const refRaw = (document.getElementById("imp-data-ref")?.value || "").trim();
+      const prescricao = Boolean(document.getElementById("imp-prescricao")?.checked);
+      const autorizacao = Boolean(document.getElementById("imp-autorizacao")?.checked);
+
+      const payload = {
+        categoria_produto: categoria,
+        modalidade_transporte: modalidade,
+        destino_uso: destino,
+        possui_prescricao_valida: prescricao,
+        possui_autorizacao_anvisa: autorizacao,
+      };
+      if (valorRaw) payload.valor_estimado_usd = valorRaw;
+      if (emissaoRaw) payload.data_emissao_autorizacao_cannabis = emissaoRaw;
+      if (refRaw) payload.data_referencia = refRaw;
+
+      const res = avaliarImportacaoExcepcionalPf(payload, runtime.paramsBundle);
+      const tone =
+        res.status === "redirecionar_pj_rdc488"
+          ? "alert"
+          : res.status === "atencao_pendencias"
+            ? "warn"
+            : "ok";
+      clearAndShow(out, tone);
+      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      out.appendChild(el("p", {}, `Regime regulatório: ${res.regime_regulatorio}`));
+      out.appendChild(el("p", {}, `Regime aduaneiro: ${res.regime_aduaneiro}`));
+      if (res.data_validade_autorizacao_cannabis_iso) {
+        const brVal = formatIsoToBrDate(res.data_validade_autorizacao_cannabis_iso);
+        out.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Autorização RDC 660/2022 (${res.status_autorizacao_cannabis}): validade até ${brVal} (${res.dias_restantes_ou_vencidos_cannabis} dia(s) em relação à referência).`,
+          ),
+        );
+      }
+      appendList(out, "Pendências identificadas", res.pendencias);
+      appendList(out, "Documentos exigidos", res.documentos_exigidos);
+      appendList(
+        out,
+        "Passos administrativos oficiais",
+        (res.passos_administrativos || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
+      );
+      appendList(out, "Alertas regulatórios e aduaneiros", res.alertas);
+      out.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+    } catch (err) {
+      renderError(out, err);
+    }
+  });
+}
