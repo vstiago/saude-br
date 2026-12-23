@@ -1240,7 +1240,7 @@ export const CESTA_CITATIONS = Object.freeze([
   }),
   Object.freeze({
     norma: "Programa Farmácia Popular do Brasil (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026)",
-    dispositivo: "41 itens 100% gratuitos",
+    dispositivo: "Anexo LXXVII-A da PRC GM/MS nº 5/2017 — 41 itens 100% gratuitos",
     url_oficial: CESTA_URL_PFPB,
     resumo:
       "Assegura gratuidade integral em farmácias credenciadas mediante receita válida, " +
@@ -1248,11 +1248,13 @@ export const CESTA_CITATIONS = Object.freeze([
   }),
   Object.freeze({
     norma: "Lei nº 9.787/1999",
-    dispositivo: "Art. 3º (medicamentos genéricos)",
+    dispositivo:
+      "Art. 1º (insere art. 3º, XX a XXV, na Lei nº 6.360/1976) e Art. 3º (DCB/DCI no SUS)",
     url_oficial: CESTA_URL_LEI_9787,
     resumo:
-      "Disciplina o registro e a intercambialidade de medicamentos genéricos com o mesmo " +
-      "princípio ativo, dose e forma farmacêutica, mediante orientação farmacêutica/médica.",
+      "Define medicamentos genéricos, similares e de referência e critérios de " +
+      "bioequivalência (art. 1º, que altera a Lei nº 6.360/1976, art. 3º, XX a XXV), " +
+      "e exige o uso da DCB/DCI nas aquisições e prescrições no âmbito do SUS (art. 3º).",
   }),
 ]);
 
@@ -1328,7 +1330,38 @@ const CESTA_CTRL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const CESTA_STRICT_DECIMAL_RE = /^[+-]?[0-9]+(?:[.,][0-9]+)?$/;
 const CESTA_NUMERIC_RATE_RE = /^[0-9]+(?:\.[0-9]+)?$/;
 const CESTA_DOSE_TOKEN_RE =
-  /(?<![A-Z0-9])([0-9]+(?:[.,][0-9]+)?)\s*(MCG|MG|ML|UI|G)(?:\s*\/\s*(ML|L))?(?![A-Z])/g;
+  /(?<![A-Z0-9])([0-9]+(?:[.,][0-9]+)?)\s*(MCG|MG|UI|G)(?:\s*\/\s*(?:([0-9]+(?:[.,][0-9]+)?)\s*)?(ML|L))?(?![A-Z])/g;
+const CESTA_COMBO_SLASH_RE = /[A-Z]\s*\/\s*[A-Z]/;
+const CESTA_PLUS_SPACING_RE = /\s*\+\s*/g;
+const CESTA_SALT_AND_CONNECTOR_TOKENS = new Set([
+  "ACETATO",
+  "BESILATO",
+  "BROMETO",
+  "CALCICA",
+  "CALCICO",
+  "CITRATO",
+  "CLORIDRATO",
+  "DA",
+  "DE",
+  "DIIDROCLORETO",
+  "DIPROPIONATO",
+  "DO",
+  "ENANTATO",
+  "FOSFATO",
+  "FUMARATO",
+  "HEMITARTARATO",
+  "MALEATO",
+  "MESILATO",
+  "POTASSICA",
+  "POTASSICO",
+  "SODICA",
+  "SODICO",
+  "SODIO",
+  "SUCCINATO",
+  "SULFATO",
+  "TARTARATO",
+  "VALERATO",
+]);
 const CESTA_MAX_PRECO_CENTS = 100000000n;
 const CESTA_FREE_CHANNELS = new Set([
   "Farmácia Credenciada PFPB",
@@ -1450,8 +1483,18 @@ function extractDoseTokensCesta(foldedText) {
   while (match !== null) {
     const num = normalizeDoseNumberCesta(match[1]);
     const unit = match[2];
-    const denom = match[3];
-    tokens.add(denom ? `${num}${unit}/${denom}` : `${num}${unit}`);
+    const denomRaw = match[3];
+    const denomUnit = match[4];
+    if (denomUnit) {
+      let denom = denomUnit;
+      if (denomRaw) {
+        const denomNum = normalizeDoseNumberCesta(denomRaw);
+        denom = denomNum === "1" ? denomUnit : `${denomNum}${denomUnit}`;
+      }
+      tokens.add(`${num}${unit}/${denom}`);
+    } else {
+      tokens.add(`${num}${unit}`);
+    }
     match = CESTA_DOSE_TOKEN_RE.exec(foldedText);
   }
   return tokens;
@@ -1460,6 +1503,121 @@ function extractDoseTokensCesta(foldedText) {
 function stripDoseTokensCesta(foldedText) {
   CESTA_DOSE_TOKEN_RE.lastIndex = 0;
   return foldedText.replace(CESTA_DOSE_TOKEN_RE, " ").trim().replace(/\s+/g, " ");
+}
+
+function normalizeIngredientKeyCesta(foldedText) {
+  const stripped = stripDoseTokensCesta(foldedText);
+  return stripped.replace(CESTA_PLUS_SPACING_RE, " + ").trim().replace(/\s+/g, " ");
+}
+
+function isComboKeyCesta(key) {
+  return key.includes("+") || CESTA_COMBO_SLASH_RE.test(key);
+}
+
+function resolveStrictCestaMatches(consultaNorm, indexItems) {
+  const qKey = normalizeIngredientKeyCesta(consultaNorm);
+  if (qKey.length < 2) return { matches: [], usedCoreWithoutSalt: false };
+  const qIsCombo = isComboKeyCesta(qKey);
+  const qTokens = new Set(qKey.split(" ").filter(Boolean));
+  let qHasSalt = false;
+  for (const tok of qTokens) {
+    if (CESTA_SALT_AND_CONNECTOR_TOKENS.has(tok)) {
+      qHasSalt = true;
+      break;
+    }
+  }
+
+  const exactMatches = [];
+  const coreMatches = [];
+
+  for (const entry of indexItems) {
+    if (!Array.isArray(entry) || entry.length < 5) {
+      throw new TypeError("Entrada de índice de medicamentos inválida: mínimo 5 campos esperados.");
+    }
+    const paNorm = foldCestaText(entry[0]);
+    const paKey = normalizeIngredientKeyCesta(paNorm);
+    const rawAliases = Array.isArray(entry[2]) ? entry[2] : [];
+    const candKeys = [paKey];
+    for (const a of rawAliases) {
+      if (a) candKeys.push(normalizeIngredientKeyCesta(foldCestaText(a)));
+    }
+
+    let candExact = false;
+    for (const candKey of candKeys) {
+      if (!candKey || isComboKeyCesta(candKey) !== qIsCombo) continue;
+      if (candKey === qKey) {
+        candExact = true;
+        break;
+      }
+    }
+    if (candExact) {
+      exactMatches.push([100, entry]);
+      continue;
+    }
+
+    if (!qIsCombo && !qHasSalt && paKey && !isComboKeyCesta(paKey) && qTokens.size > 0) {
+      const paCoreTokens = new Set();
+      for (const tok of paKey.split(" ")) {
+        if (tok && !CESTA_SALT_AND_CONNECTOR_TOKENS.has(tok)) {
+          paCoreTokens.add(tok);
+        }
+      }
+      if (paCoreTokens.size > 0 && paCoreTokens.size === qTokens.size) {
+        let sameCore = true;
+        for (const tok of qTokens) {
+          if (!paCoreTokens.has(tok)) {
+            sameCore = false;
+            break;
+          }
+        }
+        if (sameCore) coreMatches.push([90, entry]);
+      }
+    }
+  }
+
+  if (exactMatches.length > 0) {
+    exactMatches.sort((a, b) =>
+      compareLexAscii(foldCestaText(a[1][0]), foldCestaText(b[1][0])),
+    );
+    return { matches: exactMatches.slice(0, 5), usedCoreWithoutSalt: false };
+  }
+  if (coreMatches.length > 0) {
+    coreMatches.sort((a, b) =>
+      compareLexAscii(foldCestaText(a[1][0]), foldCestaText(b[1][0])),
+    );
+    return { matches: coreMatches.slice(0, 5), usedCoreWithoutSalt: true };
+  }
+  return { matches: [], usedCoreWithoutSalt: false };
+}
+
+function loadPfpbDoseMapCesta(paramsBundle) {
+  const out = new Map();
+  if (
+    !Object.hasOwn(paramsBundle, "farmacia_popular_elenco") ||
+    !isStrictPlainObjectCesta(paramsBundle.farmacia_popular_elenco) ||
+    !Object.hasOwn(paramsBundle.farmacia_popular_elenco, "itens") ||
+    !Array.isArray(paramsBundle.farmacia_popular_elenco.itens)
+  ) {
+    return out;
+  }
+  for (const item of paramsBundle.farmacia_popular_elenco.itens) {
+    if (!isStrictPlainObjectCesta(item) || item.tipo !== "medicamento") continue;
+    const paNorm = foldCestaText(item.principio_ativo_norm);
+    const doses = extractDoseTokensCesta(foldCestaText(item.apresentacao));
+    if (doses.size > 0) {
+      if (!out.has(paNorm)) out.set(paNorm, []);
+      out.get(paNorm).push(doses);
+    }
+  }
+  return out;
+}
+
+function doseSetEqualsCesta(a, b) {
+  if (a.size !== b.size) return false;
+  for (const tok of a) {
+    if (!b.has(tok)) return false;
+  }
+  return true;
 }
 
 function isValidAnvisaStatusCesta(rawStatus) {
@@ -1539,12 +1697,12 @@ function resolvePmcExactCesta(pmcData, targetKey) {
   return { cents: parsed[bestKey], aliquota: bestKey };
 }
 
-function resolveChannelsCesta(flags) {
+function resolveChannelsCesta({ pfpb, cbaf, cesaf, ceaf }) {
   const canais = [];
-  if (flags & FLAG_FARMACIA_POPULAR) canais.push("Farmácia Credenciada PFPB");
-  if (flags & FLAG_RENAME_CBAF) canais.push("UBS / CBAF");
-  if (flags & FLAG_RENAME_CESAF) canais.push("CESAF");
-  if (flags & FLAG_RENAME_CEAF) canais.push("CEAF / LME");
+  if (pfpb) canais.push("Farmácia Credenciada PFPB");
+  if (cbaf) canais.push("UBS / CBAF");
+  if (cesaf) canais.push("CESAF");
+  if (ceaf) canais.push("CEAF / LME");
   if (canais.length === 0) {
     return { principal: "Varejo", disponiveis: ["Varejo"] };
   }
@@ -1631,8 +1789,7 @@ function extractCmedComparisonCesta(detail, qDoses, targetRateKey) {
     const apresentacaoNorm = foldCestaText(apresentacao);
     const laboratorio = String(row[2]).trim();
     const numeroRegistro = String(row[3]).trim();
-    const tipoProdGeneric = row.length > 10 && foldCestaText(row[10]).includes("GENERIC");
-    const isGeneric = (Boolean(numeroRegistro) && genericRegs.has(numeroRegistro)) || tipoProdGeneric;
+    const isGeneric = Boolean(numeroRegistro) && genericRegs.has(numeroRegistro);
     candidates.push({
       produto,
       produto_norm: foldCestaText(produto),
@@ -1652,12 +1809,7 @@ function extractCmedComparisonCesta(detail, qDoses, targetRateKey) {
   let filtered;
   let correspondencia;
   if (qDoses.size > 0) {
-    const doseMatched = candidates.filter((c) => {
-      for (const tok of qDoses) {
-        if (!c.dose_tokens.has(tok)) return false;
-      }
-      return true;
-    });
+    const doseMatched = candidates.filter((c) => doseSetEqualsCesta(c.dose_tokens, qDoses));
     if (doseMatched.length === 0) {
       return {
         ...empty,
@@ -1746,6 +1898,19 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     throw new TypeError("Entrada inválida para planejarCestaMedicamentos.");
   }
   assertAllowedKeysCesta(rawInput, CESTA_INPUT_ALLOWED_KEYS, "planejarCestaMedicamentos");
+  if (!Object.hasOwn(rawInput, "itens") || !Array.isArray(rawInput.itens)) {
+    throw new TypeError("'itens' obrigatório e deve ser uma lista.");
+  }
+  if (rawInput.itens.length < 1 || rawInput.itens.length > 25) {
+    throw new RangeError("'itens' deve conter entre 1 e 25 medicamentos.");
+  }
+  for (let idx = 0; idx < rawInput.itens.length; idx += 1) {
+    const rawItem = rawInput.itens[idx];
+    if (!isStrictPlainObjectCesta(rawItem)) {
+      throw new TypeError(`Item ${idx} inválido em 'itens': esperado objeto simples.`);
+    }
+    assertAllowedKeysCesta(rawItem, CESTA_ITEM_ALLOWED_KEYS, `itens[${idx}]`);
+  }
   assertZeroPii(rawInput);
 
   if (!isStrictPlainObjectCesta(options)) {
@@ -1833,22 +1998,35 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     shardByKey = options.shardByKey;
   }
 
-  const canaisEmergencia =
-    Object.hasOwn(paramsBundle, "canais_emergencia") &&
-    Array.isArray(paramsBundle.canais_emergencia)
-      ? paramsBundle.canais_emergencia
-      : [];
-  const avisoLegal =
-    Object.hasOwn(paramsBundle, "aviso_legal") && typeof paramsBundle.aviso_legal === "string"
-      ? paramsBundle.aviso_legal
-      : "";
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError(
+      "'paramsBundle.canais_emergencia' obrigatório e deve ser lista não vazia.",
+    );
+  }
+  const canaisEmergencia = paramsBundle.canais_emergencia;
 
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    paramsBundle.aviso_legal.trim().length === 0
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' obrigatório e deve ser string não vazia.");
+  }
+  const avisoLegal = paramsBundle.aviso_legal;
+
+  const pfpbDoseMap = loadPfpbDoseMapCesta(paramsBundle);
   const groupedCanais = new Map(ROTEIRO_CANAL_ORDEM.map((c) => [c, []]));
+  const groupedSeen = new Map(ROTEIRO_CANAL_ORDEM.map((c) => [c, new Set()]));
   const itensOut = [];
 
   let encontrados = 0;
   let naoEncontrados = 0;
   let gratuitos = 0;
+  let comGenericoRegistrado = 0;
   let comGenerico = 0;
   let semGenerico = 0;
   let comPrecoCmed = 0;
@@ -1915,13 +2093,7 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     const qNorm = foldCestaText(consulta);
     const qDoses = extractDoseTokensCesta(qNorm);
 
-    let matches = searchMedsIndex(consulta, indexItems, 5);
-    if (matches.length === 0 && qDoses.size > 0) {
-      const baseQuery = stripDoseTokensCesta(qNorm);
-      if (baseQuery.length >= 2) {
-        matches = searchMedsIndex(baseQuery, indexItems, 5);
-      }
-    }
+    const { matches, usedCoreWithoutSalt } = resolveStrictCestaMatches(qNorm, indexItems);
 
     const observacoes = [];
 
@@ -1929,7 +2101,10 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
       const refUnitCents = pagoUnitCents;
       const refFonte = pagoUnitCents !== null ? "preco_pago" : "indisponivel";
       const custoPagoMes = pagoUnitCents !== null ? pagoUnitCents * caixasBig : null;
-      observacoes.push("Medicamento não localizado no catálogo offline; não tratado como gratuito.");
+      observacoes.push(
+        "Medicamento não localizado com correspondência exata no catálogo offline; " +
+          "não tratado como gratuito.",
+      );
 
       const [pagoM, pagoP] = fmtPairCesta(custoPagoMes, mesesBig);
       const econZeroM = refUnitCents !== null ? formatBrlFromCents(0n) : null;
@@ -1981,7 +2156,11 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
         economia_projetada_sus_pfpb_brl: econZeroM,
         observacoes,
       });
-      groupedCanais.get("Não encontrado").push(consulta);
+      const missingKey = foldCestaText(consulta);
+      if (!groupedSeen.get("Não encontrado").has(missingKey)) {
+        groupedSeen.get("Não encontrado").add(missingKey);
+        groupedCanais.get("Não encontrado").push(consulta);
+      }
       naoEncontrados += 1;
       semPrecoCmed += 1;
       if (pagoUnitCents !== null) {
@@ -2016,6 +2195,13 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     const paNorm = String(topEntry[0]);
     const paLabel = String(topEntry[1]);
     const shardKey = String(topEntry[3]);
+
+    if (usedCoreWithoutSalt) {
+      observacoes.push(
+        `Sal não especificado na consulta; confirme com o prescritor ou farmacêutico ` +
+          `se a prescrição corresponde exatamente a '${paLabel}'.`,
+      );
+    }
 
     const outrosPrincipios = [];
     for (let m = 1; m < matches.length; m += 1) {
@@ -2061,13 +2247,31 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     const pmcUnitCents = cmedInfo.pmc_unitario_cents;
     const menorGenUnitCents = cmedInfo.menor_generico_unitario_cents;
 
-    const pfpb = Boolean(flags & FLAG_FARMACIA_POPULAR);
+    let pfpb = Boolean(flags & FLAG_FARMACIA_POPULAR);
+    if (pfpb && qDoses.size > 0) {
+      const allowedPfpbDoses = pfpbDoseMap.get(foldCestaText(paNorm));
+      if (
+        allowedPfpbDoses &&
+        allowedPfpbDoses.length > 0 &&
+        !allowedPfpbDoses.some((ds) => doseSetEqualsCesta(ds, qDoses))
+      ) {
+        pfpb = false;
+        observacoes.push(
+          "A concentração informada não consta no elenco gratuito do Programa Farmácia " +
+            "Popular do Brasil para este princípio ativo.",
+        );
+      }
+    }
     const cbaf = Boolean(flags & FLAG_RENAME_CBAF);
     const cesaf = Boolean(flags & FLAG_RENAME_CESAF);
     const ceaf = Boolean(flags & FLAG_RENAME_CEAF);
     const ehGratuito = pfpb || cbaf || cesaf || ceaf;
-    const { principal: canalPrincipal, disponiveis: canaisDisponiveis } =
-      resolveChannelsCesta(flags);
+    const { principal: canalPrincipal, disponiveis: canaisDisponiveis } = resolveChannelsCesta({
+      pfpb,
+      cbaf,
+      cesaf,
+      ceaf,
+    });
     const temGenRegistrado = Boolean(flags & FLAG_TEM_GENERICO) || cmedInfo.tem_generico_em_cmed;
 
     if (canaisDisponiveis.length > 1) {
@@ -2109,39 +2313,26 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     const custoRefBaseMes = refUnitCents !== null ? refUnitCents * caixasBig : null;
     const custoGenOnlyMes = menorGenUnitCents !== null ? menorGenUnitCents * caixasBig : null;
 
+    // Invariante contábil: total_referencia_base - total_cenario == economia.
     let genScenarioMes = null;
-    if (menorGenUnitCents !== null) genScenarioMes = menorGenUnitCents * caixasBig;
-    else if (pmcUnitCents !== null) genScenarioMes = pmcUnitCents * caixasBig;
-    else if (pagoUnitCents !== null) genScenarioMes = pagoUnitCents * caixasBig;
-
-    let susScenarioMes = null;
-    if (ehGratuito) susScenarioMes = 0n;
-    else if (menorGenUnitCents !== null) susScenarioMes = menorGenUnitCents * caixasBig;
-    else if (pmcUnitCents !== null) susScenarioMes = pmcUnitCents * caixasBig;
-    else if (pagoUnitCents !== null) susScenarioMes = pagoUnitCents * caixasBig;
-
     let econGenMes = null;
-    if (refUnitCents !== null && menorGenUnitCents !== null) {
-      const diff = (refUnitCents - menorGenUnitCents) * caixasBig;
-      econGenMes = diff > 0n ? diff : 0n;
-    } else if (refUnitCents !== null) {
-      econGenMes = 0n;
+    if (refUnitCents !== null) {
+      const altGenUnit = menorGenUnitCents !== null ? menorGenUnitCents : refUnitCents;
+      const effGenUnit = altGenUnit < refUnitCents ? altGenUnit : refUnitCents;
+      genScenarioMes = effGenUnit * caixasBig;
+      econGenMes = (refUnitCents - effGenUnit) * caixasBig;
     }
 
+    let susScenarioMes = null;
     let econSusMes = null;
-    if (refUnitCents !== null) {
-      if (ehGratuito) {
-        econSusMes = refUnitCents * caixasBig;
-      } else {
-        const retailAltUnit =
-          menorGenUnitCents !== null
-            ? menorGenUnitCents
-            : pmcUnitCents !== null
-              ? pmcUnitCents
-              : refUnitCents;
-        const diff = (refUnitCents - retailAltUnit) * caixasBig;
-        econSusMes = diff > 0n ? diff : 0n;
-      }
+    if (ehGratuito) {
+      susScenarioMes = 0n;
+      econSusMes = refUnitCents !== null ? refUnitCents * caixasBig : null;
+    } else if (refUnitCents !== null) {
+      const altSusUnit = menorGenUnitCents !== null ? menorGenUnitCents : refUnitCents;
+      const effSusUnit = altSusUnit < refUnitCents ? altSusUnit : refUnitCents;
+      susScenarioMes = effSusUnit * caixasBig;
+      econSusMes = (refUnitCents - effSusUnit) * caixasBig;
     }
 
     const [pagoM, pagoP] = fmtPairCesta(custoPagoMes, mesesBig);
@@ -2201,8 +2392,14 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
       observacoes,
     });
 
-    groupedCanais.get(canalPrincipal).push(paLabel || consulta);
+    const label = paLabel || consulta;
+    const labelKey = foldCestaText(label);
+    if (!groupedSeen.get(canalPrincipal).has(labelKey)) {
+      groupedSeen.get(canalPrincipal).add(labelKey);
+      groupedCanais.get(canalPrincipal).push(label);
+    }
     encontrados += 1;
+    if (temGenRegistrado) comGenericoRegistrado += 1;
     if (menorGenUnitCents !== null) comGenerico += 1;
     else semGenerico += 1;
     if (ehGratuito) gratuitos += 1;
@@ -2296,6 +2493,13 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
   if (semPrecoCmed > 0) {
     notaPartes.push(`${semPrecoCmed} item(ns) sem preço PMC CMED localizado.`);
   }
+  if (comGenericoRegistrado > comGenerico) {
+    const diffGen = comGenericoRegistrado - comGenerico;
+    notaPartes.push(
+      `${diffGen} item(ns) com genérico registrado na ANVISA sem preço genérico ` +
+        "localizado para a apresentação/UF.",
+    );
+  }
   if (excluidosSoma > 0) {
     notaPartes.push(
       `${excluidosSoma} item(ns) excluído(s) da soma de custo por ausência de preço ` +
@@ -2318,6 +2522,7 @@ export function planejarCestaMedicamentos(rawInput, options = {}) {
     itens_encontrados: encontrados,
     itens_nao_encontrados: naoEncontrados,
     itens_gratuitos_sus_pfpb: gratuitos,
+    itens_com_generico_registrado: comGenericoRegistrado,
     itens_com_generico: comGenerico,
     itens_sem_generico: semGenerico,
     itens_com_preco_cmed: comPrecoCmed,
