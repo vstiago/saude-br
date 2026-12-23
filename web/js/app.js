@@ -120,8 +120,31 @@ function isSafeGovBrHttpsUrl(raw) {
 function openCnesWithHabilitacao(hab) {
   const safeHab = VALID_CNES_HABILITACOES.has(hab) ? hab : "todas";
   openTool("unidades-sus");
+  const catSel = document.getElementById("cnes-categoria");
+  if (catSel) catSel.value = "todas";
   const sel = document.getElementById("cnes-habilitacao");
   if (sel) sel.value = safeHab;
+}
+
+function parseStrictNonNegInt(
+  raw,
+  label,
+  { allowEmptyDefault = null, min = 0, max = null } = {},
+) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (trimmed === "") {
+    if (allowEmptyDefault !== null) return allowEmptyDefault;
+    throw new Error(`${label} é obrigatório (informe um número inteiro).`);
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`${label} deve ser um número inteiro válido (somente dígitos).`);
+  }
+  const n = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(n) || n < min || (max !== null && n > max)) {
+    const range = max !== null ? `entre ${min} e ${max}` : `>= ${min}`;
+    throw new Error(`${label} deve estar ${range}.`);
+  }
+  return n;
 }
 
 function el(tag, attrs = {}, text = null) {
@@ -2678,7 +2701,11 @@ function wireOpmSigtap() {
       if (limiteEl?.validity?.badInput) {
         throw new Error("Limite de resultados deve ser inteiro entre 1 e 50.");
       }
-      const limite = Number(limiteEl?.value || 15);
+      const limite = parseStrictNonNegInt(limiteEl?.value ?? "", "Limite de resultados", {
+        allowEmptyDefault: 15,
+        min: 1,
+        max: 50,
+      });
       if (!runtime.opmSigtapData && runtime.opmSigtapManifest) {
         runtime.opmSigtapData = await loadOpmSigtap(runtime.opmSigtapManifest, {
           baseUrl: runtime.opmSigtapBaseUrl,
@@ -2762,7 +2789,11 @@ function wireConitecPcdts() {
       if (limiteEl?.validity?.badInput) {
         throw new Error("Limite de resultados deve ser inteiro entre 1 e 50.");
       }
-      const limite = Number(limiteEl?.value || 15);
+      const limite = parseStrictNonNegInt(limiteEl?.value ?? "", "Limite de resultados", {
+        allowEmptyDefault: 15,
+        min: 1,
+        max: 50,
+      });
       if (!runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
           baseUrl: runtime.conitecPcdtsBaseUrl,
@@ -2932,8 +2963,16 @@ function wireDoacaoSangueMedula() {
       if (idadeEl?.validity?.badInput || qtdEl?.validity?.badInput) {
         throw new Error("Idade e quantidade de doações devem ser números inteiros.");
       }
-      const idade_anos = Number(idadeEl?.value ?? 30);
-      const doacoes_sangue_ultimos_12_meses = Number(qtdEl?.value ?? 0);
+      const idade_anos = parseStrictNonNegInt(idadeEl?.value ?? "", "Idade em anos", {
+        allowEmptyDefault: null,
+        min: 0,
+        max: 120,
+      });
+      const doacoes_sangue_ultimos_12_meses = parseStrictNonNegInt(
+        qtdEl?.value ?? "",
+        "Doações nos últimos 12 meses",
+        { allowEmptyDefault: 0, min: 0, max: 20 },
+      );
       const vinculo_trabalhista = document.getElementById("doacao-vinculo")?.value || "clt";
       const ja_doou_sangue_antes = Boolean(document.getElementById("doacao-ja-doou")?.checked);
       const ja_cadastrado_redome = Boolean(document.getElementById("doacao-redome")?.checked);
