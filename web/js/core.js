@@ -261,7 +261,7 @@ export async function decompressGzipJson(uint8Bytes) {
   return JSON.parse(new TextDecoder("utf-8").decode(ab));
 }
 
-const DATA_URL_CTRL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\ufeff]/;
+const DATA_URL_CTRL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u200b\ufeff]/;
 const DATA_URL_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const DATA_URL_PARENT_SEG_RE = /(?:^|\/)\.\.(?:\/|$)/;
 const DATA_URL_DOT_SEG_RE = /(?:^|\/)\.\.?(?:\/|$)/;
@@ -333,6 +333,14 @@ export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) 
     if (decodedAuthority.includes("@")) {
       throw new Error("'baseUrl' não pode conter credenciais embutidas.");
     }
+    const rawPortMatch = /:(\d+)$/.exec(rawAuthority);
+    const decodedPortMatch = /:(\d+)$/.exec(decodedAuthority);
+    if (
+      (rawPortMatch && rawPortMatch[1].startsWith("0")) ||
+      (decodedPortMatch && decodedPortMatch[1].startsWith("0"))
+    ) {
+      throw new Error("'baseUrl' HTTPS não pode conter porta com zero à esquerda.");
+    }
     let parsed;
     try {
       parsed = new URL(trimmed);
@@ -369,6 +377,9 @@ export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) 
     }
   }
   const normalized = trimmed.replace(/\/+$/, "");
+  if (normalized === "" || normalized === ".") {
+    throw new Error(`'baseUrl' relativa degenerada não é permitida: '${rawUrl}'.`);
+  }
   return trailingSlash ? `${normalized}/` : normalized;
 }
 

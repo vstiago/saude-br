@@ -191,7 +191,10 @@ function renderError(container, err) {
 
 function parseBrDecimal(raw) {
   if (raw === null || raw === undefined) return "";
-  if (typeof raw === "boolean" || typeof raw === "symbol" || typeof raw === "object") {
+  if (typeof raw !== "string" && typeof raw !== "number") {
+    throw new Error("Número decimal inválido.");
+  }
+  if (typeof raw === "number" && !Number.isFinite(raw)) {
     throw new Error("Número decimal inválido.");
   }
   const rawStr = String(raw);
