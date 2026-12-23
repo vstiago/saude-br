@@ -23,13 +23,13 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Funcionalidades (`v0.7.0` — 24 módulos PWA offline)
+## Funcionalidades (`v0.8.0` — 24 módulos PWA offline)
 
-1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos).
-2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas e Hospitais) com busca aproximada Zero-PII (`0,01°`).
+1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos), com alerta acessível de confirmação de sal quando múltiplos princípios correspondem à busca.
+2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas, Hospitais, Pronto-Socorro e Unidade Mista) com busca aproximada Zero-PII (`0,01°`) e códigos oficiais de serviço (`128/001` hemocentro, `174/002` CRIE).
 3. **Farmácia Popular & Farmácias Credenciadas (PFPB)** — elegibilidade dos 41 itens, fraldas, Dignidade Menstrual, regras de receita/procuração e camada de farmácias credenciadas por UF.
-4. **RENAME/CEAF, Falta no SUS & Checklists LME/PCDT** — roteamento CBAF/CESAF/CEAF, STF SVs 60/61 e 12 checklists documentais burocráticos de LME e exames por PCDT (portarias MS/CONITEC verificadas em 2026).
-5. **Validador Administrativo de Receitas e Controlados** — validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB), sem posologia.
+4. **RENAME/CEAF, Falta no SUS & Checklists LME/PCDT** — roteamento CBAF/CESAF/CEAF, cruzamento opcional com CONITEC/PCDTs (`medicamento_ou_tecnologia`), STF SVs 60/61 e 12 checklists documentais burocráticos de LME e exames por PCDT (portarias MS/CONITEC verificadas em 2026).
+5. **Validador Administrativo de Receitas e Controlados** — validade, retenção de via, guarda na farmácia (`5 anos` para Lista C5), assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011 para **Talidomida C3** 20 dias; Lei nº 9.965/2000 para **Anabolizantes C5** 30 dias; RDC nº 973/2025 e IN ANVISA nº 360/2025 para **Agonistas GLP-1** 90 dias; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB), sem posologia.
 6. **TFD — Tratamento Fora de Domicílio no SUS** — critérios administrativos de distância (`>= 50 km`), vedação em região metropolitana, ajuda de custo (alimentação/pernoite), modais e acompanhante (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999; Lei nº 15.390/2026 com vigência em 16/04/2027; Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
 7. **Auditoria Completa de Planos de Saúde (ANS) & Rol TUSS/DUT** — teto anual individual (`5,11%` 2026/2027), tabela completa de faixas etárias (RN 563/2022 10 faixas / CONSU 6 7 faixas + Tema 1.016/STJ + 60+), prazos/negativas (RN 566/2022, RN 623/2024, ADI 7.265), índice offline do Rol ANS (TUSS/DUT), carências e portabilidade (RN 438/2018 + RN 585/2023), manutenção/inadimplência/cancelamento (arts. 30–31 / RN 488, RN 593 / Tema 1.082 STJ, RN 561), inclusão de RN/adotivo (30d) e urgência em carência/CPT (CONSU 13 / Súmula 597 STJ), reembolso (30d/integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
 8. **Calendário Nacional de Vacinação (PNI/MS 2026)** — consulta por faixa etária/grupo com exportação `.ics` Zero-PII.
@@ -48,9 +48,9 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 ## Arquitetura
 
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
-- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro`, `CRIE`), Rol ANS/TUSS/DUT e Operadoras ANS.
+- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial, proteção SSRF/redirect/ZIP bomb e auto-descoberta opcional live para SIGTAP OPM e CONITEC PCDTs que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro` incl. `128/001`, `CRIE` incl. `174/002`), Rol ANS/TUSS/DUT e Operadoras ANS.
 - **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 30 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
-- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, 30 tools) e ativos compartilhados `ecobr-kit`.
+- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.8.0-hub1` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR
 

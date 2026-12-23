@@ -3,6 +3,24 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.8.0] — 2026-12-23
+
+### Adicionado
+- **Validador de Receitas C3, C5 e GLP-1 & Monitoramento Normativo (`WBS 8.3`, `#93`):** suporte completo em TOML (`2026-10.toml` / `2027-01.toml`), Python, JS, CLI, MCP e WebMCP para **`lista_c3`** (Talidomida — 20 dias, unidade pública SUS, RDC ANVISA nº 11/2011), **`lista_c5`** (Anabolizantes — 30 dias e `guarda_farmacia_anos = 5`, Lei nº 9.965/2000) e **`retencao_glp1`** (5 agonistas GLP-1 sem exenatida — 90 dias, RDC nº 973/2025 e IN ANVISA nº 360/2025), além de `nota_fiscalizacao_ans` (**RN ANS nº 659/2025**) e `nota_monitoramento_normativo` com prefixos explícitos de não vigência (`[consulta_publica_nao_vigente]`, `[projeto_de_lei_em_tramitacao]`, `[em_transicao]`).
+- **Conectores Live ETL & Códigos Oficiais CNES (`WBS 8.4`, `#94`):** códigos oficiais de serviço CNES para hemocentro (`128/001`) e CRIE (`174/002`), `LiveSourceError`, allowlist HTTPS/redirect com proteção SSRF, HTMLParser para descoberta live ancorada por filename, ordenação numérica de versões, proteções contra ZIP bomb e auto-descoberta opcional fail-closed para SIGTAP OPM e CONITEC PCDTs em `etl/build_all.py` e `.github/workflows/etl-saude-monthly.yml`.
+- **Refinamentos de UX no PWA & Release `v0.8.0` (`WBS 8.5`, `#95`):**
+  - Opções `lista_c3`, `lista_c5` e `retencao_glp1` em `#rec-tipo` com exibição de `guarda_farmacia_anos`.
+  - Campo opcional `medicamento_ou_tecnologia` em `#form-falta-sus` integrado a `avaliarAcessoRenameEFaltaSus` para cruzamento com CONITEC/PCDTs (links verificados com `isSafeGovBrHttpsUrl`).
+  - Categorias `pronto_socorro` e `unidade_mista` em `#cnes-categoria`.
+  - Destaque explícito de competências distintas (`competencia_igr` vs `competencia_nip`) e exibição de `nota_fiscalizacao_ans` em painéis ANS.
+  - Aviso acessível (`role="status"`) de confirmação de sal em buscas ambíguas de medicamentos (busca unificada e cesta com `outros_principios_encontrados`).
+  - Exibição acessível (`role="note"`) de `nota_monitoramento_normativo` em Importação PF, Prontuário e OPM SIGTAP preservando prefixos de status.
+  - Service Worker atualizado para `saude-br-v0.8.0-hub1` preservando todos os `SHARD_CACHES`.
+
+### Corrigido / Melhorado
+- **Hardening de segurança, Zero-PII & CLI (`WBS 8.1`, `#91`):** regex de telefone reforçada após DDD, `_DecimalParamType` estrito (`click.ParamType[Decimal]`), validação de `--tag` em `data sync`, conversão uniforme de erros para `ClickException`, hardening de `parseBrDecimal` e `validateSafeDataBaseUrl`, e leitura única de `canais_emergencia`.
+- **Paridade 30/30 de schema MCP ↔ WebMCP (`WBS 8.2`, `#92`):** enums completos, limites alinhados, `additionalProperties: false`, formatos ISO de data e validação estrita de `anos_no_plano_origem` e `tipo_solicitacao` (PFPB) cobertos por `test_webmcp_30_tools_schema_parity`.
+
 ## [0.7.0] — 2026-12-23
 
 ### Adicionado

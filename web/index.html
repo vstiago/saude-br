@@ -548,6 +548,8 @@
               <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
               <option value="farmacia_sus">Farmácia Pública SUS</option>
               <option value="hospital">Hospital</option>
+              <option value="pronto_socorro">Pronto-Socorro</option>
+              <option value="unidade_mista">Unidade Mista</option>
               <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
               <option value="policlinica">Policlínica</option>
               <option value="clinica_especializada">Clínica especializada</option>
@@ -715,6 +717,10 @@
             <select id="sus-pcdt-slug" name="pcdt_slug">
               <option value="">Nenhum / geral</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
+            <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" placeholder="Ex.: adalimumabe, asma, diabetes">
           </div>
         </div>
         <div class="form-grid" style="margin-top:0.6rem;">
@@ -1375,7 +1381,7 @@
     <!-- 13. Validador Administrativo de Receitas -->
     <section id="panel-validador-receitas" class="panel" hidden aria-label="Validador Administrativo de Receitas e Controlados">
       <h2>Validador Administrativo de Receitas e Controlados</h2>
-      <p class="panel-lead">Confere prazos de validade, retenção de via, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <p class="panel-lead">Confere prazos de validade, retenção de via, guarda na farmácia, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011; Lei nº 9.965/2000; RDC nº 973/2025 e IN ANVISA nº 360/2025; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
 
       <div class="card-subtle">
         <h3>Conferir regras administrativas da receita</h3>
@@ -1390,6 +1396,9 @@
                 <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
                 <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
                 <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
+                <option value="lista_c3">Talidomida Lista C3 (20 dias — unidade pública SUS)</option>
+                <option value="lista_c5">Anabolizantes Lista C5 (30 dias — guarda 5 anos)</option>
+                <option value="retencao_glp1">Agonistas GLP-1 com retenção (90 dias — IN 360/2025)</option>
                 <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
                 <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
               </select>
