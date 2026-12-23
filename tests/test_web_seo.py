@@ -497,8 +497,6 @@ def test_wbs92_shell_dom_privacy_and_mobile_invariants() -> None:
     for field_id in (
         "sus-pcdt-slug",
         "sus-medicamento",
-        "pcdt-slug",
-        "pcdt-consulta",
         "lme-pcdt-slug",
         "pfpb-indicacao",
         "pac-etapa",
@@ -573,3 +571,135 @@ def test_wbs92_round1_a11y_touch_targets_and_disclaimer_layout() -> None:
         "@media (max-width: 480px)",
     ):
         assert token in styles_css, token
+
+
+def test_wbs93_medicamentos_integration_dom_and_privacy() -> None:
+    from html.parser import HTMLParser
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (root / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+    report_js = (root / "web" / "js" / "report.js").read_text(encoding="utf-8")
+
+    # Follow-ups WBS 9.2
+    assert "threshold: 0.01" in shell_js
+    assert (
+        'box.textContent = "";'
+        in app_js.split("function resetAllPanelsForNewSession(")[1].split(
+            "function flashNewSessionButton("
+        )[0]
+    )
+    new_session_tag = re.search(r'<button[^>]*id="btn-new-session"[^>]*>', html_src)
+    assert new_session_tag is not None
+    assert (
+        'aria-label="Novo atendimento — limpar campos, resultados e dados desta aba"'
+        in new_session_tag.group(0)
+    )
+    assert 'title="Novo atendimento — limpar campos, resultados e dados desta aba"' in (
+        new_session_tag.group(0)
+    )
+
+    # Zero <input type="date">, zero storage literal
+    assert 'type="date"' not in html_src.lower()
+    for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
+        assert "localStorage" not in src, fname
+        assert "sessionStorage" not in src, fname
+
+    # Remoção dos controles duplicados em falta-sus
+    for removed_id in ("form-pcdt-checklist", "pcdt-slug", "pcdt-consulta", "pcdt-tipo"):
+        assert f'id="{removed_id}"' not in html_src, f"Duplicado ainda presente: {removed_id}"
+    assert '"pcdt-slug"' not in app_js
+
+    # Aviso de privacidade ao copiar link/resumo + cesta não compartilhável
+    assert "getCopyPrivacyNote" in app_js
+    assert "getCopyPrivacyNote" in report_js
+    assert 'const NON_SHAREABLE_SLUGS = new Set(["cesta-medicamentos"]);' in report_js
+
+    # Estrutura de painéis migrados
+    class _PanelParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.active_panel: str | None = None
+            self.panel_classes: dict[str, set[str]] = {}
+            self.panel_show_when: dict[str, list[str]] = {}
+            self.elements_by_id: dict[str, dict[str, str]] = {}
+            self.ids: list[str] = []
+            self.label_fors: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            amap = {k: (v or "") for k, v in attrs}
+            el_id = amap.get("id", "")
+            if el_id:
+                self.ids.append(el_id)
+                self.elements_by_id[el_id] = amap
+            if tag == "label" and amap.get("for"):
+                self.label_fors.append(amap["for"])
+            if tag == "section" and el_id in {
+                "panel-medicamentos",
+                "panel-farmacia-popular",
+                "panel-falta-sus",
+                "panel-cesta-medicamentos",
+            }:
+                self.active_panel = el_id
+                self.panel_classes[el_id] = set()
+                self.panel_show_when[el_id] = []
+            if self.active_panel is not None:
+                for cls in amap.get("class", "").split():
+                    self.panel_classes[self.active_panel].add(cls)
+                if "data-show-when" in amap:
+                    self.panel_show_when[self.active_panel].append(amap["data-show-when"])
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "section" and self.active_panel is not None:
+                self.active_panel = None
+
+    parsed = _PanelParser()
+    parsed.feed(html_src)
+
+    assert len(parsed.ids) == len(set(parsed.ids)), "IDs duplicados encontrados"
+    id_set = set(parsed.ids)
+    orphans = [target for target in parsed.label_fors if target not in id_set]
+    assert not orphans, f"Labels órfãos encontrados: {orphans}"
+
+    for pid in (
+        "panel-medicamentos",
+        "panel-farmacia-popular",
+        "panel-falta-sus",
+        "panel-cesta-medicamentos",
+    ):
+        classes = parsed.panel_classes[pid]
+        assert "split-grid" in classes, f"{pid} sem .split-grid"
+        assert "result-sheet" in classes, f"{pid} sem .result-sheet"
+        assert "preset-row" in classes, f"{pid} sem .preset-row"
+
+    # Divulgação progressiva em farmacia-popular e falta-sus
+    assert "pfpb-indicacao=dignidade_menstrual" in parsed.panel_show_when["panel-farmacia-popular"]
+    assert (
+        "pfpb-indicacao=incontinencia_fraldas" in parsed.panel_show_when["panel-farmacia-popular"]
+    )
+    assert "pfpb-terceiro:checked" in parsed.panel_show_when["panel-farmacia-popular"]
+    assert (
+        "sus-componente=ceaf_especializado||sus-pcdt-slug!="
+        in parsed.panel_show_when["panel-falta-sus"]
+    )
+    assert "sus-falta:checked" in parsed.panel_show_when["panel-falta-sus"]
+
+    # Localizador secundário isolado de compartilhamento
+    assert parsed.elements_by_id["pfpb-locator-details"].get("data-report-ignore") == "true"
+
+    # Preservação de campos obrigatórios e atributos de acessibilidade
+    assert parsed.elements_by_id["sus-pcdt-slug"].get("data-no-persist") == "true"
+    assert parsed.elements_by_id["sus-medicamento"].get("name") == "medicamento_ou_tecnologia"
+    assert parsed.elements_by_id["med-consulta"].get("data-no-persist") == "true"
+    assert parsed.elements_by_id["cmed-consulta"].get("data-no-persist") == "true"
+    assert parsed.elements_by_id["cesta-item-consulta"].get("role") == "combobox"
+    assert parsed.elements_by_id["cesta-item-consulta"].get("aria-controls") == (
+        "cesta-autocomplete-list"
+    )
+    assert parsed.elements_by_id["cesta-item-consulta"].get("data-no-persist") == "true"
+    assert parsed.elements_by_id["cesta-autocomplete-list"].get("role") == "listbox"
+    assert "Exemplo: Hipertensão + Diabetes" in html_src
+    assert "Conferir se paguei acima do teto" in html_src
+    assert "Não achei na lista / informar teto CMED manualmente" in html_src
+    assert "Onde retirar perto de mim" in html_src

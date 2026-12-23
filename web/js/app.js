@@ -818,7 +818,7 @@ function resetAllPanelsForNewSession() {
     }
     for (const box of document.querySelectorAll("section.panel .result-box")) {
       box.hidden = true;
-      box.innerHTML = "";
+      box.textContent = "";
     }
     for (const emptyEl of document.querySelectorAll("section.panel .result-empty")) {
       emptyEl.hidden = false;
@@ -4029,6 +4029,15 @@ document.addEventListener("DOMContentLoaded", () => {
     getActiveForm: (_tool, panelEl) =>
       panelEl ? navState.activeFormByPanel.get(panelEl.id) || null : null,
     getCompetenciaLabel,
+    getCopyPrivacyNote: (panelEl) => {
+      if (!panelEl || typeof panelEl.querySelectorAll !== "function") return "";
+      const hasClinicalNoPersist = Array.from(
+        panelEl.querySelectorAll('[data-no-persist="true"]'),
+      ).some((ctrl) => !ctrl.disabled && !ctrl.closest?.('[data-report-ignore="true"]'));
+      return hasClinicalNoPersist
+        ? "Opções clínicas e termos de busca não vão no link compartilhado."
+        : "";
+    },
   });
 
   setupHubFiltering();

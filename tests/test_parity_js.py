@@ -10370,3 +10370,216 @@ console.log(
     assert js["hiddenWhenOffscreen"] is False
     assert js["updatedShortLabel"] == "Resultado atualizado ↓"
     assert js["hiddenWhenVisible"] is True
+
+
+def test_wbs93_handoffs_show_when_or_and_cesta_reactivity() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    rec_select = re.search(r'<select[^>]*id="rec-tipo"[^>]*>(.*?)</select>', html_src, re.S)
+    assert rec_select is not None
+    rec_options = sorted(set(re.findall(r'<option\s+value="([^"]+)"', rec_select.group(1))))
+    classes_keys = sorted(params_bundle["controlados_antimicrobianos"]["classes"].keys())
+
+    handoff_src = app_js[
+        app_js.index("let pendingHandoff = null;") : app_js.index("function appendList(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { createJumpResultIndicator, evaluateShowWhen } from "./web/js/shell.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const MODULE_IDS = [
+  "medicamentos",
+  "farmacia-popular",
+  "falta-sus",
+  "cesta-medicamentos",
+  "validador-receitas",
+  "conitec-pcdts",
+  "requerimentos",
+];
+let openedTool = null;
+const openTool = (slug) => {
+  openedTool = slug;
+  return false;
+};
+
+const factory = new Function(
+  "MODULE_IDS",
+  "openTool",
+  `${input.handoffSrc}\n` +
+    "return { setPendingHandoff, consumePendingHandoff, navigateWithHandoff, " +
+    "mapClasseRegulatoriaToRecTipo, resolvePfpbIndicacaoForMedItem, extractBrlInputValue };",
+);
+const h = factory(MODULE_IDS, openTool);
+
+// 1. Mapeamento completo classe_regulatoria -> #rec-tipo
+const recMap = {};
+for (const cls of input.classesKeys) {
+  recMap[cls] = h.mapClasseRegulatoriaToRecTipo(cls);
+}
+const recFallback = h.mapClasseRegulatoriaToRecTipo("desconhecida");
+
+// 2. Mapeamento PFPB para handoff (incluindo ambiguidade beclometasona)
+const pfpbLosartana = h.resolvePfpbIndicacaoForMedItem(
+  { principio_ativo: "Losartana potássica", principio_ativo_norm: "LOSARTANA POTASSICA" },
+  input.paramsBundle,
+);
+const pfpbMetformina = h.resolvePfpbIndicacaoForMedItem(
+  { principio_ativo: "Cloridrato de metformina", principio_ativo_norm: "CLORIDRATO DE METFORMINA" },
+  input.paramsBundle,
+);
+const pfpbBecloAmb = h.resolvePfpbIndicacaoForMedItem(
+  {
+    principio_ativo: "Dipropionato de beclometasona",
+    principio_ativo_norm: "DIPROPIONATO DE BECLOMETASONA",
+  },
+  input.paramsBundle,
+);
+const pfpbBecloNasal = h.resolvePfpbIndicacaoForMedItem(
+  {
+    principio_ativo: "Dipropionato de beclometasona spray nasal",
+    principio_ativo_norm: "DIPROPIONATO DE BECLOMETASONA",
+  },
+  input.paramsBundle,
+);
+const brlExtracted = h.extractBrlInputValue("R$ 1.234,56");
+
+// 3. Handoff transitório: consumo único e descarte quando destino diverge
+h.setPendingHandoff("validador-receitas", { tipo_receita: "lista_c3" });
+const wrongConsume = h.consumePendingHandoff("farmacia-popular");
+const afterWrongConsume = h.consumePendingHandoff("validador-receitas");
+h.navigateWithHandoff("cesta-medicamentos", { consulta: "losartana potassica 50mg", uf: "RJ" });
+const cestaConsumed = h.consumePendingHandoff("cesta-medicamentos");
+const cestaSecondRead = h.consumePendingHandoff("cesta-medicamentos");
+
+// 4. evaluateShowWhen com disjunção || e precedência com &&
+function makeCtrl(value = "", checked = false) {
+  return { value, checked };
+}
+const ctrlMap = new Map([
+  ["sus-componente", makeCtrl("nao_sei")],
+  ["sus-pcdt-slug", makeCtrl("")],
+  ["sus-falta", makeCtrl("", false)],
+]);
+const rootEl = {
+  ownerDocument: { getElementById: (id) => ctrlMap.get(id) || null },
+  querySelector: () => null,
+};
+const expr = "sus-componente=ceaf_especializado||sus-pcdt-slug!=";
+const orNone = evaluateShowWhen(expr, rootEl);
+ctrlMap.get("sus-componente").value = "ceaf_especializado";
+const orComp = evaluateShowWhen(expr, rootEl);
+ctrlMap.get("sus-componente").value = "cbaf_basico";
+ctrlMap.get("sus-pcdt-slug").value = "asma";
+const orSlug = evaluateShowWhen(expr, rootEl);
+const orFailEmpty1 = evaluateShowWhen("sus-componente=cbaf_basico||", rootEl);
+const orFailEmpty2 = evaluateShowWhen("||sus-componente=cbaf_basico", rootEl);
+const orPrecFalse = evaluateShowWhen(
+  "sus-componente=cbaf_basico&&sus-falta:checked||sus-pcdt-slug=dpoc",
+  rootEl,
+);
+ctrlMap.get("sus-falta").checked = true;
+const orPrecTrue = evaluateShowWhen(
+  "sus-componente=cbaf_basico&&sus-falta:checked||sus-pcdt-slug=dpoc",
+  rootEl,
+);
+
+// 5. IntersectionObserver usa threshold 0.01
+let capturedOpts = null;
+globalThis.IntersectionObserver = class {
+  constructor(_cb, opts) {
+    capturedOpts = opts;
+  }
+  observe() {}
+  disconnect() {}
+};
+const jBtn = {
+  hidden: true,
+  classList: { add() {}, remove() {} },
+  setAttribute() {},
+  querySelector: () => null,
+};
+const ind = createJumpResultIndicator(jBtn);
+ind.observePanel({ querySelectorAll: () => [{}] });
+
+console.log(
+  JSON.stringify({
+    recMap,
+    recFallback,
+    pfpbLosartana,
+    pfpbMetformina,
+    pfpbBecloAmb,
+    pfpbBecloNasal,
+    brlExtracted,
+    wrongConsume,
+    afterWrongConsume,
+    openedTool,
+    cestaConsumed,
+    cestaSecondRead,
+    orNone,
+    orComp,
+    orSlug,
+    orFailEmpty1,
+    orFailEmpty2,
+    orPrecFalse,
+    orPrecTrue,
+    ioThreshold: capturedOpts?.threshold ?? null,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "handoffSrc": handoff_src,
+            "classesKeys": classes_keys,
+            "paramsBundle": params_bundle,
+        },
+    )
+    assert set(js["recMap"].keys()) == set(classes_keys)
+    for cls, target in js["recMap"].items():
+        assert target in rec_options, f"{cls} -> {target} ausente em #rec-tipo"
+    assert js["recMap"]["lista_c3"] == "lista_c3"
+    assert js["recMap"]["lista_c5"] == "lista_c5"
+    assert js["recMap"]["retencao_glp1"] == "retencao_glp1"
+    assert js["recMap"]["lista_c1"] == "controle_especial_c1"
+    assert js["recMap"]["lista_b1"] == "notificacao_b1_b2_azul"
+    assert js["recMap"]["lista_b2"] == "notificacao_b1_b2_azul"
+    assert js["recMap"]["lista_a"] == "notificacao_a_amarela"
+    assert js["recMap"]["lista_c2"] == "retinoide_c2"
+    assert js["recFallback"] == "simples"
+
+    assert js["pfpbLosartana"] == "hipertensao"
+    assert js["pfpbMetformina"] == "diabetes"
+    assert js["pfpbBecloAmb"] is None
+    assert js["pfpbBecloNasal"] == "rinite"
+    assert js["brlExtracted"] == "1.234,56"
+
+    assert js["wrongConsume"] is None
+    assert js["afterWrongConsume"] is None
+    assert js["openedTool"] == "cesta-medicamentos"
+    assert js["cestaConsumed"] == {"consulta": "losartana potassica 50mg", "uf": "RJ"}
+    assert js["cestaSecondRead"] is None
+
+    assert js["orNone"] is False
+    assert js["orComp"] is True
+    assert js["orSlug"] is True
+    assert js["orFailEmpty1"] is False
+    assert js["orFailEmpty2"] is False
+    assert js["orPrecFalse"] is False
+    assert js["orPrecTrue"] is True
+    assert js["ioThreshold"] == 0.01
+
+    # Cesta: presença de stepper +/- e limpeza de resultado obsoleto
+    cesta_src = app_js[
+        app_js.index("function wireCestaMedicamentos(") : app_js.index("function wireImportacaoPf(")
+    ]
+    assert 'data-stepper": "dec"' in cesta_src
+    assert 'data-stepper": "inc"' in cesta_src
+    assert "invalidateAndClearResult();" in cesta_src
+    assert "mySeq !== cestaCalcSeq" in cesta_src

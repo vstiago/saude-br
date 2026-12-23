@@ -289,6 +289,7 @@ export function createReportController({
   getActiveTool,
   getActiveForm = null,
   getCompetenciaLabel = null,
+  getCopyPrivacyNote = null,
 }) {
   let qrDialog = null;
   let qrContainer = null;
@@ -465,9 +466,15 @@ export function createReportController({
     });
     const ok = await copyTextToClipboard(text);
     flashButtonLabel(btn, ok ? "Resumo copiado!" : "Falha ao copiar", "Copiar resumo");
+    const privacyNote =
+      ok && typeof getCopyPrivacyNote === "function"
+        ? String(getCopyPrivacyNote(panelEl, "summary") || "").trim()
+        : "";
     setStatus(
       ok
-        ? "Resumo copiado em texto simples."
+        ? privacyNote
+          ? `Resumo copiado em texto simples. ${privacyNote}`
+          : "Resumo copiado em texto simples."
         : "Não foi possível acessar a área de transferência.",
       !ok,
     );
@@ -488,9 +495,15 @@ export function createReportController({
       const shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl, activeForm);
       const ok = await copyTextToClipboard(shareUrl);
       flashButtonLabel(btn, ok ? "Link copiado!" : "Falha ao copiar", "Copiar link");
+      const privacyNote =
+        ok && typeof getCopyPrivacyNote === "function"
+          ? String(getCopyPrivacyNote(panelEl, "link") || "").trim()
+          : "";
       setStatus(
         ok
-          ? "Link gerado no fragmento (#) da URL. Evite compartilhar se revelar informação sensível."
+          ? privacyNote
+            ? `Link gerado no fragmento (#) da URL. ${privacyNote}`
+            : "Link gerado no fragmento (#) da URL. Evite compartilhar se revelar informação sensível."
           : "Não foi possível acessar a área de transferência.",
         !ok,
       );

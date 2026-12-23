@@ -970,7 +970,7 @@ export function createJumpResultIndicator(btnEl) {
           }
           syncHiddenFromVisibility();
         },
-        { threshold: 0.1 },
+        { threshold: 0.01 },
       );
       for (const box of observedBoxes) {
         observer.observe(box);
