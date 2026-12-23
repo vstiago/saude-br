@@ -12,6 +12,22 @@ from typing import Any
 from etl.common import SCHEMA_VERSION, normalize_text, write_gzip_json
 from etl.meds.anvisa import AnvisaRow, parse_anvisa_csv
 from etl.meds.cmed import CmedRow, parse_cmed_input
+from etl.meds.controlados import (
+    CONTROLADOS_FLAGS_MASK,
+    CONTROLADOS_FLAGS_VERSION,
+    FLAG_ANTIMICROBIANO,
+    FLAG_CONTROLADO_LISTA_A,
+    FLAG_CONTROLADO_LISTA_B1,
+    FLAG_CONTROLADO_LISTA_B2,
+    FLAG_CONTROLADO_LISTA_C1,
+    FLAG_CONTROLADO_LISTA_C2,
+    FLAG_CONTROLADO_LISTA_C3,
+    FLAG_CONTROLADO_LISTA_C5,
+    FLAG_RETENCAO_GLP1,
+    classify_dcb,
+    insert_controlados_sqlite,
+    load_controlados_catalog,
+)
 from etl.meds.rename import RenameItem, load_rename_items
 from saude_br.core.params import load_farmacia_popular_elenco
 
@@ -161,6 +177,7 @@ def build_meds_artifacts(
     output_dir: Path,
     snapshot_tag: str,
     rename_path: Path | None = None,
+    controlados_path: Path | None = None,
     sqlite_conn: sqlite3.Connection | None = None,
     include_inactive: bool = False,
 ) -> dict[str, Any]:
@@ -170,6 +187,7 @@ def build_meds_artifacts(
     generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     pfpb_map = _build_pfpb_set()
+    controlados_catalog = load_controlados_catalog(controlados_path)
     rename_items = load_rename_items(rename_path)
     rename_by_pa: dict[str, list[RenameItem]] = defaultdict(list)
     for r_item in rename_items:
@@ -255,7 +273,11 @@ def build_meds_artifacts(
         with sqlite_conn:
             _insert_rename_sqlite(sqlite_conn, rename_items)
 
-    # Enriquecer flags com RENAME e Farmácia Popular
+    if sqlite_conn is not None and controlados_catalog.rows:
+        with sqlite_conn:
+            insert_controlados_sqlite(sqlite_conn, controlados_catalog)
+
+    # Enriquecer flags com RENAME, Farmácia Popular e listas regulatórias (controlados/GLP-1/ATB)
     for pa_norm, r_list in rename_by_pa.items():
         b = _ensure_bucket(buckets, pa_norm, r_list[0].dcb)
         for ri in r_list:
@@ -266,6 +288,10 @@ def build_meds_artifacts(
         b = _ensure_bucket(buckets, pa_norm, pa_norm.title())
         b["flags"] |= FLAG_FARMACIA_POPULAR
         b["pfpb"].extend(p_list)
+
+    for pa_norm, b in buckets.items():
+        ctrl_info = classify_dcb(pa_norm, controlados_catalog)
+        b["flags"] |= ctrl_info.flags_bitmask
 
     # Montar índice global + 27 shards alfabéticos
     index_entries: list[list[Any]] = []
@@ -325,8 +351,12 @@ def build_meds_artifacts(
             "anvisa_medicamentos": anvisa_count,
             "cmed_precos": cmed_count,
             "rename_itens": len(rename_items),
+            "anvisa_controlados": len(controlados_catalog.rows),
             "principios_ativos": len(index_entries),
         },
+        "versao_lista_controlados": controlados_catalog.versao_lista,
+        "data_atualizacao_controlados": controlados_catalog.data_atualizacao,
+        "controlados_flags_version": CONTROLADOS_FLAGS_VERSION,
         "index": {
             "filename": "meds-index.json.gz",
             "count": len(index_entries),
@@ -344,10 +374,21 @@ def build_meds_artifacts(
 
 
 __all__ = [
+    "CONTROLADOS_FLAGS_MASK",
+    "CONTROLADOS_FLAGS_VERSION",
+    "FLAG_ANTIMICROBIANO",
+    "FLAG_CONTROLADO_LISTA_A",
+    "FLAG_CONTROLADO_LISTA_B1",
+    "FLAG_CONTROLADO_LISTA_B2",
+    "FLAG_CONTROLADO_LISTA_C1",
+    "FLAG_CONTROLADO_LISTA_C2",
+    "FLAG_CONTROLADO_LISTA_C3",
+    "FLAG_CONTROLADO_LISTA_C5",
     "FLAG_FARMACIA_POPULAR",
     "FLAG_RENAME_CBAF",
     "FLAG_RENAME_CEAF",
     "FLAG_RENAME_CESAF",
+    "FLAG_RETENCAO_GLP1",
     "FLAG_TEM_GENERICO",
     "FLAG_TEM_PRECO_CMED",
     "SHARD_KEYS",
