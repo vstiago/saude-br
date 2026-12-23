@@ -479,9 +479,9 @@ def test_wbs92_shell_dom_privacy_and_mobile_invariants() -> None:
     parsed = _ShellParser()
     parsed.feed(html_src)
 
-    # <details class="disclaimer-banner"> recolhido por padrão
+    # <details class="disclaimer-banner"> recolhido por padrão (role="note" no <p> interno)
     assert parsed.disclaimer_attrs is not None
-    assert parsed.disclaimer_attrs.get("role") == "note"
+    assert parsed.disclaimer_attrs.get("role") is None
     assert not parsed.disclaimer_has_open
 
     # #session-sync-bar presente e inicialmente oculta no Hub
@@ -533,3 +533,43 @@ def test_wbs92_shell_dom_privacy_and_mobile_invariants() -> None:
         "body.is-tool-mode .eco-microbar-inner",
     ):
         assert token in styles_css, f"Token CSS ausente: {token}"
+
+
+def test_wbs92_round1_a11y_touch_targets_and_disclaimer_layout() -> None:
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (root / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+
+    # Disclaimer: role="note" no <p class="disclaimer-body">, não no <details>
+    assert '<details class="disclaimer-banner">' in html_src
+    assert '<p class="disclaimer-body" role="note">' in html_src
+    assert '<span class="disclaimer-more">' in html_src
+    summary_text_block = styles_css.split(".disclaimer-summary-text {")[1].split("}")[0]
+    assert "white-space: nowrap" not in summary_text_block
+    assert "text-overflow: ellipsis" not in summary_text_block
+
+    # #cesta-item-consulta protegido, feedback sr-only e #btn-jump-result inicia oculto
+    cesta_tag = re.search(r'<input[^>]*id="cesta-item-consulta"[^>]*>', html_src)
+    assert cesta_tag is not None and 'data-no-persist="true"' in cesta_tag.group(0)
+    assert 'id="session-sync-feedback" class="sr-only" role="status" aria-live="polite"' in html_src
+    jump_tag = re.search(r'<button[^>]*id="btn-jump-result"[^>]*>', html_src)
+    assert jump_tag is not None and "hidden" in jump_tag.group(0)
+
+    # Zero storage literal em app.js e shell.js
+    for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
+        assert "localStorage" not in src, fname
+        assert "sessionStorage" not in src, fname
+
+    # Primitivas Round-1 no CSS
+    for token in (
+        "env(safe-area-inset-bottom",
+        "scroll-margin-top: 3.75rem",
+        "outline: 2px solid transparent",
+        ".disclaimer-extra",
+        ".more-open",
+        ".session-sync-bar.is-paused",
+        "@media (max-width: 480px)",
+    ):
+        assert token in styles_css, token
