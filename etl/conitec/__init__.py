@@ -1,0 +1,43 @@
+"""ETL do índice oficial de PCDTs e recomendações CONITEC (Ministério da Saúde)."""
+
+from etl.conitec.pcdts import (
+    CONITEC_PCDTS_DATASET,
+    CONITEC_PCDTS_FILENAME,
+    CONITEC_PCDTS_MANIFEST_FILENAME,
+    CONITEC_PCDTS_MAX_GZIP_BYTES,
+    CONITEC_PCDTS_SCHEMA_VERSION,
+    SAFE_CONITEC_PCDTS_FILENAME_RE,
+    STATUS_RECOMENDACAO_VALUES,
+    TIPO_DOCUMENTO_VALUES,
+    ConitecPcdtRow,
+    ConitecPcdtsEtlStats,
+    build_conitec_pcdts_artifacts,
+    normalize_data_publicacao,
+    normalize_status_recomendacao,
+    normalize_tipo_documento,
+    parse_conitec_csv,
+    parse_conitec_json,
+    validate_official_conitec_url,
+    validate_strict_iso_date,
+)
+
+__all__ = [
+    "CONITEC_PCDTS_DATASET",
+    "CONITEC_PCDTS_FILENAME",
+    "CONITEC_PCDTS_MANIFEST_FILENAME",
+    "CONITEC_PCDTS_MAX_GZIP_BYTES",
+    "CONITEC_PCDTS_SCHEMA_VERSION",
+    "SAFE_CONITEC_PCDTS_FILENAME_RE",
+    "STATUS_RECOMENDACAO_VALUES",
+    "TIPO_DOCUMENTO_VALUES",
+    "ConitecPcdtRow",
+    "ConitecPcdtsEtlStats",
+    "build_conitec_pcdts_artifacts",
+    "normalize_data_publicacao",
+    "normalize_status_recomendacao",
+    "normalize_tipo_documento",
+    "parse_conitec_csv",
+    "parse_conitec_json",
+    "validate_official_conitec_url",
+    "validate_strict_iso_date",
+]

@@ -504,6 +504,26 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX idx_sigtap_opm_subgrupo ON sigtap_opm(subgrupo);
         CREATE INDEX idx_sigtap_opm_proc_norm ON sigtap_opm(no_procedimento_norm);
         CREATE INDEX idx_sigtap_opm_forma_norm ON sigtap_opm(no_forma_organizacao_norm);
+
+        DROP TABLE IF EXISTS conitec_pcdts;
+        CREATE TABLE conitec_pcdts (
+            id_registro TEXT PRIMARY KEY,
+            titulo TEXT NOT NULL,
+            titulo_norm TEXT NOT NULL,
+            tipo_documento TEXT NOT NULL,
+            portaria_vigente TEXT NOT NULL,
+            portaria_norm TEXT NOT NULL,
+            data_publicacao TEXT,
+            status_recomendacao TEXT NOT NULL,
+            tecnologia_ou_condicao TEXT NOT NULL,
+            tecnologia_norm TEXT NOT NULL,
+            url_oficial TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_conitec_pcdts_status_tipo ON conitec_pcdts(status_recomendacao, tipo_documento);
+        CREATE INDEX idx_conitec_pcdts_data ON conitec_pcdts(data_publicacao);
+        CREATE INDEX idx_conitec_pcdts_titulo_norm ON conitec_pcdts(titulo_norm);
+        CREATE INDEX idx_conitec_pcdts_tec_norm ON conitec_pcdts(tecnologia_norm);
         """
     )
     conn.commit()
