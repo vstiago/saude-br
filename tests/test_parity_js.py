@@ -4641,7 +4641,8 @@ def test_parity_ans_operadoras_and_loader() -> None:
         "schema_version": 2,
         "snapshot_tag": "parity-2026-12",
         "ano_base_idss": "2024",
-        "competencia_igr": "2026-11",
+        "competencia_igr": "2026-10",
+        "competencia_nip": "2026-11",
         "modalidades": [
             "Seguradora Especializada em Saúde",
             "Medicina de Grupo",
@@ -4661,6 +4662,7 @@ def test_parity_ans_operadoras_and_loader() -> None:
                 "0.7",
                 "2024",
                 "76.9",
+                "2026-10",
                 "88.5",
                 "2026-11",
                 "2000-01-15",
@@ -4677,9 +4679,10 @@ def test_parity_ans_operadoras_and_loader() -> None:
                 "0.99995",
                 "2024",
                 "86.97",
+                "2026-10",
                 "91.00",
                 "2026-11",
-                "1999-12-01",
+                "0099-01-01",
                 None,
             ],
             [
@@ -4693,6 +4696,7 @@ def test_parity_ans_operadoras_and_loader() -> None:
                 "0.6100",
                 "2024",
                 "12.50",
+                "2026-10",
                 "79.25",
                 "2026-11",
                 "2008-03-10",
@@ -4706,6 +4710,7 @@ def test_parity_ans_operadoras_and_loader() -> None:
                 0,
                 0,
                 0,
+                None,
                 None,
                 None,
                 None,
@@ -4725,6 +4730,7 @@ def test_parity_ans_operadoras_and_loader() -> None:
                 "0.7000",
                 "2024",
                 "20.00",
+                "2026-10",
                 "80.00",
                 "2026-11",
                 "2012-07-01",
@@ -4759,6 +4765,7 @@ def test_parity_ans_operadoras_and_loader() -> None:
             True,
         ),
         "filter_active_limit": ({"consulta": "saude", "situacao": "ativa", "limite": 2}, True),
+        "low_year_date": ({"consulta": "005711"}, True),
         "zero_hits": ({"consulta": "inexistente"}, True),
         "symbols_only": ({"consulta": "§§"}, True),
         "missing_payload": ({"consulta": "porto"}, False),
@@ -4866,6 +4873,18 @@ mustThrow(
     {{ payload: {{ ...payload, [Symbol("p")]: 1 }} }},
   ),
 );
+const badDup = structuredClone(payload);
+badDup.rows.push([...badDup.rows[0]]);
+mustThrow(
+  "payload duplicate registro_ans",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badDup }}),
+);
+const badHugeIgr = structuredClone(payload);
+badHugeIgr.rows[0][9] = "9".repeat(29);
+mustThrow(
+  "payload huge igr",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badHugeIgr }}),
+);
 const badIdss = structuredClone(payload);
 badIdss.rows[0][7] = "1.0001";
 mustThrow(
@@ -4873,7 +4892,7 @@ mustThrow(
   () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badIdss }}),
 );
 const badNip = structuredClone(payload);
-badNip.rows[0][10] = "100.01";
+badNip.rows[0][11] = "100.01";
 mustThrow(
   "payload nip > 100",
   () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badNip }}),
@@ -4885,10 +4904,16 @@ mustThrow(
   () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badIgr }}),
 );
 const badDate = structuredClone(payload);
-badDate.rows[0][12] = "2025-02-29";
+badDate.rows[0][13] = "2025-02-29";
 mustThrow(
   "payload invalid calendar date",
   () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badDate }}),
+);
+const badZeroYear = structuredClone(payload);
+badZeroYear.rows[0][13] = "0000-01-01";
+mustThrow(
+  "payload year 0000",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badZeroYear }}),
 );
 const badIdxNegZero = structuredClone(payload);
 badIdxNegZero.rows[0][3] = -0;
@@ -4930,16 +4955,47 @@ const loaded1 = await loadOperadorasAns(
   validManifest,
   {{ baseUrl: "https://local.test/ans/", cacheName: "t1" }},
 );
+const origName = loaded1.rows[0][1];
+loaded1.rows[0][1] = "MUTATED!";
 const loaded2 = await loadOperadorasAns(
   validManifest,
   {{ baseUrl: "https://local.test/ans/", cacheName: "t1" }},
 );
 const memCacheReused = fetchCalls === 1;
+const cacheImmutable = loaded2.rows[0][1] === origName;
 
-// Reject invalid manifests
+const loadedRel = await loadOperadorasAns(validManifest, {{ baseUrl: "./data/ans/" }});
+const relOk = loadedRel.rows.length === payload.rows.length;
+
+// Reject invalid manifests and insecure URLs
 await mustReject(
   "null-proto manifest",
   () => loadOperadorasAns(Object.assign(Object.create(null), validManifest)),
+);
+await mustReject(
+  "extra key manifest",
+  () => loadOperadorasAns({{ ...validManifest, extra: 1 }}),
+);
+await mustReject(
+  "symbol key manifest",
+  () => loadOperadorasAns({{ ...validManifest, [Symbol("m")]: 1 }}),
+);
+const mNoSchema = {{ ...validManifest }};
+delete mNoSchema.schema_version;
+await mustReject("missing schema_version", () => loadOperadorasAns(mNoSchema));
+const mNoSize = {{ ...validManifest }};
+delete mNoSize.byte_size;
+await mustReject("missing byte_size", () => loadOperadorasAns(mNoSize));
+const mNoCount = {{ ...validManifest }};
+delete mNoCount.record_count;
+await mustReject("missing record_count", () => loadOperadorasAns(mNoCount));
+await mustReject(
+  "insecure http baseUrl",
+  () => loadOperadorasAns(validManifest, {{ baseUrl: "http://insecure.test/ans/" }}),
+);
+await mustReject(
+  "protocol-relative baseUrl",
+  () => loadOperadorasAns(validManifest, {{ baseUrl: "//insecure.test/ans/" }}),
 );
 await mustReject(
   "traversal filename",
@@ -4984,6 +5040,8 @@ console.log(JSON.stringify({{
   loadedRows: loaded1.rows.length,
   loaded2Rows: loaded2.rows.length,
   memCacheReused,
+  cacheImmutable,
+  relOk,
   evictedAndRefetched,
 }}));
 """
@@ -4997,6 +5055,8 @@ console.log(JSON.stringify({{
     assert js["loadedRows"] == len(op_payload["rows"])
     assert js["loaded2Rows"] == len(op_payload["rows"])
     assert js["memCacheReused"] is True
+    assert js["cacheImmutable"] is True
+    assert js["relOk"] is True
     assert js["evictedAndRefetched"] is True
 
     compare_keys = (
@@ -5007,6 +5067,7 @@ console.log(JSON.stringify({{
         "fonte_dados",
         "ano_base_idss",
         "competencia_igr",
+        "competencia_nip",
         "total_encontrado",
         "resultados",
         "resumo",

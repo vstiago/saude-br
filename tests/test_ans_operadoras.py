@@ -1,4 +1,4 @@
-"""Testes unitários do motor offline de operadoras ANS (CADOP, IDSS e IGR/NIP)."""
+"""Testes unitários do motor offline de operadoras ANS (CADOP, IDSS, IGR e TR/NIP)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ def _sample_payload() -> dict[str, Any]:
         "schema_version": 2,
         "snapshot_tag": "test-2026-12",
         "ano_base_idss": "2024",
-        "competencia_igr": "2026-11",
+        "competencia_igr": "2026-10",
+        "competencia_nip": "2026-11",
         "modalidades": [
             "Seguradora Especializada em Saúde",
             "Medicina de Grupo",
@@ -45,6 +46,7 @@ def _sample_payload() -> dict[str, Any]:
                 "0.7891",
                 "2024",
                 "76.93",
+                "2026-10",
                 "88.50",
                 "2026-11",
                 "2000-01-15",
@@ -61,6 +63,7 @@ def _sample_payload() -> dict[str, Any]:
                 "0.8123",
                 "2024",
                 "86.97",
+                "2026-10",
                 "91.00",
                 "2026-11",
                 "1999-12-01",
@@ -77,6 +80,7 @@ def _sample_payload() -> dict[str, Any]:
                 "0.6100",
                 "2024",
                 "12.50",
+                "2026-10",
                 "79.25",
                 "2026-11",
                 "2008-03-10",
@@ -90,6 +94,7 @@ def _sample_payload() -> dict[str, Any]:
                 0,
                 0,
                 0,
+                None,
                 None,
                 None,
                 None,
@@ -109,6 +114,7 @@ def _sample_payload() -> dict[str, Any]:
                 "0.7000",
                 "2024",
                 "20.00",
+                "2026-10",
                 "80.00",
                 "2026-11",
                 "2012-07-01",
@@ -160,7 +166,9 @@ def test_exact_registro_ans_ranks_first() -> None:
     assert [r.registro_ans for r in res.resultados] == ["000582", "420001"]
     assert res.resultados[0].nota_idss == "0.7891"
     assert res.resultados[0].igr == "76.93"
+    assert res.resultados[0].competencia_igr == "2026-10"
     assert res.resultados[0].resolutividade_nip_pct == "88.50"
+    assert res.resultados[0].competencia_nip == "2026-11"
 
 
 def test_accent_case_insensitive_and_ranking_order() -> None:
@@ -168,15 +176,12 @@ def test_accent_case_insensitive_and_ranking_order() -> None:
         ConsultarOperadoraAnsInput(consulta="Saúde"),
         payload=_sample_payload(),
     )
-    # Ativas antes de cancelada; match em nome_fantasia antes de apenas razao_social;
-    # empate desempata por registro_ans crescente.
     assert [r.registro_ans for r in res.resultados] == ["000582", "005711", "300730"]
 
     res_porto = consultar_operadora_ans(
         ConsultarOperadoraAnsInput(consulta="porto seguro"),
         payload=_sample_payload(),
     )
-    # 000582 (ativa, razao_social) antes de 410942 (cancelada, nome_fantasia)
     assert [r.registro_ans for r in res_porto.resultados] == ["000582", "410942"]
 
 
@@ -190,15 +195,19 @@ def test_filters_uf_situacao_limite_and_metadata() -> None:
     assert res.resultados[0].registro_ans == "410942"
     assert res.resultados[0].data_cancelamento == "2003-12-19"
     assert res.ano_base_idss == "2024"
-    assert res.competencia_igr == "2026-11"
+    assert res.competencia_igr == "2026-10"
+    assert res.competencia_nip == "2026-11"
     assert res.aviso_nao_comercial == AVISO_NAO_COMERCIAL_OPERADORAS_ANS
     assert "NÃO é ferramenta médica" in res.aviso_legal
-    assert len(res.citacoes) == 4
+    assert len(res.citacoes) == 5
     normas = " | ".join(c.norma for c in res.citacoes)
+    resumos = " | ".join(c.resumo for c in res.citacoes)
     assert "Dados Abertos" in normas
     assert "IDSS" in normas
     assert "RN ANS nº 641" in normas
     assert "RN ANS nº 489/2022" in normas
+    assert "RN ANS nº 515/2022" in resumos
+    assert "RN ANS nº 483, de 29/03/2022" in normas
     assert "RN ANS nº 623/2024" in normas
     assert {c.numero for c in res.canais_emergencia} >= {
         "192",
@@ -208,7 +217,6 @@ def test_filters_uf_situacao_limite_and_metadata() -> None:
         "0800 701 9656",
     }
 
-    # Zero-PII nos itens retornados
     dumped_keys = set(res.resultados[0].model_dump().keys())
     for forbidden in ("cpf", "cns", "telefone", "email", "endereco", "cnpj", "representante"):
         assert forbidden not in dumped_keys
@@ -219,6 +227,7 @@ def test_missing_dataset_returns_structured_status(tmp_path: Path) -> None:
     assert res_none.fonte_dados == "catalogo_nao_baixado"
     assert res_none.total_encontrado == 0
     assert res_none.resultados == []
+    assert res_none.competencia_nip is None
     assert res_none.aviso_nao_comercial == AVISO_NAO_COMERCIAL_OPERADORAS_ANS
 
     res_missing_file = consultar_operadora_ans(
@@ -238,7 +247,7 @@ def test_missing_dataset_returns_structured_status(tmp_path: Path) -> None:
     assert res_missing_tbl.fonte_dados == "catalogo_nao_baixado"
 
 
-def test_sqlite_matches_json_payload_and_escapes_like(tmp_path: Path) -> None:
+def test_sqlite_matches_json_payload_escapes_like_and_validates_rows(tmp_path: Path) -> None:
     ativas = tmp_path / "ativas.csv"
     ativas.write_text(
         "REGISTRO_OPERADORA;RAZAO_SOCIAL;NOME_FANTASIA;MODALIDADE;CIDADE;UF;DATA_REGISTRO_ANS\n"
@@ -255,9 +264,16 @@ def test_sqlite_matches_json_payload_and_escapes_like(tmp_path: Path) -> None:
     )
     igr = tmp_path / "igr.csv"
     igr.write_text(
-        "REGISTRO_OPERADORA;COBERTURA;IGR;RESOLUTIVIDADE_NIP_PCT;COMPETENCIA\n"
-        '"000582";"Assistência médica";"76,93";"88,50";"2026-11"\n'
-        '"005711";"Assistência médica";"86,97";"91,00";"2026-11"\n',
+        "REGISTRO_OPERADORA;COBERTURA;IGR;COMPETENCIA\n"
+        '"000582";"Assistência médica";"76,93";"2026-10"\n'
+        '"005711";"Assistência médica";"86,97";"2026-10"\n',
+        encoding="utf-8",
+    )
+    nip = tmp_path / "pda048.csv"
+    nip.write_text(
+        "CD_REGISTRO_ANS;NM_RAZAO_SOCIAL;TP_NATUREZA;VL_TR;"
+        "NR_NUMERADOR;NR_DENOMINADOR;CD_COMPETENCIA;DT_ATUALIZACAO\n"
+        '"000582";"PORTO SEGURO";"Assistencial";"88,50";177;200;"2026-11";"2026-12-07"\n',
         encoding="utf-8",
     )
     db_path = tmp_path / "saude.sqlite"
@@ -268,6 +284,7 @@ def test_sqlite_matches_json_payload_and_escapes_like(tmp_path: Path) -> None:
             cadop_ativas_input=ativas,
             idss_input=idss,
             igr_input=igr,
+            nip_input=nip,
             output_dir=tmp_path,
             snapshot_tag="test-sq",
             sqlite_conn=conn,
@@ -287,7 +304,8 @@ def test_sqlite_matches_json_payload_and_escapes_like(tmp_path: Path) -> None:
     assert res_sq.fonte_dados == "sqlite_local"
     assert res_sq.resultados == res_json.resultados
     assert res_sq.ano_base_idss == res_json.ano_base_idss == "2024"
-    assert res_sq.competencia_igr == res_json.competencia_igr == "2026-11"
+    assert res_sq.competencia_igr == res_json.competencia_igr == "2026-10"
+    assert res_sq.competencia_nip == res_json.competencia_nip == "2026-11"
 
     # LIKE wildcard escaping
     res_wild = consultar_operadora_ans(
@@ -295,6 +313,29 @@ def test_sqlite_matches_json_payload_and_escapes_like(tmp_path: Path) -> None:
         sqlite_path=db_path,
     )
     assert res_wild.total_encontrado == 0
+
+    # Validação estrita de UF e razao_social em linhas SQLite corrompidas.
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE ans_operadoras SET uf = 'XX' WHERE registro_ans = '000582'")
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError, match="uf"):
+        consultar_operadora_ans(
+            ConsultarOperadoraAnsInput(consulta="porto"),
+            sqlite_path=db_path,
+        )
+
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "UPDATE ans_operadoras SET uf = 'SP', razao_social = '   ' WHERE registro_ans = '000582'"
+    )
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError, match="razao_social"):
+        consultar_operadora_ans(
+            ConsultarOperadoraAnsInput(consulta="porto"),
+            sqlite_path=db_path,
+        )
 
 
 def test_malformed_payload_rejected_strictly() -> None:
@@ -306,17 +347,39 @@ def test_malformed_payload_rejected_strictly() -> None:
     with pytest.raises(ValueError, match="desconhecida"):
         consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_extra)
 
+    bad_dup = _sample_payload()
+    bad_dup["rows"].append(list(bad_dup["rows"][0]))
+    with pytest.raises(ValueError, match="duplicado"):
+        consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_dup)
+
+    bad_huge_igr = _sample_payload()
+    bad_huge_igr["rows"][0][9] = "9" * 29
+    with pytest.raises(ValueError, match="precisão máxima"):
+        consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_huge_igr)
+
     bad_idss = _sample_payload()
     bad_idss["rows"][0][7] = "1.5000"
     with pytest.raises(ValueError, match="nota_idss"):
         consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_idss)
 
     bad_nip = _sample_payload()
-    bad_nip["rows"][0][10] = "100.01"
+    bad_nip["rows"][0][11] = "100.01"
     with pytest.raises(ValueError, match="resolutividade_nip_pct"):
         consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_nip)
 
     bad_date = _sample_payload()
-    bad_date["rows"][0][12] = "2025-02-29"
+    bad_date["rows"][0][13] = "2025-02-29"
     with pytest.raises(ValueError, match="calendário"):
         consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_date)
+
+    bad_zero_year = _sample_payload()
+    bad_zero_year["rows"][0][13] = "0000-01-01"
+    with pytest.raises(ValueError):
+        consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="porto"), payload=bad_zero_year)
+
+    ok_low_year = _sample_payload()
+    ok_low_year["rows"][0][13] = "0099-01-01"
+    res = consultar_operadora_ans(
+        ConsultarOperadoraAnsInput(consulta="000582"), payload=ok_low_year
+    )
+    assert res.resultados[0].data_registro_ans == "0099-01-01"
