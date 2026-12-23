@@ -161,7 +161,7 @@
 
   <div class="emergency-bar no-print" role="region" aria-label="Canais oficiais de emergência e ouvidoria">
     <div class="emergency-bar-inner">
-      <span><strong>Emergência?</strong> Procure atendimento imediato:</span>
+      <span><strong>Emergência<span class="emergency-lead-short">:</span></strong><span class="emergency-lead-long">? Procure atendimento imediato:</span></span>
       <div class="emergency-channels">
         <span>SAMU 192</span>
         <span>Bombeiros 193</span>
@@ -180,7 +180,7 @@
       </div>
       <div class="active-calc-actions">
         <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)"><span class="cmd-label-short">Buscar</span><span class="cmd-label-long"> (Ctrl+K)</span></button>
-        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm btn-jump-result"><span class="badge-status-dot" aria-hidden="true"></span><span class="jump-label">Ver resultado ↓</span></button>
+        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm btn-jump-result" hidden><span class="badge-status-dot" aria-hidden="true"></span><span class="jump-label"><span class="jump-label-long">Ver resultado ↓</span><span class="jump-label-short">Resultado ↓</span></span></button>
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select">
@@ -223,24 +223,27 @@
   <main id="main-content" class="container">
     <div id="print-dossier-header" class="print-only print-dossier-header"></div>
 
-    <details class="disclaimer-banner" role="note">
+    <details class="disclaimer-banner">
       <summary class="disclaimer-summary">
-        <span class="disclaimer-summary-text"><strong>Não substitui médico</strong> · 100% no aparelho · <span class="disclaimer-more">Ler aviso completo</span></span>
+        <span class="disclaimer-summary-text"><strong>Não é serviço médico</strong><span class="disclaimer-extra"> · 100% no aparelho</span></span>
+        <span class="disclaimer-more"><span class="more-closed">Ler aviso completo</span><span class="more-open">Ocultar aviso</span></span>
       </summary>
-      <p class="disclaimer-body"><strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.</p>
+      <p class="disclaimer-body" role="note"><strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.</p>
     </details>
 
     <div id="session-sync-bar" class="session-sync-bar no-print is-empty" hidden role="region" aria-label="Dados anônimos reaproveitados nesta sessão">
       <div class="session-sync-main">
-        <span class="session-sync-title">Reaproveitados nesta aba:</span>
+        <span id="session-sync-title" class="session-sync-title">Só nesta aba (descartado ao recarregar):</span>
         <div id="session-sync-chips" class="session-sync-chips" aria-live="polite"></div>
       </div>
       <div class="session-sync-actions">
         <label class="session-sync-toggle">
-          <input id="chk-session-sync" type="checkbox" checked> Reaproveitar entre ferramentas
+          <input id="chk-session-sync" type="checkbox" checked>
+          <span>Reaproveitar<span class="sync-toggle-long"> entre ferramentas</span><span class="sync-toggle-short"> dados</span></span>
         </label>
-        <button type="button" id="btn-new-session" class="btn-secondary btn-sm">Novo atendimento (limpar tudo)</button>
+        <button type="button" id="btn-new-session" class="btn-secondary btn-sm"><span class="sync-btn-long">Novo atendimento (limpar tudo)</span><span class="sync-btn-short">Limpar tudo</span></button>
       </div>
+      <span id="session-sync-feedback" class="sr-only" role="status" aria-live="polite"></span>
     </div>
 
     <div id="active-report-toolbar" class="no-print" hidden></div>
@@ -1749,7 +1752,7 @@
           <div class="form-grid">
             <div class="field">
               <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
-              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: losartana potassica 50mg">
+              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
             </div>
             <div class="field">
               <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
