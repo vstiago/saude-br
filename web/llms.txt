@@ -8,39 +8,49 @@
 - Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
 - Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
 
-## Módulos disponíveis (32)
+## Módulos disponíveis (32 rotas em 5 categorias)
+
+### Medicamentos & Farmácia (8)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
-- `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
+- `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, estimativa de custo exato (R$) e roteiro gratuito SUS/PFPB/genéricos).
 - `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
+- `/calendario-lme/` — Calendário administrativo LME/CEAF (validade de protocolo e renovação) com exportação `.ics` anônima e vínculo ao checklist PCDT.
 - `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011 C3; Lei nº 9.965/2000 C5; RDC nº 973/2025 e IN ANVISA nº 360/2025 GLP-1; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB).
+- `/conitec-pcdts/` — Índice offline de portarias vigentes, PCDTs, DDTs, diretrizes e status de recomendação/incorporação na CONITEC com links oficiais `gov.br`.
+- `/importacao-pf/` — Avaliação documental e aduaneira de importação excepcional PF (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, remessa postal/expressa, bagagem IN RFB nº 1.059/2010 e Fala.BR).
+
+### Rede SUS & Prevenção (7)
+- `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
+- `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
+- `/gestante-neonatal/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023) e 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014).
+- `/saude-mental-raps/` — Roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V), prazo de 72h ao Ministério Público na internação involuntária e destaque CVV 188.
 - `/tfd-sus/` — Elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º, origem: Portaria SAS/MS nº 55/1999: >= 50 km, vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante, Lei nº 15.390/2026 com vigência em 16/04/2027 e Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
+- `/opm-sigtap/` — Consulta offline ao Grupo 07 da Tabela SIGTAP/DataSUS (órteses, próteses e materiais especiais), valores de referência federal SA/SH/SP, checklist documental e roteiro CER/Oficina Ortopédica (filtro CNES `cer` cobre 2208–2211).
+- `/doacao-sangue-medula/` — Parâmetros administrativos de doação de sangue (PRC GM/MS nº 5/2017 e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.
+
+### Planos ANS: Cobertura & Preços (6)
 - `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027) e auditoria completa de faixas etárias (RN 563 / CONSU 6 / Tema 1.016 STJ / 60+).
 - `/prazos-rol-ans/` — Prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) e consulta offline ao Rol ANS (TUSS/DUT).
 - `/carencias-portabilidade-ans/` — Tetos legais de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 / RN 585).
+- `/reembolso-ans/` — Reembolso integral por falta de rede/urgência (RN 566) ou tabela contratual US e prazo de 30 dias corridos.
+- `/coparticipacao-ans/` — Auditoria de coparticipação e franquia (CONSU nº 8/1998: percentual efetivo, teto claro e vedação de percentual em internação).
+- `/operadoras-ans/` — Consulta offline de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
+
+### Planos ANS: Contrato & Emergências (6)
 - `/manutencao-demitido-aposentado-ans/` — Manutenção de demitidos e aposentados no plano empresarial (Lei 9.656/98 arts. 30–31 / RN 488 / STJ Tema 989).
 - `/inadimplencia-rescisao-ans/` — Auditoria de rescisão por inadimplência (> 60 dias em 12 meses, notificação até o 50º dia — RN 593) e vedação durante internação ou doença grave (STJ Tema 1.082).
 - `/cancelamento-plano-ans/` — Cancelamento imediato a pedido (RN 561/2022), proibição de quitação prévia e comprovante em até 10 dias úteis.
 - `/inclusao-dependente-ans/` — Inclusão de recém-nascido e filho adotivo menor de 12 anos no prazo de 30 dias aproveitando carências do titular (art. 12, III e VII).
 - `/urgencia-carencia-ans/` — Urgência e emergência em carência ou CPT (teto 24h, estabilização 12h, remoção segura ao SUS — CONSU 13 / Súmula 597 STJ).
-- `/reembolso-ans/` — Reembolso integral por falta de rede/urgência (RN 566) ou tabela contratual US e prazo de 30 dias corridos.
-- `/coparticipacao-ans/` — Auditoria de coparticipação e franquia (CONSU nº 8/1998: percentual efetivo, teto claro e vedação de percentual em internação).
 - `/descredenciamento-hospitalar-ans/` — Descredenciamento hospitalar (art. 17 / RN 585: aviso prévio de 30 dias, substituto equivalente, manutenção até alta médica e portabilidade especial de 180 dias).
-- `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
+
+### Direitos do Paciente & Ouvidoria (5)
 - `/oncologia-prazos/` — Prazos legais da Oncologia no SUS (30 dias para diagnóstico — Lei nº 13.896/2019; 60 dias para início do primeiro tratamento — Lei nº 12.732/2012) com atalho CACON/UNACON e filas de regulação.
 - `/direito-acompanhante/` — Direito legal a acompanhante no SUS e rede privada (Lei nº 14.737/2023 incluindo sedação, parto Lei nº 11.108/2005, ECA, Pessoa Idosa 60+ e LBI).
-- `/acesso-prontuario/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014).
-- `/calendario-lme/` — Calendário administrativo LME/CEAF (validade de protocolo e renovação) com exportação `.ics` anônima e vínculo ao checklist PCDT.
-- `/gestante-neonatal/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023) e 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014).
-- `/saude-mental-raps/` — Roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V), prazo de 72h ao Ministério Público na internação involuntária e destaque CVV 188.
-- `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com placeholders neutros (sem coleta de dados pessoais).
-- `/operadoras-ans/` — Consulta offline de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
-- `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, projeção em centavos e roteiro gratuito SUS/PFPB/genéricos).
-- `/importacao-pf/` — Avaliação documental e aduaneira de importação excepcional PF (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, remessa postal/expressa, bagagem IN RFB nº 1.059/2010 e Fala.BR).
-- `/opm-sigtap/` — Consulta offline ao Grupo 07 da Tabela SIGTAP/DataSUS (órteses, próteses e materiais especiais), valores de referência federal SA/SH/SP, checklist documental e roteiro CER/Oficina Ortopédica (filtro CNES `cer` cobre 2208–2211).
-- `/conitec-pcdts/` — Índice offline de portarias vigentes, PCDTs, DDTs, diretrizes e status de recomendação/incorporação na CONITEC com links oficiais `gov.br`.
 - `/filas-regulacao/` — Prazos legais de transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e cruzamento oncológico (30/60 dias).
-- `/doacao-sangue-medula/` — Parâmetros administrativos de doação de sangue (PRC GM/MS nº 5/2017 e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.
+- `/acesso-prontuario/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014).
+- `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com campos neutros (sem coleta de dados pessoais).
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`

@@ -114,7 +114,7 @@ def _download_bytes_or_file(
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.part")
-    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.8.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.9.0"})
     digest = hashlib.sha256()
     total = 0
     try:

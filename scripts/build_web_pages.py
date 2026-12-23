@@ -36,7 +36,7 @@ from ecobr_kit.web_builder import (
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 BASE_URL: Final[str] = "https://vstiago.github.io/saude-br"
-SITEMAP_LASTMOD: Final[str] = "2026-12-22"
+SITEMAP_LASTMOD: Final[str] = "2026-12-23"
 ACCENT_HEX: Final[str] = "#b4233d"
 ACCENT_SOFT_HEX: Final[str] = "#fdecef"
 ACCENT_INK_HEX: Final[str] = "#6e1022"
@@ -57,7 +57,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="medicamentos",
         title="Medicamentos em 1 busca e Teto CMED — saude-br",
         short_title="Medicamentos & CMED",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Consulte princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, "
             "componente RENAME e gratuidade na Farmácia Popular — 100% offline."
@@ -79,7 +79,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="farmacia-popular",
         title="Farmácia Popular (41 itens gratuitos) — saude-br",
         short_title="Farmácia Popular",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Verifique elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de "
             "receita (180/365 dias) e retirada por procuração."
@@ -90,7 +90,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="falta-sus",
         title="RENAME e Falta de Medicamento no SUS — saude-br",
         short_title="RENAME & Falta SUS",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Roteamento entre Atenção Básica, Estratégico e Alto Custo (LME), Lei da Oncologia "
             "(30/60 dias), OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF."
@@ -101,7 +101,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="validador-receitas",
         title="Validador Administrativo de Receitas e Controlados — saude-br",
         short_title="Validador de Receitas",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional "
             "(RDC 471/2021, Portaria 344/98, RDC 58/2007, Lei 14.063/2020 e PFPB) de receitas."
@@ -112,10 +112,10 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="cesta-medicamentos",
         title="Planejador de Cesta de Medicamentos (SUS / PFPB / Genéricos) — saude-br",
         short_title="Cesta de Medicamentos",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
-            "Compare até 25 medicamentos por UF em memória local, com projeção de custo em "
-            "centavos e roteiro entre Farmácia Popular, SUS e genéricos registrados."
+            "Compare até 25 medicamentos por UF em memória local, estimando custo exato (R$) "
+            "e roteiro entre Farmácia Popular, SUS e genéricos registrados."
         ),
         pills=("Até 25 itens", "SUS & PFPB", "Somente em memória"),
     ),
@@ -123,7 +123,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="importacao-pf",
         title="Importação Excepcional PF (ANVISA e Receita Federal) — saude-br",
         short_title="Importação Excepcional PF",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Confira checklist regulatório e aduaneiro para medicamento sem registro (RDC 81), "
             "controlado (Portaria 344), derivado de Cannabis (RDC 660), PJ (RDC 488) e bagagem."
@@ -134,7 +134,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="plano-saude",
         title="Reajuste e Faixa Etária em Planos de Saúde (ANS) — saude-br",
         short_title="Reajuste ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Confira teto anual individual/familiar ANS (5,11% 2026-2027), regras para planos "
             "coletivos e faixas etárias (RN 563 e vedação 60+)."
@@ -145,7 +145,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="prazos-rol-ans",
         title="Prazos (RN 566/623), Extra-Rol e Rol ANS (TUSS) — saude-br",
         short_title="Prazos & Rol ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Avalie prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) "
             "e consulte procedimentos e Diretrizes de Utilização (DUT) no Rol ANS/TUSS."
@@ -156,7 +156,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="carencias-portabilidade-ans",
         title="Carências (Lei 9.656/98) e Portabilidade ANS — saude-br",
         short_title="Carências & Portabilidade",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Confira prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade "
             "à portabilidade sem nova carência (RN 438 / RN 585)."
@@ -167,7 +167,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="manutencao-demitido-aposentado-ans",
         title="Manutenção do Plano — Demitidos e Aposentados (Arts. 30-31) — saude-br",
         short_title="Demitidos & Aposentados ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Calcule o prazo de permanência e a janela de 30 dias para manutenção do plano "
             "empresarial por demitidos sem justa causa ou aposentados (Lei 9.656/98 e RN 488)."
@@ -178,7 +178,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="inadimplencia-rescisao-ans",
         title="Inadimplência e Rescisão Unilateral ANS (RN 593 / Tema 1.082) — saude-br",
         short_title="Inadimplência & Rescisão ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Audite rescisão por inadimplência (mais de 60 dias em 12 meses), notificação prévia "
             "até o 50º dia (RN 593) e vedação durante internação ou doença grave (STJ Tema 1.082)."
@@ -189,7 +189,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="cancelamento-plano-ans",
         title="Cancelamento Imediato de Plano de Saúde (RN 561) — saude-br",
         short_title="Cancelamento ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Confira as regras de cancelamento imediato a pedido (RN 561/2022), vedação à "
             "exigência de quitação prévia e prazo de 10 dias úteis para comprovante definitivo."
@@ -200,7 +200,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="inclusao-dependente-ans",
         title="Inclusão de Recém-Nascido e Filho Adotivo (30 dias) — saude-br",
         short_title="RN & Filho Adotivo ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Calcule a data-limite de 30 dias para inclusão de recém-nascido ou filho adotivo "
             "menor de 12 anos aproveitando carências do titular (Lei 9.656/98, art. 12, III e VII)."
@@ -211,7 +211,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="urgencia-carencia-ans",
         title="Urgência e Emergência em Carência ou CPT (CONSU 13) — saude-br",
         short_title="Urgência em Carência ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Confira o teto de 24h para urgência e emergência (Súmula 597 STJ), limite "
             "ambulatorial de 12h e remoção segura ao SUS na carência ou CPT (CONSU 13 e art. 35-C)."
@@ -222,7 +222,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="reembolso-ans",
         title="Reembolso de Plano de Saúde (30 dias / Integral ou US) — saude-br",
         short_title="Reembolso ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Calcule reembolso integral (indisponibilidade RN 566 ou urgência sem rede) ou pela "
             "tabela contratual em US e confira o prazo legal de 30 dias corridos."
@@ -233,7 +233,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="coparticipacao-ans",
         title="Coparticipação e Franquia ANS (CONSU nº 8/1998) — saude-br",
         short_title="Coparticipação ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Audite o percentual efetivo de coparticipação ou franquia, verifique a exigência de "
             "teto contratual claro e a vedação a percentual em internações (CONSU nº 8/1998)."
@@ -244,7 +244,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="descredenciamento-hospitalar-ans",
         title="Descredenciamento Hospitalar ANS (Art. 17 / RN 585) — saude-br",
         short_title="Descredenciamento ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Contrato & Emergências",
         description=(
             "Verifique aviso prévio de 30 dias, hospital substituto equivalente, manutenção "
             "de internação até alta médica e portabilidade especial de 180 dias (RN 585)."
@@ -255,7 +255,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="operadoras-ans",
         title="Consulta de Operadoras ANS (CADOP, IDSS, IGR e NIP) — saude-br",
         short_title="Operadoras ANS",
-        category="Planos & Direitos",
+        category="Planos ANS: Cobertura & Preços",
         description=(
             "Pesquise offline operadoras reguladas pela ANS por nome, registro ANS, UF e "
             "situação cadastral, exibindo IDSS, IGR e resolutividade NIP em competências distintas."
@@ -289,7 +289,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="oncologia-prazos",
         title="Prazos da Oncologia no SUS (30 e 60 dias) — saude-br",
         short_title="Oncologia (30/60d)",
-        category="Planos & Direitos",
+        category="Direitos do Paciente & Ouvidoria",
         description=(
             "Calcule os prazos legais da Oncologia no SUS (30 dias para diagnóstico — Lei "
             "13.896/2019; 60 dias para tratamento — Lei 12.732/2012) com atalho CACON/UNACON."
@@ -300,7 +300,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="direito-acompanhante",
         title="Direito a Acompanhante no SUS e Rede Privada — saude-br",
         short_title="Direito a Acompanhante",
-        category="Planos & Direitos",
+        category="Direitos do Paciente & Ouvidoria",
         description=(
             "Verifique o direito legal a acompanhante para mulheres (Lei 14.737/2023), parto "
             "(Lei 11.108/2005), crianças/adolescentes (ECA), idosos 60+ e pessoas com deficiência."
@@ -311,7 +311,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="acesso-prontuario",
         title="Acesso ao Prontuário Médico (LGPD e 20 anos) — saude-br",
         short_title="Acesso ao Prontuário",
-        category="Planos & Direitos",
+        category="Direitos do Paciente & Ouvidoria",
         description=(
             "Consulte legitimidade, guarda mínima (20 anos — Lei 13.787/2018, art. 6º), prazo "
             "LGPD (15 dias), CFM 1.821/2007, CEM 2.217/2018 e Recomendação CFM nº 3/2014."
@@ -322,7 +322,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="calendario-lme",
         title="Calendário Administrativo LME / CEAF (.ics anônimo) — saude-br",
         short_title="Calendário LME/CEAF",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Calcule validade de protocolo e datas sugeridas de renovação do LME no CEAF "
             "com exportação de lembrete .ics anônimo e vínculo ao checklist PCDT."
@@ -344,7 +344,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="saude-mental-raps",
         title="Saúde Mental e Roteador RAPS / CAPS (CVV 188) — saude-br",
         short_title="Saúde Mental / RAPS",
-        category="Planos & Direitos",
+        category="Rede SUS & Prevenção",
         description=(
             "Roteador administrativo de porta aberta da RAPS/CAPS (PRC GM/MS nº 3/2017), apoio "
             "CVV 188 e prazo legal de 72h ao MP na internação involuntária (Lei 10.216/2001)."
@@ -355,7 +355,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="requerimentos",
         title="Gerador Local de Requerimentos Administrativos — saude-br",
         short_title="Modelos de Requerimento",
-        category="Planos & Direitos",
+        category="Direitos do Paciente & Ouvidoria",
         description=(
             "Gere modelos administrativos prontos com campos neutros para negativa escrita "
             "(RN 623), NIP ANS, cópia de prontuário, falta no SUS, TFD e arts. 30-31."
@@ -377,7 +377,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="conitec-pcdts",
         title="Índice CONITEC e PCDTs do Ministério da Saúde — saude-br",
         short_title="CONITEC & PCDTs",
-        category="Medicamentos & Acesso",
+        category="Medicamentos & Farmácia",
         description=(
             "Consulte offline portarias vigentes, PCDTs, DDTs, diretrizes e status de "
             "recomendação ou incorporação de tecnologias na CONITEC com links oficiais gov.br."
@@ -388,7 +388,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         slug="filas-regulacao",
         title="Filas de Regulação SUS (LAI 20+10d, OuvSUS 136 e PMAE) — saude-br",
         short_title="Filas de Regulação SUS",
-        category="Planos & Direitos",
+        category="Direitos do Paciente & Ouvidoria",
         description=(
             "Calcule prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, "
             "art. 16), referência PMAE e cruzamento com prazos oncológicos (30/60 dias)."

@@ -192,43 +192,47 @@
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select">
-            <optgroup label="Medicamentos &amp; Acesso (8)">
+            <optgroup label="Medicamentos &amp; Farmácia (8)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
-              <option value="falta-sus">RENAME, Falta SUS e LME</option>
-              <option value="validador-receitas">Validador de Receitas</option>
               <option value="cesta-medicamentos">Cesta de Medicamentos</option>
-              <option value="importacao-pf">Importação Excepcional PF</option>
-              <option value="conitec-pcdts">Índice CONITEC e PCDTs</option>
+              <option value="falta-sus">RENAME, Falta SUS e LME</option>
               <option value="calendario-lme">Calendário LME / CEAF</option>
+              <option value="validador-receitas">Validador de Receitas</option>
+              <option value="conitec-pcdts">Índice CONITEC e PCDTs</option>
+              <option value="importacao-pf">Importação Excepcional PF</option>
             </optgroup>
-            <optgroup label="Rede Pública SUS &amp; Prevenção (6)">
+            <optgroup label="Rede SUS &amp; Prevenção (7)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
+              <option value="gestante-neonatal">Gestante &amp; Triagem Neonatal</option>
+              <option value="saude-mental-raps">Saúde Mental / RAPS (CVV 188)</option>
               <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
               <option value="opm-sigtap">OPM SIGTAP (Grupo 07)</option>
               <option value="doacao-sangue-medula">Doação de Sangue &amp; Medula</option>
-              <option value="gestante-neonatal">Gestante &amp; Triagem Neonatal</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (18)">
+            <optgroup label="Planos ANS: Cobertura &amp; Preços (6)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
+              <option value="reembolso-ans">Reembolso ANS</option>
+              <option value="coparticipacao-ans">Coparticipação ANS</option>
+              <option value="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</option>
+            </optgroup>
+            <optgroup label="Planos ANS: Contrato &amp; Emergências (6)">
               <option value="manutencao-demitido-aposentado-ans">Demitidos &amp; Aposentados ANS</option>
               <option value="inadimplencia-rescisao-ans">Inadimplência &amp; Rescisão ANS</option>
               <option value="cancelamento-plano-ans">Cancelamento ANS</option>
               <option value="inclusao-dependente-ans">RN &amp; Filho Adotivo ANS</option>
               <option value="urgencia-carencia-ans">Urgência em Carência ANS</option>
-              <option value="reembolso-ans">Reembolso ANS</option>
-              <option value="coparticipacao-ans">Coparticipação ANS</option>
               <option value="descredenciamento-hospitalar-ans">Descredenciamento ANS</option>
-              <option value="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</option>
+            </optgroup>
+            <optgroup label="Direitos do Paciente &amp; Ouvidoria (5)">
               <option value="oncologia-prazos">Oncologia (30/60d)</option>
               <option value="direito-acompanhante">Direito a Acompanhante</option>
-              <option value="acesso-prontuario">Acesso ao Prontuário</option>
-              <option value="saude-mental-raps">Saúde Mental / RAPS (CVV 188)</option>
-              <option value="requerimentos">Modelos de Requerimento</option>
               <option value="filas-regulacao">Filas de Regulação SUS</option>
+              <option value="acesso-prontuario">Acesso ao Prontuário</option>
+              <option value="requerimentos">Modelos de Requerimento</option>
             </optgroup>
           </select>
         </label>
@@ -268,9 +272,9 @@
       <div class="hub-header eco-section-head">
         <div class="hub-header-copy">
           <h2>Escolha a ferramenta de saúde</h2>
-          <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
+          <p class="hub-subtitle">Abra a triagem por situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 32 de 32 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" role="status" aria-live="polite" aria-atomic="true">Exibindo 32 de 32 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
@@ -281,98 +285,126 @@
 
       <details id="hub-triage" class="triage-disclosure">
         <summary class="triage-head">
-          <span class="triage-title">Não sabe qual usar? Triagem rápida por situação</span>
-          <span class="triage-hint">Abrir atalhos guiados</span>
+          <span class="triage-title"><span class="triage-chevron" aria-hidden="true">▸</span>Não sabe qual usar? Triagem rápida por situação</span>
+          <span class="triage-hint"><span class="triage-more-closed">Abrir atalhos guiados</span><span class="triage-more-open">Ocultar atalhos guiados</span></span>
         </summary>
         <div class="triage-grid">
-          <button type="button" class="triage-btn" data-triage-category="medicamentos-acesso">
-            <span class="triage-btn-title">Preciso de medicamento ou conferir preço cobrado</span>
-            <span class="triage-sub">Teto CMED/ANVISA, 41 itens gratuitos da Farmácia Popular, falta no SUS, checklist LME e validador de receitas</span>
+          <button type="button" class="triage-btn" data-triage-group="remedio-preco" aria-pressed="false">
+            <span class="triage-btn-title">Quero saber se o remédio é grátis ou se está caro demais</span>
+            <span class="triage-sub">Farmácia Popular (41 itens), teto CMED/ANVISA, cesta por UF e validade de receita</span>
+            <span class="triage-tags"><span class="triage-tag">Medicamentos</span><span class="triage-tag">Farmácia Popular</span><span class="triage-tag">Cesta</span><span class="triage-tag">Receitas</span></span>
           </button>
-          <button type="button" class="triage-btn" data-triage-category="sus-prevencao">
-            <span class="triage-btn-title">Procuro unidade do SUS, TFD ou vacinas em dia</span>
-            <span class="triage-sub">UBS, UPA 24h, CAPS, CEO (CNES offline), TFD (&gt;= 50 km) e Calendário Nacional PNI 2026</span>
+          <button type="button" class="triage-btn" data-triage-group="falta-sus" aria-pressed="false">
+            <span class="triage-btn-title">Faltou remédio, exame ou cirurgia no SUS</span>
+            <span class="triage-sub">RENAME/CEAF, LME/PCDT, CONITEC, filas, oncologia 30/60d, TFD, OPM e CNES</span>
+            <span class="triage-tags"><span class="triage-tag">Falta SUS</span><span class="triage-tag">LME</span><span class="triage-tag">CONITEC</span><span class="triage-tag">Filas</span><span class="triage-tag">Oncologia</span><span class="triage-tag">TFD</span><span class="triage-tag">OPM</span><span class="triage-tag">CNES</span></span>
           </button>
-          <button type="button" class="triage-btn" data-triage-category="planos-direitos">
-            <span class="triage-btn-title">Tenho dúvida sobre plano de saúde ou direito do paciente</span>
-            <span class="triage-sub">Auditoria ANS, oncologia 30/60d, acompanhante, prontuário, saúde mental (RAPS) e modelos de requerimento</span>
+          <button type="button" class="triage-btn" data-triage-group="plano-problema" aria-pressed="false">
+            <span class="triage-btn-title">Meu plano negou, atrasou ou aumentou demais</span>
+            <span class="triage-sub">Reajuste, Rol ANS, carências, reembolso, coparticipação, contrato, urgência e operadoras</span>
+            <span class="triage-tags"><span class="triage-tag">Reajuste</span><span class="triage-tag">Prazos &amp; Rol</span><span class="triage-tag">Portabilidade</span><span class="triage-tag">Reembolso</span><span class="triage-tag">Coparticipação</span><span class="triage-tag">Operadoras</span><span class="triage-tag">Contrato</span><span class="triage-tag">Urgência</span></span>
+          </button>
+          <button type="button" class="triage-btn" data-triage-group="gestante-bebe-adocao" aria-pressed="false">
+            <span class="triage-btn-title">Estou grávida, tive bebê ou adotei</span>
+            <span class="triage-sub">Rede Alyne, 5 testes neonatais, vacinas PNI 2026, acompanhante e inclusão em 30 dias</span>
+            <span class="triage-tags"><span class="triage-tag">Gestante &amp; Neonatal</span><span class="triage-tag">Vacinas PNI</span><span class="triage-tag">Acompanhante</span><span class="triage-tag">RN &amp; Adoção</span></span>
+          </button>
+          <button type="button" class="triage-btn" data-triage-group="apoio-emocional-emergencia" aria-pressed="false">
+            <span class="triage-btn-title">Preciso de apoio emocional / CAPS / emergência</span>
+            <span class="triage-sub">Porta aberta RAPS/CAPS (CVV 188), UPA/SAMU 192 no CNES e urgência em carência</span>
+            <span class="triage-tags"><span class="triage-tag">RAPS / CAPS · CVV 188</span><span class="triage-tag">Unidades SUS · SAMU 192</span><span class="triage-tag">Urgência ANS</span></span>
+          </button>
+          <button type="button" class="triage-btn" data-triage-group="carta-prontuario" aria-pressed="false">
+            <span class="triage-btn-title">Preciso de uma carta pronta ou cópia de prontuário</span>
+            <span class="triage-sub">6 minutas administrativas prontas, acesso ao prontuário (LGPD 15d / 20 anos) e filas SUS</span>
+            <span class="triage-tags"><span class="triage-tag">Requerimentos</span><span class="triage-tag">Prontuário</span><span class="triage-tag">Filas SUS</span></span>
           </button>
         </div>
       </details>
 
       <div class="hub-category-filters" role="group" aria-label="Filtrar ferramentas por categoria">
         <button type="button" class="hub-filter-chip is-active" data-filter-category="all" aria-pressed="true">Todas (32)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-acesso" aria-pressed="false">Medicamentos &amp; Acesso (8)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (6)</button>
-        <button type="button" class="hub-filter-chip" data-filter-category="planos-direitos" aria-pressed="false">Planos &amp; Direitos (18)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="medicamentos-farmacia" aria-pressed="false">Medicamentos &amp; Farmácia (8)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="sus-prevencao" aria-pressed="false">Rede SUS &amp; Prevenção (7)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="ans-cobertura-precos" aria-pressed="false">ANS: Cobertura &amp; Preços (6)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="ans-contrato-emergencias" aria-pressed="false">ANS: Contrato &amp; Emergências (6)</button>
+        <button type="button" class="hub-filter-chip" data-filter-category="direitos-paciente-ouvidoria" aria-pressed="false">Direitos &amp; Ouvidoria (5)</button>
+      </div>
+
+      <div id="hub-active-filter" class="hub-active-filter" role="status" aria-live="polite" hidden>
+        <div class="hub-active-filter-main">
+          <span id="hub-active-filter-text" class="hub-active-filter-text"></span>
+          <span id="hub-active-filter-crisis" class="hub-crisis-note" hidden></span>
+        </div>
+        <button type="button" id="btn-hub-clear-filter" class="btn-secondary btn-sm">Limpar filtro</button>
       </div>
 
       <div id="hub-empty" class="hub-empty" hidden>
-        <p>Nenhuma ferramenta encontrada para o termo digitado.</p>
+        <p>Nenhuma ferramenta encontrada para os filtros selecionados.</p>
         <button type="button" id="btn-hub-clear-search" class="btn-secondary btn-sm">Mostrar todas as ferramentas</button>
       </div>
 
-      <div class="hub-group" data-category="medicamentos-acesso">
+      <div class="hub-group" data-category="medicamentos-farmacia">
         <div class="hub-group-head">
-          <h3>Medicamentos &amp; Acesso</h3>
-          <p>Preços regulados CMED/ANVISA, 41 itens gratuitos da Farmácia Popular e acesso a medicamentos no SUS.</p>
+          <h3>Medicamentos &amp; Farmácia (8)</h3>
+          <p>Preços regulados CMED/ANVISA, 41 itens gratuitos da Farmácia Popular, cesta, falta no SUS, LME, receitas, CONITEC e importação PF.</p>
         </div>
         <div class="hub-grid">
-          <a class="hub-card" href="./medicamentos/" data-tool="medicamentos" data-category="medicamentos-acesso">
+          <a class="hub-card" href="./medicamentos/" data-tool="medicamentos" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">ANVISA · CMED · RENAME</span>
             <h4 class="hub-card-title">Medicamentos e Teto CMED</h4>
             <p class="hub-card-desc">Cruza princípio ativo, genéricos, teto legal PMC/PMVG por UF/ICMS, componente RENAME e gratuidade na Farmácia Popular.</p>
             <span class="hub-card-cta">Consultar ou auditar preço →</span>
           </a>
-          <a class="hub-card" href="./farmacia-popular/" data-tool="farmacia-popular" data-category="medicamentos-acesso">
+          <a class="hub-card" href="./farmacia-popular/" data-tool="farmacia-popular" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">Gratuidade · Portarias MS</span>
             <h4 class="hub-card-title">Farmácia Popular (41 itens gratuitos)</h4>
             <p class="hub-card-desc">Confere elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias), procuração e unidades credenciadas.</p>
             <span class="hub-card-cta">Verificar elegibilidade →</span>
           </a>
-          <a class="hub-card" href="./falta-sus/" data-tool="falta-sus" data-category="medicamentos-acesso">
+          <a class="hub-card" href="./cesta-medicamentos/" data-tool="cesta-medicamentos" data-category="medicamentos-farmacia">
+            <span class="hub-card-kicker">Orçamento · SUS · Genéricos</span>
+            <h4 class="hub-card-title">Planejador de Cesta de Medicamentos</h4>
+            <p class="hub-card-desc">Compara até 25 itens em memória local (sem salvar no navegador) por UF, estimando custo exato (R$) e roteiro SUS/Farmácia Popular/genéricos.</p>
+            <span class="hub-card-cta">Planejar cesta →</span>
+          </a>
+          <a class="hub-card" href="./falta-sus/" data-tool="falta-sus" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">CBAF · CESAF · CEAF/LME</span>
             <h4 class="hub-card-title">RENAME, Falta no SUS e Checklist LME/PCDT</h4>
             <p class="hub-card-desc">Roteia medicamentos entre Atenção Básica, Estratégico e Alto Custo (LME/PCDT), Súmulas Vinculantes 60/61 do STF e OuvSUS 136.</p>
             <span class="hub-card-cta">Ver rota e checklist LME →</span>
           </a>
-          <a class="hub-card" href="./validador-receitas/" data-tool="validador-receitas" data-category="medicamentos-acesso">
+          <a class="hub-card" href="./calendario-lme/" data-tool="calendario-lme" data-category="medicamentos-farmacia">
+            <span class="hub-card-kicker">CEAF · Alto Custo · Exporta .ics</span>
+            <h4 class="hub-card-title">Calendário LME / CEAF (.ics anônimo)</h4>
+            <p class="hub-card-desc">Calcula validade de protocolo e janelas sugeridas de renovação do LME no CEAF com exportação .ics anônima e vínculo ao checklist PCDT.</p>
+            <span class="hub-card-cta">Calcular prazos LME →</span>
+          </a>
+          <a class="hub-card" href="./validador-receitas/" data-tool="validador-receitas" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">Portaria 344 · RDC 471 · RDC 58 · ICP-Brasil</span>
             <h4 class="hub-card-title">Validador Administrativo de Receitas e Controlados</h4>
             <p class="hub-card-desc">Confere validade, retenção de via, assinatura digital ICP-Brasil e validade nacional (Lei 14.063/2020 e PFPB) de receitas comuns e controladas.</p>
             <span class="hub-card-cta">Validar regras da receita →</span>
           </a>
-          <a class="hub-card" href="./cesta-medicamentos/" data-tool="cesta-medicamentos" data-category="medicamentos-acesso">
-            <span class="hub-card-kicker">Orçamento · SUS · Genéricos</span>
-            <h4 class="hub-card-title">Planejador de Cesta de Medicamentos</h4>
-            <p class="hub-card-desc">Compara até 25 itens em memória local (sem salvar no navegador) por UF, projetando custo em centavos e roteiro SUS/Farmácia Popular/genéricos.</p>
-            <span class="hub-card-cta">Planejar cesta →</span>
-          </a>
-          <a class="hub-card" href="./importacao-pf/" data-tool="importacao-pf" data-category="medicamentos-acesso">
-            <span class="hub-card-kicker">RDC 81 · 488 · 660 · RFB</span>
-            <h4 class="hub-card-title">Importação Excepcional PF</h4>
-            <p class="hub-card-desc">Checklist regulatório e aduaneiro para medicamento sem registro, controlado (344), Cannabis (RDC 660), redirecionamento PJ e bagagem.</p>
-            <span class="hub-card-cta">Avaliar regras de importação →</span>
-          </a>
-          <a class="hub-card" href="./conitec-pcdts/" data-tool="conitec-pcdts" data-category="medicamentos-acesso">
+          <a class="hub-card" href="./conitec-pcdts/" data-tool="conitec-pcdts" data-category="medicamentos-farmacia">
             <span class="hub-card-kicker">PCDT · DDT · Incorporação SUS</span>
             <h4 class="hub-card-title">Índice CONITEC e PCDTs</h4>
             <p class="hub-card-desc">Consulta offline portarias vigentes, PCDTs, DDTs e status de incorporação de tecnologias na CONITEC com links oficiais gov.br.</p>
             <span class="hub-card-cta">Consultar índice CONITEC →</span>
           </a>
-          <a class="hub-card" href="./calendario-lme/" data-tool="calendario-lme" data-category="medicamentos-acesso">
-            <span class="hub-card-kicker">CEAF · Alto Custo · Exporta .ics</span>
-            <h4 class="hub-card-title">Calendário LME / CEAF (.ics anônimo)</h4>
-            <p class="hub-card-desc">Calcula validade de protocolo e janelas sugeridas de renovação do LME no CEAF com exportação .ics anônima e vínculo ao checklist PCDT.</p>
-            <span class="hub-card-cta">Calcular prazos LME →</span>
+          <a class="hub-card" href="./importacao-pf/" data-tool="importacao-pf" data-category="medicamentos-farmacia">
+            <span class="hub-card-kicker">RDC 81 · 488 · 660 · RFB</span>
+            <h4 class="hub-card-title">Importação Excepcional PF</h4>
+            <p class="hub-card-desc">Checklist regulatório e aduaneiro para medicamento sem registro, controlado (344), Cannabis (RDC 660), redirecionamento PJ e bagagem.</p>
+            <span class="hub-card-cta">Avaliar regras de importação →</span>
           </a>
         </div>
       </div>
 
       <div class="hub-group" data-category="sus-prevencao">
         <div class="hub-group-head">
-          <h3>Rede Pública SUS &amp; Prevenção</h3>
-          <p>Localização de unidades públicas (CNES offline) e Calendário Nacional de Vacinação PNI 2026.</p>
+          <h3>Rede SUS &amp; Prevenção (7)</h3>
+          <p>Unidades públicas (CNES offline), vacinas PNI 2026, gestante e neonatal, saúde mental (RAPS/CAPS), TFD, OPM SIGTAP e doação.</p>
         </div>
         <div class="hub-grid">
           <a class="hub-card" href="./unidades-sus/" data-tool="unidades-sus" data-category="sus-prevencao">
@@ -386,6 +418,18 @@
             <h4 class="hub-card-title">Calendário Vacinal PNI 2026</h4>
             <p class="hub-card-desc">Consulta vacinas oficiais do PNI 2026 por público (criança, adolescente, adulto, idoso, gestante e indígena) com exportação .ics.</p>
             <span class="hub-card-cta">Consultar calendário →</span>
+          </a>
+          <a class="hub-card" href="./gestante-neonatal/" data-tool="gestante-neonatal" data-category="sus-prevencao">
+            <span class="hub-card-kicker">Leis 11.634 · 14.721 · 14.154 · Rede Alyne</span>
+            <h4 class="hub-card-title">Direitos da Gestante, Parto e Triagem Neonatal</h4>
+            <p class="hub-card-desc">Reúne direitos do pré-natal, vinculação prévia à maternidade, parto/pós-parto e os 5 testes neonatais gratuitos no SUS.</p>
+            <span class="hub-card-cta">Consultar direitos da gestante →</span>
+          </a>
+          <a class="hub-card" href="./saude-mental-raps/" data-tool="saude-mental-raps" data-category="sus-prevencao">
+            <span class="hub-card-kicker">Lei 10.216 · CAPS Porta Aberta · CVV 188</span>
+            <h4 class="hub-card-title">Saúde Mental e Roteador RAPS / CAPS (CVV 188)</h4>
+            <p class="hub-card-desc">Roteador administrativo de porta aberta da RAPS/CAPS (sem triagem clínica), apoio CVV 188 e prazo de 72h ao MP na internação involuntária.</p>
+            <span class="hub-card-cta">Consultar porta de entrada RAPS →</span>
           </a>
           <a class="hub-card" href="./tfd-sus/" data-tool="tfd-sus" data-category="sus-prevencao">
             <span class="hub-card-kicker">PRC SAES/MS 1/2022 · Port. 55/1999</span>
@@ -405,128 +449,134 @@
             <p class="hub-card-desc">Intervalos administrativos, folga remunerada (CLT / Lei 8.112), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.</p>
             <span class="hub-card-cta">Ver prazos e direitos →</span>
           </a>
-          <a class="hub-card" href="./gestante-neonatal/" data-tool="gestante-neonatal" data-category="sus-prevencao">
-            <span class="hub-card-kicker">Leis 11.634 · 14.721 · 14.154 · Rede Alyne</span>
-            <h4 class="hub-card-title">Direitos da Gestante, Parto e Triagem Neonatal</h4>
-            <p class="hub-card-desc">Reúne direitos do pré-natal, vinculação prévia à maternidade, parto/pós-parto e os 5 testes neonatais gratuitos no SUS.</p>
-            <span class="hub-card-cta">Consultar direitos da gestante →</span>
-          </a>
         </div>
       </div>
 
-      <div class="hub-group" data-category="planos-direitos">
+      <div class="hub-group" data-category="ans-cobertura-precos">
         <div class="hub-group-head">
-          <h3>Planos de Saúde &amp; Direitos</h3>
-          <p>Auditoria ANS (reajuste, prazos, Rol TUSS, carências/portabilidade) e direitos legais do paciente.</p>
+          <h3>Planos ANS: Cobertura &amp; Preços (6)</h3>
+          <p>Reajuste anual e faixa etária, prazos e Rol TUSS/DUT, carências e portabilidade, reembolso, coparticipação e operadoras ANS.</p>
         </div>
         <div class="hub-grid">
-          <a class="hub-card" href="./plano-saude/" data-tool="plano-saude" data-category="planos-direitos">
+          <a class="hub-card" href="./plano-saude/" data-tool="plano-saude" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">ANS · Teto 5,11% · RN 563</span>
             <h4 class="hub-card-title">Reajuste e Faixa Etária (ANS)</h4>
             <p class="hub-card-desc">Audita reajuste anual individual/familiar (teto ANS 2026–2027), planos coletivos e variação por faixa etária (RN 563 e vedação 60+).</p>
             <span class="hub-card-cta">Auditar reajuste →</span>
           </a>
-          <a class="hub-card" href="./prazos-rol-ans/" data-tool="prazos-rol-ans" data-category="planos-direitos">
+          <a class="hub-card" href="./prazos-rol-ans/" data-tool="prazos-rol-ans" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">RN 566/623 · ADI 7.265 · TUSS</span>
             <h4 class="hub-card-title">Prazos, Extra-Rol e Rol ANS (TUSS)</h4>
             <p class="hub-card-desc">Verifica prazos máximos de atendimento, critérios para negativa fora do rol (ADI 7.265) e consulta procedimentos e DUT no Rol ANS.</p>
             <span class="hub-card-cta">Avaliar prazos e Rol →</span>
           </a>
-          <a class="hub-card" href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans" data-category="planos-direitos">
+          <a class="hub-card" href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">Lei 9.656/98 · RN 438 / 585</span>
             <h4 class="hub-card-title">Carências e Portabilidade (ANS)</h4>
             <p class="hub-card-desc">Confere prazos máximos de carência (24h, 180d, 300d e CPT 24 meses) e elegibilidade à portabilidade sem nova carência.</p>
             <span class="hub-card-cta">Verificar elegibilidade →</span>
           </a>
-          <a class="hub-card" href="./manutencao-demitido-aposentado-ans/" data-tool="manutencao-demitido-aposentado-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">Arts. 30–31 · RN 488 · Tema 989</span>
-            <h4 class="hub-card-title">Manutenção — Demitidos e Aposentados (ANS)</h4>
-            <p class="hub-card-desc">Calcula tempo de permanência e prazo de 30 dias para manter o plano empresarial após demissão sem justa causa ou aposentadoria.</p>
-            <span class="hub-card-cta">Avaliar manutenção →</span>
-          </a>
-          <a class="hub-card" href="./inadimplencia-rescisao-ans/" data-tool="inadimplencia-rescisao-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">RN 593 · 60 dias · Tema 1.082 STJ</span>
-            <h4 class="hub-card-title">Inadimplência e Rescisão Unilateral (ANS)</h4>
-            <p class="hub-card-desc">Audita limite de 60 dias em 12 meses, notificação prévia até o 50º dia e proibição de rescisão durante internação ou doença grave.</p>
-            <span class="hub-card-cta">Auditar rescisão →</span>
-          </a>
-          <a class="hub-card" href="./cancelamento-plano-ans/" data-tool="cancelamento-plano-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">RN 561/2022 · Efeito imediato</span>
-            <h4 class="hub-card-title">Cancelamento Imediato a Pedido (ANS)</h4>
-            <p class="hub-card-desc">Confere direito ao cancelamento imediato sem quitação prévia e prazo de até 10 dias úteis para comprovante definitivo.</p>
-            <span class="hub-card-cta">Verificar cancelamento →</span>
-          </a>
-          <a class="hub-card" href="./inclusao-dependente-ans/" data-tool="inclusao-dependente-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">30 dias · Art. 12, III e VII</span>
-            <h4 class="hub-card-title">Inclusão de Recém-Nascido e Filho Adotivo (ANS)</h4>
-            <p class="hub-card-desc">Calcula data-limite de 30 dias para incluir recém-nascido ou filho adotivo menor de 12 anos aproveitando carências do titular.</p>
-            <span class="hub-card-cta">Calcular prazo de inclusão →</span>
-          </a>
-          <a class="hub-card" href="./urgencia-carencia-ans/" data-tool="urgencia-carencia-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">24h · CONSU 13 · Súmula 597</span>
-            <h4 class="hub-card-title">Urgência e Emergência em Carência ou CPT (ANS)</h4>
-            <p class="hub-card-desc">Avalia carência máxima de 24h, estabilização ambulatorial de 12h e obrigação de remoção segura ao SUS durante carência ou CPT.</p>
-            <span class="hub-card-cta">Avaliar cobertura de urgência →</span>
-          </a>
-          <a class="hub-card" href="./reembolso-ans/" data-tool="reembolso-ans" data-category="planos-direitos">
+          <a class="hub-card" href="./reembolso-ans/" data-tool="reembolso-ans" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">30 dias · Integral / RN 566 · US</span>
             <h4 class="hub-card-title">Reembolso de Plano de Saúde (ANS)</h4>
             <p class="hub-card-desc">Calcula reembolso integral por falta de rede/urgência ou teto contratual em US e audita o prazo de 30 dias corridos.</p>
             <span class="hub-card-cta">Calcular reembolso →</span>
           </a>
-          <a class="hub-card" href="./coparticipacao-ans/" data-tool="coparticipacao-ans" data-category="planos-direitos">
+          <a class="hub-card" href="./coparticipacao-ans/" data-tool="coparticipacao-ans" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">CONSU 8 · Teto claro · Internação</span>
             <h4 class="hub-card-title">Coparticipação e Franquia (ANS)</h4>
             <p class="hub-card-desc">Audita percentual efetivo de coparticipação/franquia, clareza de teto financeiro e vedação de cobrança percentual em internações.</p>
             <span class="hub-card-cta">Auditar coparticipação →</span>
           </a>
-          <a class="hub-card" href="./descredenciamento-hospitalar-ans/" data-tool="descredenciamento-hospitalar-ans" data-category="planos-direitos">
-            <span class="hub-card-kicker">Art. 17 · RN 585 · 180 dias</span>
-            <h4 class="hub-card-title">Descredenciamento Hospitalar (ANS)</h4>
-            <p class="hub-card-desc">Verifica aviso prévio de 30 dias, hospital substituto equivalente, manutenção até alta médica e portabilidade especial de 180 dias.</p>
-            <span class="hub-card-cta">Auditar descredenciamento →</span>
-          </a>
-          <a class="hub-card" href="./operadoras-ans/" data-tool="operadoras-ans" data-category="planos-direitos">
+          <a class="hub-card" href="./operadoras-ans/" data-tool="operadoras-ans" data-category="ans-cobertura-precos">
             <span class="hub-card-kicker">CADOP · IDSS · IGR · NIP</span>
             <h4 class="hub-card-title">Operadoras ANS</h4>
             <p class="hub-card-desc">Consulta offline situação cadastral, IDSS, IGR (por 100 mil beneficiários) e resolutividade NIP com competências separadas.</p>
             <span class="hub-card-cta">Consultar operadoras ANS →</span>
           </a>
-          <a class="hub-card" href="./oncologia-prazos/" data-tool="oncologia-prazos" data-category="planos-direitos">
+        </div>
+      </div>
+
+      <div class="hub-group" data-category="ans-contrato-emergencias">
+        <div class="hub-group-head">
+          <h3>Planos ANS: Contrato &amp; Emergências (6)</h3>
+          <p>Demitidos e aposentados, inadimplência e rescisão, cancelamento imediato, RN e adotivos, urgência em carência e rede hospitalar.</p>
+        </div>
+        <div class="hub-grid">
+          <a class="hub-card" href="./manutencao-demitido-aposentado-ans/" data-tool="manutencao-demitido-aposentado-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">Arts. 30–31 · RN 488 · Tema 989</span>
+            <h4 class="hub-card-title">Manutenção — Demitidos e Aposentados (ANS)</h4>
+            <p class="hub-card-desc">Calcula tempo de permanência e prazo de 30 dias para manter o plano empresarial após demissão sem justa causa ou aposentadoria.</p>
+            <span class="hub-card-cta">Avaliar manutenção →</span>
+          </a>
+          <a class="hub-card" href="./inadimplencia-rescisao-ans/" data-tool="inadimplencia-rescisao-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">RN 593 · 60 dias · Tema 1.082 STJ</span>
+            <h4 class="hub-card-title">Inadimplência e Rescisão Unilateral (ANS)</h4>
+            <p class="hub-card-desc">Audita limite de 60 dias em 12 meses, notificação prévia até o 50º dia e proibição de rescisão durante internação ou doença grave.</p>
+            <span class="hub-card-cta">Auditar rescisão →</span>
+          </a>
+          <a class="hub-card" href="./cancelamento-plano-ans/" data-tool="cancelamento-plano-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">RN 561/2022 · Efeito imediato</span>
+            <h4 class="hub-card-title">Cancelamento Imediato a Pedido (ANS)</h4>
+            <p class="hub-card-desc">Confere direito ao cancelamento imediato sem quitação prévia e prazo de até 10 dias úteis para comprovante definitivo.</p>
+            <span class="hub-card-cta">Verificar cancelamento →</span>
+          </a>
+          <a class="hub-card" href="./inclusao-dependente-ans/" data-tool="inclusao-dependente-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">30 dias · Art. 12, III e VII</span>
+            <h4 class="hub-card-title">Inclusão de Recém-Nascido e Filho Adotivo (ANS)</h4>
+            <p class="hub-card-desc">Calcula data-limite de 30 dias para incluir recém-nascido ou filho adotivo menor de 12 anos aproveitando carências do titular.</p>
+            <span class="hub-card-cta">Calcular prazo de inclusão →</span>
+          </a>
+          <a class="hub-card" href="./urgencia-carencia-ans/" data-tool="urgencia-carencia-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">24h · CONSU 13 · Súmula 597</span>
+            <h4 class="hub-card-title">Urgência e Emergência em Carência ou CPT (ANS)</h4>
+            <p class="hub-card-desc">Avalia carência máxima de 24h, estabilização ambulatorial de 12h e obrigação de remoção segura ao SUS durante carência ou CPT.</p>
+            <span class="hub-card-cta">Avaliar cobertura de urgência →</span>
+          </a>
+          <a class="hub-card" href="./descredenciamento-hospitalar-ans/" data-tool="descredenciamento-hospitalar-ans" data-category="ans-contrato-emergencias">
+            <span class="hub-card-kicker">Art. 17 · RN 585 · 180 dias</span>
+            <h4 class="hub-card-title">Descredenciamento Hospitalar (ANS)</h4>
+            <p class="hub-card-desc">Verifica aviso prévio de 30 dias, hospital substituto equivalente, manutenção até alta médica e portabilidade especial de 180 dias.</p>
+            <span class="hub-card-cta">Auditar descredenciamento →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="hub-group" data-category="direitos-paciente-ouvidoria">
+        <div class="hub-group-head">
+          <h3>Direitos do Paciente &amp; Ouvidoria (5)</h3>
+          <p>Prazos da oncologia (30/60d), direito a acompanhante, filas de regulação SUS, acesso ao prontuário e modelos de requerimento.</p>
+        </div>
+        <div class="hub-grid">
+          <a class="hub-card" href="./oncologia-prazos/" data-tool="oncologia-prazos" data-category="direitos-paciente-ouvidoria">
             <span class="hub-card-kicker">Leis 13.896/2019 · 12.732/2012</span>
             <h4 class="hub-card-title">Prazos da Oncologia no SUS (30 e 60 dias)</h4>
             <p class="hub-card-desc">Calcula os prazos legais de 30 dias para diagnóstico e 60 dias para início do primeiro tratamento oncológico, com atalho para CACON/UNACON e filas.</p>
             <span class="hub-card-cta">Calcular prazo oncológico →</span>
           </a>
-          <a class="hub-card" href="./direito-acompanhante/" data-tool="direito-acompanhante" data-category="planos-direitos">
+          <a class="hub-card" href="./direito-acompanhante/" data-tool="direito-acompanhante" data-category="direitos-paciente-ouvidoria">
             <span class="hub-card-kicker">Lei 14.737 · Parto · ECA · 60+ · LBI</span>
             <h4 class="hub-card-title">Direito a Acompanhante (SUS e Rede Privada)</h4>
             <p class="hub-card-desc">Confere o direito legal a acompanhante para mulheres (incluindo sedação), gestantes/parto, crianças/adolescentes, pessoas idosas 60+ e PcD.</p>
             <span class="hub-card-cta">Verificar direito →</span>
           </a>
-          <a class="hub-card" href="./acesso-prontuario/" data-tool="acesso-prontuario" data-category="planos-direitos">
+          <a class="hub-card" href="./filas-regulacao/" data-tool="filas-regulacao" data-category="direitos-paciente-ouvidoria">
+            <span class="hub-card-kicker">LAI 20+10d · OuvSUS 30+30d · PMAE</span>
+            <h4 class="hub-card-title">Filas de Regulação SUS</h4>
+            <p class="hub-card-desc">Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, art. 16), alerta oncológico 30/60d e referência PMAE.</p>
+            <span class="hub-card-cta">Avaliar prazos da fila →</span>
+          </a>
+          <a class="hub-card" href="./acesso-prontuario/" data-tool="acesso-prontuario" data-category="direitos-paciente-ouvidoria">
             <span class="hub-card-kicker">Lei 13.787 · LGPD 15d · CFM</span>
             <h4 class="hub-card-title">Acesso ao Prontuário Médico (LGPD e 20 anos)</h4>
             <p class="hub-card-desc">Confere legitimidade, guarda mínima de 20 anos, prazo LGPD de 15 dias para declaração completa e vedação de retenção por dívida.</p>
             <span class="hub-card-cta">Avaliar acesso ao prontuário →</span>
           </a>
-          <a class="hub-card" href="./saude-mental-raps/" data-tool="saude-mental-raps" data-category="planos-direitos">
-            <span class="hub-card-kicker">Lei 10.216 · CAPS Porta Aberta · CVV 188</span>
-            <h4 class="hub-card-title">Saúde Mental e Roteador RAPS / CAPS (CVV 188)</h4>
-            <p class="hub-card-desc">Roteador administrativo de porta aberta da RAPS/CAPS (sem triagem clínica), apoio CVV 188 e prazo de 72h ao MP na internação involuntária.</p>
-            <span class="hub-card-cta">Consultar porta de entrada RAPS →</span>
-          </a>
-          <a class="hub-card" href="./requerimentos/" data-tool="requerimentos" data-category="planos-direitos">
-            <span class="hub-card-kicker">6 modelos · Placeholders neutros</span>
+          <a class="hub-card" href="./requerimentos/" data-tool="requerimentos" data-category="direitos-paciente-ouvidoria">
+            <span class="hub-card-kicker">6 modelos · Campos neutros</span>
             <h4 class="hub-card-title">Gerador Local de Requerimentos Administrativos</h4>
             <p class="hub-card-desc">Gera textos prontos para negativa escrita (RN 623), NIP ANS, cópia de prontuário, falta de medicamento no SUS, TFD e arts. 30–31 sem coletar dados.</p>
             <span class="hub-card-cta">Gerar modelo administrativo →</span>
-          </a>
-          <a class="hub-card" href="./filas-regulacao/" data-tool="filas-regulacao" data-category="planos-direitos">
-            <span class="hub-card-kicker">LAI 20+10d · OuvSUS 30+30d · PMAE</span>
-            <h4 class="hub-card-title">Filas de Regulação SUS</h4>
-            <p class="hub-card-desc">Calcula prazos legais de transparência em filas (Lei 12.527/2011 e Lei 13.460/2017, art. 16), alerta oncológico 30/60d e referência PMAE.</p>
-            <span class="hub-card-cta">Avaliar prazos da fila →</span>
           </a>
         </div>
       </div>
@@ -1362,7 +1412,7 @@
             </div>
             <form id="form-ans-portab" data-result-target="result-ans-portab">
               <div class="form-grid">
-                <div class="field">
+                <div class="field field-full">
                   <label for="ans-modo">Modo</label>
                   <select id="ans-modo" name="modo">
                     <option value="portabilidade">Portabilidade sem nova carência</option>
@@ -3129,50 +3179,60 @@
       <nav class="tool-directory" aria-label="Mapa das 32 ferramentas">
         <div class="tool-directory-grid">
           <div class="tool-directory-group">
-            <h3>Medicamentos &amp; Acesso (8)</h3>
+            <h3>Medicamentos &amp; Farmácia (8)</h3>
             <ul class="tool-directory-list">
               <li><a href="./medicamentos/" data-tool="medicamentos">Medicamentos e Teto CMED</a></li>
               <li><a href="./farmacia-popular/" data-tool="farmacia-popular">Farmácia Popular (41 itens)</a></li>
-              <li><a href="./falta-sus/" data-tool="falta-sus">RENAME, Falta SUS e LME</a></li>
-              <li><a href="./validador-receitas/" data-tool="validador-receitas">Validador de Receitas</a></li>
               <li><a href="./cesta-medicamentos/" data-tool="cesta-medicamentos">Cesta de Medicamentos</a></li>
-              <li><a href="./importacao-pf/" data-tool="importacao-pf">Importação Excepcional PF</a></li>
-              <li><a href="./conitec-pcdts/" data-tool="conitec-pcdts">Índice CONITEC e PCDTs</a></li>
+              <li><a href="./falta-sus/" data-tool="falta-sus">RENAME, Falta SUS e LME</a></li>
               <li><a href="./calendario-lme/" data-tool="calendario-lme">Calendário LME / CEAF</a></li>
+              <li><a href="./validador-receitas/" data-tool="validador-receitas">Validador de Receitas</a></li>
+              <li><a href="./conitec-pcdts/" data-tool="conitec-pcdts">Índice CONITEC e PCDTs</a></li>
+              <li><a href="./importacao-pf/" data-tool="importacao-pf">Importação Excepcional PF</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Rede SUS &amp; Prevenção (6)</h3>
+            <h3>Rede SUS &amp; Prevenção (7)</h3>
             <ul class="tool-directory-list">
               <li><a href="./unidades-sus/" data-tool="unidades-sus">Unidades SUS (CNES offline)</a></li>
               <li><a href="./vacinas/" data-tool="vacinas">Calendário Vacinal PNI 2026</a></li>
+              <li><a href="./gestante-neonatal/" data-tool="gestante-neonatal">Gestante &amp; Triagem Neonatal</a></li>
+              <li><a href="./saude-mental-raps/" data-tool="saude-mental-raps">Saúde Mental / RAPS (CVV 188)</a></li>
               <li><a href="./tfd-sus/" data-tool="tfd-sus">TFD no SUS (&gt;= 50 km)</a></li>
               <li><a href="./opm-sigtap/" data-tool="opm-sigtap">OPM SIGTAP (Grupo 07)</a></li>
               <li><a href="./doacao-sangue-medula/" data-tool="doacao-sangue-medula">Doação de Sangue &amp; Medula</a></li>
-              <li><a href="./gestante-neonatal/" data-tool="gestante-neonatal">Gestante &amp; Triagem Neonatal</a></li>
             </ul>
           </div>
           <div class="tool-directory-group">
-            <h3>Planos &amp; Direitos (18)</h3>
+            <h3>Planos ANS: Cobertura &amp; Preços (6)</h3>
             <ul class="tool-directory-list">
               <li><a href="./plano-saude/" data-tool="plano-saude">Reajuste e Faixa Etária (ANS)</a></li>
               <li><a href="./prazos-rol-ans/" data-tool="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</a></li>
               <li><a href="./carencias-portabilidade-ans/" data-tool="carencias-portabilidade-ans">Carências e Portabilidade ANS</a></li>
+              <li><a href="./reembolso-ans/" data-tool="reembolso-ans">Reembolso ANS</a></li>
+              <li><a href="./coparticipacao-ans/" data-tool="coparticipacao-ans">Coparticipação ANS</a></li>
+              <li><a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</a></li>
+            </ul>
+          </div>
+          <div class="tool-directory-group">
+            <h3>Planos ANS: Contrato &amp; Emergências (6)</h3>
+            <ul class="tool-directory-list">
               <li><a href="./manutencao-demitido-aposentado-ans/" data-tool="manutencao-demitido-aposentado-ans">Demitidos &amp; Aposentados ANS</a></li>
               <li><a href="./inadimplencia-rescisao-ans/" data-tool="inadimplencia-rescisao-ans">Inadimplência &amp; Rescisão ANS</a></li>
               <li><a href="./cancelamento-plano-ans/" data-tool="cancelamento-plano-ans">Cancelamento ANS</a></li>
               <li><a href="./inclusao-dependente-ans/" data-tool="inclusao-dependente-ans">RN &amp; Filho Adotivo ANS</a></li>
               <li><a href="./urgencia-carencia-ans/" data-tool="urgencia-carencia-ans">Urgência em Carência ANS</a></li>
-              <li><a href="./reembolso-ans/" data-tool="reembolso-ans">Reembolso ANS</a></li>
-              <li><a href="./coparticipacao-ans/" data-tool="coparticipacao-ans">Coparticipação ANS</a></li>
               <li><a href="./descredenciamento-hospitalar-ans/" data-tool="descredenciamento-hospitalar-ans">Descredenciamento ANS</a></li>
-              <li><a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS (CADOP/IDSS/IGR/NIP)</a></li>
+            </ul>
+          </div>
+          <div class="tool-directory-group">
+            <h3>Direitos do Paciente &amp; Ouvidoria (5)</h3>
+            <ul class="tool-directory-list">
               <li><a href="./oncologia-prazos/" data-tool="oncologia-prazos">Oncologia (30/60d)</a></li>
               <li><a href="./direito-acompanhante/" data-tool="direito-acompanhante">Direito a Acompanhante</a></li>
-              <li><a href="./acesso-prontuario/" data-tool="acesso-prontuario">Acesso ao Prontuário</a></li>
-              <li><a href="./saude-mental-raps/" data-tool="saude-mental-raps">Saúde Mental / RAPS (CVV 188)</a></li>
-              <li><a href="./requerimentos/" data-tool="requerimentos">Modelos de Requerimento</a></li>
               <li><a href="./filas-regulacao/" data-tool="filas-regulacao">Filas de Regulação SUS</a></li>
+              <li><a href="./acesso-prontuario/" data-tool="acesso-prontuario">Acesso ao Prontuário</a></li>
+              <li><a href="./requerimentos/" data-tool="requerimentos">Modelos de Requerimento</a></li>
             </ul>
           </div>
         </div>

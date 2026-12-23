@@ -6553,9 +6553,9 @@ process.stdout.write(JSON.stringify(out));
     assert not diffs, "Divergências de schema MCP↔WebMCP detectadas:\n" + "\n".join(diffs)
 
 
-def test_sw_v080_shard_caches_and_app_relative_data_urls() -> None:
+def test_sw_v090_shard_caches_and_app_relative_data_urls() -> None:
     sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_src
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_src
     for cache_name in (
         "saude-br-meds-shards-v1",
         "saude-br-cnes-shards-v1",
@@ -10016,7 +10016,7 @@ def test_wbs92_round1_session_pii_bounds_mask_cursor_and_disclosure() -> None:
         pytest.skip("node não disponível")
 
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
         encoding="utf-8"
     )
     assert "runInitial: false," in app_js.split("const applyRouteFromHash =")[1]
@@ -11533,7 +11533,7 @@ def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
 
     # Invariantes globais WBS 9.5
     assert 'type="date"' not in html_src.lower()
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
     for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
         assert "localStorage" not in src, fname
         assert "sessionStorage" not in src, fname
@@ -12058,7 +12058,7 @@ def test_wbs96_modernized_tools_regressions() -> None:
         assert forbidden not in app_js, forbidden
         assert forbidden not in shell_js, forbidden
     assert '"./vendor/ecobr/compare-core.js"' in sw_js
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
     assert "absentManifests.add(key);" in app_js
     assert 'if (key === "rol-ans") {\n        absentManifests.add(key);' not in app_js
 
@@ -12851,3 +12851,288 @@ console.log(JSON.stringify({ collected, lmeMatches, atualFormatted }));
         "insipidus": "",
     }
     assert js["atualFormatted"] == "Permanência mínima exigida: 2 ano(s) (atual: 1,5)."
+
+
+def test_wbs97_triage_filter_cnes_phrasing_and_ans_modo() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+
+    # 1. PR #116 follow-up: gênero feminino + capitalização em cnesResumoUi
+    o_shard_rule = (
+        '.replace(/\\bo shard da UF\\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))'
+    )
+    pos_o_shard = app_js.index(o_shard_rule)
+    pos_shard = app_js.index('.replace(/\\bshard da UF\\b/gi, "base da UF")')
+    assert pos_o_shard < pos_shard
+
+    js_cnes = _run_node(
+        """
+const lowerMsg = "Nenhuma unidade SUS localizada para os filtros informados "
+  + "(verifique se o shard da UF ou catálogo offline CNES está carregado).";
+const upperMsg = "O shard da UF ainda não foi carregado.";
+const fix = (s) => s
+  .replace(/\\bo shard da UF\\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))
+  .replace(/\\bshard da UF\\b/gi, "base da UF");
+console.log(JSON.stringify({ lower: fix(lowerMsg), upper: fix(upperMsg) }));
+""",
+        {},
+    )
+    assert "verifique se a base da UF ou catálogo offline CNES está carregado" in js_cnes["lower"]
+    assert js_cnes["upper"] == "A base da UF ainda não foi carregado."
+
+    # 2. PR #116 follow-up: #ans-modo ocupa largura total e breadcrumb SPA == SSR
+    assert (
+        '<div class="field field-full">\n                  <label for="ans-modo">Modo</label>'
+        in html_src
+    )
+    assert "crumb.textContent = `${meta.categoryLabel} \u203a ${meta.shortTitle}`;" in app_js
+
+    # 3. Teste comportamental em Node de setupHubFiltering() com DOM stub
+    setup_start = app_js.index("function setupHubFiltering()")
+    setup_end = app_js.index("function setupNavigationBindings()")
+    setup_src = app_js[setup_start:setup_end]
+
+    import subprocess
+
+    script = (
+        """
+import { TOOL_CATEGORIES, TOOLS_CATALOG, TRIAGE_OPTIONS } from "./web/js/catalog.js";
+import { normalizeSearchText } from "./web/vendor/ecobr/eco-shell.js";
+
+function makeClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add: (...c) => c.forEach((x) => set.add(x)),
+    remove: (...c) => c.forEach((x) => set.delete(x)),
+    toggle: (x, force) => {
+      const next = force === undefined ? !set.has(x) : Boolean(force);
+      if (next) set.add(x);
+      else set.delete(x);
+      return next;
+    },
+    contains: (x) => set.has(x),
+  };
+}
+
+function makeEl(tag, { id = "", attrs = {}, classes = [], hidden = false } = {}) {
+  const listeners = new Map();
+  const attrMap = new Map(Object.entries(attrs));
+  const node = {
+    tagName: tag.toUpperCase(),
+    id,
+    value: "",
+    href: "",
+    hidden,
+    textContent: "",
+    children: [],
+    scrollCalls: 0,
+    classList: makeClassList(classes),
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type) {
+      for (const fn of listeners.get(type) || []) fn({ target: node });
+    },
+    getAttribute(k) {
+      return attrMap.has(k) ? attrMap.get(k) : null;
+    },
+    setAttribute(k, v) {
+      attrMap.set(k, String(v));
+    },
+    appendChild(child) {
+      node.children.push(child);
+      if (child.textContent) node.textContent += child.textContent;
+      if (child.href) node.href = node.href || child.href;
+      return child;
+    },
+    scrollIntoView() {
+      node.scrollCalls += 1;
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  return node;
+}
+
+const byId = new Map();
+const reg = (el) => { byId.set(el.id, el); return el; };
+
+const searchInput = reg(makeEl("input", { id: "hub-search" }));
+const clearBtn = reg(makeEl("button", { id: "btn-clear-search", hidden: true }));
+const emptyClearBtn = reg(makeEl("button", { id: "btn-hub-clear-search" }));
+const activeFilterEl = reg(makeEl("div", { id: "hub-active-filter", hidden: true }));
+const activeFilterTextEl = reg(makeEl("span", { id: "hub-active-filter-text" }));
+const activeFilterCrisisEl = reg(makeEl("span", { id: "hub-active-filter-crisis", hidden: true }));
+const clearFilterBtn = reg(makeEl("button", { id: "btn-hub-clear-filter" }));
+const emptyEl = reg(makeEl("div", { id: "hub-empty", hidden: true }));
+const countEl = reg(makeEl("p", { id: "hub-search-count" }));
+
+const filterChips = [
+  makeEl("button", { attrs: { "data-filter-category": "all" } }),
+  ...TOOL_CATEGORIES.map((c) =>
+    makeEl("button", { attrs: { "data-filter-category": c.id } }),
+  ),
+];
+const triageBtns = TRIAGE_OPTIONS.map((o) =>
+  makeEl("button", {
+    attrs: { "data-triage-group": o.id, "aria-pressed": "false" },
+  }),
+);
+const cards = TOOLS_CATALOG.map((t) =>
+  makeEl("a", { attrs: { "data-tool": t.slug, "data-category": t.categoryId } }),
+);
+const groups = TOOL_CATEGORIES.map((c) => {
+  const g = makeEl("div", { attrs: { "data-category": c.id } });
+  g.querySelector = (sel) =>
+    sel === ".hub-card:not([hidden])"
+      ? cards.find((card) => card.getAttribute("data-category") === c.id && !card.hidden) || null
+      : null;
+  return g;
+});
+
+globalThis.document = {
+  getElementById: (id) => byId.get(id) || null,
+  querySelectorAll: (sel) => {
+    if (sel === ".hub-filter-chip") return filterChips;
+    if (sel === ".triage-btn") return triageBtns;
+    if (sel === ".hub-card[data-tool]") return cards;
+    if (sel === ".hub-group[data-category]") return groups;
+    return [];
+  },
+  createElement: (tag) => makeEl(tag),
+  createTextNode: (txt) => ({ textContent: String(txt) }),
+};
+const navState = { activeCategory: "all", activeTriageGroup: null };
+const bindHubSearchShortcuts = (_inp, { onClear }) => ({
+  syncClear: () => { clearBtn.hidden = !searchInput.value; },
+  _onClear: onClear,
+});
+
+"""
+        + setup_src
+        + """
+
+setupHubFiltering();
+const snap = () => ({
+  visible: cards.filter((c) => !c.hidden).length,
+  countText: countEl.textContent,
+  emptyHidden: emptyEl.hidden,
+  barHidden: activeFilterEl.hidden,
+  barText: activeFilterTextEl.textContent,
+  crisisHidden: activeFilterCrisisEl.hidden,
+  crisisText: activeFilterCrisisEl.textContent,
+  crisisHrefs: activeFilterCrisisEl.children.filter((x) => x.href).map((x) => x.href),
+  scrollCalls: activeFilterEl.scrollCalls,
+  allChipPressed: filterChips[0].getAttribute("aria-pressed"),
+  triagePressed: Object.fromEntries(
+    triageBtns.map((b) => [b.getAttribute("data-triage-group"), b.getAttribute("aria-pressed")]),
+  ),
+});
+
+const sInit = snap();
+const btnGest = triageBtns.find(
+  (b) => b.getAttribute("data-triage-group") === "gestante-bebe-adocao",
+);
+btnGest.dispatch("click");
+const sGest = snap();
+btnGest.dispatch("click");
+const sToggleOff = snap();
+const btnApoio = triageBtns.find(
+  (b) => b.getAttribute("data-triage-group") === "apoio-emocional-emergencia",
+);
+btnApoio.dispatch("click");
+const sApoio = snap();
+const chipDir = filterChips.find(
+  (c) => c.getAttribute("data-filter-category") === "direitos-paciente-ouvidoria",
+);
+chipDir.dispatch("click");
+const sChip = snap();
+searchInput.value = "losartana";
+searchInput.dispatch("input");
+const sEmpty = snap();
+clearFilterBtn.dispatch("click");
+const sReset = snap();
+chipDir.dispatch("click");
+searchInput.value = "losartana";
+searchInput.dispatch("input");
+const sEmpty2 = snap();
+emptyClearBtn.dispatch("click");
+const sEmptyReset = snap();
+
+console.log(
+  JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sReset, sEmpty2, sEmptyReset }),
+);
+"""
+    )
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    res = json.loads(proc.stdout)
+
+    assert res["sInit"]["visible"] == 32
+    assert res["sInit"]["countText"] == "Exibindo 32 de 32 ferramentas"
+    assert res["sInit"]["barHidden"] is True
+    assert res["sInit"]["emptyHidden"] is True
+    assert res["sInit"]["allChipPressed"] == "true"
+
+    assert res["sGest"]["visible"] == 4
+    assert res["sGest"]["countText"] == "Exibindo 4 de 32 ferramentas"
+    assert res["sGest"]["barHidden"] is False
+    assert (
+        res["sGest"]["barText"]
+        == "Situação ativa: Estou grávida, tive bebê ou adotei · Exibindo 4 de 32"
+    )
+    assert res["sGest"]["triagePressed"]["gestante-bebe-adocao"] == "true"
+    assert res["sGest"]["allChipPressed"] == "false"
+    assert res["sGest"]["crisisHidden"] is True
+    assert res["sGest"]["scrollCalls"] == 1
+
+    assert res["sToggleOff"]["visible"] == 32
+    assert res["sToggleOff"]["countText"] == "Exibindo 32 de 32 ferramentas"
+    assert res["sToggleOff"]["barHidden"] is True
+    assert res["sToggleOff"]["triagePressed"]["gestante-bebe-adocao"] == "false"
+
+    assert res["sApoio"]["visible"] == 3
+    assert res["sApoio"]["countText"] == "Exibindo 3 de 32 ferramentas"
+    assert res["sApoio"]["crisisHidden"] is False
+    assert res["sApoio"]["crisisHrefs"] == ["tel:188", "tel:192", "tel:193"]
+    assert "CVV 188" in res["sApoio"]["crisisText"]
+    assert "SAMU 192" in res["sApoio"]["crisisText"]
+    assert "Bombeiros 193" in res["sApoio"]["crisisText"]
+
+    assert res["sChip"]["visible"] == 5
+    assert res["sChip"]["countText"] == "Exibindo 5 de 32 ferramentas"
+    assert res["sChip"]["triagePressed"]["apoio-emocional-emergencia"] == "false"
+    assert res["sChip"]["crisisHidden"] is True
+    assert (
+        res["sChip"]["barText"]
+        == "Categoria ativa: Direitos do Paciente & Ouvidoria · Exibindo 5 de 32"
+    )
+
+    assert res["sEmpty"]["visible"] == 0
+    assert res["sEmpty"]["countText"] == "Exibindo 0 de 32 ferramentas"
+    assert res["sEmpty"]["emptyHidden"] is False
+    assert res["sEmpty"]["barHidden"] is False
+
+    assert res["sReset"]["visible"] == 32
+    assert res["sReset"]["countText"] == "Exibindo 32 de 32 ferramentas"
+    assert res["sReset"]["emptyHidden"] is True
+    assert res["sReset"]["barHidden"] is True
+    assert res["sReset"]["allChipPressed"] == "true"
+
+    assert res["sEmpty2"]["visible"] == 0
+    assert res["sEmpty2"]["emptyHidden"] is False
+    assert res["sEmptyReset"]["visible"] == 32
+    assert res["sEmptyReset"]["countText"] == "Exibindo 32 de 32 ferramentas"
+    assert res["sEmptyReset"]["emptyHidden"] is True
+    assert res["sEmptyReset"]["barHidden"] is True
+    assert res["sEmptyReset"]["allChipPressed"] == "true"
