@@ -728,7 +728,7 @@ const SESSION_FIELD_LINKS = Object.freeze({
   idade: {
     type: "int",
     label: "Idade",
-    controls: ["pfpb-idade", "ans-idade", "ans-faixas-idade", "doacao-idade"],
+    controls: ["pfpb-idade", "ans-idade", "doacao-idade"],
   },
   renda_familiar: {
     type: "money",
@@ -2858,40 +2858,444 @@ function wireSus() {
   });
 }
 
+function parseBrlDisplayToFloat(brlText) {
+  const cleaned = String(brlText ?? "")
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .replace(/\./g, "")
+    .replace(",", ".");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function appendAnsKpiGrid(container, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const grid = el("div", { class: "ans-kpi-grid" });
+  for (const item of items) {
+    const cls = ["ans-kpi-card"];
+    if (item.tone === "alert") cls.push("is-alert");
+    else if (item.tone === "ok") cls.push("is-ok");
+    else if (item.tone === "warn") cls.push("is-warn");
+    const card = el("div", { class: cls.join(" ") });
+    card.appendChild(el("p", { class: "ans-kpi-label" }, item.label));
+    card.appendChild(el("p", { class: "ans-kpi-value" }, item.value));
+    if (item.sub) card.appendChild(el("p", { class: "ans-kpi-sub" }, item.sub));
+    grid.appendChild(card);
+  }
+  container.appendChild(grid);
+}
+
+function appendAnsRequerimentoCta(container, label, tipoModelo) {
+  const row = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+  const btn = el("button", { type: "button", class: "handoff-link-btn" }, label);
+  btn.addEventListener("click", () => {
+    navigateWithHandoff("requerimentos", { tipo_modelo: tipoModelo });
+  });
+  row.appendChild(btn);
+  container.appendChild(row);
+}
+
+const ANS_BAND_LABELS = Object.freeze({
+  rn563_10_faixas: [
+    "0–18",
+    "19–23",
+    "24–28",
+    "29–33",
+    "34–38",
+    "39–43",
+    "44–48",
+    "49–53",
+    "54–58",
+    "59+",
+  ],
+  consu6_7_faixas: ["0–17", "18–29", "30–39", "40–49", "50–59", "60–69", "70+"],
+});
+
 function wireAns() {
+  const panelPlano = document.getElementById("panel-plano-saude");
   const formReaj = document.getElementById("form-ans-reajuste");
   const outReaj = document.getElementById("result-ans-reajuste");
-  formReaj?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outReaj) return;
+  const planoModeSel = document.getElementById("ans-plano-mode");
+  const faixasRegimeSel = document.getElementById("ans-faixas-regime");
+  const faixasIdxEl = document.getElementById("ans-faixas-indice");
+  const faixasPasteEl = document.getElementById("ans-faixas-valores");
+  const planoDisclosure = bindProgressiveDisclosure(panelPlano);
+  const bandInputs = Array.from({ length: 10 }, (_, idx) =>
+    document.getElementById(`ans-band-${idx + 1}`),
+  );
+  let syncingBands = false;
+
+  const getActiveBandCount = () =>
+    (faixasRegimeSel?.value || "rn563_10_faixas") === "consu6_7_faixas" ? 7 : 10;
+
+  const updateBandLabels = () => {
+    const regime = faixasRegimeSel?.value || "rn563_10_faixas";
+    const labels = ANS_BAND_LABELS[regime] || ANS_BAND_LABELS.rn563_10_faixas;
+    const expected = labels.length;
+    if (faixasIdxEl) faixasIdxEl.max = String(expected);
+    for (let i = 0; i < 10; i += 1) {
+      const lbl = document.getElementById(`ans-band-label-${i + 1}`);
+      if (lbl && labels[i]) {
+        lbl.textContent = `${i + 1}ª faixa (${labels[i]})`;
+      }
+    }
+  };
+
+  const syncPasteFromBands = () => {
+    if (syncingBands || !faixasPasteEl) return;
+    const count = getActiveBandCount();
+    const vals = bandInputs
+      .slice(0, count)
+      .map((inp) => String(inp?.value ?? "").trim());
+    const hasAny = vals.some((v) => v !== "");
+    syncingBands = true;
     try {
+      faixasPasteEl.value = hasAny ? vals.join("; ") : "";
+    } finally {
+      syncingBands = false;
+    }
+  };
+
+  const syncBandsFromPaste = () => {
+    if (syncingBands || !faixasPasteEl) return;
+    const count = getActiveBandCount();
+    const parts = String(faixasPasteEl.value ?? "")
+      .split(/[;\n]+/)
+      .map((s) => s.trim())
+      .filter((s) => s !== "");
+    syncingBands = true;
+    try {
+      for (let i = 0; i < count; i += 1) {
+        const inp = bandInputs[i];
+        if (inp) inp.value = parts[i] ?? "";
+      }
+    } finally {
+      syncingBands = false;
+    }
+  };
+
+  for (const inp of bandInputs) {
+    inp?.addEventListener("input", syncPasteFromBands);
+    inp?.addEventListener("change", syncPasteFromBands);
+  }
+  faixasPasteEl?.addEventListener("input", syncBandsFromPaste);
+  faixasPasteEl?.addEventListener("change", syncBandsFromPaste);
+  faixasRegimeSel?.addEventListener("change", () => {
+    updateBandLabels();
+    planoDisclosure.update();
+    syncPasteFromBands();
+  });
+  updateBandLabels();
+
+  const runPlanoSaude = ({ reason = "manual" } = {}) => {
+    if (!outReaj || !runtime.paramsBundle) return;
+    planoDisclosure.update();
+    updateBandLabels();
+    const mode = planoModeSel?.value || "reajuste";
+    try {
+      if (mode === "faixas") {
+        const regime = faixasRegimeSel?.value || "rn563_10_faixas";
+        const expected = regime === "consu6_7_faixas" ? 7 : 10;
+        const activeBandVals = bandInputs
+          .slice(0, expected)
+          .map((inp) => String(inp?.value ?? "").trim());
+        const filledCount = activeBandVals.filter((v) => v !== "").length;
+        if (filledCount < expected && reason !== "submit") {
+          clearAndShow(outReaj, "neutral");
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "result-title" },
+              `Preencha as ${expected} faixas etárias (${filledCount}/${expected} preenchidas)`,
+            ),
+          );
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              'Informe os valores mensais em reais ou abra "Colar lista separada por ;" para importar de uma vez.',
+            ),
+          );
+          return;
+        }
+        const valoresFaixas = activeBandVals.map((raw, idx) => {
+          const parsed = parseBrDecimal(raw);
+          if (!parsed) {
+            throw new Error(`Informe o valor mensal da ${idx + 1}ª faixa em R$.`);
+          }
+          return parsed;
+        });
+        const payload = {
+          regime,
+          valores_faixas: valoresFaixas,
+          reajuste_por_idade_aplicado: Boolean(document.getElementById("ans-reaj-idade")?.checked),
+        };
+        const idxVal = readOptionalNonNegIntInput("ans-faixas-indice", "Faixa atual", null);
+        const idadeVal = readOptionalNonNegIntInput("ans-idade", "Idade do beneficiário", null);
+        const preVal = readOptionalNonNegIntInput(
+          "ans-faixas-anos-pre",
+          "Anos no plano pré-2004",
+          null,
+        );
+        if (idxVal !== null) payload.faixa_atual_indice = idxVal;
+        if (idadeVal !== null) payload.idade_beneficiario = idadeVal;
+        if (regime === "consu6_7_faixas" && preVal !== null) {
+          payload.anos_no_plano_pre2004 = preVal;
+        }
+
+        const res = auditarFaixasEtariasAns(payload, runtime.paramsBundle);
+        const hasViolation = Boolean(res.violacoes_detectadas?.length);
+        clearAndShow(
+          outReaj,
+          res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn",
+        );
+        outReaj.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
+        const lastRow = res.tabela_faixas?.[res.tabela_faixas.length - 1] || null;
+        const razaoNum = Number(res.razao_ultima_primeira);
+        const limNum = Number(res.limite_razao_ultima_primeira);
+        const overRatio =
+          Number.isFinite(razaoNum) && Number.isFinite(limNum) && razaoNum > limNum;
+        appendAnsKpiGrid(outReaj, [
+          {
+            label: "Teto ANS (última faixa)",
+            value: res.teto_ultima_faixa_brl || "—",
+            sub: regime === "consu6_7_faixas" ? "CONSU nº 6 (7 faixas)" : "RN 563 (10 faixas)",
+          },
+          {
+            label: "Aplicado (última faixa)",
+            value: lastRow?.valor_informado_brl || "—",
+            tone: hasViolation ? "alert" : "ok",
+          },
+          {
+            label: "Diferença/mês",
+            value: res.excesso_mensal_estimado_brl || "R$ 0,00",
+            sub: `${res.excesso_anual_estimado_brl || "R$ 0,00"}/ano`,
+            tone: res.excesso_mensal_estimado_brl !== "R$ 0,00" ? "alert" : "ok",
+          },
+          {
+            label: "Razão última/1ª — máx. 6×",
+            value: `${formatPctPtBr(res.razao_ultima_primeira)}×`,
+            sub: `Limite: ${formatPctPtBr(res.limite_razao_ultima_primeira)}×`,
+            tone: overRatio ? "alert" : "ok",
+          },
+        ]);
+
+        if (res.variacao_1a_7a_pct !== null && res.variacao_7a_10a_pct !== null) {
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Variação geométrica 1ª→7ª: ${formatPctPtBr(res.variacao_1a_7a_pct)}% · 7ª→10ª: ${formatPctPtBr(res.variacao_7a_10a_pct)}%`,
+            ),
+          );
+        }
+
+        if (res.tabela_faixas?.length) {
+          const barsWrap = el("div", {
+            class: "ans-band-bars",
+            role: "list",
+            "aria-label": "Comparação visual de valores por faixa etária",
+          });
+          const numVals = res.tabela_faixas.map((r) => parseBrlDisplayToFloat(r.valor_informado_brl));
+          const maxVal = Math.max(1, ...numVals);
+          const tetoLastFloat = parseBrlDisplayToFloat(res.teto_ultima_faixa_brl);
+          res.tabela_faixas.forEach((row, idx) => {
+            const valFloat = numVals[idx];
+            const widthPct = Math.max(4, Math.min(100, Math.round((valFloat / maxVal) * 100)));
+            const isOver =
+              (idx === res.tabela_faixas.length - 1 && valFloat > tetoLastFloat + 0.005) ||
+              (idx > 0 && valFloat < numVals[idx - 1]);
+            const barRow = el("div", {
+              class: `ans-band-bar-row ${isOver ? "is-over-limit" : "is-regular"}`,
+              role: "listitem",
+            });
+            barRow.appendChild(el("span", { class: "ans-band-bar-label" }, `${row.indice}ª (${row.rotulo})`));
+            const track = el("div", { class: "ans-band-bar-track", "aria-hidden": "true" });
+            const fill = el("div", {
+              class: "ans-band-bar-fill",
+              style: `width:${widthPct}%`,
+            });
+            track.appendChild(fill);
+            barRow.appendChild(track);
+            const varText =
+              row.variacao_anterior_pct != null
+                ? ` (${formatPctPtBr(row.variacao_anterior_pct)}%)`
+                : "";
+            barRow.appendChild(
+              el("span", { class: "ans-band-bar-meta" }, `${row.valor_informado_brl}${varText}`),
+            );
+            barsWrap.appendChild(barRow);
+          });
+          outReaj.appendChild(barsWrap);
+        }
+
+        appendList(
+          outReaj,
+          "Violações ou alertas detectados",
+          (res.violacoes_detectadas || []).map((v) => formatPctPtBr(v)),
+        );
+        if (res.tabela_faixas?.length) {
+          const wrap = el("div", { class: "table-wrap" });
+          const table = el("table");
+          const thead = el("thead");
+          const hr = el("tr");
+          for (const h of ["#", "Faixa", "Valor", "Var. ant.", "Razão 1ª", "Teto / Excesso"]) {
+            hr.appendChild(el("th", { scope: "col" }, h));
+          }
+          thead.appendChild(hr);
+          table.appendChild(thead);
+          const tbody = el("tbody");
+          for (const row of res.tabela_faixas) {
+            const tr = el("tr");
+            tr.appendChild(el("td", {}, String(row.indice)));
+            tr.appendChild(el("td", {}, row.rotulo));
+            tr.appendChild(el("td", {}, row.valor_informado_brl));
+            tr.appendChild(
+              el(
+                "td",
+                {},
+                row.variacao_anterior_pct != null
+                  ? `${formatPctPtBr(row.variacao_anterior_pct)}%`
+                  : "—",
+              ),
+            );
+            tr.appendChild(el("td", {}, `${formatPctPtBr(row.razao_sobre_primeira)}×`));
+            tr.appendChild(
+              el(
+                "td",
+                {},
+                row.teto_legal_referencia_brl
+                  ? `${row.teto_legal_referencia_brl} (+${row.excesso_mensal_brl})`
+                  : "—",
+              ),
+            );
+            tbody.appendChild(tr);
+          }
+          table.appendChild(tbody);
+          wrap.appendChild(table);
+          outReaj.appendChild(wrap);
+        }
+        if (hasViolation) {
+          appendAnsRequerimentoCta(outReaj, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+        return;
+      }
+
+      const pctRaw = String(document.getElementById("ans-pct")?.value ?? "").trim();
+      if (pctRaw === "" && reason !== "submit") {
+        clearResultBox(outReaj);
+        return;
+      }
       const payload = {
         tipo_plano: document.getElementById("ans-tipo")?.value || "individual_familiar",
         periodo_referencia: document.getElementById("ans-periodo")?.value || "2026-2027",
-        percentual_aplicado: parseBrDecimal(document.getElementById("ans-pct")?.value || "0"),
+        percentual_aplicado: parseBrDecimal(pctRaw || "0"),
         reajuste_por_idade_aplicado: Boolean(document.getElementById("ans-reaj-idade")?.checked),
       };
-      const idade = document.getElementById("ans-idade")?.value;
-      const f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
-      const f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
-      if (idade) payload.idade_beneficiario = Number(idade);
-      if (f1) payload.valor_primeira_faixa = f1;
-      if (f10) payload.valor_decima_faixa = f10;
-      const res = auditarReajustePlanoSaude(payload, runtime.paramsBundle);
-      const tone = res.status === "regular" ? "ok" : res.violacoes_detectadas?.length ? "alert" : "warn";
-      clearAndShow(outReaj, tone);
-      outReaj.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      if (res.teto_ans_pct != null) {
-        outReaj.appendChild(
-          el("p", {}, `Teto ANS: ${res.teto_ans_pct}% · Aplicado: ${res.percentual_aplicado}%`),
-        );
+      const idadeVal = readOptionalNonNegIntInput("ans-idade", "Idade do beneficiário", null);
+      if (idadeVal !== null) payload.idade_beneficiario = idadeVal;
+      if (payload.reajuste_por_idade_aplicado) {
+        const f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
+        const f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
+        if (f1) payload.valor_primeira_faixa = f1;
+        if (f10) payload.valor_decima_faixa = f10;
       }
-      appendList(outReaj, "Violações ou alertas detectados", res.violacoes_detectadas || []);
+      const res = auditarReajustePlanoSaude(payload, runtime.paramsBundle);
+      const hasViolation = Boolean(res.violacoes_detectadas?.length);
+      const tone = res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn";
+      clearAndShow(outReaj, tone);
+      outReaj.appendChild(
+        el("p", { class: "result-title" }, formatPctPtBr(res.resumo || `Status: ${res.status}`)),
+      );
+      const excNum = res.excesso_sobre_teto_pp != null ? Number(res.excesso_sobre_teto_pp) : null;
+      const diffLabel =
+        excNum !== null
+          ? excNum > 0
+            ? `+${formatPctPtBr(res.excesso_sobre_teto_pp)} p.p.`
+            : "0,00 p.p."
+          : "N/A (coletivo)";
+      appendAnsKpiGrid(outReaj, [
+        {
+          label: "Teto ANS",
+          value: res.teto_ans_pct != null ? `${formatPctPtBr(res.teto_ans_pct)}%` : "Sem teto",
+          sub:
+            res.tipo_plano === "individual_familiar"
+              ? res.periodo_referencia
+              : "Exige demonstração atuarial",
+        },
+        {
+          label: "Aplicado",
+          value: `${formatPctPtBr(res.percentual_aplicado)}%`,
+          tone: hasViolation ? "alert" : "ok",
+        },
+        {
+          label: "Excesso s/ teto",
+          value: diffLabel,
+          sub: excNum !== null && excNum > 0 ? "Acima do teto legal" : "Dentro do esperado",
+          tone: excNum !== null && excNum > 0 ? "alert" : "ok",
+        },
+        {
+          label: "Razão última/1ª — máx. 6×",
+          value: res.razao_10a_1a != null ? `${formatPctPtBr(res.razao_10a_1a)}×` : "—",
+          sub: res.razao_10a_1a != null ? "Limite RN 563: 6,0×" : "Informe 1ª e 10ª faixas",
+          tone:
+            res.razao_10a_1a != null && Number(res.razao_10a_1a) > 6 ? "alert" : "ok",
+        },
+      ]);
+      appendList(
+        outReaj,
+        "Violações ou alertas detectados",
+        (res.violacoes_detectadas || []).map((v) => formatPctPtBr(v)),
+      );
       appendNormativeNote(outReaj, res.nota_fiscalizacao_ans);
+      if (hasViolation) {
+        appendAnsRequerimentoCta(outReaj, "Gerar roteiro de NIP na ANS →", "nip_ans");
+      }
     } catch (err) {
       renderError(outReaj, err);
     }
+  };
+
+  const planoReactive = registerReactiveTool({
+    slug: "plano-saude",
+    mode: "instant",
+    formEl: formReaj,
+    startActive: false,
+    onRun: ({ reason }) => runPlanoSaude({ reason }),
   });
+  navState.reactiveTools.set("plano-saude", {
+    activate: ({ runInitial = true } = {}) => {
+      planoDisclosure.update();
+      updateBandLabels();
+      planoReactive.activate({ runInitial });
+    },
+    deactivate: () => planoReactive.deactivate(),
+    runNow: (reason, opts) => {
+      planoDisclosure.update();
+      updateBandLabels();
+      planoReactive.runNow(reason, opts);
+    },
+    cancel: () => planoReactive.cancel(),
+  });
+  bindPresetButtons(panelPlano, {
+    onApply: () => {
+      planoDisclosure.update();
+      updateBandLabels();
+      syncPasteFromBands();
+      planoReactive.runNow("preset", { force: false });
+    },
+  });
+  navState.resetHooks.set("plano-saude", () => {
+    planoDisclosure.update();
+    updateBandLabels();
+    if (faixasPasteEl) faixasPasteEl.value = "";
+    for (const chip of panelPlano?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outReaj);
+  });
+
 
   const ADI_7265_LABELS = [
     "Prescrição por médico ou dentista habilitado",
@@ -3202,90 +3606,6 @@ function wireAns() {
     );
   };
 
-  const formFaixas = document.getElementById("form-ans-faixas");
-  const outFaixas = document.getElementById("result-ans-faixas");
-  formFaixas?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outFaixas) return;
-    try {
-      const rawVals = document.getElementById("ans-faixas-valores")?.value || "";
-      const valoresFaixas = rawVals
-        .split(/[;\n]+/)
-        .map((s) => parseBrDecimal(s))
-        .filter((s) => s !== "");
-      const payload = {
-        regime: document.getElementById("ans-faixas-regime")?.value || "rn563_10_faixas",
-        valores_faixas: valoresFaixas,
-        reajuste_por_idade_aplicado: Boolean(
-          document.getElementById("ans-faixas-reaj-idade")?.checked,
-        ),
-      };
-      const idxRaw = (document.getElementById("ans-faixas-indice")?.value || "").trim();
-      const idadeRaw = (document.getElementById("ans-faixas-idade")?.value || "").trim();
-      const preRaw = (document.getElementById("ans-faixas-anos-pre")?.value || "").trim();
-      if (idxRaw) payload.faixa_atual_indice = Number(idxRaw);
-      if (idadeRaw) payload.idade_beneficiario = Number(idadeRaw);
-      if (preRaw) payload.anos_no_plano_pre2004 = Number(preRaw);
-
-      const res = auditarFaixasEtariasAns(payload, runtime.paramsBundle);
-      clearAndShow(outFaixas, toneForAnsStatus(res.status));
-      outFaixas.appendChild(el("p", { class: "result-title" }, res.resumo));
-      outFaixas.appendChild(
-        el(
-          "p",
-          {},
-          `Razão última/1ª: ${res.razao_ultima_primeira}x (limite ${res.limite_razao_ultima_primeira}x) · Teto última faixa: ${res.teto_ultima_faixa_brl} · Excesso estimado: ${res.excesso_mensal_estimado_brl}/mês (${res.excesso_anual_estimado_brl}/ano)`,
-        ),
-      );
-      if (res.variacao_1a_7a_pct !== null && res.variacao_7a_10a_pct !== null) {
-        outFaixas.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Variação geométrica 1ª→7ª: ${res.variacao_1a_7a_pct}% · 7ª→10ª: ${res.variacao_7a_10a_pct}%`,
-          ),
-        );
-      }
-      appendList(outFaixas, "Violações ou alertas detectados", res.violacoes_detectadas || []);
-      if (res.tabela_faixas?.length) {
-        const wrap = el("div", { class: "table-wrap" });
-        const table = el("table");
-        const thead = el("thead");
-        const hr = el("tr");
-        for (const h of ["#", "Faixa", "Valor", "Var. ant.", "Razão 1ª", "Teto / Excesso"]) {
-          hr.appendChild(el("th", { scope: "col" }, h));
-        }
-        thead.appendChild(hr);
-        table.appendChild(thead);
-        const tbody = el("tbody");
-        for (const row of res.tabela_faixas) {
-          const tr = el("tr");
-          tr.appendChild(el("td", {}, String(row.indice)));
-          tr.appendChild(el("td", {}, row.rotulo));
-          tr.appendChild(el("td", {}, row.valor_informado_brl));
-          tr.appendChild(
-            el("td", {}, row.variacao_anterior_pct != null ? `${row.variacao_anterior_pct}%` : "—"),
-          );
-          tr.appendChild(el("td", {}, `${row.razao_sobre_primeira}x`));
-          tr.appendChild(
-            el(
-              "td",
-              {},
-              row.teto_legal_referencia_brl
-                ? `${row.teto_legal_referencia_brl} (+${row.excesso_mensal_brl})`
-                : "—",
-            ),
-          );
-          tbody.appendChild(tr);
-        }
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        outFaixas.appendChild(wrap);
-      }
-    } catch (err) {
-      renderError(outFaixas, err);
-    }
-  });
 
   const formManut = document.getElementById("form-ans-manutencao");
   const outManut = document.getElementById("result-ans-manutencao");
