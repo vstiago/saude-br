@@ -8,7 +8,7 @@
 - Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
 - Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
 
-## Módulos disponíveis (29)
+## Módulos disponíveis (32)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
@@ -27,9 +27,12 @@
 - `/coparticipacao-ans/` — Auditoria de coparticipação e franquia (CONSU nº 8/1998: percentual efetivo, teto claro e vedação de percentual em internação).
 - `/descredenciamento-hospitalar-ans/` — Descredenciamento hospitalar (art. 17 / RN 585: aviso prévio de 30 dias, substituto equivalente, manutenção até alta médica e portabilidade especial de 180 dias).
 - `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
-- `/direitos-paciente/` — Prazos da Oncologia (30/60 dias) e Direito a Acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
-- `/prontuario-lme/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014) e calendário LME/CEAF com exportação `.ics` anônima.
-- `/gestante-raps/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V).
+- `/oncologia-prazos/` — Prazos legais da Oncologia no SUS (30 dias para diagnóstico — Lei nº 13.896/2019; 60 dias para início do primeiro tratamento — Lei nº 12.732/2012) com atalho CACON/UNACON e filas de regulação.
+- `/direito-acompanhante/` — Direito legal a acompanhante no SUS e rede privada (Lei nº 14.737/2023 incluindo sedação, parto Lei nº 11.108/2005, ECA, Pessoa Idosa 60+ e LBI).
+- `/acesso-prontuario/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014).
+- `/calendario-lme/` — Calendário administrativo LME/CEAF (validade de protocolo e renovação) com exportação `.ics` anônima e vínculo ao checklist PCDT.
+- `/gestante-neonatal/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023) e 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014).
+- `/saude-mental-raps/` — Roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V), prazo de 72h ao Ministério Público na internação involuntária e destaque CVV 188.
 - `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com placeholders neutros (sem coleta de dados pessoais).
 - `/operadoras-ans/` — Consulta offline de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
 - `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, projeção em centavos e roteiro gratuito SUS/PFPB/genéricos).
