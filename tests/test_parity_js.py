@@ -11207,3 +11207,281 @@ console.log(
         "ans-modo": "portabilidade",
         "ans-descred": True,
     }
+
+
+def test_wbs94_ans_round2_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+
+    # Confirma <textarea> + botão Aplicar lista + supressão jump + dark-mode var(--accent)
+    assert '<textarea id="ans-faixas-valores"' in html_src
+    assert 'id="btn-ans-faixas-apply"' in html_src
+    assert 'data-show-when="ans-plano-mode=reajuste"' in html_src
+    assert 'max="833"' in html_src
+    assert "Livre escolha (tabela US)" in html_src
+    assert "(em R$)" in html_src
+    assert "#b4233d" not in styles_css.split(".ans-band-bar-row.is-over-limit")[1].split("}")[0]
+    assert "var(--civic-amber-soft)" in styles_css
+    assert "absentManifests" in app_js
+    assert "rolLookupReactive?.cancel?.()" in app_js
+    assert "navState.suppressJumpUpdate = true" in app_js
+    assert "Object.create(null)" in app_js
+    assert 'role: "note"' in app_js
+    assert "descredenciamento_hospital_rn585: false" in app_js
+    assert "perda_vinculo_ou_extincao: false" in app_js
+    assert "· acima do limite" in app_js
+    assert "· queda" in app_js
+
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+    citizen_src = app_js[
+        app_js.index("const FIELD_DISPLAY_NAMES =") : app_js.index("function formatUserError(")
+    ]
+    trigger_src = app_js[
+        app_js.index("const applyTriggerControl =") : app_js.index("const applyRouteFromHash =")
+    ]
+    static_hash_src = app_js[
+        app_js.index("function buildStaticHandoffHash(") : app_js.index(
+            "function navigateWithHandoff("
+        )
+    ]
+    paste_src = app_js[
+        app_js.index("const syncBandsFromPaste =") : app_js.index("for (const inp of bandInputs)")
+    ]
+    update_lbl_src = app_js[
+        app_js.index("const updateBandLabels =") : app_js.index("const syncPasteFromBands =")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { formatBrlFromCents, formatIsoToBrDate, toCents } from "./web/js/core.js";
+import { extractResultLines } from "./web/vendor/ecobr/report-core.js";
+import { buildToolShareHash, parseIncomingShareHash } from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const { formatPctPtBr, formatDecimalPtBr, formatCitizenText } = new Function(
+  "formatIsoToBrDate",
+  `${input.fmtPctSrc}\n${input.citizenSrc}\n` +
+    "return { formatPctPtBr, formatDecimalPtBr, formatCitizenText };",
+)(formatIsoToBrDate);
+
+const { applyTriggerControl } = new Function(
+  `${input.triggerSrc}\nreturn { applyTriggerControl };`,
+)();
+const { buildStaticHandoffHash } = new Function(
+  "buildToolShareHash",
+  "ROOT_URL",
+  `${input.staticHashSrc}\nreturn { buildStaticHandoffHash };`,
+)(buildToolShareHash, new URL("https://vstiago.github.io/saude-br/"));
+
+// 1. formatPctPtBr unit-safe
+const proseSample =
+  "Lei nº 10.741/2003, Lei nº 9.656/1998 e STJ Tema 1.016: " +
+  "teto R$ 1.320,00, taxa 18.0%, cobrado 30.00%, razão 6.60\u00d7, " +
+  "excesso 3.39 p.p. (3.39 ponto(s)).";
+const proseOut = formatPctPtBr(proseSample);
+
+// 2. formatCitizenText sem snake_case nem função interna
+const rawWarn =
+  "Informe 'valor_unidade_servico_brl', 'multiplo_reembolso', 'quantidade_us', " +
+  "'valor_pago_brl', 'valor_procedimento_brl', 'valor_coparticipacao_cobrado_brl', " +
+  "'faixa_atual_indice' e 'idade_filho_adotivo_anos' " +
+  "(consulte avaliar_carencias_e_portabilidade_ans).";
+const cleanWarn = formatPctPtBr(formatCitizenText(rawWarn));
+
+// 3. syncBandsFromPaste preservando slot vazio intermediário
+const bandInputs = Array.from({ length: 10 }, () => ({ value: "orig" }));
+const faixasPasteEl = { value: "200,00; ; 280,00; " };
+const syncFn = new Function(
+  "bandInputs",
+  "faixasPasteEl",
+  "getActiveBandCount",
+  `let syncingBands = false;\n${input.pasteSrc}\nreturn syncBandsFromPaste;`,
+)(bandInputs, faixasPasteEl, () => 10);
+const appliedSlot = syncFn();
+const slotValues = bandInputs.slice(0, 4).map((b) => b.value);
+faixasPasteEl.value = "   ";
+const appliedBlank = syncFn();
+
+// 4. Clamping de #ans-faixas-indice ao mudar rn563 -> consu6
+const faixasIdxEl = { value: "10", max: "10" };
+const faixasRegimeSel = { value: "consu6_7_faixas" };
+const origGetEl = globalThis.document?.getElementById;
+globalThis.document = {
+  getElementById: (id) => {
+    if (id === "ans-faixas-indice") return faixasIdxEl;
+    if (id === "ans-faixas-regime") return faixasRegimeSel;
+    if (id === "ans-sel-test") return badSel;
+    return null;
+  },
+};
+const clampFn = new Function(
+  "faixasRegimeSel",
+  "faixasIdxEl",
+  "ANS_BAND_LABELS",
+  `${input.updateLblSrc}\nreturn updateBandLabels;`,
+)(faixasRegimeSel, faixasIdxEl, {
+  rn563_10_faixas: Array(10).fill("x"),
+  consu6_7_faixas: Array(7).fill("y"),
+});
+clampFn();
+
+// 5. applyTriggerControl rejeita opção inválida em <select>
+let dispatched = 0;
+const badSel = {
+  tagName: "SELECT",
+  type: "select-one",
+  value: "reajuste",
+  options: [{ value: "reajuste" }, { value: "faixas" }],
+  dispatchEvent: () => {
+    dispatched += 1;
+  },
+};
+const testPanel = { contains: (node) => node === badSel };
+const invalidAccepted = applyTriggerControl(testPanel, "ans-sel-test", "invalido");
+const outsideAccepted = applyTriggerControl({ contains: () => false }, "ans-sel-test", "faixas");
+if (origGetEl) globalThis.document.getElementById = origGetEl;
+
+// 6. Exclusão mútua ans-descred / ans-perda no handoff estático
+const descredHash = buildStaticHandoffHash("carencias-portabilidade-ans", {
+  modo: "portabilidade",
+  descredenciamento_hospital_rn585: true,
+  perda_vinculo_ou_extincao: false,
+});
+const perdaHash = buildStaticHandoffHash("carencias-portabilidade-ans", {
+  modo: "portabilidade",
+  perda_vinculo_ou_extincao: true,
+  descredenciamento_hospital_rn585: false,
+});
+
+// 7. Comparações exatas em BigInt (6000,01/1000,00 e 299,99/300,00)
+const overRatioExact = toCents("6000.01") * 100n > toCents("1000.00") * toCents("6.0");
+const copartGteExact = toCents("299.99") >= toCents("300.00");
+const brlExact = formatBrlFromCents(toCents("1320.00"));
+
+// 8. Extração de Copiar resumo para .kpi-box e .ans-alert-banner.alert-box
+const makeSummaryNode = ({ tagName = "DIV", cls = [], text = "", label = "", val = "" }) => {
+  const node = {
+    tagName,
+    textContent: text,
+    classList: { contains: (c) => cls.includes(c) },
+    getAttribute: (k) =>
+      k === "data-share-highlight" && cls.includes("alert-box") ? "true" : null,
+    closest: () => null,
+    querySelector: (sel) => {
+      if (label && sel.includes("[data-share-label]")) return { textContent: label };
+      if (val && sel.includes("[data-share-value]")) return { textContent: val };
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  return node;
+};
+const mockNodes = [
+  makeSummaryNode({
+    cls: ["ans-alert-banner", "alert-box"],
+    text: "VEDAÇÃO JUDICIAL (STJ Tema 1.082): proibido rescindir durante internação.",
+  }),
+  makeSummaryNode({
+    cls: ["ans-kpi-card", "kpi-box"],
+    label: "Teto ANS",
+    val: "5,11%",
+  }),
+];
+const summaryLines = extractResultLines({
+  querySelectorAll: () => mockNodes,
+});
+
+console.log(
+  JSON.stringify({
+    proseOut,
+    pureDec: formatDecimalPtBr("6.60"),
+    cleanWarn,
+    appliedSlot,
+    slotValues,
+    appliedBlank,
+    clampedIdx: faixasIdxEl.value,
+    clampedMax: faixasIdxEl.max,
+    invalidAccepted,
+    outsideAccepted,
+    badSelValue: badSel.value,
+    dispatched,
+    descredFields: parseIncomingShareHash(descredHash)?.payload?.fields || null,
+    perdaFields: parseIncomingShareHash(perdaHash)?.payload?.fields || null,
+    overRatioExact,
+    copartGteExact,
+    brlExact,
+    summaryLines,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "fmtPctSrc": fmt_pct_src,
+            "citizenSrc": citizen_src,
+            "triggerSrc": trigger_src,
+            "staticHashSrc": static_hash_src,
+            "pasteSrc": paste_src,
+            "updateLblSrc": update_lbl_src,
+        },
+    )
+    assert "Lei nº 10.741/2003" in js["proseOut"]
+    assert "Lei nº 9.656/1998" in js["proseOut"]
+    assert "STJ Tema 1.016" in js["proseOut"]
+    assert "R$ 1.320,00" in js["proseOut"]
+    assert "18,0%" in js["proseOut"]
+    assert "30,00%" in js["proseOut"]
+    assert "6,60\u00d7" in js["proseOut"]
+    assert "3,39 p.p." in js["proseOut"]
+    assert "3,39 ponto(s)" in js["proseOut"]
+    assert js["pureDec"] == "6,60"
+
+    for raw_key in (
+        "valor_unidade_servico_brl",
+        "multiplo_reembolso",
+        "quantidade_us",
+        "valor_pago_brl",
+        "valor_procedimento_brl",
+        "valor_coparticipacao_cobrado_brl",
+        "faixa_atual_indice",
+        "idade_filho_adotivo_anos",
+        "avaliar_carencias_e_portabilidade_ans",
+    ):
+        assert raw_key not in js["cleanWarn"], raw_key
+    assert "use o botão abaixo para conferir portabilidade especial" in js["cleanWarn"]
+    assert "'" not in js["cleanWarn"]
+
+    assert js["appliedSlot"] is True
+    assert js["slotValues"] == ["200,00", "", "280,00", ""]
+    assert js["appliedBlank"] is False
+
+    assert js["clampedIdx"] == "7"
+    assert js["clampedMax"] == "7"
+    assert js["invalidAccepted"] is False
+    assert js["outsideAccepted"] is False
+    assert js["badSelValue"] == "reajuste"
+    assert js["dispatched"] == 0
+
+    assert js["descredFields"] == {
+        "ans-modo": "portabilidade",
+        "ans-descred": True,
+        "ans-perda": False,
+    }
+    assert js["perdaFields"] == {
+        "ans-modo": "portabilidade",
+        "ans-perda": True,
+        "ans-descred": False,
+    }
+    assert js["overRatioExact"] is True
+    assert js["copartGteExact"] is False
+    assert js["brlExact"] == "R$ 1.320,00"
+    assert js["summaryLines"] == [
+        "VEDAÇÃO JUDICIAL (STJ Tema 1.082): proibido rescindir durante internação.",
+        "Teto ANS: 5,11%",
+    ]
