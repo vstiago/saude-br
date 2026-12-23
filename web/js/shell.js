@@ -141,8 +141,14 @@ export function registerReactiveTool({
     }, waitMs);
   };
 
+  const isPresetBatchActive = () =>
+    Boolean(
+      formEl?.getAttribute?.("data-preset-applying") === "1" ||
+        formEl?.closest?.('[data-preset-applying="1"]'),
+    );
+
   const handleInput = (ev) => {
-    if (destroyed || !active) return;
+    if (destroyed || !active || isPresetBatchActive()) return;
     const target = ev?.target || null;
     if (shouldIgnoreInputEvent(target)) return;
     if (target?.validity?.badInput) {
@@ -161,7 +167,7 @@ export function registerReactiveTool({
   };
 
   const handleChange = (ev) => {
-    if (destroyed || !active) return;
+    if (destroyed || !active || isPresetBatchActive()) return;
     const target = ev?.target || null;
     if (target?.validity?.badInput) {
       cancel();
@@ -304,15 +310,18 @@ function evaluateAtomicShowWhen(clause, rootEl) {
 
 /**
  * Avalia expressão declarativa data-show-when em relação aos controles em rootEl.
- * Suporta "id=a|b", "id!=a|b", "id:checked", "id:unchecked" e conjunção "&&".
+ * Suporta "id=a|b", "id!=a|b", "id:checked", "id:unchecked", conjunção "&&" e disjunção "||".
  */
 export function evaluateShowWhen(expr, rootEl) {
-  const parts = String(expr || "")
-    .split("&&")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return false;
-  return parts.every((clause) => evaluateAtomicShowWhen(clause, rootEl));
+  const raw = String(expr || "").trim();
+  if (!raw) return false;
+  const orBranches = raw.split("||").map((b) => b.trim());
+  if (orBranches.some((b) => !b)) return false;
+  return orBranches.some((branch) => {
+    const andParts = branch.split("&&").map((p) => p.trim());
+    if (andParts.length === 0 || andParts.some((p) => !p)) return false;
+    return andParts.every((clause) => evaluateAtomicShowWhen(clause, rootEl));
+  });
 }
 
 /**
@@ -493,6 +502,7 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
 
     const updatedIds = [];
     applyingPreset = true;
+    rootEl.setAttribute?.("data-preset-applying", "1");
     try {
       for (const [fieldId, val] of Object.entries(values)) {
         const ctrl = getControlById(rootEl, fieldId);
@@ -502,6 +512,7 @@ export function bindPresetButtons(rootEl, { onApply = null } = {}) {
         }
       }
     } finally {
+      rootEl.removeAttribute?.("data-preset-applying");
       applyingPreset = false;
     }
     onApply?.({
@@ -967,7 +978,7 @@ export function createJumpResultIndicator(btnEl) {
           }
           syncHiddenFromVisibility();
         },
-        { threshold: 0.1 },
+        { threshold: 0.01 },
       );
       for (const box of observedBoxes) {
         observer.observe(box);

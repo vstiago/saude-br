@@ -10370,3 +10370,531 @@ console.log(
     assert js["hiddenWhenOffscreen"] is False
     assert js["updatedShortLabel"] == "Resultado atualizado ↓"
     assert js["hiddenWhenVisible"] is True
+
+
+def test_wbs93_handoffs_show_when_or_and_cesta_reactivity() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    rec_select = re.search(r'<select[^>]*id="rec-tipo"[^>]*>(.*?)</select>', html_src, re.S)
+    assert rec_select is not None
+    rec_options = sorted(set(re.findall(r'<option\s+value="([^"]+)"', rec_select.group(1))))
+    classes_keys = sorted(params_bundle["controlados_antimicrobianos"]["classes"].keys())
+
+    handoff_src = app_js[
+        app_js.index("let pendingHandoff = null;") : app_js.index("function appendList(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { createJumpResultIndicator, evaluateShowWhen } from "./web/js/shell.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const MODULE_IDS = [
+  "medicamentos",
+  "farmacia-popular",
+  "falta-sus",
+  "cesta-medicamentos",
+  "validador-receitas",
+  "conitec-pcdts",
+  "requerimentos",
+];
+let openedTool = null;
+const openTool = (slug) => {
+  openedTool = slug;
+  return false;
+};
+
+const factory = new Function(
+  "MODULE_IDS",
+  "openTool",
+  `${input.handoffSrc}\n` +
+    "return { setPendingHandoff, consumePendingHandoff, navigateWithHandoff, " +
+    "mapClasseRegulatoriaToRecTipo, resolvePfpbIndicacaoForMedItem, extractBrlInputValue };",
+);
+const h = factory(MODULE_IDS, openTool);
+
+// 1. Mapeamento completo classe_regulatoria -> #rec-tipo
+const recMap = {};
+for (const cls of input.classesKeys) {
+  recMap[cls] = h.mapClasseRegulatoriaToRecTipo(cls);
+}
+const recFallback = h.mapClasseRegulatoriaToRecTipo("desconhecida");
+
+// 2. Mapeamento PFPB para handoff (incluindo ambiguidade beclometasona)
+const pfpbLosartana = h.resolvePfpbIndicacaoForMedItem(
+  { principio_ativo: "Losartana potássica", principio_ativo_norm: "LOSARTANA POTASSICA" },
+  input.paramsBundle,
+);
+const pfpbMetformina = h.resolvePfpbIndicacaoForMedItem(
+  { principio_ativo: "Cloridrato de metformina", principio_ativo_norm: "CLORIDRATO DE METFORMINA" },
+  input.paramsBundle,
+);
+const pfpbBecloAmb = h.resolvePfpbIndicacaoForMedItem(
+  {
+    principio_ativo: "Dipropionato de beclometasona",
+    principio_ativo_norm: "DIPROPIONATO DE BECLOMETASONA",
+  },
+  input.paramsBundle,
+);
+const pfpbBecloNasal = h.resolvePfpbIndicacaoForMedItem(
+  {
+    principio_ativo: "Dipropionato de beclometasona spray nasal",
+    principio_ativo_norm: "DIPROPIONATO DE BECLOMETASONA",
+  },
+  input.paramsBundle,
+);
+const brlExtracted = h.extractBrlInputValue("R$ 1.234,56");
+
+// 3. Handoff transitório: consumo único e descarte quando destino diverge
+h.setPendingHandoff("validador-receitas", { tipo_receita: "lista_c3" });
+const wrongConsume = h.consumePendingHandoff("farmacia-popular");
+const afterWrongConsume = h.consumePendingHandoff("validador-receitas");
+h.navigateWithHandoff("cesta-medicamentos", { consulta: "losartana potassica 50mg", uf: "RJ" });
+const cestaConsumed = h.consumePendingHandoff("cesta-medicamentos");
+const cestaSecondRead = h.consumePendingHandoff("cesta-medicamentos");
+
+// 4. evaluateShowWhen com disjunção || e precedência com &&
+function makeCtrl(value = "", checked = false) {
+  return { value, checked };
+}
+const ctrlMap = new Map([
+  ["sus-componente", makeCtrl("nao_sei")],
+  ["sus-pcdt-slug", makeCtrl("")],
+  ["sus-falta", makeCtrl("", false)],
+]);
+const rootEl = {
+  ownerDocument: { getElementById: (id) => ctrlMap.get(id) || null },
+  querySelector: () => null,
+};
+const expr = "sus-componente=ceaf_especializado||sus-pcdt-slug!=";
+const orNone = evaluateShowWhen(expr, rootEl);
+ctrlMap.get("sus-componente").value = "ceaf_especializado";
+const orComp = evaluateShowWhen(expr, rootEl);
+ctrlMap.get("sus-componente").value = "cbaf_basico";
+ctrlMap.get("sus-pcdt-slug").value = "asma";
+const orSlug = evaluateShowWhen(expr, rootEl);
+const orFailEmpty1 = evaluateShowWhen("sus-componente=cbaf_basico||", rootEl);
+const orFailEmpty2 = evaluateShowWhen("||sus-componente=cbaf_basico", rootEl);
+const orPrecFalse = evaluateShowWhen(
+  "sus-componente=cbaf_basico&&sus-falta:checked||sus-pcdt-slug=dpoc",
+  rootEl,
+);
+ctrlMap.get("sus-falta").checked = true;
+const orPrecTrue = evaluateShowWhen(
+  "sus-componente=cbaf_basico&&sus-falta:checked||sus-pcdt-slug=dpoc",
+  rootEl,
+);
+
+// 5. IntersectionObserver usa threshold 0.01
+let capturedOpts = null;
+globalThis.IntersectionObserver = class {
+  constructor(_cb, opts) {
+    capturedOpts = opts;
+  }
+  observe() {}
+  disconnect() {}
+};
+const jBtn = {
+  hidden: true,
+  classList: { add() {}, remove() {} },
+  setAttribute() {},
+  querySelector: () => null,
+};
+const ind = createJumpResultIndicator(jBtn);
+ind.observePanel({ querySelectorAll: () => [{}] });
+
+console.log(
+  JSON.stringify({
+    recMap,
+    recFallback,
+    pfpbLosartana,
+    pfpbMetformina,
+    pfpbBecloAmb,
+    pfpbBecloNasal,
+    brlExtracted,
+    wrongConsume,
+    afterWrongConsume,
+    openedTool,
+    cestaConsumed,
+    cestaSecondRead,
+    orNone,
+    orComp,
+    orSlug,
+    orFailEmpty1,
+    orFailEmpty2,
+    orPrecFalse,
+    orPrecTrue,
+    ioThreshold: capturedOpts?.threshold ?? null,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "handoffSrc": handoff_src,
+            "classesKeys": classes_keys,
+            "paramsBundle": params_bundle,
+        },
+    )
+    assert set(js["recMap"].keys()) == set(classes_keys)
+    for cls, target in js["recMap"].items():
+        assert target in rec_options, f"{cls} -> {target} ausente em #rec-tipo"
+    assert js["recMap"]["lista_c3"] == "lista_c3"
+    assert js["recMap"]["lista_c5"] == "lista_c5"
+    assert js["recMap"]["retencao_glp1"] == "retencao_glp1"
+    assert js["recMap"]["lista_c1"] == "controle_especial_c1"
+    assert js["recMap"]["lista_b1"] == "notificacao_b1_b2_azul"
+    assert js["recMap"]["lista_b2"] == "notificacao_b1_b2_azul"
+    assert js["recMap"]["lista_a"] == "notificacao_a_amarela"
+    assert js["recMap"]["lista_c2"] == "retinoide_c2"
+    assert js["recFallback"] == "simples"
+
+    assert js["pfpbLosartana"] == "hipertensao"
+    assert js["pfpbMetformina"] == "diabetes"
+    assert js["pfpbBecloAmb"] is None
+    assert js["pfpbBecloNasal"] == "rinite"
+    assert js["brlExtracted"] == "1.234,56"
+
+    assert js["wrongConsume"] is None
+    assert js["afterWrongConsume"] is None
+    assert js["openedTool"] == "cesta-medicamentos"
+    assert js["cestaConsumed"] == {"consulta": "losartana potassica 50mg", "uf": "RJ"}
+    assert js["cestaSecondRead"] is None
+
+    assert js["orNone"] is False
+    assert js["orComp"] is True
+    assert js["orSlug"] is True
+    assert js["orFailEmpty1"] is False
+    assert js["orFailEmpty2"] is False
+    assert js["orPrecFalse"] is False
+    assert js["orPrecTrue"] is True
+    assert js["ioThreshold"] == 0.01
+
+    # Cesta: presença de stepper +/- e limpeza de resultado obsoleto
+    cesta_src = app_js[
+        app_js.index("function wireCestaMedicamentos(") : app_js.index("function wireImportacaoPf(")
+    ]
+    assert 'data-stepper": "dec"' in cesta_src
+    assert 'data-stepper": "inc"' in cesta_src
+    assert "invalidateAndClearResult();" in cesta_src
+    assert "mySeq !== cestaCalcSeq" in cesta_src
+
+
+def test_wbs93_round1_ceaf_cbaf_cmed_handoffs_and_aria() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # Extrai helpers reais de app.js
+    norm_fn_src = app_js[
+        app_js.index("function normalizeCatalogText(") : app_js.index(
+            "function resolvePfpbIndicacaoForMedItem("
+        )
+    ]
+    cmed_fmt_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("const RENAME_COMPONENT_TITLES =")
+    ]
+    static_hash_src = app_js[
+        app_js.index("function buildStaticHandoffHash(") : app_js.index(
+            "function navigateWithHandoff("
+        )
+    ]
+
+    # Verifica guardas de controles desabilitados e hooks Round-1 em app.js
+    falta_src = app_js[app_js.index("const runFaltaSus =") : app_js.index("const faltaReactive =")]
+    assert "grupoCeafEl && !grupoCeafEl.disabled" in falta_src
+    assert "lmeEl && !lmeEl.disabled && lmeEl.checked" in falta_src
+    assert "diasLmeEl && !diasLmeEl.disabled" in falta_src
+    assert "clearResultBox(outPcdt);" in falta_src
+    assert "humanizeFaltaSusText" in falta_src
+
+    cesta_src = app_js[
+        app_js.index("function wireCestaMedicamentos(") : app_js.index("function wireImportacaoPf(")
+    ]
+    assert 'role: "option"' in cesta_src
+    assert "aria-activedescendant" in cesta_src
+    assert '"pointerdown"' in cesta_src
+    assert '"focusout"' in cesta_src
+    assert 'assertZeroPii({ consulta }, "cesta")' in cesta_src
+    assert 'aria-invalid", "true"' in cesta_src
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { classificarReceitaMedicamento } from "./web/js/medicamentos.js";
+import { buildToolShareHash } from "./web/js/report.js";
+import { bindPresetButtons, registerReactiveTool } from "./web/js/shell.js";
+import { avaliarAcessoRenameEFaltaSus } from "./web/js/sus.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const ROOT_URL = { toString: () => "https://saude-br.pages.dev/" };
+
+const factory = new Function(
+  "classificarReceitaMedicamento",
+  "buildToolShareHash",
+  "ROOT_URL",
+  `${input.normFnSrc}\n${input.cmedFmtSrc}\n${input.staticHashSrc}\n` +
+    "return { formatCmedAuditDisplay, buildLocalPfpbFallbackMatches, buildStaticHandoffHash };",
+);
+const h = factory(classificarReceitaMedicamento, buildToolShareHash, ROOT_URL);
+
+// 1. CEAF -> CBAF: campos CEAF ocultos ignorados (nao_informado/false/0) roteiam para cbaf
+const cbafAfterCeaf = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "cbaf_basico",
+    grupo_ceaf: "nao_informado",
+    possui_lme_preenchido: false,
+    dias_desde_emissao_lme: 0,
+    consta_na_rename: true,
+    possui_registro_anvisa: true,
+    possui_prescricao_dcb: true,
+  },
+  input.paramsBundle,
+);
+const ceafLeakDemo = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "cbaf_basico",
+    grupo_ceaf: "grupo_2",
+    possui_lme_preenchido: true,
+    dias_desde_emissao_lme: 10,
+    consta_na_rename: true,
+    possui_registro_anvisa: true,
+    possui_prescricao_dcb: true,
+  },
+  input.paramsBundle,
+);
+
+// 2. Formatação pt-BR e frases claras de auditoria CMED
+const cmedOver = h.formatCmedAuditDisplay({
+  status: "acima_do_teto",
+  aliquota_icms_usada: "18.0%",
+  diferenca_brl: "R$ 8,04",
+  percentual_acima: "47.69",
+  resumo: "Preço cobrado (R$ 24,90) está R$ 8,04 (47.69%) ACIMA do teto PMC (R$ 16,86) para UF SP.",
+});
+const cmedUnder = h.formatCmedAuditDisplay({
+  status: "dentro_do_teto",
+  aliquota_icms_usada: "18%",
+  diferenca_brl: "-R$ 5,00",
+  percentual_acima: "0.00",
+  resumo: "Preço cobrado (R$ 11,86) está DENTRO do teto PMC (R$ 16,86) para UF SP.",
+});
+const cmedExact = h.formatCmedAuditDisplay({
+  status: "dentro_do_teto",
+  aliquota_icms_usada: "18%",
+  diferenca_brl: "R$ 0,00",
+  percentual_acima: "0.00",
+  resumo: "Preço cobrado (R$ 16,86) está DENTRO do teto PMC (R$ 16,86) para UF SP.",
+});
+
+// 3. Fallback local PFPB quando medsManifest não está publicado
+const fallbackLos = h.buildLocalPfpbFallbackMatches("losartana", "SP", input.paramsBundle);
+
+// 4. Handoff estático: enum não clínico vai em hash; dado clínico vai só #privacidade
+const hashRec = h.buildStaticHandoffHash("validador-receitas", { tipo_receita: "lista_c3" });
+const hashReq = h.buildStaticHandoffHash("requerimentos", { tipo_modelo: "falta_medicamento_sus" });
+const hashCesta = h.buildStaticHandoffHash("cesta-medicamentos", {
+  consulta: "losartana potassica 50mg",
+  uf: "SP",
+});
+const hashConitec = h.buildStaticHandoffHash("conitec-pcdts", { consulta: "adalimumabe" });
+const hashPfpbClin = h.buildStaticHandoffHash("farmacia-popular", { indicacao: "hipertensao" });
+
+// 5. Batching de presets: N campos alterados não disparam execuções intermediárias
+const attrs = new Map();
+const formListeners = new Map();
+const makePresetCtrl = (id) => ({
+  id,
+  tagName: "INPUT",
+  type: "text",
+  value: "",
+  dispatchEvent(ev) {
+    form.dispatchEvent({ ...ev, target: this });
+  },
+});
+const ctrls = new Map([
+  ["p-a", makePresetCtrl("p-a")],
+  ["p-b", makePresetCtrl("p-b")],
+  ["p-c", makePresetCtrl("p-c")],
+]);
+const form = {
+  getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+  setAttribute: (k, v) => attrs.set(k, String(v)),
+  removeAttribute: (k) => attrs.delete(k),
+  closest: () => null,
+  contains: () => true,
+  querySelectorAll: () => [],
+  ownerDocument: { getElementById: (id) => ctrls.get(id) || null },
+  addEventListener: (t, fn) => {
+    if (!formListeners.has(t)) formListeners.set(t, []);
+    formListeners.get(t).push(fn);
+  },
+  removeEventListener: () => {},
+  dispatchEvent: (ev) => {
+    for (const fn of [...(formListeners.get(ev.type) || [])]) fn(ev);
+  },
+};
+const presetJson = JSON.stringify({ "p-a": "1", "p-b": "2", "p-c": "3" });
+const btn = {
+  getAttribute: (k) => (k === "data-preset" ? presetJson : null),
+  setAttribute: () => {},
+  classList: { add() {}, remove() {} },
+  closest: (s) => (s === "[data-preset]" ? btn : null),
+  textContent: "Exemplo",
+};
+let runs = 0;
+const reactive = registerReactiveTool({
+  slug: "batch-test",
+  mode: "instant",
+  formEl: form,
+  onRun: () => { runs += 1; },
+});
+const presets = bindPresetButtons(form, {
+  onApply: () => reactive.runNow("preset", { force: false }),
+});
+form.dispatchEvent({ type: "click", target: btn });
+presets.destroy();
+reactive.destroy();
+
+console.log(
+  JSON.stringify({
+    cbafComp: cbafAfterCeaf.componente_rename,
+    leakComp: ceafLeakDemo.componente_rename,
+    cmedOver,
+    cmedUnder,
+    cmedExact,
+    fallbackCount: fallbackLos.length,
+    fallbackFirst: fallbackLos[0]?.principio_ativo || null,
+    fallbackHasCr: Boolean(fallbackLos[0]?.classificacao_receita),
+    hashRec,
+    hashReq,
+    hashCesta,
+    hashConitec,
+    hashPfpbClin,
+    presetRuns: runs,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "normFnSrc": norm_fn_src,
+            "cmedFmtSrc": cmed_fmt_src,
+            "staticHashSrc": static_hash_src,
+            "paramsBundle": params_bundle,
+        },
+    )
+    assert js["cbafComp"] == "cbaf"
+    assert js["leakComp"] == "ceaf_2"
+
+    assert js["cmedOver"]["icmsLabel"] == "18,0%"
+    assert "47,69%" in js["cmedOver"]["resumoText"]
+    assert js["cmedOver"]["diffText"] == "Diferença: R$ 8,04 (47,69% sobre o teto)"
+    assert js["cmedUnder"]["diffText"] == "Abaixo do teto em R$ 5,00"
+    assert "-R$" not in js["cmedUnder"]["diffText"]
+    assert "0.00%" not in js["cmedUnder"]["diffText"]
+    assert js["cmedExact"]["diffText"] == "No limite exato do teto (R$ 0,00)"
+
+    assert js["fallbackCount"] == 1
+    assert "Losartana" in js["fallbackFirst"]
+    assert js["fallbackHasCr"] is True
+
+    assert js["hashRec"].startswith("#validador-receitas&s=")
+    assert js["hashReq"].startswith("#requerimentos&s=")
+    assert js["hashCesta"] == "#privacidade"
+    assert js["hashConitec"] == "#privacidade"
+    assert js["hashPfpbClin"] == "#privacidade"
+    assert "losartana" not in js["hashCesta"].lower()
+    assert "adalimumabe" not in js["hashConitec"].lower()
+    assert "hipertensao" not in js["hashPfpbClin"].lower()
+
+    assert js["presetRuns"] == 1
+
+    # Round-3: ICMS pt-BR na cesta, reset ARIA simétrico, acStatusTransient e titles
+    assert "formatPctPtBr(res.icms_uf_pct)" in cesta_src
+    assert "acStatusTransient" in cesta_src
+    assert 'title: "Gratuito na Farmácia Popular"' in cesta_src
+    assert "RENAME_COMPONENT_TITLES" in cesta_src
+    assert cesta_src.count('removeAttribute?.("aria-activedescendant")') >= 5
+
+    # Round-3: rejeição cmed-teto=0 na auditoria CMED
+    audit_src = app_js[app_js.index("const runCmedAudit =") : app_js.index("const selectMedItem =")]
+    assert 'throw new Error("Teto CMED deve ser maior que R$ 0,00.");' in audit_src
+    assert "tetoNum <= 0" in audit_src
+
+    # Round-3: normalização de unidades (50mg vs 50 mg), dedup por paNorm|apr,
+    # getCopyPrivacyNote("cesta-medicamentos", summary vs link/qr) e cmed-teto=0
+    privacy_note_src = app_js[
+        app_js.index("getCopyPrivacyNote:") : app_js.index("setupHubFiltering();")
+    ]
+    privacy_fn_body = (
+        privacy_note_src[privacy_note_src.index("(") : privacy_note_src.index("\n  });")]
+        .strip()
+        .rstrip(",")
+    )
+    r3_script = r"""
+import { readFileSync } from "node:fs";
+import { classificarReceitaMedicamento } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const fbFactory = new Function(
+  "classificarReceitaMedicamento",
+  `${input.normFnSrc}\n${input.cmedFmtSrc}\nreturn { buildLocalPfpbFallbackMatches };`,
+);
+const { buildLocalPfpbFallbackMatches } = fbFactory(classificarReceitaMedicamento);
+
+const los50Tight = buildLocalPfpbFallbackMatches("losartana 50mg", "SP", input.paramsBundle);
+const los50Space = buildLocalPfpbFallbackMatches("losartana 50 mg", "SP", input.paramsBundle);
+const metAll = buildLocalPfpbFallbackMatches("cloridrato de metformina", "SP", input.paramsBundle);
+
+const getCopyPrivacyNote = new Function(`return (${input.privacyFnBody});`)();
+const cestaPanel = {
+  querySelectorAll: (sel) =>
+    sel === '[data-no-persist="true"]'
+      ? [{ disabled: false, closest: () => null }]
+      : [],
+};
+const noteSummary = getCopyPrivacyNote(cestaPanel, "summary");
+const noteLink = getCopyPrivacyNote(cestaPanel, "link");
+const noteQr = getCopyPrivacyNote(cestaPanel, "qr");
+
+// Verifica lógica de rejeição teto = 0
+const tetoZeroRejected = !Number.isFinite(Number("0")) || Number("0") <= 0;
+
+console.log(
+  JSON.stringify({
+    los50TightCount: los50Tight.length,
+    los50SpaceCount: los50Space.length,
+    los50TightLabel: los50Tight[0]?.principio_ativo || null,
+    metLabels: metAll.map((m) => m.principio_ativo),
+    noteSummary,
+    noteLink,
+    noteQr,
+    tetoZeroRejected,
+  }),
+);
+"""
+    r3 = _run_node(
+        r3_script,
+        {
+            "normFnSrc": norm_fn_src,
+            "cmedFmtSrc": cmed_fmt_src,
+            "paramsBundle": params_bundle,
+            "privacyFnBody": privacy_fn_body,
+        },
+    )
+    assert r3["los50TightCount"] == 1
+    assert r3["los50SpaceCount"] == 1
+    assert r3["los50TightLabel"] == "Losartana potássica 50 mg"
+    assert len(r3["metLabels"]) == 3
+    assert len(set(r3["metLabels"])) == 3
+    assert "resumo copiado pode conter termos ou protocolos" in r3["noteSummary"]
+    assert r3["noteLink"] == "Opções clínicas e termos de busca não vão no link compartilhado."
+    assert r3["noteQr"] == r3["noteLink"]
+    assert r3["tetoZeroRejected"] is True

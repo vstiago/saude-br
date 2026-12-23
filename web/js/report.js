@@ -62,6 +62,14 @@ function isHiddenWithin(el, boundary) {
 
 function findResultBoxForForm(panelEl, formEl) {
   if (!panelEl || !formEl) return null;
+  const targetId = formEl.getAttribute?.("data-result-target") || "";
+  if (targetId) {
+    const doc = panelEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const targeted = doc?.getElementById?.(targetId) || null;
+    if (targeted && panelEl.contains?.(targeted) && targeted.classList?.contains("result-box")) {
+      return !targeted.hidden && !isHiddenWithin(targeted, panelEl) ? targeted : null;
+    }
+  }
   let sib = formEl.nextElementSibling;
   while (sib) {
     if (sib.tagName === "FORM") break;
@@ -81,6 +89,16 @@ function findResultBoxForForm(panelEl, formEl) {
     );
     if (boxes.length === 1) return boxes[0];
   }
+  const sheet = panelEl.querySelector?.(".result-sheet");
+  if (sheet && typeof sheet.querySelectorAll === "function") {
+    const sheetBoxes = Array.from(sheet.querySelectorAll(".result-box")).filter(
+      (b) =>
+        !b.hidden &&
+        !isHiddenWithin(b, panelEl) &&
+        !b.closest?.('[data-report-ignore="true"]'),
+    );
+    if (sheetBoxes.length > 0) return sheetBoxes[0];
+  }
   return null;
 }
 
@@ -90,12 +108,16 @@ export function resolveReportScope(panelEl, activeForm = null) {
     activeForm &&
     panelEl.contains?.(activeForm) &&
     activeForm.isConnected !== false &&
+    !activeForm.closest?.('[data-report-ignore="true"]') &&
     !isHiddenWithin(activeForm, panelEl)
   ) {
     return { scope: activeForm, form: activeForm };
   }
   const forms = Array.from(panelEl.querySelectorAll?.("form") || []).filter(
-    (f) => !f.closest?.("[data-report-toolbar]") && !isHiddenWithin(f, panelEl),
+    (f) =>
+      !f.closest?.("[data-report-toolbar]") &&
+      !f.closest?.('[data-report-ignore="true"]') &&
+      !isHiddenWithin(f, panelEl),
   );
   if (forms.length === 1) {
     return { scope: forms[0], form: forms[0] };
@@ -267,10 +289,12 @@ export function createReportController({
   getActiveTool,
   getActiveForm = null,
   getCompetenciaLabel = null,
+  getCopyPrivacyNote = null,
 }) {
   let qrDialog = null;
   let qrContainer = null;
   let qrTitleEl = null;
+  let qrNoticeEl = null;
   let qrUrlInput = null;
   let qrCopyBtn = null;
   let qrFeedbackEl = null;
@@ -300,6 +324,7 @@ export function createReportController({
     notice.className = "qr-privacy-note";
     notice.textContent =
       "O link e o QR Code contêm os parâmetros preenchidos nesta simulação (sem dados pessoais). Evite compartilhar se revelar informação sensível de saúde.";
+    qrNoticeEl = notice;
 
     qrContainer = document.createElement("div");
     qrContainer.className = "qr-code-frame";
@@ -393,8 +418,10 @@ export function createReportController({
     const ctx = getActiveContext();
     if (!ctx) return;
     const { tool, panelEl, activeForm, scope } = ctx;
-    const paramsLines = scope ? collectPanelParameters(scope) : [];
-    const shareable = isShareableTool(tool);
+    const isolatedPcdt =
+      typeof window !== "undefined" && Boolean(window.__saudeBrPcdtIsolatedPrint);
+    const paramsLines = !isolatedPcdt && scope ? collectPanelParameters(scope) : [];
+    const shareable = !isolatedPcdt && isShareableTool(tool);
     let shareUrl = "";
     if (shareable) {
       try {
@@ -410,7 +437,7 @@ export function createReportController({
       headerEl: printHeaderEl,
       footerEl: printFooterEl,
       appName: "saude-br",
-      title: tool.title,
+      title: isolatedPcdt ? "Checklist documental LME / PCDT" : tool.title,
       category: tool.categoryLabel,
       competencia: compDossier,
       paramsLines,
@@ -443,9 +470,15 @@ export function createReportController({
     });
     const ok = await copyTextToClipboard(text);
     flashButtonLabel(btn, ok ? "Resumo copiado!" : "Falha ao copiar", "Copiar resumo");
+    const privacyNote =
+      ok && typeof getCopyPrivacyNote === "function"
+        ? String(getCopyPrivacyNote(panelEl, "summary") || "").trim()
+        : "";
     setStatus(
       ok
-        ? "Resumo copiado em texto simples."
+        ? privacyNote
+          ? `Resumo copiado em texto simples. ${privacyNote}`
+          : "Resumo copiado em texto simples."
         : "Não foi possível acessar a área de transferência.",
       !ok,
     );
@@ -466,9 +499,15 @@ export function createReportController({
       const shareUrl = buildSafeShareUrl(baseUrl, tool, panelEl, activeForm);
       const ok = await copyTextToClipboard(shareUrl);
       flashButtonLabel(btn, ok ? "Link copiado!" : "Falha ao copiar", "Copiar link");
+      const privacyNote =
+        ok && typeof getCopyPrivacyNote === "function"
+          ? String(getCopyPrivacyNote(panelEl, "link") || "").trim()
+          : "";
       setStatus(
         ok
-          ? "Link gerado no fragmento (#) da URL. Evite compartilhar se revelar informação sensível."
+          ? privacyNote
+            ? `Link gerado no fragmento (#) da URL. ${privacyNote}`
+            : "Link gerado no fragmento (#) da URL. Evite compartilhar se revelar informação sensível."
           : "Não foi possível acessar a área de transferência.",
         !ok,
       );
@@ -518,6 +557,15 @@ export function createReportController({
     const dialog = ensureQrDialog();
     currentQrUrl = shareUrl;
     if (qrTitleEl) qrTitleEl.textContent = `QR Code · ${tool.shortTitle}`;
+    if (qrNoticeEl) {
+      const baseNotice =
+        "O link e o QR Code contêm os parâmetros preenchidos nesta simulação (sem dados pessoais). Evite compartilhar se revelar informação sensível de saúde.";
+      const extraNote =
+        typeof getCopyPrivacyNote === "function"
+          ? String(getCopyPrivacyNote(panelEl, "qr") || "").trim()
+          : "";
+      qrNoticeEl.textContent = extraNote ? `${baseNotice} ${extraNote}` : baseNotice;
+    }
     if (qrUrlInput) qrUrlInput.value = shareUrl;
     if (qrFeedbackEl) qrFeedbackEl.textContent = "";
     renderShareQrInto(qrContainer, shareUrl, {
@@ -568,20 +616,22 @@ export function createReportController({
 
     const bar = toolbarHost.querySelector("[data-report-toolbar]");
     if (bar) {
+      const hint = document.createElement("span");
+      hint.id = "report-toolbar-status";
+      hint.className = "report-toolbar-status";
+      hint.setAttribute("role", "status");
+      hint.setAttribute("aria-live", "polite");
       if (!shareable) {
         for (const btnId of ["btn-report-link", "btn-report-qr"]) {
           const btnEl = bar.querySelector(`#${btnId}`);
           if (btnEl) {
             btnEl.disabled = true;
+            btnEl.setAttribute("aria-describedby", "report-toolbar-status");
             btnEl.title =
               "Cesta mantida apenas em memória desta aba — link e QR Code não são gerados.";
           }
         }
       }
-      const hint = document.createElement("span");
-      hint.className = "report-toolbar-status";
-      hint.setAttribute("role", "status");
-      hint.setAttribute("aria-live", "polite");
       if (!shareable && tool) {
         hint.textContent =
           "A cesta fica apenas em memória nesta aba — link e QR Code não são gerados. Use Imprimir / Salvar PDF ou Copiar resumo.";

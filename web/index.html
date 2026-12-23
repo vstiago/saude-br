@@ -241,7 +241,7 @@
           <input id="chk-session-sync" type="checkbox" checked>
           <span>Reaproveitar<span class="sync-toggle-long"> entre ferramentas</span><span class="sync-toggle-short"> dados</span></span>
         </label>
-        <button type="button" id="btn-new-session" class="btn-secondary btn-sm"><span class="sync-btn-long">Novo atendimento (limpar tudo)</span><span class="sync-btn-short">Limpar tudo</span></button>
+        <button type="button" id="btn-new-session" class="btn-secondary btn-sm" title="Novo atendimento — limpar campos, resultados e dados desta aba" aria-label="Novo atendimento — limpar campos, resultados e dados desta aba"><span class="sync-btn-long">Novo atendimento (limpar tudo)</span><span class="sync-btn-short">Limpar tudo</span></button>
       </div>
       <span id="session-sync-feedback" class="sr-only" role="status" aria-live="polite"></span>
     </div>
@@ -490,57 +490,80 @@
       <p class="panel-lead">Cruza registro ANVISA, teto de preço CMED (PMC por alíquota ICMS da UF), componentes RENAME e os 41 itens gratuitos da Farmácia Popular.</p>
       <p id="meds-catalog-status" class="status-note">Verificando catálogo local de medicamentos…</p>
 
-      <div class="subgrid">
-        <div class="card-subtle">
-          <h3>Consultar medicamento</h3>
-          <form id="form-med-busca">
-            <div class="form-grid">
-              <div class="field">
-                <label for="med-consulta">Princípio ativo ou nome comercial</label>
-                <input id="med-consulta" name="consulta" type="text" required data-no-persist="true" placeholder="Ex.: losartana, metformina, dipirona">
-              </div>
-              <div class="field">
-                <label for="med-uf">UF (ICMS modal)</label>
-                <select id="med-uf" name="uf"></select>
-              </div>
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Consultar medicamento</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de medicamentos">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"med-consulta":"Losartana 50 mg"}'>Losartana 50 mg</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"med-consulta":"Metformina"}'>Metformina</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"med-consulta":"Dipirona"}'>Dipirona</button>
             </div>
-            <div class="actions-row">
-              <button type="submit" class="btn-primary">Consultar</button>
-            </div>
-          </form>
-          <div id="result-med-busca" class="result-box" hidden aria-live="polite"></div>
+            <form id="form-med-busca" data-result-target="result-med-busca">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="med-consulta">Princípio ativo ou nome comercial</label>
+                  <input id="med-consulta" name="consulta" type="text" required minlength="2" autocomplete="off" data-no-persist="true" placeholder="Ex.: losartana, metformina, dipirona">
+                </div>
+                <div class="field">
+                  <label for="med-uf">UF (ICMS modal)</label>
+                  <select id="med-uf" name="uf"></select>
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.55rem;">A busca atualiza automaticamente após 2 caracteres. Clique em um item da lista de resultados para conferir o teto CMED.</p>
+          </div>
         </div>
 
-        <div class="card-subtle">
-          <h3>Auditar preço cobrado (Teto CMED)</h3>
-          <form id="form-cmed-audit">
-            <div class="form-grid">
-              <div class="field">
-                <label for="cmed-consulta">Medicamento</label>
-                <input id="cmed-consulta" name="consulta" type="text" required data-no-persist="true" placeholder="Ex.: losartana">
-              </div>
-              <div class="field">
-                <label for="cmed-uf">UF</label>
-                <select id="cmed-uf" name="uf"></select>
-              </div>
-              <div class="field">
-                <label for="cmed-preco">Preço cobrado (R$)</label>
-                <input id="cmed-preco" name="preco_cobrado" type="text" inputmode="decimal" required placeholder="Ex.: 24,90">
-              </div>
-              <div class="field">
-                <label for="cmed-teto">Teto PMC da lista CMED (opcional, R$)</label>
-                <input id="cmed-teto" name="pmc_teto_override" type="text" inputmode="decimal" placeholder="Ex.: 16,86">
-              </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Resultados e auditoria CMED</h3>
+            <p class="result-sheet-sub">Selecione o sal e a concentração exatos para comparar com o teto legal</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Digite ao menos 2 letras ou escolha um exemplo</p>
+              <p class="result-empty-text">Os resultados da base local, alertas de sal, elegibilidade Farmácia Popular/RENAME e o comparador de teto CMED aparecem aqui.</p>
             </div>
-            <label class="field-check">
-              <input id="cmed-pmvg" name="compra_publica_pmvg" type="checkbox">
-              Compra pública / decisão judicial (aplicar referência PMVG)
-            </label>
-            <div class="actions-row">
-              <button type="submit" class="btn-primary">Auditar preço</button>
+            <div id="result-med-busca" class="result-box" hidden aria-live="polite"></div>
+
+            <div id="cmed-audit-card" class="cmed-audit-inline card-subtle">
+              <h4>Conferir se paguei acima do teto</h4>
+              <p id="cmed-selected-summary" class="status-note" role="status" aria-live="polite">Selecione um resultado da busca acima ou informe o teto CMED manualmente abaixo.</p>
+              <form id="form-cmed-audit" class="no-print" data-result-target="result-cmed-audit">
+                <input id="cmed-consulta" name="consulta" type="hidden" data-no-persist="true">
+                <select id="cmed-uf" name="uf" hidden aria-hidden="true" tabindex="-1" data-report-ignore="true"></select>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="cmed-preco">Preço cobrado (R$)</label>
+                    <input id="cmed-preco" name="preco_cobrado" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 24,90">
+                  </div>
+                </div>
+                <details id="cmed-manual-details" class="cmed-manual-disclosure no-print">
+                  <summary>Não achei na lista / informar teto CMED manualmente</summary>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="cmed-teto">Teto PMC/PMVG da lista CMED (opcional, R$)</label>
+                      <input id="cmed-teto" name="pmc_teto_override" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 16,86">
+                    </div>
+                  </div>
+                  <label class="field-check" style="margin-top:0.5rem;">
+                    <input id="cmed-pmvg" name="compra_publica_pmvg" type="checkbox">
+                    Compra pública / decisão judicial (aplicar referência PMVG)
+                  </label>
+                </details>
+                <div class="actions-row">
+                  <button type="submit" class="btn-secondary btn-sm">Auditar preço</button>
+                </div>
+              </form>
+              <div id="result-cmed-audit" class="result-box" hidden aria-live="polite"></div>
             </div>
-          </form>
-          <div id="result-cmed-audit" class="result-box" hidden aria-live="polite"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -605,72 +628,101 @@
     <!-- 3. Farmácia Popular -->
     <section id="panel-farmacia-popular" class="panel" hidden aria-label="Farmácia Popular">
       <h2>Farmácia Popular do Brasil (41 itens gratuitos)</h2>
-      <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos / 365 dias fraldas geriátricas), retirada por procuração e programa Dignidade Menstrual.</p>
+      <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos em geral, fraldas geriátricas e autorização Dignidade Menstrual / 365 dias anticoncepcionais), retirada por procuração e programa Dignidade Menstrual.</p>
 
-      <form id="form-pfpb">
-        <div class="form-grid">
-          <div class="field">
-            <label for="pfpb-indicacao">Programa / indicação</label>
-            <select id="pfpb-indicacao" name="indicacao_clinica" data-no-persist="true">
-              <option value="hipertensao">Hipertensão arterial (10 itens)</option>
-              <option value="diabetes">Diabetes mellitus (6 itens)</option>
-              <option value="diabetes_dcv">Diabetes + doença cardiovascular (1 item)</option>
-              <option value="asma">Asma (7 itens)</option>
-              <option value="rinite">Rinite (1 item)</option>
-              <option value="osteoporose">Osteoporose (3 itens)</option>
-              <option value="anticoncepcao">Anticoncepção (3 itens)</option>
-              <option value="parkinson">Doença de Parkinson (2 itens)</option>
-              <option value="glaucoma">Glaucoma (2 itens)</option>
-              <option value="dislipidemia">Dislipidemia (4 itens)</option>
-              <option value="incontinencia_fraldas">Fralda geriátrica (1 item)</option>
-              <option value="dignidade_menstrual">Dignidade Menstrual (absorventes)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="pfpb-idade">Idade (anos)</label>
-            <input id="pfpb-idade" name="idade" type="number" min="0" max="120" value="45">
-          </div>
-          <div class="field">
-            <label for="pfpb-origem">Origem da receita</label>
-            <select id="pfpb-origem" name="origem_receita">
-              <option value="sus">Rede pública (SUS)</option>
-              <option value="particular">Rede privada</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="pfpb-dias-receita">Dias desde emissão da receita</label>
-            <input id="pfpb-dias-receita" name="dias_desde_emissao_receita" type="number" min="0" max="900" value="15">
-          </div>
-          <div class="field">
-            <label for="pfpb-renda">Renda familiar mensal (Dignidade Menstrual, R$)</label>
-            <input id="pfpb-renda" name="renda_familiar_total" type="text" inputmode="decimal" value="0">
-          </div>
-          <div class="field">
-            <label for="pfpb-membros">Membros na família</label>
-            <input id="pfpb-membros" name="numero_membros_familia" type="number" min="1" max="30" value="1">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Conferir elegibilidade</h3>
+            <div class="preset-row" role="group" aria-label="Cenários de exemplo da Farmácia Popular">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pfpb-indicacao":"hipertensao","pfpb-idade":"52","pfpb-origem":"sus","pfpb-dias-receita":"15","pfpb-receita-ok":true,"pfpb-cpf-ok":true,"pfpb-terceiro":false,"pfpb-procuracao":false,"pfpb-pcd":false,"pfpb-cadunico":false,"pfpb-meusus":false}'>Hipertensão + receita 15d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pfpb-indicacao":"diabetes_dcv","pfpb-idade":"62","pfpb-origem":"sus","pfpb-dias-receita":"30","pfpb-receita-ok":true,"pfpb-cpf-ok":true,"pfpb-terceiro":false,"pfpb-procuracao":false,"pfpb-pcd":false,"pfpb-cadunico":false,"pfpb-meusus":false}'>Diabetes + DCV</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pfpb-indicacao":"dignidade_menstrual","pfpb-idade":"24","pfpb-renda":"0","pfpb-membros":"1","pfpb-cadunico":true,"pfpb-meusus":true,"pfpb-cpf-ok":true,"pfpb-terceiro":false,"pfpb-procuracao":false,"pfpb-pcd":false}'>Dignidade Menstrual / CadÚnico</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pfpb-indicacao":"incontinencia_fraldas","pfpb-idade":"65","pfpb-origem":"sus","pfpb-dias-receita":"30","pfpb-receita-ok":true,"pfpb-cpf-ok":true,"pfpb-pcd":false,"pfpb-terceiro":false,"pfpb-procuracao":false}'>Fralda geriátrica 65+</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"pfpb-indicacao":"hipertensao","pfpb-idade":"70","pfpb-origem":"sus","pfpb-dias-receita":"20","pfpb-receita-ok":true,"pfpb-cpf-ok":true,"pfpb-terceiro":true,"pfpb-procuracao":true}'>Retirada por procuração</button>
+            </div>
+            <form id="form-pfpb" data-result-target="result-pfpb">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="pfpb-indicacao">Programa / indicação</label>
+                  <select id="pfpb-indicacao" name="indicacao_clinica" data-no-persist="true">
+                    <option value="hipertensao">Hipertensão arterial (10 itens)</option>
+                    <option value="diabetes">Diabetes mellitus (6 itens)</option>
+                    <option value="diabetes_dcv">Diabetes + doença cardiovascular (1 item)</option>
+                    <option value="asma">Asma (7 itens)</option>
+                    <option value="rinite">Rinite (3 itens)</option>
+                    <option value="osteoporose">Osteoporose (1 item)</option>
+                    <option value="anticoncepcao">Anticoncepção (4 itens)</option>
+                    <option value="parkinson">Doença de Parkinson (2 itens)</option>
+                    <option value="glaucoma">Glaucoma (2 itens)</option>
+                    <option value="dislipidemia">Dislipidemia (3 itens)</option>
+                    <option value="incontinencia_fraldas">Fralda geriátrica (1 item)</option>
+                    <option value="dignidade_menstrual">Dignidade Menstrual (absorventes)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pfpb-idade">Idade (anos)</label>
+                  <input id="pfpb-idade" name="idade" type="number" min="0" max="120" value="45">
+                </div>
+                <div class="field" data-show-when="pfpb-indicacao!=dignidade_menstrual">
+                  <label for="pfpb-origem">Origem da receita</label>
+                  <select id="pfpb-origem" name="origem_receita">
+                    <option value="sus">Rede pública (SUS)</option>
+                    <option value="particular">Rede privada</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="pfpb-indicacao!=dignidade_menstrual">
+                  <label for="pfpb-dias-receita">Dias desde emissão da receita</label>
+                  <input id="pfpb-dias-receita" name="dias_desde_emissao_receita" type="number" min="0" max="900" value="15">
+                </div>
+                <div class="field" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden>
+                  <label for="pfpb-renda">Renda familiar mensal (Dignidade Menstrual, R$)</label>
+                  <input id="pfpb-renda" name="renda_familiar_total" type="text" inputmode="decimal" value="0">
+                </div>
+                <div class="field" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden>
+                  <label for="pfpb-membros">Membros na família</label>
+                  <input id="pfpb-membros" name="numero_membros_familia" type="number" min="1" max="30" value="1">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.6rem;">
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual"><input id="pfpb-receita-ok" type="checkbox" checked> Possui receita válida</label>
+                <label class="field-check"><input id="pfpb-cpf-ok" type="checkbox" checked> Cadastro regular no programa</label>
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual"><input id="pfpb-terceiro" type="checkbox"> Retirada por terceiro</label>
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual&&pfpb-terceiro:checked" hidden><input id="pfpb-procuracao" type="checkbox"> Possui procuração / responsável legal</label>
+                <label class="field-check" data-show-when="pfpb-indicacao=incontinencia_fraldas" hidden><input id="pfpb-pcd" type="checkbox"> PcD com laudo (fralda geriátrica)</label>
+                <label class="field-check" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden><input id="pfpb-cadunico" type="checkbox"> CadÚnico ativo (Dignidade Menstrual)</label>
+                <label class="field-check" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden><input id="pfpb-meusus" type="checkbox"> Autorização Meu SUS Digital ativa</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Avaliar elegibilidade</button>
+              </div>
+            </form>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:0.6rem;">
-          <label class="field-check"><input id="pfpb-receita-ok" type="checkbox" checked> Possui receita válida</label>
-          <label class="field-check"><input id="pfpb-cpf-ok" type="checkbox" checked> Cadastro regular no programa</label>
-          <label class="field-check"><input id="pfpb-terceiro" type="checkbox"> Retirada por terceiro</label>
-          <label class="field-check"><input id="pfpb-procuracao" type="checkbox"> Possui procuração / responsável legal</label>
-          <label class="field-check"><input id="pfpb-pcd" type="checkbox"> PcD com laudo (fralda geriátrica)</label>
-          <label class="field-check"><input id="pfpb-cadunico" type="checkbox"> CadÚnico ativo (Dignidade Menstrual)</label>
-          <label class="field-check"><input id="pfpb-meusus" type="checkbox"> Autorização Meu SUS Digital ativa</label>
-        </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Avaliar elegibilidade</button>
-        </div>
-      </form>
-      <div id="result-pfpb" class="result-box" hidden aria-live="polite"></div>
 
-      <div class="card-subtle">
-        <h3>Farmácias credenciadas (Aqui Tem Farmácia Popular)</h3>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Elegibilidade e elenco gratuito</h3>
+            <p class="result-sheet-sub">Atualiza instantaneamente ao ajustar os dados</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Carregando regras oficiais</p>
+              <p class="result-empty-text">A avaliação de elegibilidade e os itens gratuitos da indicação aparecem automaticamente aqui.</p>
+            </div>
+            <div id="result-pfpb" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <details id="pfpb-locator-details" class="card-subtle pfpb-locator-disclosure no-print" data-report-ignore="true">
+        <summary>Onde retirar perto de mim (Farmácias credenciadas)</summary>
         <p id="pfpb-catalog-status" class="status-note">
           A lista de farmácias credenciadas por UF será carregada automaticamente quando estiver disponível neste ambiente.
         </p>
-        <form id="form-pfpb-farmacias">
+        <form id="form-pfpb-farmacias" data-result-target="result-pfpb-farmacias">
           <div class="form-grid">
             <div class="field">
               <label for="pfpb-uf">UF</label>
@@ -678,19 +730,19 @@
             </div>
             <div class="field">
               <label for="pfpb-municipio">Município (opcional)</label>
-              <input id="pfpb-municipio" name="municipio" type="text" placeholder="Ex.: Teresina">
+              <input id="pfpb-municipio" name="municipio" type="text" autocomplete="off" placeholder="Ex.: Teresina">
             </div>
             <div class="field">
               <label for="pfpb-busca">Nome da farmácia (opcional)</label>
-              <input id="pfpb-busca" name="busca_nome" type="text" placeholder="Ex.: Drogaria Popular">
+              <input id="pfpb-busca" name="busca_nome" type="text" autocomplete="off" placeholder="Ex.: Drogaria Popular">
             </div>
           </div>
           <div class="actions-row">
-            <button type="submit" class="btn-primary">Buscar farmácias credenciadas</button>
+            <button type="submit" class="btn-secondary">Buscar farmácias credenciadas</button>
           </div>
         </form>
         <div id="result-pfpb-farmacias" class="result-box" hidden aria-live="polite"></div>
-      </div>
+      </details>
     </section>
 
     <!-- 4. RENAME & Falta SUS -->
@@ -698,95 +750,101 @@
       <h2>RENAME e Falta de Medicamento no SUS</h2>
       <p class="panel-lead">Roteia CBAF (UBS), CESAF (vigilância), CEAF/LME (Alto Custo), prazos da Oncologia (30/60 dias) e caminhos diante de falta ou negativa (OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF).</p>
 
-      <form id="form-falta-sus">
-        <div class="form-grid">
-          <div class="field">
-            <label for="sus-componente">Componente provável</label>
-            <select id="sus-componente" name="componente_suspeito">
-              <option value="nao_sei">Não sei / verificar</option>
-              <option value="cbaf_basico">CBAF (Atenção Básica — UBS)</option>
-              <option value="cesaf_estrategico">CESAF (Estratégico / Vigilância)</option>
-              <option value="ceaf_especializado">CEAF (Especializado / Alto Custo / LME)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
-            <select id="sus-grupo-ceaf" name="grupo_ceaf">
-              <option value="nao_informado">Não informado</option>
-              <option value="grupo_1a">Grupo 1A (União financia/adquire)</option>
-              <option value="grupo_1b">Grupo 1B (União financia, Estado adquire)</option>
-              <option value="grupo_2">Grupo 2 (Estado financia/adquire)</option>
-              <option value="grupo_3">Grupo 3 (Município / CBAF)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-custo">Custo anual estimado (R$)</label>
-            <input id="sus-custo" name="custo_anual_estimado" type="text" inputmode="decimal" value="0">
-          </div>
-          <div class="field">
-            <label for="sus-renda-sm">Renda familiar (em salários mínimos)</label>
-            <input id="sus-renda-sm" name="renda_familiar_sm" type="text" inputmode="decimal" value="1">
-          </div>
-          <div class="field">
-            <label for="sus-dias-lme">Dias desde emissão do LME</label>
-            <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
-          </div>
-          <div class="field">
-            <label for="sus-pcdt-slug">Protocolo PCDT (opcional)</label>
-            <select id="sus-pcdt-slug" name="pcdt_slug" data-no-persist="true">
-              <option value="">Nenhum / geral</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
-            <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: adalimumabe, asma, diabetes">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Situação e checklist documental</h3>
+            <div class="preset-row" role="group" aria-label="Cenários de exemplo de falta de medicamento no SUS">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"cbaf_basico","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Falta na UBS / CBAF</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"ceaf_especializado","sus-grupo-ceaf":"grupo_2","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-lme":true,"sus-dias-lme":"10","sus-pcdt-slug":"asma","sus-pcdt-tipo":"abertura","sus-falta":false,"sus-onco":false,"sus-medicamento":""}'>Alto Custo / Asma LME</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Negativa sem papel / OuvSUS 136</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-onco":true,"sus-falta":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Oncologia</button>
+            </div>
+            <form id="form-falta-sus" data-result-target="result-falta-sus">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="sus-componente">Componente provável</label>
+                  <select id="sus-componente" name="componente_suspeito">
+                    <option value="nao_sei">Não sei / verificar</option>
+                    <option value="cbaf_basico">CBAF (Atenção Básica — UBS)</option>
+                    <option value="cesaf_estrategico">CESAF (Estratégico / Vigilância)</option>
+                    <option value="ceaf_especializado">CEAF (Especializado / Alto Custo / LME)</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
+                  <select id="sus-grupo-ceaf" name="grupo_ceaf">
+                    <option value="nao_informado">Não informado</option>
+                    <option value="grupo_1a">Grupo 1A (União financia/adquire)</option>
+                    <option value="grupo_1b">Grupo 1B (União financia, Estado adquire)</option>
+                    <option value="grupo_2">Grupo 2 (Estado financia/adquire)</option>
+                    <option value="grupo_3">Grupo 3 (Município / CBAF)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sus-custo">Custo anual estimado (R$)</label>
+                  <input id="sus-custo" name="custo_anual_estimado" type="text" inputmode="decimal" value="0">
+                </div>
+                <div class="field">
+                  <label for="sus-renda-sm">Renda familiar (em salários mínimos)</label>
+                  <input id="sus-renda-sm" name="renda_familiar_sm" type="text" inputmode="decimal" value="1">
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-dias-lme">Dias desde emissão do LME</label>
+                  <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
+                </div>
+                <div class="field">
+                  <label for="sus-pcdt-slug">Protocolo PCDT (opcional — gera checklist LME)</label>
+                  <select id="sus-pcdt-slug" name="pcdt_slug" data-no-persist="true">
+                    <option value="">Nenhum / geral</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-pcdt-tipo">Tipo de solicitação LME/PCDT</label>
+                  <select id="sus-pcdt-tipo" name="tipo_solicitacao">
+                    <option value="abertura">Abertura de protocolo</option>
+                    <option value="renovacao">Renovação (a cada 6 meses)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
+                  <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: adalimumabe, asma, diabetes">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.6rem;">
+                <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
+                <label class="field-check"><input id="sus-anvisa" type="checkbox" checked> Registro válido na ANVISA</label>
+                <label class="field-check"><input id="sus-dcb" type="checkbox" checked> Prescrição por princípio ativo (DCB)</label>
+                <label class="field-check" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden><input id="sus-lme" type="checkbox"> Possui LME preenchido</label>
+                <label class="field-check"><input id="sus-falta" type="checkbox"> Houve falta ou negativa</label>
+                <label class="field-check" data-show-when="sus-falta:checked" hidden><input id="sus-neg-escrita" type="checkbox"> Possui negativa por escrito</label>
+                <label class="field-check"><input id="sus-onco" type="checkbox"> Tratamento oncológico (Lei 30/60 dias)</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Gerar orientação de acesso</button>
+              </div>
+            </form>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:0.6rem;">
-          <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
-          <label class="field-check"><input id="sus-anvisa" type="checkbox" checked> Registro válido na ANVISA</label>
-          <label class="field-check"><input id="sus-dcb" type="checkbox" checked> Prescrição por princípio ativo (DCB)</label>
-          <label class="field-check"><input id="sus-lme" type="checkbox"> Possui LME preenchido</label>
-          <label class="field-check"><input id="sus-falta" type="checkbox"> Houve falta ou negativa</label>
-          <label class="field-check"><input id="sus-neg-escrita" type="checkbox"> Possui negativa por escrito</label>
-          <label class="field-check"><input id="sus-onco" type="checkbox"> Tratamento oncológico (Lei 30/60 dias)</label>
-        </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Gerar orientação de acesso</button>
-        </div>
-      </form>
-      <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
 
-      <div class="card-subtle">
-        <h3>Checklist documental de LME e exames por PCDT (Alto Custo / CEAF)</h3>
-        <p class="panel-lead">Lista estritamente burocrática de formulários, TCLE e laudos exigidos no protocolo oficial do Ministério da Saúde/CONITEC. Não contém diagnóstico, recomendação de remédio nem posologia.</p>
-        <form id="form-pcdt-checklist">
-          <div class="form-grid">
-            <div class="field">
-              <label for="pcdt-slug">Protocolo oficial (PCDT)</label>
-              <select id="pcdt-slug" name="pcdt_slug" data-no-persist="true">
-                <option value="">Todos os 12 protocolos</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="pcdt-consulta">Ou buscar por nome</label>
-              <input id="pcdt-consulta" name="consulta" type="text" maxlength="120" data-no-persist="true" placeholder="Ex.: asma, psoríase, alzheimer">
-            </div>
-            <div class="field">
-              <label for="pcdt-tipo">Tipo de solicitação</label>
-              <select id="pcdt-tipo" name="tipo_solicitacao">
-                <option value="abertura">Abertura de protocolo</option>
-                <option value="renovacao">Renovação (a cada 6 meses)</option>
-              </select>
-            </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Orientação RENAME e checklist LME/PCDT</h3>
+            <p class="result-sheet-sub">Roteamento imediato e cruzamento CONITEC automático</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Gerar checklist documental</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Carregando orientação de acesso</p>
+              <p class="result-empty-text">Ajuste o componente ou escolha um protocolo PCDT para ver documentos, prazos e o checklist imprimível.</p>
+            </div>
+            <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
+            <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite" style="margin-top:0.85rem;"></div>
           </div>
-        </form>
-        <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
-      <p class="status-note">Precisa consultar portarias e status de incorporação no SUS? <a href="./conitec-pcdts/" data-tool="conitec-pcdts">Abrir Índice CONITEC e PCDTs →</a></p>
+      <p class="status-note no-print">Precisa consultar portarias e status de incorporação no SUS? <a href="./conitec-pcdts/" data-tool="conitec-pcdts">Abrir Índice CONITEC e PCDTs →</a></p>
     </section>
 
     <!-- 5. Vacinas PNI 2026 -->
@@ -1746,46 +1804,75 @@
     <section id="panel-cesta-medicamentos" class="panel" hidden aria-label="Planejador de Cesta de Medicamentos">
       <h2>Planejador de Cesta de Medicamentos (SUS, Farmácia Popular e Genéricos)</h2>
       <p class="panel-lead">Compare até 25 medicamentos por UF com projeção financeira em centavos e roteiro de retirada. <strong>Privacidade total:</strong> a cesta fica apenas na memória da aba aberta e é descartada ao recarregar a página (nada é gravado no navegador).</p>
-      <div class="card-subtle">
-        <h3>Adicionar item à cesta em memória</h3>
-        <form id="form-cesta-add">
-          <div class="form-grid">
-            <div class="field">
-              <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
-              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
-            </div>
-            <div class="field">
-              <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
-              <input id="cesta-item-caixas" type="number" min="1" max="30" value="1" required>
-            </div>
-            <div class="field">
-              <label for="cesta-item-preco">Preço pago unitário opcional (R$)</label>
-              <input id="cesta-item-preco" type="text" inputmode="decimal" placeholder="Ex.: 19,90">
-            </div>
-          </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-secondary">+ Adicionar item</button>
-            <button type="button" id="btn-cesta-limpar" class="btn-secondary btn-sm">Limpar cesta</button>
-          </div>
-        </form>
-        <div id="cesta-itens-lista" class="status-note" style="margin-top:0.75rem;">Nenhum item adicionado ainda.</div>
 
-        <form id="form-cesta-calcular" style="margin-top:1rem;">
-          <div class="form-grid">
-            <div class="field">
-              <label for="cesta-uf">UF (ICMS modal CMED)</label>
-              <select id="cesta-uf" name="uf"></select>
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Montar cesta em memória</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos de cesta de medicamentos">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{}' data-cesta-preset="hipertensao-diabetes">Exemplo: Hipertensão + Diabetes</button>
             </div>
-            <div class="field">
-              <label for="cesta-meses">Horizonte de projeção (meses, 1 a 24)</label>
-              <input id="cesta-meses" name="meses_projecao" type="number" min="1" max="24" value="12">
+            <form id="form-cesta-add">
+              <div class="form-grid cesta-form-grid">
+                <div class="field cesta-ac-wrap">
+                  <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
+                  <div class="cesta-ac-anchor">
+                    <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cesta-autocomplete-list" aria-expanded="false" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
+                    <ul id="cesta-autocomplete-list" class="cesta-ac-list" role="listbox" aria-label="Sugestões de princípio ativo e sal" hidden></ul>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
+                  <input id="cesta-item-caixas" type="number" min="1" max="30" value="1" required>
+                </div>
+                <div class="field">
+                  <label for="cesta-item-preco">Preço pago unitário opcional (R$)</label>
+                  <input id="cesta-item-preco" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 19,90">
+                </div>
+              </div>
+              <p id="cesta-autocomplete-status" class="status-note" role="status" aria-live="polite" hidden></p>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">+ Adicionar item</button>
+                <button type="button" id="btn-cesta-limpar" class="btn-secondary btn-sm">Limpar cesta</button>
+              </div>
+            </form>
+
+            <div id="cesta-itens-lista" class="status-note" style="margin-top:0.75rem;">Nenhum item adicionado ainda (estado mantido somente em memória).</div>
+            <p id="cesta-inline-feedback" class="status-note" role="status" aria-live="polite" hidden></p>
+
+            <form id="form-cesta-calcular" data-result-target="result-cesta-medicamentos" style="margin-top:0.85rem;">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="cesta-uf">UF (ICMS modal CMED)</label>
+                  <select id="cesta-uf" name="uf"></select>
+                </div>
+                <div class="field">
+                  <label for="cesta-meses">Horizonte de projeção (meses, 1 a 24)</label>
+                  <input id="cesta-meses" name="meses_projecao" type="number" min="1" max="24" value="12">
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-secondary btn-sm">Recalcular cesta</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Comparativo e roteiro de retirada</h3>
+            <p class="result-sheet-sub">Recálculo imediato ao adicionar, ajustar ou remover itens</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Adicione itens para comparar sua cesta</p>
+              <p class="result-empty-text">Adicione ao menos 1 medicamento ou clique em &ldquo;Exemplo: Hipertensão + Diabetes&rdquo; para ver economia estimada, canais SUS/Farmácia Popular/Genéricos e roteiro de retirada.</p>
             </div>
+            <div id="result-cesta-medicamentos" class="result-box" hidden aria-live="polite"></div>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Calcular cesta</button>
-          </div>
-        </form>
-        <div id="result-cesta-medicamentos" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 

@@ -36,6 +36,7 @@ import {
 import {
   auditarPrecoCmed,
   avaliarImportacaoExcepcionalPf,
+  classificarReceitaMedicamento,
   consultarMedicamentoUnificado,
   ensureMedsShardsForQuery,
   planejarCestaMedicamentos,
@@ -58,11 +59,15 @@ import {
   resolveFormForFields,
 } from "./report.js";
 import {
+  bindPresetButtons,
+  bindProgressiveDisclosure,
   captureReportToolbarAnchor,
   createJumpResultIndicator,
   createMemoryStorageAdapter,
   mountResultSheet,
+  registerReactiveTool,
   restoreReportToolbar,
+  validateNumericInput,
 } from "./shell.js";
 import {
   avaliarAcessoRenameEFaltaSus,
@@ -198,6 +203,231 @@ function clearAndShow(container, tone = "neutral") {
     }
   }
 }
+
+function syncResultEmptyVisibility(panelOrSheetEl) {
+  const sheet = panelOrSheetEl?.classList?.contains("result-sheet")
+    ? panelOrSheetEl
+    : panelOrSheetEl?.querySelector?.(".result-sheet") || null;
+  if (!sheet) return;
+  const emptyEl = sheet.querySelector(".result-empty");
+  if (!emptyEl) return;
+  const hasVisibleResult = Boolean(sheet.querySelector(".result-box:not([hidden])"));
+  emptyEl.hidden = hasVisibleResult;
+}
+
+function clearResultBox(boxEl) {
+  if (!boxEl) return;
+  boxEl.hidden = true;
+  boxEl.textContent = "";
+  const sheet = boxEl.closest?.(".result-sheet") || null;
+  syncResultEmptyVisibility(sheet);
+  if (navState.activeTool) {
+    const activePanel = document.getElementById(`panel-${navState.activeTool}`);
+    if (activePanel?.contains?.(boxEl)) {
+      navState.jumpIndicator?.observePanel?.(activePanel);
+    }
+  }
+}
+
+// Handoffs trafegam exclusivamente em memória transitória (nunca em URL ou sessão).
+let pendingHandoff = null;
+
+function setPendingHandoff(target, payload = {}) {
+  if (!target || !MODULE_IDS.includes(target)) {
+    pendingHandoff = null;
+    return;
+  }
+  pendingHandoff = {
+    target,
+    payload: payload && typeof payload === "object" ? { ...payload } : {},
+  };
+}
+
+function consumePendingHandoff(target) {
+  if (!pendingHandoff) return null;
+  const current = pendingHandoff;
+  pendingHandoff = null;
+  if (current.target !== target) return null;
+  return current.payload;
+}
+
+function buildStaticHandoffHash(target, payload = {}) {
+  if (!payload || typeof payload !== "object") return "";
+  if (typeof buildToolShareHash === "function" && typeof ROOT_URL !== "undefined") {
+    if (target === "validador-receitas" && payload.tipo_receita) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "rec-tipo": String(payload.tipo_receita),
+      });
+    }
+    if (target === "requerimentos" && payload.tipo_modelo) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "req-modelo": String(payload.tipo_modelo),
+      });
+    }
+  }
+  if (
+    target === "cesta-medicamentos" ||
+    target === "conitec-pcdts" ||
+    (target === "farmacia-popular" && payload.indicacao)
+  ) {
+    return "#privacidade";
+  }
+  return "";
+}
+
+function navigateWithHandoff(target, payload = {}) {
+  if (
+    typeof isOnStaticSubpage === "function" &&
+    isOnStaticSubpage() &&
+    target !== (document.body.dataset.initialTool || "")
+  ) {
+    pendingHandoff = null;
+    return openTool(target, { hash: buildStaticHandoffHash(target, payload) });
+  }
+  setPendingHandoff(target, payload);
+  return openTool(target);
+}
+
+const CLASSE_REGULATORIA_TO_REC_TIPO = Object.freeze({
+  isento_ou_simples: "simples",
+  antimicrobiano: "antimicrobiano",
+  lista_c1: "controle_especial_c1",
+  lista_b1: "notificacao_b1_b2_azul",
+  lista_b2: "notificacao_b1_b2_azul",
+  lista_a: "notificacao_a_amarela",
+  lista_c2: "retinoide_c2",
+  lista_c3: "lista_c3",
+  lista_c5: "lista_c5",
+  retencao_glp1: "retencao_glp1",
+});
+
+function mapClasseRegulatoriaToRecTipo(classeRegulatoria) {
+  const key = String(classeRegulatoria ?? "").trim();
+  return Object.hasOwn(CLASSE_REGULATORIA_TO_REC_TIPO, key)
+    ? CLASSE_REGULATORIA_TO_REC_TIPO[key]
+    : "simples";
+}
+
+function normalizeCatalogText(raw) {
+  return String(raw ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function resolvePfpbIndicacaoForMedItem(item, paramsBundle) {
+  const itens = paramsBundle?.farmacia_popular_elenco?.itens;
+  if (!Array.isArray(itens) || !item) return null;
+  const paNorm = normalizeCatalogText(item.principio_ativo_norm || item.principio_ativo || "");
+  if (!paNorm) return null;
+  const exactMatches = itens.filter((entry) => {
+    const entryNorm = normalizeCatalogText(entry?.principio_ativo_norm || entry?.principio_ativo || "");
+    return entryNorm && entryNorm === paNorm;
+  });
+  let matches = exactMatches;
+  if (matches.length === 0) {
+    matches = itens.filter((entry) => {
+      const entryNorm = normalizeCatalogText(entry?.principio_ativo_norm || entry?.principio_ativo || "");
+      return entryNorm && paNorm.includes(entryNorm);
+    });
+  }
+  const indicacoes = [...new Set(matches.map((m) => String(m?.indicacao || "").trim()).filter(Boolean))];
+  if (indicacoes.length === 1) return indicacoes[0];
+  if (indicacoes.length > 1) {
+    const labelNorm = normalizeCatalogText(item.principio_ativo || "");
+    if (indicacoes.includes("rinite") && labelNorm.includes("NASAL")) return "rinite";
+    if (indicacoes.includes("asma") && (labelNorm.includes("INALA") || labelNorm.includes("AEROS"))) {
+      return "asma";
+    }
+  }
+  return null;
+}
+
+function extractBrlInputValue(brlText) {
+  const cleaned = String(brlText ?? "")
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  return cleaned;
+}
+
+function formatPctPtBr(raw) {
+  return String(raw ?? "")
+    .replace(/(\d+)\.(\d+)/g, "$1,$2")
+    .trim();
+}
+
+function formatCmedAuditDisplay(res) {
+  const icmsRaw = res?.aliquota_icms_usada
+    ? String(res.aliquota_icms_usada).endsWith("%")
+      ? String(res.aliquota_icms_usada)
+      : `${res.aliquota_icms_usada}%`
+    : "-";
+  const icmsLabel = formatPctPtBr(icmsRaw);
+  const resumoText = formatPctPtBr(res?.resumo || `Status: ${res?.status || "-"}`);
+  let diffText = "";
+  if (res?.status === "acima_do_teto" && res?.diferenca_brl) {
+    const pct = formatPctPtBr(res.percentual_acima ?? "0,00");
+    diffText = `Diferença: ${res.diferenca_brl} (${pct}% sobre o teto)`;
+  } else if (res?.status === "dentro_do_teto" && res?.diferenca_brl) {
+    const rawDiff = String(res.diferenca_brl).trim();
+    const absDiff = rawDiff.replace(/^-/, "").trim();
+    diffText =
+      absDiff === "R$ 0,00" || absDiff === "0,00"
+        ? "No limite exato do teto (R$ 0,00)"
+        : `Abaixo do teto em ${absDiff}`;
+  }
+  return { icmsLabel, resumoText, diffText };
+}
+
+function buildLocalPfpbFallbackMatches(consulta, uf, paramsBundle) {
+  const itens = paramsBundle?.farmacia_popular_elenco?.itens;
+  if (!Array.isArray(itens) || !consulta) return [];
+  const normWithUnits = (s) =>
+    normalizeCatalogText(s).replace(/(\d)\s+(MG|MCG|G|ML|UI)\b/g, "$1$2");
+  const tokens = normWithUnits(consulta).split(" ").filter((t) => t.length >= 2);
+  if (tokens.length === 0) return [];
+  const byPaApr = new Map();
+  for (const entry of itens) {
+    const pa = String(entry?.principio_ativo || "").trim();
+    const paNorm = normalizeCatalogText(entry?.principio_ativo_norm || pa);
+    const apr = String(entry?.apresentacao || "").trim();
+    const aprNorm = normalizeCatalogText(apr);
+    const haystack = normWithUnits(`${paNorm} ${aprNorm}`);
+    if (!tokens.every((t) => haystack.includes(t))) continue;
+    const dedupKey = `${paNorm}|${aprNorm}`;
+    if (!byPaApr.has(dedupKey)) {
+      let cr = null;
+      try {
+        if (typeof classificarReceitaMedicamento === "function") {
+          cr = classificarReceitaMedicamento(paNorm, 0, paramsBundle);
+        }
+      } catch {
+        cr = null;
+      }
+      byPaApr.set(dedupKey, {
+        principio_ativo: apr ? `${pa} ${apr}` : pa,
+        principio_ativo_norm: paNorm,
+        farmacia_popular_gratuito: true,
+        rename_componentes: [],
+        pmc_uf_brl: null,
+        pmvg_0_brl: null,
+        uf,
+        classificacao_receita: cr,
+        origem_fallback_pfpb: true,
+      });
+    }
+  }
+  return Array.from(byPaApr.values()).slice(0, 10);
+}
+
+const RENAME_COMPONENT_TITLES = Object.freeze({
+  CBAF: "Componente Básico (UBS / Farmácia Municipal)",
+  CESAF: "Componente Estratégico (Vigilância / referência)",
+  CEAF: "Componente Especializado (Alto Custo / LME)",
+});
 
 function appendList(container, heading, items) {
   if (!Array.isArray(items) || items.length === 0) return;
@@ -371,6 +601,27 @@ const ENUM_LABELS = Object.freeze({
   tipo_solicitacao_pcdt: {
     abertura: "Abertura",
     renovacao: "Renovação",
+  },
+  pfpb_indicacao: {
+    hipertensao: "Hipertensão arterial",
+    diabetes: "Diabetes mellitus",
+    diabetes_dcv: "Diabetes + doença cardiovascular",
+    asma: "Asma",
+    rinite: "Rinite",
+    osteoporose: "Osteoporose",
+    anticoncepcao: "Anticoncepção",
+    parkinson: "Doença de Parkinson",
+    glaucoma: "Glaucoma",
+    dislipidemia: "Dislipidemia",
+    incontinencia_fraldas: "Fralda geriátrica",
+    dignidade_menstrual: "Dignidade Menstrual",
+  },
+  grupo_ceaf: {
+    grupo_1a: "Grupo 1A",
+    grupo_1b: "Grupo 1B",
+    grupo_2: "Grupo 2",
+    grupo_3: "Grupo 3",
+    nao_informado: "não informado",
   },
   unidade_prazo: {
     dias_corridos: "dias corridos",
@@ -677,6 +928,7 @@ function resetSessionLinkedControls() {
 }
 
 function resetAllPanelsForNewSession() {
+  pendingHandoff = null;
   isApplyingSessionPrefill = true;
   try {
     for (const form of document.querySelectorAll("section.panel form")) {
@@ -696,7 +948,7 @@ function resetAllPanelsForNewSession() {
     }
     for (const box of document.querySelectorAll("section.panel .result-box")) {
       box.hidden = true;
-      box.innerHTML = "";
+      box.textContent = "";
     }
     for (const emptyEl of document.querySelectorAll("section.panel .result-empty")) {
       emptyEl.hidden = false;
@@ -831,6 +1083,7 @@ const navState = {
   jumpIndicator: null,
   reactiveTools: new Map(),
   resetHooks: new Map(),
+  handoffHandlers: new Map(),
 };
 
 function getCompetenciaLabel() {
@@ -862,6 +1115,7 @@ function deactivateAllReactiveTools() {
 
 function showHub({ updateHash = true, scrollTop = true } = {}) {
   navState.routeSeq += 1;
+  pendingHandoff = null;
   if (updateHash && isOnStaticSubpage()) {
     window.location.assign(ROOT_URL.toString());
     return;
@@ -917,6 +1171,7 @@ function openTool(
   }
   const initialTool = document.body.dataset.initialTool || "";
   if (isOnStaticSubpage() && moduleId !== initialTool) {
+    pendingHandoff = null;
     const rawHash = typeof hash === "string" ? hash.trim() : "";
     const suffix = rawHash ? (rawHash.startsWith("#") ? rawHash : `#${rawHash}`) : "";
     window.location.assign(`${rootAssetUrl(`${moduleId}/`)}${suffix}`);
@@ -966,10 +1221,19 @@ function openTool(
   if (!skipPrefill) {
     applySessionPrefillForPanel(activePanel);
   }
+  const handoff = consumePendingHandoff(moduleId);
+  let effectiveRunInitial = runInitial;
+  if (handoff) {
+    const handler = navState.handoffHandlers.get(moduleId);
+    if (handler) {
+      const outcome = handler(handoff);
+      if (outcome?.skipInitialRun) effectiveRunInitial = false;
+    }
+  }
   renderSessionSyncBar();
   navState.jumpIndicator?.clear();
   navState.jumpIndicator?.observePanel?.(activePanel);
-  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial });
+  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -1198,7 +1462,7 @@ function populatePcdtSelects(params) {
   const pcdts = params?.pcdt_lme_checklists?.pcdts;
   if (!Array.isArray(pcdts)) return;
   const sorted = [...pcdts].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
-  for (const id of ["sus-pcdt-slug", "pcdt-slug", "lme-pcdt-slug"]) {
+  for (const id of ["sus-pcdt-slug", "lme-pcdt-slug"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     while (sel.options.length > 1) sel.remove(1);
@@ -1360,29 +1624,218 @@ async function loadInitialData() {
 }
 
 function wireMedicamentos() {
+  const panelMed = document.getElementById("panel-medicamentos");
   const formBusca = document.getElementById("form-med-busca");
   const outBusca = document.getElementById("result-med-busca");
-  formBusca?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outBusca) return;
+  const medConsultaEl = document.getElementById("med-consulta");
+  const medUfEl = document.getElementById("med-uf");
+
+  const formAudit = document.getElementById("form-cmed-audit");
+  const outAudit = document.getElementById("result-cmed-audit");
+  const cmedConsultaEl = document.getElementById("cmed-consulta");
+  const cmedUfEl = document.getElementById("cmed-uf");
+  const cmedPrecoEl = document.getElementById("cmed-preco");
+  const cmedTetoEl = document.getElementById("cmed-teto");
+  const cmedPmvgEl = document.getElementById("cmed-pmvg");
+  const cmedSummaryEl = document.getElementById("cmed-selected-summary");
+
+  let selectedMedItem = null;
+  let lastAuditManualTeto = false;
+  let auditReactive = null;
+
+  const syncHiddenAuditFields = () => {
+    const uf = medUfEl?.value || "SP";
+    if (cmedUfEl) cmedUfEl.value = uf;
+    if (cmedConsultaEl) {
+      cmedConsultaEl.value =
+        selectedMedItem?.principio_ativo || (medConsultaEl?.value || "").trim();
+    }
+  };
+
+  const getSelectedCeilingText = () => {
+    if (!selectedMedItem) return "";
+    return cmedPmvgEl?.checked ? selectedMedItem.pmvg_0_brl || "" : selectedMedItem.pmc_uf_brl || "";
+  };
+
+  const updateAuditSummary = () => {
+    if (!cmedSummaryEl) return;
+    if (selectedMedItem && !lastAuditManualTeto) {
+      const tipo = cmedPmvgEl?.checked ? "PMVG" : "PMC";
+      const tetoText = getSelectedCeilingText();
+      cmedSummaryEl.textContent = tetoText
+        ? `Item selecionado: ${selectedMedItem.principio_ativo} · Teto ${tipo} (${medUfEl?.value || "SP"}): ${tetoText}. Digite o preço cobrado para comparar.`
+        : `Item selecionado: ${selectedMedItem.principio_ativo} · Sem teto ${tipo} publicado neste pacote. Abra o campo manual abaixo para informar o valor da lista CMED.`;
+    } else if (lastAuditManualTeto && (cmedTetoEl?.value || "").trim()) {
+      const tipo = cmedPmvgEl?.checked ? "PMVG" : "PMC";
+      cmedSummaryEl.textContent = `Teto ${tipo} informado manualmente (R$ ${(cmedTetoEl?.value || "").trim()}).`;
+    } else {
+      cmedSummaryEl.textContent =
+        "Selecione um resultado da busca acima ou informe o teto CMED manualmente abaixo.";
+    }
+  };
+
+  const runCmedAudit = async ({ force = false, isStale = () => false } = {}) => {
+    if (!outAudit) return;
+    syncHiddenAuditFields();
+    const precoRaw = (cmedPrecoEl?.value || "").trim();
+    if (!force && !precoRaw) {
+      clearResultBox(outAudit);
+      return;
+    }
     try {
-      const consulta = document.getElementById("med-consulta")?.value || "";
-      const uf = document.getElementById("med-uf")?.value || "SP";
-      await ensureManifestLoaded("meds");
-      await ensureMedsShardsForQuery(runtime, consulta, 10);
-      const res = consultarMedicamentoUnificado(
-        { consulta, uf, limite: 10 },
+      const consulta = (cmedConsultaEl?.value || "").trim();
+      const tetoRaw = parseBrDecimal(cmedTetoEl?.value || "");
+      const precoParsed = parseBrDecimal(precoRaw);
+      if (!precoParsed) {
+        throw new Error("Informe o preço cobrado (R$) para auditar.");
+      }
+      const precoNum = Number(precoParsed);
+      if (!Number.isFinite(precoNum) || precoNum <= 0) {
+        throw new Error("Preço cobrado deve ser maior que R$ 0,00.");
+      }
+      if (tetoRaw) {
+        const tetoNum = Number(tetoRaw);
+        if (!Number.isFinite(tetoNum) || tetoNum <= 0) {
+          throw new Error("Teto CMED deve ser maior que R$ 0,00.");
+        }
+      }
+      if (!tetoRaw && !consulta) {
+        throw new Error(
+          "Selecione um medicamento na busca ou informe o teto CMED manualmente.",
+        );
+      }
+      if (!tetoRaw) {
+        await ensureManifestLoaded("meds");
+        await ensureMedsShardsForQuery(runtime, consulta, 1);
+        if (isStale()) return;
+      }
+      const payload = {
+        consulta: consulta || "consulta-manual",
+        uf: cmedUfEl?.value || medUfEl?.value || "SP",
+        preco_cobrado: precoParsed,
+        compra_publica_pmvg: Boolean(cmedPmvgEl?.checked),
+      };
+      if (tetoRaw) payload.pmc_teto_override = tetoRaw;
+      const res = auditarPrecoCmed(
+        payload,
         runtime.paramsBundle,
         runtime.medsIndex,
         runtime.medsShards,
       );
+      if (isStale()) return;
+      const tone =
+        res.status === "acima_do_teto"
+          ? "alert"
+          : res.status === "dentro_do_teto"
+            ? "ok"
+            : "warn";
+      const display = formatCmedAuditDisplay(res);
+      clearAndShow(outAudit, tone);
+      outAudit.appendChild(el("p", { class: "result-title" }, display.resumoText));
+      outAudit.appendChild(
+        el(
+          "p",
+          {},
+          `Cobrado: ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl || "não informado"} · ICMS usado: ${display.icmsLabel}`,
+        ),
+      );
+      if (display.diffText) {
+        outAudit.appendChild(el("p", {}, display.diffText));
+      }
+    } catch (err) {
+      if (!isStale()) renderError(outAudit, err);
+    }
+  };
+
+  const selectMedItem = (item, btnEl, listEl) => {
+    selectedMedItem = item;
+    lastAuditManualTeto = false;
+    if (listEl) {
+      for (const otherBtn of listEl.querySelectorAll(".med-result-select")) {
+        const isCurrent = otherBtn === btnEl;
+        otherBtn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+        otherBtn.closest(".med-result-item")?.classList.toggle("is-selected", isCurrent);
+      }
+    }
+    syncHiddenAuditFields();
+    if (cmedTetoEl) {
+      const ceiling = getSelectedCeilingText();
+      cmedTetoEl.value = ceiling ? extractBrlInputValue(ceiling) : "";
+    }
+    updateAuditSummary();
+    if ((cmedPrecoEl?.value || "").trim()) {
+      auditReactive?.runNow("select-item", { force: false });
+    }
+  };
+
+  const runSearch = async ({ isStale = () => false } = {}) => {
+    if (!outBusca) return;
+    syncHiddenAuditFields();
+    try {
+      const consulta = (medConsultaEl?.value || "").trim();
+      const uf = medUfEl?.value || "SP";
+      await ensureManifestLoaded("meds");
+      let usedFallbackPfpb = false;
+      let res;
+      if (runtime.medsManifest) {
+        await ensureMedsShardsForQuery(runtime, consulta, 10);
+        if (isStale()) return;
+        res = consultarMedicamentoUnificado(
+          { consulta, uf, limite: 10 },
+          runtime.paramsBundle,
+          runtime.medsIndex,
+          runtime.medsShards,
+        );
+      } else {
+        const fallbackItens = buildLocalPfpbFallbackMatches(consulta, uf, runtime.paramsBundle);
+        usedFallbackPfpb = true;
+        const icmsPct = runtime.paramsBundle?.icms_uf?.ufs?.[uf]?.aliquota_pct;
+        res = {
+          consulta_normalizada: normalizeCatalogText(consulta),
+          uf,
+          icms_uf_pct: icmsPct !== undefined ? String(icmsPct) : undefined,
+          resultados: fallbackItens,
+          total_encontrados: fallbackItens.length,
+          resumo:
+            fallbackItens.length > 0
+              ? `${fallbackItens.length} item(ns) encontrado(s) no elenco gratuito local da Farmácia Popular para "${consulta}".`
+              : `Nenhum item encontrado no elenco gratuito local da Farmácia Popular para "${consulta}".`,
+        };
+      }
+      if (isStale()) return;
+      selectedMedItem = null;
+      if (!lastAuditManualTeto) {
+        if (cmedTetoEl) cmedTetoEl.value = "";
+        clearResultBox(outAudit);
+      } else if ((cmedPrecoEl?.value || "").trim()) {
+        void runCmedAudit({ force: false, isStale });
+      }
+      updateAuditSummary();
+
       clearAndShow(outBusca, res.total_encontrados > 0 ? "ok" : "warn");
       outBusca.appendChild(
-        el("p", { class: "result-title" }, res.resumo || `${res.total_encontrados} resultado(s) para ${res.consulta_normalizada}`),
+        el(
+          "p",
+          { class: "result-title" },
+          res.resumo || `${res.total_encontrados} resultado(s) para ${res.consulta_normalizada}`,
+        ),
       );
+      if (usedFallbackPfpb) {
+        outBusca.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            "A base completa ANVISA/CMED ainda não está disponível neste ambiente — exibindo correspondências do elenco local da Farmácia Popular (41 itens). Para auditar preço, informe o teto CMED manualmente abaixo.",
+          ),
+        );
+      }
       if (res.icms_uf_pct !== undefined) {
         outBusca.appendChild(
-          el("p", { class: "status-note" }, `Alíquota ICMS modal ${res.uf}: ${res.icms_uf_pct}%`),
+          el(
+            "p",
+            { class: "status-note" },
+            `Alíquota ICMS modal ${res.uf}: ${formatPctPtBr(res.icms_uf_pct)}%`,
+          ),
         );
       }
       if (Array.isArray(res.resultados) && res.resultados.length > 1) {
@@ -1398,57 +1851,121 @@ function wireMedicamentos() {
         }
       }
       if (res.resultados?.length) {
-        const ul = el("ul", { class: "result-list" });
+        const ul = el("ul", { class: "result-list med-results-list" });
         for (const item of res.resultados) {
-          const li = el("li");
-          li.appendChild(el("strong", {}, item.principio_ativo || item.nome_produto || res.consulta_normalizada));
+          const li = el("li", { class: "med-result-item" });
+          const selectBtn = el("button", {
+            type: "button",
+            class: "med-result-select",
+            "aria-pressed": "false",
+          });
+          selectBtn.appendChild(
+            el("strong", {}, item.principio_ativo || item.nome_produto || res.consulta_normalizada),
+          );
+          selectBtn.appendChild(
+            el("span", { class: "badge badge-blue med-selected-badge" }, "Selecionado"),
+          );
           if (item.farmacia_popular_gratuito) {
-            li.appendChild(document.createTextNode(" "));
-            li.appendChild(el("span", { class: "badge badge-green" }, "Farmácia Popular gratuito"));
+            selectBtn.appendChild(el("span", { class: "badge badge-green" }, "Farmácia Popular gratuito"));
           }
           if (item.rename_componentes?.length) {
-            li.appendChild(document.createTextNode(" "));
-            li.appendChild(el("span", { class: "badge badge-accent" }, `RENAME: ${item.rename_componentes.join("/")}`));
+            const renameTitle = item.rename_componentes
+              .map((c) => {
+                const key = String(c).toUpperCase();
+                return RENAME_COMPONENT_TITLES[key] ? `${key}: ${RENAME_COMPONENT_TITLES[key]}` : key;
+              })
+              .join(" · ");
+            selectBtn.appendChild(
+              el(
+                "span",
+                { class: "badge badge-accent", title: renameTitle },
+                `RENAME: ${item.rename_componentes.join("/")}`,
+              ),
+            );
           }
           if (item.pmc_uf_brl) {
-            li.appendChild(document.createTextNode(` — PMC: ${item.pmc_uf_brl}`));
+            selectBtn.appendChild(el("span", { class: "med-result-price" }, `PMC: ${item.pmc_uf_brl}`));
           }
           const cr = item.classificacao_receita;
           if (cr && typeof cr === "object") {
-            li.appendChild(document.createTextNode(" "));
             const badgeTone = cr.retencao_receita ? "badge badge-accent" : "badge badge-blue";
             const valLabel = cr.validade_dias ? ` · validade ${cr.validade_dias}d` : "";
-            li.appendChild(
+            selectBtn.appendChild(
               el(
                 "span",
                 { class: badgeTone },
                 `Receita: ${formatEnumLabel("classe_regulatoria", cr.classe_regulatoria)}${valLabel}`,
               ),
             );
-            const metaDiv = el("div", { class: "status-note", style: "margin-top:0.25rem;" });
+          }
+          selectBtn.addEventListener("click", () => selectMedItem(item, selectBtn, ul));
+          li.appendChild(selectBtn);
+
+          const metaDiv = el("div", { class: "status-note", style: "margin-top:0.25rem;" });
+          if (cr && typeof cr === "object") {
+            const dataListaBr = cr.data_atualizacao_lista
+              ? formatIsoToBrDate(cr.data_atualizacao_lista)
+              : "";
             metaDiv.appendChild(
               document.createTextNode(
-                `${cr.exigencia_documental} (${cr.norma_base} · lista regulatória ${cr.versao_lista_regulatoria}, atualizada em ${cr.data_atualizacao_lista}). `,
+                `${cr.exigencia_documental} (${cr.norma_base} · lista regulatória ${cr.versao_lista_regulatoria}, atualizada em ${dataListaBr || cr.data_atualizacao_lista}).`,
               ),
             );
-            const valLink = el(
-              "a",
-              { href: "./validador-receitas/", "data-tool": "validador-receitas" },
-              "Abrir Validador de Receitas →",
-            );
-            valLink.addEventListener("click", (ev) => {
-              ev.preventDefault();
-              openTool("validador-receitas");
+          }
+          li.appendChild(metaDiv);
+
+          const actionsRow = el("div", { class: "result-actions-inline no-print" });
+          const recTipo = mapClasseRegulatoriaToRecTipo(cr?.classe_regulatoria);
+          const valLink = el(
+            "a",
+            { href: "./validador-receitas/", "data-handoff": "validador-receitas" },
+            "Abrir Validador de Receitas →",
+          );
+          valLink.addEventListener("click", (ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            ev.preventDefault();
+            navigateWithHandoff("validador-receitas", { tipo_receita: recTipo });
+          });
+          actionsRow.appendChild(valLink);
+
+          const cestaBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Adicionar à Cesta →",
+          );
+          cestaBtn.addEventListener("click", () => {
+            navigateWithHandoff("cesta-medicamentos", {
+              consulta: item.principio_ativo || consulta,
+              uf: medUfEl?.value || "SP",
             });
-            metaDiv.appendChild(valLink);
-            li.appendChild(metaDiv);
-            if (Array.isArray(cr.observacoes_adendo) && cr.observacoes_adendo.length > 0) {
-              const obsUl = el("ul", { class: "result-list", style: "margin-top:0.25rem;" });
-              for (const obs of cr.observacoes_adendo) {
-                obsUl.appendChild(el("li", {}, String(obs)));
-              }
-              li.appendChild(obsUl);
+          });
+          actionsRow.appendChild(cestaBtn);
+
+          if (item.farmacia_popular_gratuito) {
+            const pfpbIndicacao = resolvePfpbIndicacaoForMedItem(item, runtime.paramsBundle);
+            const pfpbLink = el(
+              "a",
+              { href: "./farmacia-popular/", "data-handoff": "farmacia-popular" },
+              "Ver elegibilidade Farmácia Popular →",
+            );
+            pfpbLink.addEventListener("click", (ev) => {
+              if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+              ev.preventDefault();
+              navigateWithHandoff(
+                "farmacia-popular",
+                pfpbIndicacao ? { indicacao: pfpbIndicacao } : {},
+              );
+            });
+            actionsRow.appendChild(pfpbLink);
+          }
+          li.appendChild(actionsRow);
+
+          if (cr && Array.isArray(cr.observacoes_adendo) && cr.observacoes_adendo.length > 0) {
+            const obsUl = el("ul", { class: "result-list", style: "margin-top:0.25rem;" });
+            for (const obs of cr.observacoes_adendo) {
+              obsUl.appendChild(el("li", {}, String(obs)));
             }
+            li.appendChild(obsUl);
           }
           ul.appendChild(li);
         }
@@ -1458,58 +1975,110 @@ function wireMedicamentos() {
           el(
             "p",
             {},
-            "Nenhum registro encontrado na base local. Confira a aba Farmácia Popular, a lista RENAME ou consulte os portais oficiais em gov.br.",
+            "Nenhum registro encontrado na base local. Confira a aba Farmácia Popular, a lista RENAME ou informe o teto CMED manualmente abaixo.",
           ),
         );
       }
     } catch (err) {
-      renderError(outBusca, err);
+      if (!isStale()) renderError(outBusca, err);
+    }
+  };
+
+  cmedTetoEl?.addEventListener("input", () => {
+    lastAuditManualTeto = (cmedTetoEl.value || "").trim() !== "";
+    updateAuditSummary();
+  });
+
+  cmedTetoEl?.addEventListener("blur", () => {
+    if ((cmedTetoEl.value || "").trim() === "" && selectedMedItem) {
+      lastAuditManualTeto = false;
+      const ceiling = getSelectedCeilingText();
+      cmedTetoEl.value = ceiling ? extractBrlInputValue(ceiling) : "";
+      updateAuditSummary();
     }
   });
 
-  const formAudit = document.getElementById("form-cmed-audit");
-  const outAudit = document.getElementById("result-cmed-audit");
-  formAudit?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outAudit) return;
-    try {
-      const consulta = document.getElementById("cmed-consulta")?.value || "";
-      const tetoRaw = parseBrDecimal(document.getElementById("cmed-teto")?.value || "");
-      if (!tetoRaw) {
-        await ensureManifestLoaded("meds");
-        await ensureMedsShardsForQuery(runtime, consulta, 1);
-      }
-      const payload = {
-        consulta,
-        uf: document.getElementById("cmed-uf")?.value || "SP",
-        preco_cobrado: parseBrDecimal(document.getElementById("cmed-preco")?.value || ""),
-        compra_publica_pmvg: Boolean(document.getElementById("cmed-pmvg")?.checked),
-      };
-      if (tetoRaw) payload.pmc_teto_override = tetoRaw;
-      const res = auditarPrecoCmed(payload, runtime.paramsBundle, runtime.medsIndex, runtime.medsShards);
-      const tone = res.status === "acima_do_teto" ? "alert" : res.status === "dentro_do_teto" ? "ok" : "warn";
-      clearAndShow(outAudit, tone);
-      outAudit.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      const icmsLabel = res.aliquota_icms_usada
-        ? String(res.aliquota_icms_usada).endsWith("%")
-          ? res.aliquota_icms_usada
-          : `${res.aliquota_icms_usada}%`
-        : "-";
-      outAudit.appendChild(
-        el(
-          "p",
-          {},
-          `Cobrado: ${res.preco_cobrado_brl} · Teto (${res.tipo_teto}): ${res.teto_cmed_brl || "não informado"} · ICMS usado: ${icmsLabel}`,
-        ),
-      );
-      if (res.diferenca_brl) {
-        outAudit.appendChild(
-          el("p", {}, `Diferença: ${res.diferenca_brl} (${res.percentual_acima ?? "0"}% sobre o teto)`),
-        );
-      }
-    } catch (err) {
-      renderError(outAudit, err);
+  cmedPmvgEl?.addEventListener("change", () => {
+    if (selectedMedItem && !lastAuditManualTeto && cmedTetoEl) {
+      const ceiling = getSelectedCeilingText();
+      cmedTetoEl.value = ceiling ? extractBrlInputValue(ceiling) : "";
     }
+    updateAuditSummary();
+  });
+
+  const medReactive = registerReactiveTool({
+    slug: "medicamentos",
+    mode: "hybrid",
+    formEl: formBusca,
+    debounceMs: 300,
+    hybridInstantIds: ["med-uf"],
+    hybridDebouncedIds: ["med-consulta"],
+    startActive: false,
+    guard: () => (medConsultaEl?.value || "").trim().length >= 2,
+    onRun: ({ isStale }) => {
+      void runSearch({ isStale });
+    },
+    onClear: () => {
+      selectedMedItem = null;
+      if (!lastAuditManualTeto) {
+        if (cmedTetoEl) cmedTetoEl.value = "";
+        clearResultBox(outAudit);
+      }
+      syncHiddenAuditFields();
+      updateAuditSummary();
+      clearResultBox(outBusca);
+    },
+  });
+
+  auditReactive = registerReactiveTool({
+    slug: "medicamentos-audit",
+    mode: "instant",
+    formEl: formAudit,
+    startActive: false,
+    guard: () => (cmedPrecoEl?.value || "").trim() !== "",
+    onRun: ({ reason, isStale }) => {
+      void runCmedAudit({ force: reason === "submit", isStale });
+    },
+    onClear: () => {
+      clearResultBox(outAudit);
+    },
+  });
+
+  navState.reactiveTools.set("medicamentos", {
+    activate: ({ runInitial = true } = {}) => {
+      syncHiddenAuditFields();
+      medReactive.activate({ runInitial });
+      auditReactive.activate({ runInitial: false });
+    },
+    deactivate: () => {
+      medReactive.deactivate();
+      auditReactive.deactivate();
+    },
+    runNow: (reason, opts) => medReactive.runNow(reason, opts),
+    cancel: () => {
+      medReactive.cancel();
+      auditReactive.cancel();
+    },
+  });
+
+  bindPresetButtons(panelMed, {
+    onApply: () => {
+      syncHiddenAuditFields();
+      medReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("medicamentos", () => {
+    selectedMedItem = null;
+    lastAuditManualTeto = false;
+    syncHiddenAuditFields();
+    updateAuditSummary();
+    for (const chip of panelMed?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outBusca);
+    clearResultBox(outAudit);
   });
 }
 
@@ -1604,13 +2173,55 @@ function wireCnes() {
 }
 
 function wireSus() {
+  const panelPfpb = document.getElementById("panel-farmacia-popular");
   const formPfpb = document.getElementById("form-pfpb");
   const outPfpb = document.getElementById("result-pfpb");
-  formPfpb?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPfpb) return;
+  const pfpbDisclosure = bindProgressiveDisclosure(formPfpb);
+
+  const runPfpb = () => {
+    if (!outPfpb || !runtime.paramsBundle) return;
     try {
       const indicacao = document.getElementById("pfpb-indicacao")?.value || "hipertensao";
+      const idade = validateNumericInput(document.getElementById("pfpb-idade"), "Idade", {
+        min: 0,
+        max: 120,
+        integer: true,
+        allowEmpty: true,
+        emptyDefault: 45,
+      });
+      const diasReceita = validateNumericInput(
+        document.getElementById("pfpb-dias-receita"),
+        "Dias desde emissão da receita",
+        {
+          min: 0,
+          max: 900,
+          integer: true,
+          allowEmpty: true,
+          emptyDefault: 15,
+        },
+      );
+      const rendaParsed = validateNumericInput(
+        document.getElementById("pfpb-renda"),
+        "Renda familiar mensal",
+        {
+          min: 0,
+          max: 10000000,
+          integer: false,
+          allowEmpty: true,
+          emptyDefault: "0",
+        },
+      );
+      const membros = validateNumericInput(
+        document.getElementById("pfpb-membros"),
+        "Membros na família",
+        {
+          min: 1,
+          max: 30,
+          integer: true,
+          allowEmpty: true,
+          emptyDefault: 1,
+        },
+      );
       const tipoSolicitacao =
         indicacao === "dignidade_menstrual"
           ? "dignidade_menstrual"
@@ -1625,11 +2236,11 @@ function wireSus() {
         {
           tipo_solicitacao: tipoSolicitacao,
           indicacao_clinica: indicacao,
-          idade: Number(document.getElementById("pfpb-idade")?.value || 45),
+          idade,
           origem_receita: document.getElementById("pfpb-origem")?.value || "sus",
-          dias_desde_emissao_receita: Number(document.getElementById("pfpb-dias-receita")?.value || 15),
-          renda_familiar_total: parseBrDecimal(document.getElementById("pfpb-renda")?.value || "0"),
-          numero_membros_familia: Number(document.getElementById("pfpb-membros")?.value || 1),
+          dias_desde_emissao_receita: diasReceita,
+          renda_familiar_total: rendaParsed,
+          numero_membros_familia: membros,
           possui_receita_valida: Boolean(document.getElementById("pfpb-receita-ok")?.checked),
           cpf_regular: Boolean(document.getElementById("pfpb-cpf-ok")?.checked),
           retirada_por_terceiro: Boolean(document.getElementById("pfpb-terceiro")?.checked),
@@ -1650,29 +2261,81 @@ function wireSus() {
           `Gratuidade: ${res.gratuidade_percentual ?? 100}% · Total de itens gratuitos do programa: ${res.total_itens_gratuitos_programa ?? 41} · Validade do documento: ${res.validade_documento_dias ?? "-"} dias`,
         ),
       );
-      appendList(outPfpb, "Critérios atendidos", res.criterios_atendidos || []);
+      const validadeMax = Number(res.validade_documento_dias || 0);
+      if (
+        indicacao !== "dignidade_menstrual" &&
+        res.documento_dentro_validade === false &&
+        validadeMax > 0 &&
+        diasReceita > validadeMax
+      ) {
+        const recTipoTarget =
+          indicacao === "anticoncepcao"
+            ? "farmacia_popular_anticoncepcional"
+            : "farmacia_popular_geral";
+        const ctaNote = el("p", { class: "status-note no-print" });
+        ctaNote.appendChild(
+          document.createTextNode(
+            `Receita acima do prazo de ${validadeMax} dias da Farmácia Popular. `,
+          ),
+        );
+        const recLink = el(
+          "a",
+          { href: "./validador-receitas/", "data-handoff": "validador-receitas" },
+          "Conferir regras no Validador de Receitas →",
+        );
+        recLink.addEventListener("click", (ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+          ev.preventDefault();
+          navigateWithHandoff("validador-receitas", { tipo_receita: recTipoTarget });
+        });
+        ctaNote.appendChild(recLink);
+        outPfpb.appendChild(ctaNote);
+      }
+      const humanizePfpbText = (msg) =>
+        String(msg ?? "").replace(
+          /Indicação '([a-z0-9_]+)'/g,
+          (_m, code) => `Indicação "${formatEnumLabel("pfpb_indicacao", code)}"`,
+        );
+      appendList(
+        outPfpb,
+        "Critérios atendidos",
+        (res.criterios_atendidos || []).map(humanizePfpbText),
+      );
       appendList(outPfpb, "Pendências", res.pendencias || []);
       appendList(outPfpb, "Prazos legais", res.prazos_legais || []);
       appendList(outPfpb, "Itens gratuitos desta indicação", res.itens_relacionados || []);
     } catch (err) {
       renderError(outPfpb, err);
     }
+  };
+
+  const pfpbReactive = registerReactiveTool({
+    slug: "farmacia-popular",
+    mode: "instant",
+    formEl: formPfpb,
+    startActive: false,
+    onRun: () => {
+      pfpbDisclosure.update();
+      runPfpb();
+    },
   });
 
+  const locatorDetails = document.getElementById("pfpb-locator-details");
   const formPfpbFarm = document.getElementById("form-pfpb-farmacias");
   const outPfpbFarm = document.getElementById("result-pfpb-farmacias");
-  formPfpbFarm?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const runPfpbFarm = async ({ isStale = () => false } = {}) => {
     if (!outPfpbFarm) return;
     try {
       const uf = document.getElementById("pfpb-uf")?.value || "SP";
       const municipio = document.getElementById("pfpb-municipio")?.value || "";
       const buscaNome = document.getElementById("pfpb-busca")?.value || "";
       await ensureManifestLoaded("pfpb");
+      if (isStale()) return;
       if (runtime.pfpbManifest?.ufs?.[uf] && !runtime.pfpbShards[uf]) {
         runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
           baseUrl: runtime.pfpbBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = buscarFarmaciasCredenciadasPfpb(
         {
@@ -1684,6 +2347,7 @@ function wireSus() {
         runtime.pfpbShards[uf] || null,
         runtime.paramsBundle,
       );
+      if (isStale()) return;
       clearAndShow(outPfpbFarm, res.total_encontradas > 0 ? "ok" : "warn");
       outPfpbFarm.appendChild(
         el(
@@ -1725,20 +2389,246 @@ function wireSus() {
       }
       appendCitations(outPfpbFarm, res.citacoes);
     } catch (err) {
-      renderError(outPfpbFarm, err);
+      if (!isStale()) renderError(outPfpbFarm, err);
+    }
+  };
+
+  const pfpbLocatorReactive = registerReactiveTool({
+    slug: "farmacia-popular-locator",
+    mode: "hybrid",
+    formEl: formPfpbFarm,
+    debounceMs: 300,
+    hybridInstantIds: ["pfpb-uf"],
+    hybridDebouncedIds: ["pfpb-municipio", "pfpb-busca"],
+    startActive: false,
+    guard: () => Boolean(locatorDetails?.open && runtime.pfpbManifest),
+    onRun: ({ isStale }) => {
+      void runPfpbFarm({ isStale });
+    },
+  });
+
+  locatorDetails?.addEventListener("toggle", () => {
+    if (locatorDetails.open) {
+      pfpbLocatorReactive.runNow("open-locator", { force: true });
     }
   });
 
+  navState.reactiveTools.set("farmacia-popular", {
+    activate: ({ runInitial = true } = {}) => {
+      pfpbDisclosure.update();
+      pfpbReactive.activate({ runInitial });
+      pfpbLocatorReactive.activate({ runInitial: Boolean(locatorDetails?.open && runtime.pfpbManifest) });
+    },
+    deactivate: () => {
+      pfpbReactive.deactivate();
+      pfpbLocatorReactive.deactivate();
+    },
+    runNow: (reason, opts) => {
+      pfpbDisclosure.update();
+      pfpbReactive.runNow(reason, opts);
+    },
+    cancel: () => {
+      pfpbReactive.cancel();
+      pfpbLocatorReactive.cancel();
+    },
+  });
+
+  bindPresetButtons(panelPfpb, {
+    onApply: () => {
+      pfpbDisclosure.update();
+      pfpbReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("farmacia-popular", () => {
+    pfpbDisclosure.update();
+    for (const chip of panelPfpb?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outPfpb);
+    clearResultBox(outPfpbFarm);
+  });
+
+  navState.handoffHandlers.set("farmacia-popular", (handoff) => {
+    const ind = String(handoff?.indicacao || "").trim();
+    const sel = document.getElementById("pfpb-indicacao");
+    if (ind && sel && Array.from(sel.options || []).some((opt) => opt.value === ind)) {
+      sel.value = ind;
+    }
+    pfpbDisclosure.update();
+  });
+
+  const panelFalta = document.getElementById("panel-falta-sus");
   const formFalta = document.getElementById("form-falta-sus");
   const outFalta = document.getElementById("result-falta-sus");
-  formFalta?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outFalta) return;
+  const outPcdt = document.getElementById("result-pcdt-checklist");
+  const faltaDisclosure = bindProgressiveDisclosure(formFalta);
+
+  const renderPcdtChecklist = (componente, pcdtSlug, pcdtTipo) => {
+    if (!outPcdt || !runtime.paramsBundle) return;
+    if (componente !== "ceaf_especializado" && !pcdtSlug) {
+      clearResultBox(outPcdt);
+      return;
+    }
     try {
+      const res = consultarChecklistLmePcdt(
+        {
+          pcdt_slug: pcdtSlug || undefined,
+          tipo_solicitacao: pcdtTipo || "abertura",
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
+      const pcdtResumoUi = String(res.resumo || "").replace(
+        /\((abertura|renovacao)\)/g,
+        (_m, tok) => `(${formatEnumLabel("tipo_solicitacao_pcdt", tok).toLocaleLowerCase("pt-BR")})`,
+      );
+      outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
+      outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+      for (const item of res.checklists) {
+        const card = el("div", { class: "card-subtle" });
+        card.appendChild(
+          el(
+            "h4",
+            {},
+            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
+          ),
+        );
+        card.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `${item.portaria_oficial} · Validade orientativa de exames: até ${item.validade_exames_meses} meses`,
+          ),
+        );
+        appendList(card, "Documentos base (CEAF)", item.documentos_base_ceaf);
+        if (item.tipo_solicitacao === "renovacao") {
+          appendList(card, "Documentos para renovação", item.documentos_renovacao);
+        } else {
+          appendList(card, "Documentos específicos do protocolo", item.documentos_especificos);
+          appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
+        }
+        appendList(card, "Observações administrativas", item.observacoes_administrativas);
+        if (res.aviso_etico) {
+          card.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+        }
+        const btnRow = el("div", { class: "actions-row no-print" });
+        const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
+        const copyStatus = el("span", {
+          class: "status-note",
+          role: "status",
+          "aria-live": "polite",
+          style: "margin:0;",
+        });
+        let copyTimer = 0;
+        copyBtn.addEventListener("click", async () => {
+          const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
+          const msg = ok ? "Copiado!" : "Falha ao copiar";
+          copyBtn.textContent = msg;
+          copyStatus.textContent = ok
+            ? "Checklist copiado para a área de transferência."
+            : "Não foi possível copiar o checklist.";
+          window.clearTimeout(copyTimer);
+          copyTimer = window.setTimeout(() => {
+            copyBtn.textContent = "Copiar checklist";
+            copyStatus.textContent = "";
+          }, 2500);
+        });
+        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
+        printBtn.addEventListener("click", () => {
+          if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+            window.__saudeBrPcdtPrintCleanup();
+          }
+          const panelEl = document.getElementById("panel-falta-sus");
+          const tempHidden = [];
+          const hideTemp = (node) => {
+            if (!node || node.classList.contains("no-print")) return;
+            node.classList.add("no-print");
+            tempHidden.push(node);
+          };
+          if (panelEl) {
+            let cur = card;
+            while (cur && cur !== panelEl) {
+              const parent = cur.parentElement;
+              if (parent) {
+                for (const sib of parent.children) {
+                  if (sib !== cur) hideTemp(sib);
+                }
+              }
+              cur = parent;
+            }
+          }
+          window.__saudeBrPcdtIsolatedPrint = true;
+          const cleanup = () => {
+            window.__saudeBrPcdtIsolatedPrint = false;
+            for (const node of tempHidden) {
+              node.classList.remove("no-print");
+            }
+            if (window.__saudeBrPcdtPrintCleanup === cleanup) {
+              window.__saudeBrPcdtPrintCleanup = null;
+            }
+          };
+          window.__saudeBrPcdtPrintCleanup = cleanup;
+          window.addEventListener("afterprint", cleanup, { once: true });
+          window.print();
+        });
+        btnRow.appendChild(copyBtn);
+        btnRow.appendChild(printBtn);
+        btnRow.appendChild(copyStatus);
+        card.appendChild(btnRow);
+        outPcdt.appendChild(card);
+      }
+    } catch (err) {
+      renderError(outPcdt, err);
+    }
+  };
+
+  const runFaltaSus = async ({ isStale = () => false } = {}) => {
+    if (!outFalta || !runtime.paramsBundle) return;
+    try {
+      const componente = document.getElementById("sus-componente")?.value || "nao_sei";
       const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
-      const medOuTec = (document.getElementById("sus-medicamento")?.value || "").trim();
+      const pcdtTipoEl = document.getElementById("sus-pcdt-tipo");
+      const pcdtTipo =
+        pcdtTipoEl && !pcdtTipoEl.disabled ? pcdtTipoEl.value || "abertura" : "abertura";
+      const grupoCeafEl = document.getElementById("sus-grupo-ceaf");
+      const grupoCeaf =
+        grupoCeafEl && !grupoCeafEl.disabled
+          ? grupoCeafEl.value || "nao_informado"
+          : "nao_informado";
+      const lmeEl = document.getElementById("sus-lme");
+      const possuiLme = Boolean(lmeEl && !lmeEl.disabled && lmeEl.checked);
+      const diasLmeEl = document.getElementById("sus-dias-lme");
+      const medRaw = (document.getElementById("sus-medicamento")?.value || "").trim();
+      const medOuTec = medRaw.length >= 2 ? medRaw : "";
+      const custoAnual = validateNumericInput(
+        document.getElementById("sus-custo"),
+        "Custo anual estimado",
+        { min: 0, integer: false, allowEmpty: true, emptyDefault: "0" },
+      );
+      const rendaSm = validateNumericInput(
+        document.getElementById("sus-renda-sm"),
+        "Renda familiar em salários mínimos",
+        { min: 0, integer: false, allowEmpty: true, emptyDefault: "1" },
+      );
+      const diasLme =
+        diasLmeEl && !diasLmeEl.disabled
+          ? validateNumericInput(diasLmeEl, "Dias desde emissão do LME", {
+              min: 0,
+              max: 730,
+              integer: true,
+              allowEmpty: true,
+              emptyDefault: 0,
+            })
+          : 0;
+
+      // Atualiza checklist LME/PCDT imediatamente enquanto cruza CONITEC se necessário.
+      renderPcdtChecklist(componente, pcdtSlug, pcdtTipo);
+
       if (medOuTec || pcdtSlug) {
         await ensureManifestLoaded("conitec-pcdts");
+        if (isStale()) return;
       }
       if ((medOuTec || pcdtSlug) && !runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         try {
@@ -1748,18 +2638,19 @@ function wireSus() {
         } catch {
           // Índice CONITEC é opcional nesta tela; o roteamento RENAME continua disponível offline.
         }
+        if (isStale()) return;
       }
       const res = avaliarAcessoRenameEFaltaSus(
         {
-          componente_suspeito: document.getElementById("sus-componente")?.value || "nao_sei",
-          grupo_ceaf: document.getElementById("sus-grupo-ceaf")?.value || "nao_informado",
-          custo_anual_estimado: parseBrDecimal(document.getElementById("sus-custo")?.value || "0"),
-          renda_familiar_sm: parseBrDecimal(document.getElementById("sus-renda-sm")?.value || "1"),
-          dias_desde_emissao_lme: Number(document.getElementById("sus-dias-lme")?.value || 0),
+          componente_suspeito: componente,
+          grupo_ceaf: grupoCeaf,
+          custo_anual_estimado: custoAnual,
+          renda_familiar_sm: rendaSm,
+          dias_desde_emissao_lme: diasLme,
           consta_na_rename: Boolean(document.getElementById("sus-rename")?.checked),
           possui_registro_anvisa: Boolean(document.getElementById("sus-anvisa")?.checked),
           possui_prescricao_dcb: Boolean(document.getElementById("sus-dcb")?.checked),
-          possui_lme_preenchido: Boolean(document.getElementById("sus-lme")?.checked),
+          possui_lme_preenchido: possuiLme,
           houve_falta_ou_negativa: Boolean(document.getElementById("sus-falta")?.checked),
           possui_negativa_escrita: Boolean(document.getElementById("sus-neg-escrita")?.checked),
           tratamento_oncologico: Boolean(document.getElementById("sus-onco")?.checked),
@@ -1771,11 +2662,23 @@ function wireSus() {
         null,
         runtime.conitecPcdtsData || null,
       );
+      if (isStale()) return;
+      const humanizeFaltaSusText = (raw) =>
+        String(raw ?? "").replace(
+          /\b(grupo_1a|grupo_1b|grupo_2|grupo_3|nao_informado)\b/g,
+          (tok) => formatEnumLabel("grupo_ceaf", tok),
+        );
       clearAndShow(outFalta, res.pendencias?.length ? "warn" : "ok");
-      outFalta.appendChild(el("p", { class: "result-title" }, res.resumo || res.nome_componente || res.status));
+      outFalta.appendChild(
+        el(
+          "p",
+          { class: "result-title" },
+          humanizeFaltaSusText(res.resumo || res.nome_componente || res.status),
+        ),
+      );
       const componenteLabel = res.componente_rename
         ? formatEnumLabel("componente_rename", res.componente_rename)
-        : res.nome_componente || "-";
+        : humanizeFaltaSusText(res.nome_componente || "-");
       outFalta.appendChild(
         el(
           "p",
@@ -1836,137 +2739,122 @@ function wireSus() {
         );
         outFalta.appendChild(ulCon);
       }
+
+      const ctasRow = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+      const lmeLink = el(
+        "a",
+        { href: "./prontuario-lme/", "data-handoff": "prontuario-lme" },
+        "Abrir Calendário LME/CEAF →",
+      );
+      lmeLink.addEventListener("click", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+        ev.preventDefault();
+        openTool("prontuario-lme");
+      });
+      ctasRow.appendChild(lmeLink);
+
+      const conitecLink = el(
+        "a",
+        { href: "./conitec-pcdts/", "data-handoff": "conitec-pcdts" },
+        "Consultar Índice CONITEC/PCDTs →",
+      );
+      conitecLink.addEventListener("click", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+        ev.preventDefault();
+        navigateWithHandoff("conitec-pcdts", medOuTec ? { consulta: medOuTec } : {});
+      });
+      ctasRow.appendChild(conitecLink);
+
+      const reqBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Gerar requerimento (Falta SUS / OuvSUS 136) →",
+      );
+      reqBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "falta_medicamento_sus" });
+      });
+      ctasRow.appendChild(reqBtn);
+      outFalta.appendChild(ctasRow);
+      outFalta.appendChild(
+        el(
+          "p",
+          { class: "status-note no-print", style: "margin-top:0.35rem;" },
+          "Aviso de privacidade: não envie protocolo clínico (PCDT) em links compartilhados.",
+        ),
+      );
     } catch (err) {
-      renderError(outFalta, err);
+      if (!isStale()) {
+        clearResultBox(outPcdt);
+        renderError(outFalta, err);
+      }
     }
+  };
+
+  const faltaReactive = registerReactiveTool({
+    slug: "falta-sus",
+    mode: "hybrid",
+    formEl: formFalta,
+    debounceMs: 300,
+    hybridInstantIds: [
+      "sus-componente",
+      "sus-grupo-ceaf",
+      "sus-custo",
+      "sus-renda-sm",
+      "sus-dias-lme",
+      "sus-pcdt-slug",
+      "sus-pcdt-tipo",
+      "sus-rename",
+      "sus-anvisa",
+      "sus-dcb",
+      "sus-lme",
+      "sus-falta",
+      "sus-neg-escrita",
+      "sus-onco",
+    ],
+    hybridDebouncedIds: ["sus-medicamento"],
+    startActive: false,
+    onRun: ({ isStale }) => {
+      faltaDisclosure.update();
+      void runFaltaSus({ isStale });
+    },
   });
 
-  const formPcdt = document.getElementById("form-pcdt-checklist");
-  const outPcdt = document.getElementById("result-pcdt-checklist");
-  formPcdt?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPcdt) return;
-    try {
-      const slug = document.getElementById("pcdt-slug")?.value || "";
-      const consulta = document.getElementById("pcdt-consulta")?.value || "";
-      const tipo = document.getElementById("pcdt-tipo")?.value || "abertura";
-      const res = consultarChecklistLmePcdt(
-        {
-          pcdt_slug: slug || undefined,
-          consulta: consulta || undefined,
-          tipo_solicitacao: tipo,
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
-      const pcdtResumoUi = String(res.resumo || "").replace(
-        /\((abertura|renovacao)\)/g,
-        (_m, tok) => `(${formatEnumLabel("tipo_solicitacao_pcdt", tok).toLocaleLowerCase("pt-BR")})`,
-      );
-      outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
-      outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
-      for (const item of res.checklists) {
-        const card = el("div", { class: "card-subtle" });
-        card.appendChild(
-          el(
-            "h4",
-            {},
-            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
-          ),
-        );
-        card.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `${item.portaria_oficial} · Validade orientativa de exames: até ${item.validade_exames_meses} meses`,
-          ),
-        );
-        appendList(card, "Documentos base (CEAF)", item.documentos_base_ceaf);
-        if (item.tipo_solicitacao === "renovacao") {
-          appendList(card, "Documentos para renovação", item.documentos_renovacao);
-        } else {
-          appendList(card, "Documentos específicos do protocolo", item.documentos_especificos);
-          appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
-        }
-        appendList(card, "Observações administrativas", item.observacoes_administrativas);
-        const btnRow = el("div", { class: "actions-row no-print" });
-        const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
-        const copyStatus = el("span", {
-          class: "status-note",
-          role: "status",
-          "aria-live": "polite",
-          style: "margin:0;",
-        });
-        let copyTimer = 0;
-        copyBtn.addEventListener("click", async () => {
-          const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
-          const msg = ok ? "Copiado!" : "Falha ao copiar";
-          copyBtn.textContent = msg;
-          copyStatus.textContent = ok
-            ? "Checklist copiado para a área de transferência."
-            : "Não foi possível copiar o checklist.";
-          window.clearTimeout(copyTimer);
-          copyTimer = window.setTimeout(() => {
-            copyBtn.textContent = "Copiar checklist";
-            copyStatus.textContent = "";
-          }, 2500);
-        });
-        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
-        printBtn.addEventListener("click", () => {
-          if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
-            window.__saudeBrPcdtPrintCleanup();
-          }
-          if (formPcdt) {
-            navState.activeFormByPanel.set("panel-falta-sus", formPcdt);
-          }
-          const panelEl = document.getElementById("panel-falta-sus");
-          const tempHidden = [];
-          const hideTemp = (node) => {
-            if (!node || node.classList.contains("no-print")) return;
-            node.classList.add("no-print");
-            tempHidden.push(node);
-          };
-          if (panelEl) {
-            for (const child of panelEl.children) {
-              if (!child.contains(card)) {
-                hideTemp(child);
-              }
-            }
-            const checklistCard = formPcdt?.closest(".card-subtle");
-            if (checklistCard) {
-              for (const child of checklistCard.children) {
-                if (!child.contains(card)) {
-                  hideTemp(child);
-                }
-              }
-            }
-            for (const child of outPcdt.children) {
-              if (child !== card) {
-                hideTemp(child);
-              }
-            }
-          }
-          const cleanup = () => {
-            for (const node of tempHidden) {
-              node.classList.remove("no-print");
-            }
-            if (window.__saudeBrPcdtPrintCleanup === cleanup) {
-              window.__saudeBrPcdtPrintCleanup = null;
-            }
-          };
-          window.__saudeBrPcdtPrintCleanup = cleanup;
-          window.addEventListener("afterprint", cleanup, { once: true });
-          window.print();
-        });
-        btnRow.appendChild(copyBtn);
-        btnRow.appendChild(printBtn);
-        btnRow.appendChild(copyStatus);
-        card.appendChild(btnRow);
-        outPcdt.appendChild(card);
+  navState.reactiveTools.set("falta-sus", {
+    activate: ({ runInitial = true } = {}) => {
+      faltaDisclosure.update();
+      faltaReactive.activate({ runInitial });
+    },
+    deactivate: () => {
+      if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+        window.__saudeBrPcdtPrintCleanup();
       }
-    } catch (err) {
-      renderError(outPcdt, err);
+      faltaReactive.deactivate();
+    },
+    runNow: (reason, opts) => {
+      faltaDisclosure.update();
+      faltaReactive.runNow(reason, opts);
+    },
+    cancel: () => faltaReactive.cancel(),
+  });
+
+  bindPresetButtons(panelFalta, {
+    onApply: () => {
+      faltaDisclosure.update();
+      faltaReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("falta-sus", () => {
+    if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+      window.__saudeBrPcdtPrintCleanup();
     }
+    faltaDisclosure.update();
+    for (const chip of panelFalta?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outFalta);
+    clearResultBox(outPcdt);
   });
 }
 
@@ -2976,6 +3864,15 @@ function wireReceitas() {
       renderError(out, err);
     }
   });
+
+  navState.handoffHandlers.set("validador-receitas", (handoff) => {
+    const recTipo = String(handoff?.tipo_receita || "").trim();
+    const sel = document.getElementById("rec-tipo");
+    if (recTipo && sel && Array.from(sel.options || []).some((opt) => opt.value === recTipo)) {
+      sel.value = recTipo;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
 }
 
 function wireTfd() {
@@ -3313,6 +4210,18 @@ function wireRequerimentos() {
       syncCardPrintState();
     }
   });
+
+  navState.handoffHandlers.set("requerimentos", (handoff) => {
+    const modelo = String(handoff?.tipo_modelo || "").trim();
+    const sel = document.getElementById("req-modelo");
+    if (modelo && sel && Array.from(sel.options || []).some((opt) => opt.value === modelo)) {
+      sel.value = modelo;
+      if (runtime.paramsBundle && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
+    }
+  });
 }
 
 function registerSw() {
@@ -3341,6 +4250,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = target.closest("section.panel form");
     const panel = form?.closest("section.panel");
     if (!form || !panel?.id) return;
+    if (form.closest('[data-report-ignore="true"]')) return;
     // Em cesta-medicamentos, manter #form-cesta-calcular como escopo de relatório ao editar itens.
     if (form.id === "form-cesta-add") {
       const calcForm = document.getElementById("form-cesta-calcular");
@@ -3367,6 +4277,17 @@ document.addEventListener("DOMContentLoaded", () => {
     getActiveForm: (_tool, panelEl) =>
       panelEl ? navState.activeFormByPanel.get(panelEl.id) || null : null,
     getCompetenciaLabel,
+    getCopyPrivacyNote: (panelEl, kind = "link") => {
+      if (!panelEl || typeof panelEl.querySelectorAll !== "function") return "";
+      const hasClinicalNoPersist = Array.from(
+        panelEl.querySelectorAll('[data-no-persist="true"]'),
+      ).some((ctrl) => !ctrl.disabled && !ctrl.closest?.('[data-report-ignore="true"]'));
+      if (!hasClinicalNoPersist) return "";
+      if (kind === "summary") {
+        return "Atenção: o resumo copiado pode conter termos ou protocolos exibidos no resultado — revise antes de compartilhar.";
+      }
+      return "Opções clínicas e termos de busca não vão no link compartilhado.";
+    },
   });
 
   setupHubFiltering();
@@ -3494,6 +4415,33 @@ document.addEventListener("DOMContentLoaded", () => {
       return true;
     }
     const hashMod = String(rawHash || "").replace(/^#/, "").trim();
+    if (hashMod === "privacidade") {
+      const bodyInitial = document.body.dataset.initialTool || "";
+      if (MODULE_IDS.includes(bodyInitial)) {
+        openTool(bodyInitial, { updateHash: false, scrollTop, preserveRouteSeq: true });
+        const panel = document.getElementById(`panel-${bodyInitial}`);
+        if (panel && !panel.querySelector("[data-privacy-handoff-note]")) {
+          const note = el(
+            "p",
+            {
+              class: "status-note no-print",
+              role: "status",
+              "aria-live": "polite",
+              "data-privacy-handoff-note": "true",
+            },
+            "Por privacidade, o nome do medicamento ou critério clínico não foi colocado na URL. Informe-o novamente nesta página.",
+          );
+          const heading = panel.querySelector("h2");
+          if (heading?.nextSibling) {
+            panel.insertBefore(note, heading.nextSibling);
+          } else {
+            panel.appendChild(note);
+          }
+        }
+        window.history.replaceState?.(null, "", window.location.pathname);
+        return true;
+      }
+    }
     if (MODULE_IDS.includes(hashMod)) {
       openTool(hashMod, { updateHash: false, scrollTop, preserveRouteSeq: true });
       return true;
@@ -3520,6 +4468,16 @@ document.addEventListener("DOMContentLoaded", () => {
   wireFilasRegulacao();
   wireDoacaoSangueMedula();
   initialDataPromise = loadInitialData();
+  void initialDataPromise.then(() => {
+    if (
+      runtime.paramsBundle &&
+      (navState.activeTool === "farmacia-popular" ||
+        navState.activeTool === "falta-sus" ||
+        navState.activeTool === "cesta-medicamentos")
+    ) {
+      navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+    }
+  });
 
   const handledHash = applyRouteFromHash(window.location.hash, { scrollTop: false });
   if (!handledHash) {
@@ -3671,120 +4629,137 @@ function wireOperadorasAns() {
 function wireCestaMedicamentos() {
   // Estado estritamente em memória da aba (sem persistência em armazenamento do navegador).
   const cestaItens = [];
+  const panelCesta = document.getElementById("panel-cesta-medicamentos");
   const formAdd = document.getElementById("form-cesta-add");
   const formCalc = document.getElementById("form-cesta-calcular");
   const listaEl = document.getElementById("cesta-itens-lista");
+  const inlineFeedbackEl = document.getElementById("cesta-inline-feedback");
   const btnLimpar = document.getElementById("btn-cesta-limpar");
   const out = document.getElementById("result-cesta-medicamentos");
+  const consultaEl = document.getElementById("cesta-item-consulta");
+  const caixasEl = document.getElementById("cesta-item-caixas");
+  const precoEl = document.getElementById("cesta-item-preco");
+  const ufEl = document.getElementById("cesta-uf");
+  const mesesEl = document.getElementById("cesta-meses");
+  const acListEl = document.getElementById("cesta-autocomplete-list");
+  const acStatusEl = document.getElementById("cesta-autocomplete-status");
 
-  const renderLista = () => {
-    if (!listaEl) return;
-    listaEl.innerHTML = "";
-    if (cestaItens.length === 0) {
-      listaEl.textContent = "Nenhum item adicionado ainda (estado mantido somente em memória).";
-      return;
-    }
-    const ul = el("ul", { class: "result-list" });
-    cestaItens.forEach((it, idx) => {
-      const li = el("li");
-      const precoInfo = it.preco_referencia_pago_brl
-        ? ` · pago R$ ${it.preco_referencia_pago_brl}`
-        : "";
-      li.appendChild(
-        document.createTextNode(`${it.consulta} — ${it.caixas_por_mes} caixa(s)/mês${precoInfo} `),
-      );
-      const rmBtn = el("button", { type: "button", class: "btn-secondary btn-sm" }, "Remover");
-      rmBtn.addEventListener("click", () => {
-        cestaItens.splice(idx, 1);
-        renderLista();
-      });
-      li.appendChild(rmBtn);
-      ul.appendChild(li);
-    });
-    listaEl.appendChild(ul);
+  let cestaCalcSeq = 0;
+  let acTimerId = null;
+  let acSeq = 0;
+  let acActiveIdx = -1;
+  let acOptionItems = [];
+  let acStatusTransient = false;
+  let cestaReactive = null;
+
+  const setInlineFeedback = (msg = "") => {
+    if (!inlineFeedbackEl) return;
+    inlineFeedbackEl.textContent = msg;
+    inlineFeedbackEl.hidden = !msg;
   };
 
-  formAdd?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    try {
-      const consultaEl = document.getElementById("cesta-item-consulta");
-      const caixasEl = document.getElementById("cesta-item-caixas");
-      const precoEl = document.getElementById("cesta-item-preco");
-      const consulta = (consultaEl?.value || "").trim();
-      const caixasRaw = (caixasEl?.value ?? "").trim();
-      if (caixasEl?.validity?.badInput || !/^[0-9]+$/.test(caixasRaw)) {
-        throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
-      }
-      const caixas = Number(caixasRaw);
-      if (!Number.isSafeInteger(caixas) || caixas < 1 || caixas > 30) {
-        throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
-      }
-      const precoRaw = (precoEl?.value || "").trim();
-      if (cestaItens.length >= 25) {
-        throw new Error("Limite máximo de 25 medicamentos por cesta atingido.");
-      }
-      if (consulta.length < 2) {
-        throw new Error("Informe pelo menos 2 caracteres para o nome/princípio ativo.");
-      }
-      const item = { consulta, caixas_por_mes: caixas };
-      if (precoRaw) {
-        const precoNorm = parseBrDecimal(precoRaw);
-        if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(precoNorm)) {
-          throw new Error(
-            "Preço pago unitário inválido. Use formato BRL válido com até 2 casas (ex.: 19,90 ou 1.234,56).",
-          );
-        }
-        const [intPart, fracPart = ""] = precoNorm.split(".");
-        const precoCents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
-        if (precoCents > 100000000n) {
-          throw new Error("Preço pago unitário não pode exceder R$ 1.000.000,00.");
-        }
-        item.preco_referencia_pago_brl = precoNorm;
-      }
-      cestaItens.push(item);
-      if (consultaEl) consultaEl.value = "";
-      if (precoEl) precoEl.value = "";
-      if (out && out.classList.contains("is-alert")) {
-        out.hidden = true;
-        out.innerHTML = "";
-      }
-      renderLista();
-    } catch (err) {
-      if (out) renderError(out, err);
+  const clearPresetActive = () => {
+    for (const chip of panelCesta?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
     }
-  });
+  };
 
-  navState.resetHooks.set("cesta-medicamentos", () => {
-    cestaItens.length = 0;
-    renderLista();
-  });
-
-  btnLimpar?.addEventListener("click", () => {
-    cestaItens.length = 0;
-    renderLista();
-    if (out) {
-      out.hidden = true;
-      out.innerHTML = "";
+  const setActiveOption = (nextIdx) => {
+    const options = acListEl ? Array.from(acListEl.querySelectorAll('[role="option"]')) : [];
+    if (options.length === 0) {
+      acActiveIdx = -1;
+      consultaEl?.removeAttribute?.("aria-activedescendant");
+      return;
     }
-  });
+    const clamped = Math.max(0, Math.min(options.length - 1, nextIdx));
+    acActiveIdx = clamped;
+    options.forEach((opt, i) => {
+      const active = i === clamped;
+      opt.setAttribute("aria-selected", active ? "true" : "false");
+      opt.classList?.toggle("is-active", active);
+    });
+    const activeEl = options[clamped];
+    if (activeEl?.id) {
+      consultaEl?.setAttribute?.("aria-activedescendant", activeEl.id);
+    }
+    activeEl?.scrollIntoView?.({ block: "nearest" });
+  };
 
-  formCalc?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const closeAutocomplete = ({ clearStatus = false } = {}) => {
+    if (acTimerId !== null) {
+      window.clearTimeout(acTimerId);
+      acTimerId = null;
+    }
+    acSeq += 1;
+    acActiveIdx = -1;
+    acOptionItems = [];
+    if (acListEl) {
+      acListEl.textContent = "";
+      acListEl.hidden = true;
+    }
+    if (consultaEl) {
+      consultaEl.setAttribute("aria-expanded", "false");
+      consultaEl.removeAttribute?.("aria-activedescendant");
+    }
+    if ((clearStatus || acStatusTransient) && acStatusEl) {
+      acStatusEl.textContent = "";
+      acStatusEl.hidden = true;
+      acStatusTransient = false;
+    }
+  };
+
+  const parseValidatedUnitPrice = (raw) => {
+    const precoRaw = String(raw ?? "").trim();
+    if (!precoRaw) return null;
+    const precoNorm = parseBrDecimal(precoRaw);
+    if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(precoNorm)) {
+      throw new Error(
+        "Preço pago unitário inválido. Use formato BRL válido com até 2 casas (ex.: 19,90 ou 1.234,56).",
+      );
+    }
+    const [intPart, fracPart = ""] = precoNorm.split(".");
+    const precoCents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+    if (precoCents > 100000000n) {
+      throw new Error("Preço pago unitário não pode exceder R$ 1.000.000,00.");
+    }
+    return precoNorm;
+  };
+
+  const formatPriceForInput = (norm) => (norm ? String(norm).replace(".", ",") : "");
+
+  const invalidateAndClearResult = () => {
+    cestaCalcSeq += 1;
+    clearResultBox(out);
+  };
+
+  const runRecalc = async ({ force = false, isStale = () => false } = {}) => {
     if (!out) return;
+    if (cestaItens.length === 0) {
+      invalidateAndClearResult();
+      if (force) {
+        renderError(out, new Error("Adicione pelo menos 1 item à cesta antes de calcular."));
+      }
+      return;
+    }
+    if (!runtime.paramsBundle) return;
+    const mySeq = ++cestaCalcSeq;
+    const isCalcStale = () => isStale() || mySeq !== cestaCalcSeq;
     try {
-      if (cestaItens.length === 0) {
-        throw new Error("Adicione pelo menos 1 item à cesta antes de calcular.");
-      }
-      const uf = document.getElementById("cesta-uf")?.value || "SP";
-      const mesesEl = document.getElementById("cesta-meses");
-      if (mesesEl?.validity?.badInput) {
-        throw new Error("Horizonte de projeção deve ser um inteiro entre 1 e 24.");
-      }
-      const mesesProjecao = Number(mesesEl?.value || 12);
+      const uf = ufEl?.value || "SP";
+      const mesesProjecao = validateNumericInput(mesesEl, "Horizonte de projeção", {
+        min: 1,
+        max: 24,
+        integer: true,
+        allowEmpty: true,
+        emptyDefault: 12,
+      });
 
       await ensureManifestLoaded("meds");
+      if (isCalcStale()) return;
       for (const it of cestaItens) {
         await ensureMedsShardsForQuery(runtime, it.consulta, 10);
+        if (isCalcStale()) return;
       }
       const res = planejarCestaMedicamentos(
         {
@@ -3798,6 +4773,7 @@ function wireCestaMedicamentos() {
           shardByKey: Object.keys(runtime.medsShards).length > 0 ? runtime.medsShards : null,
         },
       );
+      if (isCalcStale()) return;
 
       clearAndShow(out, "ok");
       out.appendChild(el("p", { class: "result-title" }, res.resumo));
@@ -3805,9 +4781,46 @@ function wireCestaMedicamentos() {
         el(
           "p",
           { class: "status-note" },
-          `UF: ${res.uf} (ICMS modal ${res.icms_uf_pct}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${formatEnumLabel("base_calculo_economia", res.base_calculo_economia)}.`,
+          `UF: ${res.uf} (ICMS modal ${formatPctPtBr(res.icms_uf_pct)}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${formatEnumLabel("base_calculo_economia", res.base_calculo_economia)}.`,
         ),
       );
+
+      const kpiGrid = el("div", { class: "cesta-kpi-grid" });
+      const addKpi = (label, value, sub = "") => {
+        const card = el("div", { class: "cesta-kpi-card" });
+        card.appendChild(el("p", { class: "cesta-kpi-label" }, label));
+        card.appendChild(el("p", { class: "cesta-kpi-value" }, value || "n/d"));
+        if (sub) card.appendChild(el("p", { class: "cesta-kpi-sub" }, sub));
+        kpiGrid.appendChild(card);
+      };
+      addKpi(
+        "Referência / mês",
+        res.total_mensal_referencia_base_brl || "—",
+        res.total_projetado_referencia_base_brl
+          ? `${res.meses_projecao}m: ${res.total_projetado_referencia_base_brl}`
+          : "",
+      );
+      addKpi(
+        "Economia SUS / PFPB",
+        res.economia_mensal_sus_pfpb_brl || "—",
+        res.economia_projetada_sus_pfpb_brl
+          ? `${res.meses_projecao}m: ${res.economia_projetada_sus_pfpb_brl}`
+          : "",
+      );
+      addKpi(
+        "Economia Genéricos",
+        res.economia_mensal_generico_brl || "—",
+        res.economia_projetada_generico_brl
+          ? `${res.meses_projecao}m: ${res.economia_projetada_generico_brl}`
+          : "",
+      );
+      addKpi(
+        "Distribuição de canais",
+        `${res.itens_gratuitos_sus_pfpb ?? 0} gratuito(s)`,
+        `${res.itens_com_generico_registrado ?? 0} c/ genérico · ${res.itens_acima_pmc ?? 0} acima do PMC`,
+      );
+      out.appendChild(kpiGrid);
+
       if (res.itens?.length) {
         const ul = el("ul", { class: "result-list" });
         for (const it of res.itens) {
@@ -3857,8 +4870,450 @@ function wireCestaMedicamentos() {
         res.aviso_legal,
       ]);
     } catch (err) {
-      renderError(out, err);
+      if (!isCalcStale()) renderError(out, err);
     }
+  };
+
+  const renderLista = () => {
+    if (!listaEl) return;
+    listaEl.textContent = "";
+    if (cestaItens.length === 0) {
+      listaEl.textContent = "Nenhum item adicionado ainda (estado mantido somente em memória).";
+      setInlineFeedback("");
+      return;
+    }
+    const ul = el("ul", { class: "cesta-items-list" });
+    cestaItens.forEach((it, idx) => {
+      const li = el("li", { class: "cesta-item-row" });
+      const head = el("div", { class: "cesta-item-head" });
+      head.appendChild(el("strong", {}, it.consulta));
+      const rmBtn = el(
+        "button",
+        {
+          type: "button",
+          class: "btn-secondary btn-sm",
+          "aria-label": `Remover ${it.consulta} da cesta`,
+        },
+        "Remover",
+      );
+      rmBtn.addEventListener("click", () => {
+        cestaItens.splice(idx, 1);
+        clearPresetActive();
+        renderLista();
+        if (cestaItens.length === 0) {
+          invalidateAndClearResult();
+          consultaEl?.focus?.();
+        } else {
+          const nextButtons = listaEl?.querySelectorAll?.(".cesta-item-head button") || [];
+          const focusTarget = nextButtons[Math.min(idx, nextButtons.length - 1)];
+          focusTarget?.focus?.();
+          cestaReactive?.runNow("remove-item", { force: false });
+        }
+      });
+      head.appendChild(rmBtn);
+      li.appendChild(head);
+
+      const controls = el("div", { class: "cesta-item-controls" });
+      const stepper = el("div", { class: "cesta-stepper", role: "group", "aria-label": `Quantidade de caixas para ${it.consulta}` });
+      const decBtn = el(
+        "button",
+        {
+          type: "button",
+          class: "cesta-stepper-btn",
+          "data-stepper": "dec",
+          "aria-label": `Diminuir caixas de ${it.consulta}`,
+        },
+        "−",
+      );
+      decBtn.disabled = it.caixas_por_mes <= 1;
+      const qtySpan = el("span", { class: "cesta-stepper-val" }, `${it.caixas_por_mes} cx`);
+      const incBtn = el(
+        "button",
+        {
+          type: "button",
+          class: "cesta-stepper-btn",
+          "data-stepper": "inc",
+          "aria-label": `Aumentar caixas de ${it.consulta}`,
+        },
+        "+",
+      );
+      incBtn.disabled = it.caixas_por_mes >= 30;
+
+      const updateStep = (delta) => {
+        const nextQty = Math.min(30, Math.max(1, it.caixas_por_mes + delta));
+        if (nextQty === it.caixas_por_mes) return;
+        it.caixas_por_mes = nextQty;
+        qtySpan.textContent = `${nextQty} cx`;
+        decBtn.disabled = nextQty <= 1;
+        incBtn.disabled = nextQty >= 30;
+        clearPresetActive();
+        cestaReactive?.runNow("stepper", { force: false });
+      };
+      decBtn.addEventListener("click", () => updateStep(-1));
+      incBtn.addEventListener("click", () => updateStep(1));
+      stepper.appendChild(decBtn);
+      stepper.appendChild(qtySpan);
+      stepper.appendChild(incBtn);
+      controls.appendChild(stepper);
+
+      const priceWrap = el("span", { class: "cesta-inline-price" });
+      priceWrap.appendChild(document.createTextNode("Pago R$"));
+      const priceInput = el("input", {
+        type: "text",
+        inputmode: "decimal",
+        autocomplete: "off",
+        placeholder: "opcional",
+        value: formatPriceForInput(it.preco_referencia_pago_brl),
+        "aria-label": `Preço unitário pago em reais para ${it.consulta}`,
+        "aria-describedby": "cesta-inline-feedback",
+      });
+      priceInput.addEventListener("input", () => {
+        try {
+          const parsed = parseValidatedUnitPrice(priceInput.value);
+          if (parsed === null) delete it.preco_referencia_pago_brl;
+          else it.preco_referencia_pago_brl = parsed;
+          priceInput.removeAttribute("aria-invalid");
+          setInlineFeedback("");
+          clearPresetActive();
+          cestaReactive?.runNow("inline-price", { force: false });
+        } catch (err) {
+          priceInput.setAttribute("aria-invalid", "true");
+          setInlineFeedback(err instanceof Error ? err.message : String(err));
+        }
+      });
+      priceWrap.appendChild(priceInput);
+      controls.appendChild(priceWrap);
+      li.appendChild(controls);
+      ul.appendChild(li);
+    });
+    listaEl.appendChild(ul);
+  };
+
+  const runAutocomplete = async (queryRaw) => {
+    const query = String(queryRaw ?? "").trim();
+    if (!acListEl || !consultaEl) return;
+    if (query.length < 2) {
+      closeAutocomplete({ clearStatus: true });
+      return;
+    }
+    const mySeq = ++acSeq;
+    try {
+      await ensureManifestLoaded("meds");
+      if (mySeq !== acSeq) return;
+      if (!runtime.medsManifest) {
+        acListEl.textContent = "";
+        acListEl.hidden = true;
+        acOptionItems = [];
+        acActiveIdx = -1;
+        consultaEl.setAttribute("aria-expanded", "false");
+        consultaEl.removeAttribute?.("aria-activedescendant");
+        if (acStatusEl) {
+          acStatusEl.textContent =
+            "Catálogo completo ANVISA/CMED não publicado neste ambiente — você pode digitar o princípio ativo/sal manualmente (ex.: losartana potassica 50mg).";
+          acStatusEl.hidden = false;
+        }
+        acStatusTransient = false;
+        return;
+      }
+      await ensureMedsShardsForQuery(runtime, query, 8);
+      if (mySeq !== acSeq) return;
+      const res = consultarMedicamentoUnificado(
+        { consulta: query, uf: ufEl?.value || "SP", limite: 8 },
+        runtime.paramsBundle,
+        runtime.medsIndex,
+        runtime.medsShards,
+      );
+      if (mySeq !== acSeq) return;
+      acListEl.textContent = "";
+      if (!Array.isArray(res.resultados) || res.resultados.length === 0) {
+        acListEl.hidden = true;
+        acOptionItems = [];
+        acActiveIdx = -1;
+        consultaEl.setAttribute("aria-expanded", "false");
+        consultaEl.removeAttribute?.("aria-activedescendant");
+        if (acStatusEl) {
+          acStatusEl.textContent =
+            "Nenhuma sugestão exata no catálogo local — você pode adicionar o texto digitado manualmente.";
+          acStatusEl.hidden = false;
+        }
+        acStatusTransient = false;
+        return;
+      }
+      if (acStatusEl) {
+        acStatusEl.textContent = `${res.resultados.length} sugestão(ões) encontrada(s). Use ↑/↓ e Enter ou clique para preencher o sal exato.`;
+        acStatusEl.hidden = false;
+      }
+      acStatusTransient = true;
+      acOptionItems = [];
+      acActiveIdx = -1;
+      for (const item of res.resultados) {
+        const label = String(item.principio_ativo || item.nome_produto || "").trim();
+        if (!label) continue;
+        const optIdx = acOptionItems.length;
+        acOptionItems.push(label);
+        const optLi = el("li", {
+          id: `cesta-ac-opt-${optIdx}`,
+          class: "cesta-ac-option",
+          role: "option",
+          "aria-selected": "false",
+        });
+        optLi.appendChild(el("strong", {}, label));
+        if (item.farmacia_popular_gratuito) {
+          optLi.appendChild(
+            el(
+              "span",
+              { class: "badge badge-green", title: "Gratuito na Farmácia Popular" },
+              "PFPB",
+            ),
+          );
+        }
+        if (item.rename_componentes?.length) {
+          const renameTitle = item.rename_componentes
+            .map((c) => {
+              const key = String(c).toUpperCase();
+              return RENAME_COMPONENT_TITLES[key] ? `${key}: ${RENAME_COMPONENT_TITLES[key]}` : key;
+            })
+            .join(" · ");
+          optLi.appendChild(
+            el(
+              "span",
+              { class: "badge badge-accent", title: renameTitle },
+              item.rename_componentes.join("/"),
+            ),
+          );
+        }
+        optLi.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          consultaEl.value = label;
+          closeAutocomplete({ clearStatus: true });
+          caixasEl?.focus?.();
+        });
+        acListEl.appendChild(optLi);
+      }
+      acListEl.hidden = acOptionItems.length === 0;
+      consultaEl.setAttribute("aria-expanded", acOptionItems.length > 0 ? "true" : "false");
+      consultaEl.removeAttribute?.("aria-activedescendant");
+    } catch {
+      if (mySeq === acSeq) {
+        acListEl.hidden = true;
+        acOptionItems = [];
+        acActiveIdx = -1;
+        consultaEl.setAttribute("aria-expanded", "false");
+        consultaEl.removeAttribute?.("aria-activedescendant");
+        if (acStatusEl) {
+          acStatusEl.textContent =
+            "Sugestões automáticas indisponíveis agora — digite o princípio ativo/sal manualmente.";
+          acStatusEl.hidden = false;
+        }
+        acStatusTransient = false;
+      }
+    }
+  };
+
+  consultaEl?.addEventListener("input", () => {
+    if (acTimerId !== null) window.clearTimeout(acTimerId);
+    const val = (consultaEl.value || "").trim();
+    if (val.length < 2) {
+      closeAutocomplete({ clearStatus: true });
+      return;
+    }
+    acTimerId = window.setTimeout(() => {
+      acTimerId = null;
+      void runAutocomplete(val);
+    }, 300);
+  });
+
+  consultaEl?.addEventListener("keydown", (ev) => {
+    const isOpen = Boolean(acListEl && !acListEl.hidden && acOptionItems.length > 0);
+    if (ev.key === "Escape") {
+      if (isOpen) ev.preventDefault();
+      closeAutocomplete({ clearStatus: false });
+      return;
+    }
+    if (!isOpen) return;
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      const next = acActiveIdx < acOptionItems.length - 1 ? acActiveIdx + 1 : 0;
+      setActiveOption(next);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const prev = acActiveIdx > 0 ? acActiveIdx - 1 : acOptionItems.length - 1;
+      setActiveOption(prev);
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      setActiveOption(0);
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      setActiveOption(acOptionItems.length - 1);
+    } else if (ev.key === "Enter" && acActiveIdx >= 0 && acActiveIdx < acOptionItems.length) {
+      ev.preventDefault();
+      consultaEl.value = acOptionItems[acActiveIdx];
+      closeAutocomplete({ clearStatus: true });
+      caixasEl?.focus?.();
+    }
+  });
+
+  const acWrapEl = consultaEl?.closest?.(".cesta-ac-wrap");
+  acWrapEl?.addEventListener("focusout", (ev) => {
+    if (!ev.relatedTarget || !acWrapEl.contains(ev.relatedTarget)) {
+      closeAutocomplete({ clearStatus: false });
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    if (acWrapEl && ev.target instanceof Node && !acWrapEl.contains(ev.target)) {
+      closeAutocomplete({ clearStatus: false });
+    }
+  });
+
+  const addItemToBasket = (rawConsulta, rawCaixas = 1, rawPreco = "") => {
+    const consulta = String(rawConsulta ?? "").trim();
+    if (consulta.length < 2) {
+      throw new Error("Informe pelo menos 2 caracteres para o nome/princípio ativo.");
+    }
+    assertZeroPii({ consulta }, "cesta");
+    const caixas = Number(rawCaixas);
+    if (!Number.isSafeInteger(caixas) || caixas < 1 || caixas > 30) {
+      throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
+    }
+    const parsedPrice = parseValidatedUnitPrice(rawPreco);
+    const normConsulta = normalizeCatalogText(consulta);
+    const existing = cestaItens.find(
+      (it) => normalizeCatalogText(it.consulta) === normConsulta,
+    );
+    if (existing) {
+      existing.caixas_por_mes = Math.min(30, existing.caixas_por_mes + caixas);
+      if (parsedPrice !== null) {
+        existing.preco_referencia_pago_brl = parsedPrice;
+      }
+      return { item: existing, merged: true };
+    }
+    if (cestaItens.length >= 25) {
+      throw new Error("Limite máximo de 25 medicamentos por cesta atingido.");
+    }
+    const item = { consulta, caixas_por_mes: caixas };
+    if (parsedPrice !== null) {
+      item.preco_referencia_pago_brl = parsedPrice;
+    }
+    cestaItens.push(item);
+    return { item, merged: false };
+  };
+
+  formAdd?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      const caixas = validateNumericInput(caixasEl, "Caixas por mês", {
+        min: 1,
+        max: 30,
+        integer: true,
+        allowEmpty: false,
+      });
+      const { item, merged } = addItemToBasket(
+        consultaEl?.value || "",
+        caixas,
+        precoEl?.value || "",
+      );
+      if (consultaEl) consultaEl.value = "";
+      if (precoEl) precoEl.value = "";
+      closeAutocomplete({ clearStatus: true });
+      setInlineFeedback(
+        merged
+          ? `Este item já estava na cesta — quantidade atualizada para ${item.caixas_por_mes} caixa(s)/mês.`
+          : "",
+      );
+      clearPresetActive();
+      renderLista();
+      cestaReactive?.runNow("add-item", { force: false });
+    } catch (err) {
+      setInlineFeedback(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  cestaReactive = registerReactiveTool({
+    slug: "cesta-medicamentos",
+    mode: "instant",
+    formEl: formCalc,
+    startActive: false,
+    guard: () => cestaItens.length > 0,
+    onRun: ({ reason, isStale }) => {
+      void runRecalc({ force: reason === "submit", isStale });
+    },
+    onClear: () => {
+      invalidateAndClearResult();
+    },
+  });
+
+  navState.reactiveTools.set("cesta-medicamentos", {
+    activate: ({ runInitial = true } = {}) => {
+      if (cestaItens.length === 0) {
+        invalidateAndClearResult();
+        cestaReactive.activate({ runInitial: false });
+        return;
+      }
+      cestaReactive.activate({ runInitial });
+    },
+    deactivate: () => {
+      closeAutocomplete({ clearStatus: false });
+      cestaReactive.deactivate();
+    },
+    runNow: (reason, opts) => cestaReactive.runNow(reason, opts),
+    cancel: () => {
+      cestaCalcSeq += 1;
+      closeAutocomplete({ clearStatus: false });
+      cestaReactive.cancel();
+    },
+  });
+
+  bindPresetButtons(panelCesta, {
+    onApply: ({ button }) => {
+      if (button?.getAttribute("data-cesta-preset") !== "hipertensao-diabetes") return;
+      cestaItens.length = 0;
+      addItemToBasket("losartana potassica 50mg", 1, "");
+      addItemToBasket("cloridrato de metformina 850mg", 1, "");
+      closeAutocomplete({ clearStatus: true });
+      setInlineFeedback("");
+      renderLista();
+      cestaReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("cesta-medicamentos", () => {
+    cestaItens.length = 0;
+    closeAutocomplete({ clearStatus: true });
+    setInlineFeedback("");
+    clearPresetActive();
+    renderLista();
+    invalidateAndClearResult();
+  });
+
+  navState.handoffHandlers.set("cesta-medicamentos", (handoff) => {
+    const consulta = String(handoff?.consulta || "").trim();
+    const uf = String(handoff?.uf || "").trim().toUpperCase();
+    if (uf && UF_SET.has(uf) && ufEl) {
+      ufEl.value = uf;
+    }
+    if (consulta.length >= 2 && cestaItens.length < 25) {
+      try {
+        addItemToBasket(consulta, 1, "");
+        clearPresetActive();
+        renderLista();
+      } catch {
+        // Ignora entrada inválida em handoff transitório.
+      }
+    }
+    if (cestaItens.length > 0) {
+      void runRecalc({ force: false });
+      return { skipInitialRun: true };
+    }
+    return undefined;
+  });
+
+  btnLimpar?.addEventListener("click", () => {
+    cestaItens.length = 0;
+    closeAutocomplete({ clearStatus: true });
+    setInlineFeedback("");
+    clearPresetActive();
+    renderLista();
+    invalidateAndClearResult();
   });
 }
 
@@ -4119,6 +5574,18 @@ function wireConitecPcdts() {
       appendConsolidatedResultFooter(out, [res.aviso_nao_clinico, res.aviso_legal]);
     } catch (err) {
       renderError(out, err);
+    }
+  });
+
+  navState.handoffHandlers.set("conitec-pcdts", (handoff) => {
+    const consulta = String(handoff?.consulta || "").trim();
+    const input = document.getElementById("conitec-consulta");
+    if (consulta && input) {
+      input.value = consulta;
+      if (runtime.paramsBundle && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
     }
   });
 }
