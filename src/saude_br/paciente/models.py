@@ -129,6 +129,7 @@ class AcessoProntuarioResult(_OutModel):
     alertas: list[str]
     passos_praticos: list[str]
     resumo: str
+    nota_monitoramento_normativo: str = ""
     citacoes: list[LegalCitation]
     versao_parametros: str
     provisional: bool

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from saude_br.core.citations import AVISO_LEGAL_SAUDE, CANAIS_EMERGENCIA, ActionStep, LegalCitation
-from saude_br.core.params import load_params
+from saude_br.core.params import format_nota_monitoramento, load_params
 from saude_br.paciente.models import (
     AlertaOncologiaSus,
     DireitosTrabalhistasDoacaoResult,
@@ -49,12 +49,6 @@ _NOTA_ADI_5543 = (
     "STF ADI 5.543 (maio/2020): a triagem em hemocentros deve basear-se exclusivamente em "
     "condutas de risco individuais, sendo vedada qualquer discriminação por orientação sexual "
     "ou identidade de gênero."
-)
-
-_NOTA_TRANSICAO_2026 = (
-    "Portaria GM/MS nº 11.685, de 02/07/2026 (DOU 03/07/2026, Ed. 123-D), atualizou o "
-    "Anexo IV-B da Portaria de Consolidação GM/MS nº 5/2017. Os parâmetros aqui exibidos "
-    "são administrativos e devem ser confirmados junto ao hemocentro antes da doação."
 )
 
 _MAIORIDADE_CIVIL_ANOS = 18
@@ -502,7 +496,9 @@ def avaliar_direitos_doacao_sangue_medula(
         direitos_trabalhistas=direitos_trab,
         filtro_cnes_recomendado="hemocentro",
         nota_nao_discriminacao_adi_5543=_NOTA_ADI_5543,
-        nota_transicao_normativa_2026=_NOTA_TRANSICAO_2026,
+        nota_transicao_normativa_2026=format_nota_monitoramento(
+            params.monitoramento_normativo.portaria_gm_ms_11685_2026
+        ),
         base_legal=ds.legal_basis,
         citacoes=citacoes,
         aviso_nao_medico=_AVISO_NAO_MEDICO_DOACAO,

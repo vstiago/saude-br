@@ -23,6 +23,7 @@ from saude_br.core.citations import (
     CANAIS_EMERGENCIA,
     LegalCitation,
 )
+from saude_br.core.params import load_params
 
 AVISO_NAO_COMERCIAL_OPERADORAS_ANS = (
     "Aviso não comercial: este resultado NÃO faz recomendação comercial de contratação nem "
@@ -544,8 +545,13 @@ def consultar_operadora_ans(
     catalog_store: Path | _CatalogStoreLike | None = None,
     sqlite_path: Path | None = None,
     payload: Any = None,
+    competencia: str | None = None,
+    reference_date: date | None = None,
 ) -> ConsultarOperadoraAnsResult:
     """Consulta offline operadoras ANS (CADOP, IDSS, IGR e TR/NIP) via JSON ou SQLite."""
+    params = load_params(competencia, reference_date=reference_date)
+    rn659 = params.monitoramento_normativo.rn_ans_659_2025
+    nota_fiscalizacao_ans = f"{rn659.norma}: {rn659.resumo}"
     inp = (
         input_data
         if isinstance(input_data, ConsultarOperadoraAnsInput)
@@ -603,6 +609,7 @@ def consultar_operadora_ans(
         total_encontrado=total,
         resultados=resultados,
         resumo=resumo,
+        nota_fiscalizacao_ans=nota_fiscalizacao_ans,
         aviso_nao_comercial=AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
         citacoes=list(OPERADORAS_ANS_CITATIONS),
         canais_emergencia=list(CANAIS_EMERGENCIA),

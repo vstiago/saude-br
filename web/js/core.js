@@ -238,6 +238,36 @@ export function resolveParams(paramsBundle, competencia = null, referenceDateIso
   return { params: map[def], refDate: map[def].meta.effective_from };
 }
 
+export function formatNotaFiscalizacaoAns(params) {
+  const rn = params?.monitoramento_normativo?.rn_ans_659_2025;
+  if (
+    !rn ||
+    typeof rn.norma !== "string" ||
+    !rn.norma.trim() ||
+    typeof rn.resumo !== "string" ||
+    !rn.resumo.trim()
+  ) {
+    throw new Error("Parâmetro 'monitoramento_normativo.rn_ans_659_2025' ausente ou inválido.");
+  }
+  return `${rn.norma}: ${rn.resumo}`;
+}
+
+export function formatNotaMonitoramento(params, key) {
+  const item = params?.monitoramento_normativo?.[key];
+  if (
+    !item ||
+    typeof item.status !== "string" ||
+    !item.status.trim() ||
+    typeof item.norma !== "string" ||
+    !item.norma.trim() ||
+    typeof item.resumo !== "string" ||
+    !item.resumo.trim()
+  ) {
+    throw new Error(`Parâmetro 'monitoramento_normativo.${key}' ausente ou inválido.`);
+  }
+  return `[${item.status}] ${item.norma} — ${item.resumo}`;
+}
+
 export async function computeSha256Hex(uint8Bytes) {
   if (globalThis.crypto?.subtle) {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", uint8Bytes);

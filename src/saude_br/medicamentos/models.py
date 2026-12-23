@@ -724,6 +724,7 @@ class AvaliarImportacaoPfResult(_OutModel):
     alertas: list[str]
     pendencias: list[str]
     resumo: str
+    nota_monitoramento_normativo: str = ""
     aviso_etico: str
     citacoes: list[LegalCitation]
     versao_parametros: str

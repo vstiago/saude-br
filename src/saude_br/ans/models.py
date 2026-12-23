@@ -70,6 +70,7 @@ class ReajustePlanoSaudeResult(_OutModel):
     variacao_7a_10a_pct: str | None = None
     violacoes_detectadas: list[str]
     resumo: str
+    nota_fiscalizacao_ans: str = ""
     passos_praticos: list[ActionStep]
     citacoes: list[LegalCitation]
     versao_parametros: str
@@ -174,6 +175,7 @@ class PrazosCoberturaAnsResult(_OutModel):
     direitos: list[str]
     ressalvas: list[str]
     resumo: str
+    nota_fiscalizacao_ans: str = ""
     prazos_legais: list[StatutoryDeadline]
     passos_praticos: list[ActionStep]
     citacoes: list[LegalCitation]
@@ -618,6 +620,7 @@ class ConsultarOperadoraAnsResult(_OutModel):
     total_encontrado: int
     resultados: list[OperadoraAnsItem] = Field(default_factory=list)
     resumo: str
+    nota_fiscalizacao_ans: str = ""
     aviso_nao_comercial: str
     citacoes: list[LegalCitation] = Field(default_factory=list)
     canais_emergencia: list[EmergencyChannel] = Field(

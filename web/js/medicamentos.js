@@ -11,6 +11,7 @@ import {
   divHalfUpBigInt,
   foldText,
   formatBrlFromCents,
+  formatNotaMonitoramento,
   resolveParams,
   toCents,
 } from "./core.js";
@@ -3519,6 +3520,7 @@ function resolveImportacaoParamsStrict(paramsBundle, competenciaInput) {
     provisional: meta.provisional,
     validadeAnos,
     limiteUsd,
+    notaMonitoramentoNormativo: formatNotaMonitoramento(compObj, "cp_anvisa_1439_2026"),
     canaisEmergencia: paramsBundle.canais_emergencia,
     avisoLegal: paramsBundle.aviso_legal,
   };
@@ -4031,6 +4033,7 @@ export function avaliarImportacaoExcepcionalPf(rawInput, paramsBundle) {
     alertas,
     pendencias,
     resumo,
+    nota_monitoramento_normativo: p.notaMonitoramentoNormativo,
     aviso_etico: AVISO_ETICO_IMPORTACAO_PF,
     citacoes,
     versao_parametros: p.versaoParametros,

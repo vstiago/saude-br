@@ -211,6 +211,10 @@ def auditar_reajuste_plano_saude(
         variacao_7a_10a_pct=var_7_10_str,
         violacoes_detectadas=violacoes,
         resumo=resumo,
+        nota_fiscalizacao_ans=(
+            f"{params.monitoramento_normativo.rn_ans_659_2025.norma}: "
+            f"{params.monitoramento_normativo.rn_ans_659_2025.resumo}"
+        ),
         passos_praticos=_nip_steps(),
         citacoes=citacoes,
         versao_parametros=params.meta.version,
@@ -418,6 +422,10 @@ def avaliar_prazos_e_cobertura_ans(
         direitos=direitos,
         ressalvas=ressalvas,
         resumo=resumo,
+        nota_fiscalizacao_ans=(
+            f"{params.monitoramento_normativo.rn_ans_659_2025.norma}: "
+            f"{params.monitoramento_normativo.rn_ans_659_2025.resumo}"
+        ),
         prazos_legais=prazos,
         passos_praticos=_nip_steps(),
         citacoes=citacoes,

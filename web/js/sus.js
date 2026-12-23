@@ -10,6 +10,7 @@ import {
   decompressGzipJson,
   foldText,
   formatBrlFromCents,
+  formatNotaMonitoramento,
   mulCentsByDecimalToCents,
   resolveParams,
   toCents,
@@ -2244,7 +2245,11 @@ function validateOpmParamsBundle(paramsBundle) {
   ) {
     throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
   }
-  return { canais, avisoLegal: paramsBundle.aviso_legal };
+  const notaMonitoramentoNormativo =
+    Object.hasOwn(paramsBundle, "parametros") && paramsBundle.parametros !== null
+      ? formatNotaMonitoramento(resolveParams(paramsBundle).params, "pl_1936_2024")
+      : "";
+  return { canais, avisoLegal: paramsBundle.aviso_legal, notaMonitoramentoNormativo };
 }
 
 function validateOpmSigtapPayload(payload) {
@@ -2660,7 +2665,7 @@ export function consultarOpmSigtap(rawInput, payload = null, paramsBundle = null
   const limite =
     limiteRaw !== undefined ? parseStrictSafeIntOpm(limiteRaw, "limite", 1, 50) : 15;
 
-  const { canais, avisoLegal } = validateOpmParamsBundle(paramsBundle);
+  const { canais, avisoLegal, notaMonitoramentoNormativo } = validateOpmParamsBundle(paramsBundle);
 
   let fonteDados;
   let competencia = null;
@@ -2742,6 +2747,7 @@ export function consultarOpmSigtap(rawInput, payload = null, paramsBundle = null
     aviso_nao_clinico: AVISO_NAO_CLINICO_OPM,
     aviso_valores_sigtap: AVISO_VALORES_SIGTAP_OPM,
     resumo,
+    nota_monitoramento_normativo: notaMonitoramentoNormativo,
     passos_praticos: passos,
     citacoes: OPM_CITATIONS.map((c) => ({ ...c })),
     canais_emergencia: canais,
