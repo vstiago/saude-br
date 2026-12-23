@@ -4880,26 +4880,85 @@ function wireAns() {
 }
 
 function wireVacinas() {
-  const form = document.getElementById("form-vacinas");
-  const out = document.getElementById("result-vacinas");
+  const grupoSel = document.getElementById("vac-grupo");
+  const anoEl = document.getElementById("vac-ano");
+  const mesEl = document.getElementById("vac-mes");
+  const chipsEl = document.getElementById("vac-audience-chips");
+  const icsCountEl = document.getElementById("vac-ics-count");
   const btnIcs = document.getElementById("btn-download-ics");
+  let lastRendered = null;
 
-  const run = (withIcs = false) => {
-    if (!out) return null;
+  const chipGroup = bindFilterChipGroup(chipsEl, {
+    attr: "data-vac-grupo",
+    getValue: () => grupoSel?.value || "adulto",
+    onSelect: (val) => {
+      if (!grupoSel || !Array.from(grupoSel.options || []).some((opt) => opt.value === val)) {
+        return;
+      }
+      grupoSel.value = val;
+      chipGroup.sync(val);
+      reactive.runNow("chip", { force: false });
+    },
+  });
+
+  const renderVacinas = (outEl, { withIcs = false, notifyJump = false } = {}) => {
+    if (!outEl || !runtime.paramsBundle) return null;
     try {
-      const anoRef = Number(document.getElementById("vac-ano")?.value || 2026);
+      const anoRef = validateNumericInput(anoEl, "Ano de referência", {
+        min: 2025,
+        max: 2035,
+        integer: true,
+        allowEmpty: true,
+        emptyDefault: 2026,
+      });
+      const mesRef = validateNumericInput(mesEl, "Mês inicial do lembrete", {
+        min: 1,
+        max: 12,
+        integer: true,
+        allowEmpty: true,
+        emptyDefault: 1,
+      });
+      const grupo = grupoSel?.value || "adulto";
+      chipGroup.sync(grupo);
       const res = consultarCalendarioVacinalPni(
         {
-          grupo: document.getElementById("vac-grupo")?.value || "adulto",
+          grupo,
           gerar_ics: withIcs,
           ano_referencia: anoRef,
-          mes_referencia: Number(document.getElementById("vac-mes")?.value || 1),
+          mes_referencia: mesRef,
         },
         runtime.paramsBundle,
       );
       runtime.lastVacinasResult = res;
-      clearAndShow(out, "ok");
-      out.appendChild(el("p", { class: "result-title" }, res.resumo || `${res.total_vacinas} vacina(s) — ${res.grupo}`));
+      if (icsCountEl) {
+        icsCountEl.textContent = `${res.total_vacinas} lembrete(s) anônimo(s) no .ics (sem nome ou data de nascimento).`;
+      }
+      clearAndShow(outEl, "ok", { notifyJump });
+      const grupoLabel = formatEnumLabel("vacinas_grupo", res.grupo);
+      const resumoUi = formatPacienteText(
+        String(res.resumo || `${res.total_vacinas} vacina(s) — ${grupoLabel}`).replace(
+          /'(crianca|adolescente|adulto|idoso|gestante|povos_indigenas)'/g,
+          (_m, k) => formatEnumLabel("vacinas_grupo", k),
+        ),
+      );
+      outEl.appendChild(el("p", { class: "result-title" }, resumoUi));
+      appendAnsKpiGrid(outEl, [
+        {
+          label: "Público",
+          value: grupoLabel,
+          sub: `PNI/MS ${res.edicao_pni || "2026"}`,
+        },
+        {
+          label: "Vacinas / esquemas",
+          value: String(res.total_vacinas),
+          tone: "ok",
+        },
+        {
+          label: "Lembretes .ics",
+          value: `${res.total_vacinas} evento(s)`,
+          sub: `${String(mesRef).padStart(2, "0")}/${anoRef} em diante`,
+        },
+      ]);
       const wrap = el("div", { class: "table-wrap" });
       const table = el("table");
       const thead = el("thead");
@@ -4917,21 +4976,56 @@ function wireVacinas() {
       }
       table.appendChild(tbody);
       wrap.appendChild(table);
-      out.appendChild(wrap);
-      return { res, anoRef };
+      outEl.appendChild(wrap);
+      if (grupo === "gestante" || grupo === "crianca") {
+        const ctxCard = el("div", { class: "alert-box", role: "note" });
+        const msg =
+          grupo === "gestante"
+            ? "Acompanhamento do pré-natal e parto: confira também os direitos da gestante (acompanhante, vinculação à maternidade e triagem neonatal)."
+            : "Triagem neonatal e primeiros cuidados: confira os testes gratuitos obrigatórios (pezinho, orelhinha, olhinho, coraçãozinho e linguinha).";
+        ctxCard.appendChild(el("p", { style: "margin:0 0 0.45rem;" }, msg));
+        const link = el(
+          "a",
+          { href: "./gestante-neonatal/", class: "handoff-link-btn" },
+          "Abrir Gestante e Triagem Neonatal →",
+        );
+        link.addEventListener("click", (ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+          ev.preventDefault();
+          openTool("gestante-neonatal");
+        });
+        ctxCard.appendChild(link);
+        outEl.appendChild(ctxCard);
+      }
+      lastRendered = { res, anoRef };
+      return lastRendered;
     } catch (err) {
-      renderError(out, err);
+      if (icsCountEl) icsCountEl.textContent = "Informe ano (2025–2035) e mês (1–12) válidos.";
+      renderError(outEl, err);
       return null;
     }
   };
 
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    run(false);
+  const { reactive, outEl } = bindSplitReactiveTool({
+    slug: "vacinas",
+    panelId: "panel-vacinas",
+    formId: "form-vacinas",
+    outId: "result-vacinas",
+    runFn: ({ outEl: box, notifyJump }) => {
+      renderVacinas(box, { withIcs: false, notifyJump });
+    },
+    onExtraReset: () => {
+      chipGroup.sync(grupoSel?.value || "adulto");
+      if (icsCountEl) icsCountEl.textContent = "Selecione um público para gerar lembretes.";
+    },
+  });
+
+  grupoSel?.addEventListener("change", () => {
+    chipGroup.sync(grupoSel.value);
   });
 
   btnIcs?.addEventListener("click", () => {
-    const outData = run(true);
+    const outData = renderVacinas(outEl, { withIcs: true, notifyJump: true });
     if (!outData?.res?.ics_conteudo) return;
     const blob = new Blob([outData.res.ics_conteudo], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -4946,11 +5040,15 @@ function wireVacinas() {
 
   navState.handoffHandlers.set("vacinas", (handoff) => {
     const grupo = String(handoff?.grupo || "").trim();
-    const sel = document.getElementById("vac-grupo");
-    if (grupo && sel && Array.from(sel.options || []).some((opt) => opt.value === grupo)) {
-      sel.value = grupo;
-      if (runtime.paramsBundle) run(false);
+    if (grupo && grupoSel && Array.from(grupoSel.options || []).some((opt) => opt.value === grupo)) {
+      grupoSel.value = grupo;
+      chipGroup.sync(grupo);
+      if (runtime.paramsBundle) {
+        reactive.runNow("handoff", { force: false });
+        return { skipInitialRun: true };
+      }
     }
+    return undefined;
   });
 }
 
@@ -5238,68 +5336,134 @@ function appendSaltAmbiguityWarning(container, query, otherPrinciples) {
 }
 
 function wireReceitas() {
-  const form = document.getElementById("form-receitas");
-  const out = document.getElementById("result-receitas");
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const dataVal = (document.getElementById("rec-data")?.value || "").trim();
-      const diasVal = readOptionalNonNegIntInput("rec-dias", "Dias corridos desde a emissão", null);
-      const payload = {
-        tipo_receita: document.getElementById("rec-tipo")?.value || "simples",
-        formato_receita: document.getElementById("rec-formato")?.value || "fisica",
-        uso_em_outra_uf: Boolean(document.getElementById("rec-outra-uf")?.checked),
-        uso_prolongado_ou_anticonvulsivante: Boolean(
-          document.getElementById("rec-prolongado")?.checked,
-        ),
-      };
-      if (dataVal) payload.data_emissao = parseBrDateToIso(dataVal);
-      if (diasVal !== null) {
-        payload.dias_desde_emissao = diasVal;
-      } else if (!dataVal) {
-        payload.dias_desde_emissao = 0;
+  const recDataEl = document.getElementById("rec-data");
+  const recDiasEl = document.getElementById("rec-dias");
+  const recTipoEl = document.getElementById("rec-tipo");
+  const recProlongadoEl = document.getElementById("rec-prolongado");
+  const recSync = bindDateDaysSync({
+    dateInputEl: recDataEl,
+    daysInputEl: recDiasEl,
+    mode: "elapsed",
+  });
+  navState.dateDaysSyncBySlug.set("validador-receitas", recSync);
+
+  const { disclosure, reactive } = bindSplitReactiveTool({
+    slug: "validador-receitas",
+    panelId: "panel-validador-receitas",
+    formId: "form-receitas",
+    outId: "result-receitas",
+    onAfterPreset: ({ values }) => {
+      if (values && !values["rec-data"] && values["rec-dias"]) {
+        recSync.syncFromDays();
       }
-      const refDateIso = payload.data_emissao ? todayIsoLocal() : null;
-      const res = validarReceitaAdministrativa(payload, runtime.paramsBundle, null, refDateIso);
-      const tone =
-        res.status === "valida"
-          ? "ok"
-          : res.status === "regular_com_ressalvas"
-            ? "warn"
-            : "alert";
-      clearAndShow(out, tone);
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
-      const metaParts = [
-        `Validade: ${res.validade_dias !== null && res.validade_dias !== undefined ? `${res.validade_dias} dias` : "sem prazo fixo federal"}`,
-        `Retenção de via: ${res.retencao_via_obrigatoria ? "sim" : "não"}`,
-        `Exige ICP-Brasil (digital): ${res.exige_assinatura_icp_brasil ? "sim" : "não"}`,
-        `Limite de tratamento: ${res.quantidade_maxima_tratamento_dias !== null && res.quantidade_maxima_tratamento_dias !== undefined ? `até ${res.quantidade_maxima_tratamento_dias} dias` : "sem limite único (ver critérios e alertas)"}`,
-      ];
-      if (res.guarda_farmacia_anos !== null && res.guarda_farmacia_anos !== undefined) {
-        metaParts.push(`Guarda na farmácia: ${res.guarda_farmacia_anos} anos`);
+    },
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const dataVal = (recDataEl?.value || "").trim();
+        const diasVal = readOptionalNonNegIntInput("rec-dias", "Dias corridos desde a emissão", null);
+        const payload = {
+          tipo_receita: recTipoEl?.value || "simples",
+          formato_receita: document.getElementById("rec-formato")?.value || "fisica",
+          uso_em_outra_uf: Boolean(document.getElementById("rec-outra-uf")?.checked),
+          uso_prolongado_ou_anticonvulsivante: Boolean(
+            recProlongadoEl && !recProlongadoEl.disabled && recProlongadoEl.checked,
+          ),
+        };
+        if (dataVal) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(dataVal)) {
+            payload.data_emissao = parseBrDateToIso(dataVal);
+          } else if (reason === "submit") {
+            throw new Error("Data de emissão deve estar no formato dd/mm/aaaa.");
+          }
+        }
+        if (diasVal !== null && (!dataVal || payload.data_emissao)) {
+          payload.dias_desde_emissao = diasVal;
+        } else if (!payload.data_emissao) {
+          payload.dias_desde_emissao = 0;
+        }
+        const refDateIso = payload.data_emissao ? todayIsoLocal() : null;
+        const res = validarReceitaAdministrativa(payload, runtime.paramsBundle, null, refDateIso);
+        const tone =
+          res.status === "valida"
+            ? "ok"
+            : res.status === "regular_com_ressalvas"
+              ? "warn"
+              : "alert";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (res.status !== "valida") {
+          appendAlertBanner(
+            outEl,
+            res.status === "regular_com_ressalvas"
+              ? "Receita com ressalva administrativa — confira os alertas abaixo antes da dispensação."
+              : "Receita fora dos critérios administrativos federais informados — confirme as pendências abaixo.",
+            { warn: res.status === "regular_com_ressalvas" },
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const kpis = [
+          {
+            label: "Validade",
+            value:
+              res.validade_dias !== null && res.validade_dias !== undefined
+                ? `${res.validade_dias} dias`
+                : "Sem prazo fixo",
+            sub: res.data_limite_iso ? `Limite: ${formatIsoToBrDate(res.data_limite_iso)}` : "Regra federal",
+            tone: res.status === "valida" ? "ok" : res.status === "regular_com_ressalvas" ? "warn" : "alert",
+          },
+          {
+            label: "Retenção de via",
+            value: res.retencao_via_obrigatoria ? "Sim" : "Não",
+            sub: res.exige_assinatura_icp_brasil ? "Digital exige ICP-Brasil" : "Aceita digital simples",
+          },
+          {
+            label: "Limite de tratamento",
+            value:
+              res.quantidade_maxima_tratamento_dias !== null &&
+              res.quantidade_maxima_tratamento_dias !== undefined
+                ? `Até ${res.quantidade_maxima_tratamento_dias}d`
+                : "Ver critérios",
+            sub:
+              res.guarda_farmacia_anos !== null && res.guarda_farmacia_anos !== undefined
+                ? `Guarda na farmácia: ${res.guarda_farmacia_anos} anos`
+                : "Conferência na farmácia",
+          },
+        ];
+        appendAnsKpiGrid(outEl, kpis);
+        appendList(
+          outEl,
+          "Critérios atendidos",
+          (res.criterios_atendidos || []).map(formatPacienteText),
+        );
+        appendList(
+          outEl,
+          "Alertas administrativos",
+          (res.alertas || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Pendências", (res.pendencias || []).map(formatPacienteText));
+        appendCitations(outEl, res.citacoes);
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
       }
-      if (res.data_limite_iso) {
-        metaParts.push(`Data-limite: ${formatIsoToBrDate(res.data_limite_iso)}`);
-      }
-      out.appendChild(el("p", { class: "status-note" }, metaParts.join(" · ")));
-      appendList(out, "Critérios atendidos", res.criterios_atendidos);
-      appendList(out, "Alertas administrativos", res.alertas);
-      appendList(out, "Pendências", res.pendencias);
-      appendCitations(out, res.citacoes);
-      appendVersionNote(out, res);
-    } catch (err) {
-      renderError(out, err);
-    }
+    },
   });
 
   navState.handoffHandlers.set("validador-receitas", (handoff) => {
     const recTipo = String(handoff?.tipo_receita || "").trim();
-    const sel = document.getElementById("rec-tipo");
-    if (recTipo && sel && Array.from(sel.options || []).some((opt) => opt.value === recTipo)) {
-      sel.value = recTipo;
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    if (
+      recTipo &&
+      recTipoEl &&
+      Array.from(recTipoEl.options || []).some((opt) => opt.value === recTipo)
+    ) {
+      recTipoEl.value = recTipo;
+      disclosure.update();
+      if (runtime.paramsBundle) {
+        reactive.runNow("handoff", { force: false });
+        return { skipInitialRun: true };
+      }
     }
+    return undefined;
   });
 }
 
@@ -6245,6 +6409,9 @@ document.addEventListener("DOMContentLoaded", () => {
               "pac-perfil",
               "fila-canal",
               "req-modelo",
+              "rec-tipo",
+              "imp-categoria",
+              "imp-destino",
             ]) {
               if (Object.hasOwn(fields, trigId)) {
                 applyTriggerControl(panel, trigId, fields[trigId]);
@@ -6264,6 +6431,22 @@ document.addEventListener("DOMContentLoaded", () => {
                   oncoSync.syncFromDate();
                 } else if (hasDias && !hasData) {
                   oncoSync.syncFromDays();
+                }
+              }
+            }
+            if (resolvedSharedSlug === "validador-receitas") {
+              const recSync = navState.dateDaysSyncBySlug.get("validador-receitas");
+              if (recSync) {
+                const hasData =
+                  Object.hasOwn(fields, "rec-data") &&
+                  String(fields["rec-data"] ?? "").trim() !== "";
+                const hasDias =
+                  Object.hasOwn(fields, "rec-dias") &&
+                  String(fields["rec-dias"] ?? "").trim() !== "";
+                if (hasData && !hasDias) {
+                  recSync.syncFromDate();
+                } else if (hasDias && !hasData) {
+                  recSync.syncFromDays();
                 }
               }
             }
@@ -6442,6 +6625,9 @@ document.addEventListener("DOMContentLoaded", () => {
     "saude-mental-raps",
     "requerimentos",
     "filas-regulacao",
+    "validador-receitas",
+    "importacao-pf",
+    "vacinas",
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
@@ -7297,89 +7483,206 @@ function wireCestaMedicamentos() {
 }
 
 function wireImportacaoPf() {
-  const form = document.getElementById("form-importacao-pf");
-  const out = document.getElementById("result-importacao-pf");
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const categoria = document.getElementById("imp-categoria")?.value || "medicamento_sem_registro";
-      const modalidade =
-        document.getElementById("imp-modalidade")?.value || "remessa_expressa_ou_postal";
-      const destino = document.getElementById("imp-destino")?.value || "uso_proprio_ou_individual";
-      const valorRaw = (document.getElementById("imp-valor-usd")?.value || "").trim();
-      const emissaoRaw = (document.getElementById("imp-data-emissao")?.value || "").trim();
-      const refRaw = (document.getElementById("imp-data-ref")?.value || "").trim();
-      const prescricao = Boolean(document.getElementById("imp-prescricao")?.checked);
-      const autorizacao = Boolean(document.getElementById("imp-autorizacao")?.checked);
+  const catEl = document.getElementById("imp-categoria");
+  const destinoEl = document.getElementById("imp-destino");
+  const emissaoEl = document.getElementById("imp-data-emissao");
+  const refEl = document.getElementById("imp-data-ref");
+  const valorEl = document.getElementById("imp-valor-usd");
+  const prescLabelEl = document.getElementById("imp-prescricao-label");
+  const authLabelEl = document.getElementById("imp-autorizacao-label");
+  const valorLabelEl = document.getElementById("imp-valor-label");
+  const submitBtnEl = document.getElementById("imp-submit-btn");
+  const resultTitleEl = document.getElementById("imp-result-title");
+  const destinoNoteEl = document.getElementById("imp-destino-note");
 
-      const payload = {
-        categoria_produto: categoria,
-        modalidade_transporte: modalidade,
-        destino_uso: destino,
-        possui_prescricao_valida: prescricao,
-        possui_autorizacao_anvisa: autorizacao,
-      };
-      if (valorRaw) {
-        const valorNorm = parseBrDecimal(valorRaw);
-        if (!valorNorm) {
-          throw new Error("Valor estimado em USD inválido (ex.: 250,00 ou 10.000,00).");
-        }
-        payload.valor_estimado_usd = valorNorm;
+  applyBrDateMask(emissaoEl);
+  applyBrDateMask(refEl);
+
+  const fillRefDateIfEmpty = () => {
+    if (refEl && !String(refEl.value || "").trim()) {
+      const todayBr = formatIsoToBrDate(todayIsoLocal());
+      refEl.value = todayBr;
+    }
+  };
+  if (refEl && !refEl.value) {
+    const todayBr = formatIsoToBrDate(todayIsoLocal());
+    refEl.defaultValue = todayBr;
+    refEl.value = todayBr;
+  }
+
+  const syncDestinoLabels = () => {
+    const isPj = destinoEl?.value === "unidade_saude_pj";
+    if (prescLabelEl) {
+      prescLabelEl.textContent = isPj
+        ? "Possui justificativa técnica / prescrição institucional"
+        : "Possui prescrição médica válida";
+    }
+    if (authLabelEl) {
+      authLabelEl.textContent = isPj
+        ? "Possui licença / autorização ANVISA (RDC 488/2021)"
+        : "Possui autorização / cadastro gov.br ANVISA";
+    }
+    if (valorLabelEl) {
+      valorLabelEl.textContent = isPj
+        ? "Valor estimado da remessa PJ em USD (opcional)"
+        : "Valor estimado em USD (opcional)";
+    }
+    if (submitBtnEl) {
+      submitBtnEl.textContent = isPj
+        ? "Avaliar enquadramento PJ (RDC 488)"
+        : "Avaliar importação PF";
+    }
+    if (resultTitleEl) {
+      resultTitleEl.textContent = isPj
+        ? "Enquadramento PJ / Clínica (RDC 488)"
+        : "Enquadramento PF (ANVISA / Receita)";
+    }
+    if (destinoNoteEl) {
+      destinoNoteEl.hidden = !isPj;
+      destinoNoteEl.textContent = isPj
+        ? "Para clínicas, hospitais e demais pessoas jurídicas aplica-se o rito institucional da RDC ANVISA nº 488/2021 (não se enquadra como importação PF)."
+        : "";
+    }
+  };
+  syncDestinoLabels();
+  destinoEl?.addEventListener("change", syncDestinoLabels);
+
+  bindSplitReactiveTool({
+    slug: "importacao-pf",
+    panelId: "panel-importacao-pf",
+    formId: "form-importacao-pf",
+    outId: "result-importacao-pf",
+    onAfterPreset: () => {
+      syncDestinoLabels();
+      if (catEl?.value === "derivado_cannabis_rdc660") {
+        fillRefDateIfEmpty();
       }
-      if (emissaoRaw) payload.data_emissao_autorizacao_cannabis = emissaoRaw;
-      if (refRaw) payload.data_referencia = refRaw;
+    },
+    onExtraReset: () => {
+      syncDestinoLabels();
+      fillRefDateIfEmpty();
+    },
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        syncDestinoLabels();
+        const categoria = catEl?.value || "medicamento_sem_registro";
+        const modalidade =
+          document.getElementById("imp-modalidade")?.value || "remessa_expressa_ou_postal";
+        const destino = destinoEl?.value || "uso_proprio_ou_individual";
+        const valorRaw = (valorEl?.value || "").trim();
+        const isCannabis = categoria === "derivado_cannabis_rdc660";
+        const emissaoRaw = isCannabis ? (emissaoEl?.value || "").trim() : "";
+        let refRaw = isCannabis ? (refEl?.value || "").trim() : "";
+        const prescricao = Boolean(document.getElementById("imp-prescricao")?.checked);
+        const autorizacao = Boolean(document.getElementById("imp-autorizacao")?.checked);
 
-      const res = avaliarImportacaoExcepcionalPf(payload, runtime.paramsBundle);
-      const tone =
-        res.status === "redirecionar_pj_rdc488"
-          ? "alert"
-          : res.status === "atencao_pendencias"
-            ? "warn"
-            : "ok";
-      clearAndShow(out, tone);
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
-      out.appendChild(el("p", {}, `Regime regulatório: ${res.regime_regulatorio}`));
-      out.appendChild(el("p", {}, `Regime aduaneiro: ${res.regime_aduaneiro}`));
-      if (res.data_validade_autorizacao_cannabis_iso) {
-        const brVal = formatIsoToBrDate(res.data_validade_autorizacao_cannabis_iso);
-        const dias = res.dias_restantes_ou_vencidos_cannabis;
-        const prazoTexto =
-          dias < 0
-            ? `vencida há ${Math.abs(dias)} dia(s)`
-            : `vence em ${dias} dia(s)`;
-        out.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Autorização RDC 660/2022 (${formatEnumLabel("status_autorizacao_cannabis", res.status_autorizacao_cannabis)}): validade até ${brVal} (${prazoTexto}).`,
+        if (isCannabis && (reason === "initial" || reason === "preset" || (reason === "submit" && emissaoRaw))) {
+          if (!refRaw) {
+            fillRefDateIfEmpty();
+            refRaw = (refEl?.value || "").trim();
+          }
+        }
+
+        const payload = {
+          categoria_produto: categoria,
+          modalidade_transporte: modalidade,
+          destino_uso: destino,
+          possui_prescricao_valida: prescricao,
+          possui_autorizacao_anvisa: autorizacao,
+        };
+        if (valorRaw) {
+          const valorNorm = parseBrDecimal(valorRaw);
+          if (!valorNorm) {
+            throw new Error("Valor estimado em USD inválido (ex.: 250,00 ou 10.000,00).");
+          }
+          payload.valor_estimado_usd = valorNorm;
+        }
+        if (isCannabis && emissaoRaw) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(emissaoRaw)) {
+            payload.data_emissao_autorizacao_cannabis = emissaoRaw;
+          } else if (reason === "submit") {
+            throw new Error("Data de emissão da autorização Cannabis deve estar em dd/mm/aaaa.");
+          }
+        }
+        if (isCannabis && refRaw && payload.data_emissao_autorizacao_cannabis) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(refRaw)) {
+            payload.data_referencia = refRaw;
+          } else if (reason === "submit") {
+            throw new Error("Data de referência deve estar no formato dd/mm/aaaa.");
+          }
+        }
+
+        const res = avaliarImportacaoExcepcionalPf(payload, runtime.paramsBundle);
+        const tone =
+          res.status === "redirecionar_pj_rdc488"
+            ? "alert"
+            : res.status === "atencao_pendencias"
+              ? "warn"
+              : "ok";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (tone !== "ok") {
+          appendAlertBanner(
+            outEl,
+            tone === "alert"
+              ? "Destino PJ / unidade de saúde: redirecionar para o rito institucional da RDC ANVISA nº 488/2021."
+              : "Há pendências documentais ou regulatórias a conferir antes do embarque ou desembaraço.",
+            { warn: tone === "warn" },
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const kpis = [
+          {
+            label: "Regime regulatório",
+            value: formatPacienteText(res.regime_regulatorio),
+            tone,
+          },
+          {
+            label: "Regime aduaneiro",
+            value: formatPacienteText(res.regime_aduaneiro),
+          },
+        ];
+        if (res.data_validade_autorizacao_cannabis_iso) {
+          const brVal = formatIsoToBrDate(res.data_validade_autorizacao_cannabis_iso);
+          const dias = res.dias_restantes_ou_vencidos_cannabis;
+          const prazoTexto =
+            dias < 0 ? `vencida há ${Math.abs(dias)} dia(s)` : `vence em ${dias} dia(s)`;
+          kpis.push({
+            label: "Autorização RDC 660",
+            value: brVal,
+            sub: `${formatEnumLabel("status_autorizacao_cannabis", res.status_autorizacao_cannabis)} · ${prazoTexto}`,
+            tone: dias < 0 ? "alert" : "ok",
+          });
+        }
+        appendAnsKpiGrid(outEl, kpis);
+        appendList(
+          outEl,
+          "Pendências identificadas",
+          (res.pendencias || []).map((msg) => formatPacienteText(msg)),
+        );
+        appendList(
+          outEl,
+          "Documentos exigidos",
+          (res.documentos_exigidos || []).map((msg) => formatPacienteText(msg)),
+        );
+        appendList(
+          outEl,
+          "Passos administrativos oficiais",
+          (res.passos_administrativos || []).map(
+            (p) => `${p.ordem}. ${p.canal}: ${formatPacienteText(p.acao)}`,
           ),
         );
+        appendList(
+          outEl,
+          "Alertas regulatórios e aduaneiros",
+          (res.alertas || []).map((msg) => formatPacienteText(msg)),
+        );
+        appendNormativeNote(outEl, res.nota_monitoramento_normativo);
+        appendConsolidatedResultFooter(outEl, [res.aviso_etico, res.aviso_legal]);
+      } catch (err) {
+        renderError(outEl, err);
       }
-      appendList(
-        out,
-        "Pendências identificadas",
-        (res.pendencias || []).map((msg) => formatCitizenText(msg)),
-      );
-      appendList(out, "Documentos exigidos", res.documentos_exigidos);
-      appendList(
-        out,
-        "Passos administrativos oficiais",
-        (res.passos_administrativos || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
-      );
-      appendList(
-        out,
-        "Alertas regulatórios e aduaneiros",
-        (res.alertas || []).map((msg) => formatCitizenText(msg)),
-      );
-      appendConsolidatedResultFooter(out, [
-        res.nota_monitoramento_normativo,
-        res.aviso_etico,
-        res.aviso_legal,
-      ]);
-    } catch (err) {
-      renderError(out, err);
-    }
+    },
   });
 }
 

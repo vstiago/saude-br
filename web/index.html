@@ -914,37 +914,85 @@
     <!-- 5. Vacinas PNI 2026 -->
     <section id="panel-vacinas" class="panel" hidden aria-label="Vacinas PNI 2026">
       <h2>Calendário Nacional de Vacinação (PNI/MS 2026)</h2>
-      <p class="panel-lead">Consulta as vacinas oficiais por faixa etária ou grupo prioritário e gera lembrete <code>.ics</code> totalmente anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
+      <p class="panel-lead">Consulta a tabela oficial por público e gera lembrete <code>.ics</code> anônimo (sem nome ou data de nascimento) diretamente no seu aparelho.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Calendário Nacional de Vacinação — Programa Nacional de Imunizações (PNI/MS, edição 2026).</li>
+            <li>Rede CRIE (Centros de Referência para Imunobiológicos Especiais) para indicações especiais avaliadas em unidade de saúde.</li>
+            <li>Os lembretes <code>.ics</code> gerados são estritamente genéricos e não armazenam nome, CPF, CNS nem data de nascimento.</li>
+          </ul>
+        </div>
+      </details>
 
-      <form id="form-vacinas">
-        <div class="form-grid">
-          <div class="field">
-            <label for="vac-grupo">Grupo</label>
-            <select id="vac-grupo" name="grupo">
-              <option value="crianca">Criança</option>
-              <option value="adolescente">Adolescente</option>
-              <option value="adulto" selected>Adulto</option>
-              <option value="idoso">Idoso (60+)</option>
-              <option value="gestante">Gestante</option>
-              <option value="povos_indigenas">Povos indígenas</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="vac-ano">Ano de referência</label>
-            <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
-          </div>
-          <div class="field">
-            <label for="vac-mes">Mês inicial do lembrete</label>
-            <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Selecionar público</h3>
+            <div id="vac-audience-chips" class="quick-chip-row" role="group" aria-label="Público-alvo do calendário vacinal">
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="crianca">Criança</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="adolescente">Adolescente</button>
+              <button type="button" class="preset-chip" aria-pressed="true" data-vac-grupo="adulto">Adulto</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="idoso">Idoso 60+</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="gestante">Gestante</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="povos_indigenas">Povos indígenas</button>
+            </div>
+            <form id="form-vacinas" data-result-target="result-vacinas">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="vac-grupo">Grupo do calendário</label>
+                  <select id="vac-grupo" name="grupo">
+                    <option value="crianca">Criança</option>
+                    <option value="adolescente">Adolescente</option>
+                    <option value="adulto" selected>Adulto</option>
+                    <option value="idoso">Idoso (60+)</option>
+                    <option value="gestante">Gestante</option>
+                    <option value="povos_indigenas">Povos indígenas</option>
+                  </select>
+                </div>
+              </div>
+              <div class="vac-ics-box">
+                <div class="vac-ics-head">
+                  <p class="vac-ics-title">Lembrete anônimo (.ics)</p>
+                  <p id="vac-ics-count" class="vac-ics-count">Calculando quantidade de lembretes…</p>
+                </div>
+                <div class="vac-ics-fields">
+                  <div class="field">
+                    <label for="vac-ano">Ano de referência</label>
+                    <input id="vac-ano" name="ano_referencia" type="number" min="2025" max="2035" value="2026">
+                  </div>
+                  <div class="field">
+                    <label for="vac-mes">Mês inicial</label>
+                    <input id="vac-mes" name="mes_referencia" type="number" min="1" max="12" value="1">
+                  </div>
+                </div>
+                <div class="actions-row" style="margin-top:0.2rem;">
+                  <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Listar vacinas</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Busca imunobiológicos especiais? <a href="./unidades-sus/" data-open-cnes-hab="crie">Localizar unidades CRIE no CNES →</a></p>
           </div>
         </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Listar vacinas</button>
-          <button type="button" id="btn-download-ics" class="btn-secondary">Baixar lembrete .ics anônimo</button>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Esquema oficial PNI/MS 2026</h3>
+            <p class="result-sheet-sub">Atualização automática · confirme sempre na sala de vacina</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Escolha um público ao lado para exibir as vacinas de rotina do PNI 2026.</p>
+            </div>
+            <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
+          </div>
         </div>
-      </form>
-      <div id="result-vacinas" class="result-box" hidden aria-live="polite"></div>
-      <p class="status-note">Busca imunobiológicos especiais? <a href="./unidades-sus/" data-open-cnes-hab="crie">Localizar unidades CRIE no CNES →</a></p>
+      </div>
     </section>
 
     <!-- 6. Reajuste e Faixa Etária ANS -->
@@ -1932,54 +1980,96 @@
     <!-- 13. Validador Administrativo de Receitas -->
     <section id="panel-validador-receitas" class="panel" hidden aria-label="Validador Administrativo de Receitas e Controlados">
       <h2>Validador Administrativo de Receitas e Controlados</h2>
-      <p class="panel-lead">Confere prazos de validade, retenção de via, guarda na farmácia, assinatura qualificada ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011; Lei nº 9.965/2000; RDC nº 973/2025 e IN ANVISA nº 360/2025; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB). Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <p class="panel-lead">Confere validade, retenção de via, guarda na farmácia, assinatura ICP-Brasil e validade nacional. Não orienta posologia nem substitui conferência farmacêutica.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>RDC ANVISA nº 471/2021, arts. 6º e 9º (antimicrobianos).</li>
+            <li>Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (listas A, B1/B2, C1, C2, C3 e C5).</li>
+            <li>RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022) — notificações B/B2 e controle.</li>
+            <li>RDC ANVISA nº 11/2011 (talidomida — Lista C3, dispensação em unidade pública SUS).</li>
+            <li>Lei nº 9.965/2000 (anabolizantes — Lista C5, guarda por 5 anos).</li>
+            <li>RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025 (agonistas GLP-1 com retenção).</li>
+            <li>Lei nº 13.732/2018 (validade nacional de receitas em qualquer UF).</li>
+            <li>Lei nº 14.063/2020, arts. 13–15 (assinatura eletrônica qualificada ICP-Brasil).</li>
+            <li>Programa Farmácia Popular do Brasil (PFPB — 180 dias geral e 365 dias anticoncepcionais).</li>
+          </ul>
+        </div>
+      </details>
 
-      <div class="card-subtle">
-        <h3>Conferir regras administrativas da receita</h3>
-        <form id="form-receitas">
-          <div class="form-grid">
-            <div class="field">
-              <label for="rec-tipo">Tipo de receita</label>
-              <select id="rec-tipo" name="tipo_receita">
-                <option value="simples">Receita simples</option>
-                <option value="antimicrobiano">Antimicrobiano (RDC 471/2021 — 10 dias)</option>
-                <option value="controle_especial_c1">Controle especial Lista C1 (30 dias)</option>
-                <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
-                <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
-                <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
-                <option value="lista_c3">Talidomida Lista C3 (20 dias — unidade pública SUS)</option>
-                <option value="lista_c5">Anabolizantes Lista C5 (30 dias — guarda 5 anos)</option>
-                <option value="retencao_glp1">Agonistas GLP-1 com retenção (90 dias — IN 360/2025)</option>
-                <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
-                <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
-              </select>
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Conferir regras administrativas da receita</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de receitas">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"antimicrobiano","rec-formato":"fisica","rec-data":"","rec-dias":"10","rec-outra-uf":false,"rec-prolongado":false}'>Antibiótico 10d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"notificacao_b1_b2_azul","rec-formato":"fisica","rec-data":"","rec-dias":"5","rec-outra-uf":true,"rec-prolongado":false}'>Receita Azul B1</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"controle_especial_c1","rec-formato":"digital_sem_icp_brasil","rec-data":"","rec-dias":"0","rec-outra-uf":false,"rec-prolongado":false}'>Digital sem ICP</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"farmacia_popular_geral","rec-formato":"fisica","rec-data":"","rec-dias":"120","rec-outra-uf":false,"rec-prolongado":false}'>Farmácia Popular 180d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"rec-tipo":"retencao_glp1","rec-formato":"fisica","rec-data":"","rec-dias":"45","rec-outra-uf":false,"rec-prolongado":false}'>GLP-1 90d</button>
             </div>
-            <div class="field">
-              <label for="rec-formato">Formato da receita</label>
-              <select id="rec-formato" name="formato_receita">
-                <option value="fisica">Física (papel)</option>
-                <option value="digital_icp_brasil">Digital com assinatura ICP-Brasil</option>
-                <option value="digital_sem_icp_brasil">Digital sem assinatura ICP-Brasil</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="rec-data">Data de emissão (opcional, dd/mm/aaaa)</label>
-              <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
-              <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
-            </div>
+            <form id="form-receitas" data-result-target="result-receitas">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="rec-tipo">Tipo de receita</label>
+                  <select id="rec-tipo" name="tipo_receita">
+                    <option value="simples">Receita simples</option>
+                    <option value="antimicrobiano">Antimicrobiano (RDC 471/2021 — 10 dias)</option>
+                    <option value="controle_especial_c1">Controle especial Lista C1 (30 dias)</option>
+                    <option value="notificacao_b1_b2_azul">Notificação B1/B2 azul (30 dias)</option>
+                    <option value="notificacao_a_amarela">Notificação A amarela (30 dias)</option>
+                    <option value="retinoide_c2">Retinoide Lista C2 (30 dias)</option>
+                    <option value="lista_c3">Talidomida Lista C3 (20 dias — unidade pública SUS)</option>
+                    <option value="lista_c5">Anabolizantes Lista C5 (30 dias — guarda 5 anos)</option>
+                    <option value="retencao_glp1">Agonistas GLP-1 com retenção (90 dias — IN 360/2025)</option>
+                    <option value="farmacia_popular_geral">Farmácia Popular — geral (180 dias)</option>
+                    <option value="farmacia_popular_anticoncepcional">Farmácia Popular — anticoncepcional (365 dias)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rec-formato">Formato da receita</label>
+                  <select id="rec-formato" name="formato_receita">
+                    <option value="fisica">Física (papel)</option>
+                    <option value="digital_icp_brasil">Digital com assinatura ICP-Brasil</option>
+                    <option value="digital_sem_icp_brasil">Digital sem assinatura ICP-Brasil</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rec-data">Data de emissão (opcional, dd/mm/aaaa)</label>
+                  <input id="rec-data" name="data_emissao" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="rec-dias">Dias corridos desde a emissão (opcional se informar data)</label>
+                  <input id="rec-dias" name="dias_desde_emissao" type="number" min="0" max="3650" value="" placeholder="Ex.: 0">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="rec-outra-uf" type="checkbox"> Uso em UF diferente da emissão (Lei nº 13.732/2018)</label>
+                <label class="field-check" data-show-when="rec-tipo=antimicrobiano|controle_especial_c1"><input id="rec-prolongado" type="checkbox"> Uso prolongado (antimicrobiano) ou anticonvulsivante (Lista C1)</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Validar regras da receita</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">Preencher a data (dd/mm/aaaa) ou os dias sincroniza os dois campos automaticamente.</p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="rec-outra-uf" type="checkbox"> Uso em UF diferente da emissão (Lei nº 13.732/2018)</label>
-            <label class="field-check"><input id="rec-prolongado" type="checkbox"> Uso prolongado (antimicrobiano) ou anticonvulsivante (Lista C1)</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Parecer administrativo da receita</h3>
+            <p class="result-sheet-sub">Regras federais de dispensação · sem orientação clínica</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Validar regras da receita</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione o tipo, o formato e a data de emissão ou dias corridos ao lado.</p>
+            </div>
+            <div id="result-receitas" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-receitas" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
@@ -2462,55 +2552,93 @@
     <!-- 20. Importação Excepcional PF -->
     <section id="panel-importacao-pf" class="panel" hidden aria-label="Importação Excepcional PF">
       <h2>Importação Excepcional PF (ANVISA e Receita Federal)</h2>
-      <p class="panel-lead">Checklist estritamente administrativo e aduaneiro conforme RDC ANVISA nº 81/2008 (Cap. XII), RDC nº 488/2021 (unidade de saúde/PJ), RDC nº 660/2022 (derivados de Cannabis), Portaria SVS/MS nº 344/1998 e normas da Receita Federal. Não recomenda uso, marca nem importador comercial. Datas em texto <code>dd/mm/aaaa</code>.</p>
-      <div class="card-subtle">
-        <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
-        <form id="form-importacao-pf">
-          <div class="form-grid">
-            <div class="field">
-              <label for="imp-categoria">Categoria do produto</label>
-              <select id="imp-categoria" name="categoria_produto">
-                <option value="medicamento_sem_registro">Medicamento sem registro (RDC 81/2008 Cap. XII)</option>
-                <option value="substancia_controlada_344">Substância controlada (Portaria SVS/MS 344/1998)</option>
-                <option value="derivado_cannabis_rdc660">Derivado de Cannabis (RDC 660/2022)</option>
-              </select>
+      <p class="panel-lead">Checklist administrativo e aduaneiro para importação excepcional por pessoa física ou unidade de saúde (PJ). Não recomenda uso, marca nem importador comercial.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>RDC ANVISA nº 81/2008, Capítulo XII (importação excepcional por pessoa física).</li>
+            <li>RDC ANVISA nº 488/2021 (unidades de saúde / pessoa jurídica).</li>
+            <li>RDC ANVISA nº 660/2022 (derivados de Cannabis para uso individual).</li>
+            <li>Portaria SVS/MS nº 344/1998 (substâncias sujeitas a controle especial).</li>
+            <li>IN RFB nº 1.059/2010 e normas da Receita Federal para bagagem acompanhada e remessa expressa/postal.</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de importação">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"derivado_cannabis_rdc660","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"350,00","imp-prescricao":true,"imp-autorizacao":true}'>Cannabis RDC 660 via courier</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"2.500,00","imp-prescricao":true,"imp-autorizacao":false}'>Sem registro até USD 3.000</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"substancia_controlada_344","imp-modalidade":"bagagem_acompanhada","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"400,00","imp-prescricao":true,"imp-autorizacao":false}'>Controlado 344 em bagagem</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"unidade_saude_pj","imp-valor-usd":"5.000,00","imp-prescricao":true,"imp-autorizacao":false}'>PJ / Clínica RDC 488</button>
             </div>
-            <div class="field">
-              <label for="imp-modalidade">Modalidade de transporte</label>
-              <select id="imp-modalidade" name="modalidade_transporte">
-                <option value="remessa_expressa_ou_postal">Remessa expressa ou postal (courier/Correios)</option>
-                <option value="bagagem_acompanhada">Bagagem acompanhada de viajante (IN RFB 1.059/2010)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="imp-destino">Destino de uso</label>
-              <select id="imp-destino" name="destino_uso">
-                <option value="uso_proprio_ou_individual">Uso próprio ou individual (PF)</option>
-                <option value="unidade_saude_pj">Unidade de saúde / pessoa jurídica (RDC 488/2021)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="imp-valor-usd">Valor estimado em USD (opcional)</label>
-              <input id="imp-valor-usd" name="valor_estimado_usd" type="text" inputmode="decimal" placeholder="Ex.: 250,00">
-            </div>
-            <div class="field">
-              <label for="imp-data-emissao">Data de emissão da autorização Cannabis (dd/mm/aaaa, opcional)</label>
-              <input id="imp-data-emissao" name="data_emissao_autorizacao_cannabis" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
-            </div>
-            <div class="field">
-              <label for="imp-data-ref">Data de referência (dd/mm/aaaa, obrigatória se informar emissão)</label>
-              <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" placeholder="dd/mm/aaaa">
-            </div>
+            <form id="form-importacao-pf" data-result-target="result-importacao-pf">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="imp-categoria">Categoria do produto</label>
+                  <select id="imp-categoria" name="categoria_produto">
+                    <option value="medicamento_sem_registro">Medicamento sem registro (RDC 81/2008 Cap. XII)</option>
+                    <option value="substancia_controlada_344">Substância controlada (Portaria SVS/MS 344/1998)</option>
+                    <option value="derivado_cannabis_rdc660">Derivado de Cannabis (RDC 660/2022)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-modalidade">Modalidade de transporte</label>
+                  <select id="imp-modalidade" name="modalidade_transporte">
+                    <option value="remessa_expressa_ou_postal">Remessa expressa ou postal (courier/Correios)</option>
+                    <option value="bagagem_acompanhada">Bagagem acompanhada de viajante (IN RFB 1.059/2010)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-destino">Destino de uso</label>
+                  <select id="imp-destino" name="destino_uso">
+                    <option value="uso_proprio_ou_individual">Uso próprio ou individual (PF)</option>
+                    <option value="unidade_saude_pj">Unidade de saúde / pessoa jurídica (RDC 488/2021)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="imp-valor-usd" id="imp-valor-label">Valor estimado em USD (opcional)</label>
+                  <input id="imp-valor-usd" name="valor_estimado_usd" type="text" inputmode="decimal" placeholder="Ex.: 250,00">
+                </div>
+                <div class="field" data-show-when="imp-categoria=derivado_cannabis_rdc660">
+                  <label for="imp-data-emissao">Data de emissão da autorização Cannabis (dd/mm/aaaa, opcional)</label>
+                  <input id="imp-data-emissao" name="data_emissao_autorizacao_cannabis" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field" data-show-when="imp-categoria=derivado_cannabis_rdc660">
+                  <label for="imp-data-ref">Data de referência (dd/mm/aaaa, obrigatória se informar emissão)</label>
+                  <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+              </div>
+              <p id="imp-destino-note" class="ans-privacy-hint" hidden></p>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> <span id="imp-prescricao-label">Possui prescrição médica válida</span></label>
+                <label class="field-check"><input id="imp-autorizacao" type="checkbox"> <span id="imp-autorizacao-label">Possui autorização / cadastro gov.br ANVISA</span></label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" id="imp-submit-btn" class="btn-primary">Avaliar importação PF</button>
+              </div>
+            </form>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> Possui prescrição médica válida</label>
-            <label class="field-check"><input id="imp-autorizacao" type="checkbox"> Possui autorização / cadastro gov.br ANVISA</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 id="imp-result-title" class="result-sheet-title">Enquadramento PF (ANVISA / Receita)</h3>
+            <p class="result-sheet-sub">Checklist administrativo e aduaneiro · datas em dd/mm/aaaa</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Avaliar importação</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione categoria, modalidade e destino ao lado para ver o checklist oficial.</p>
+            </div>
+            <div id="result-importacao-pf" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-importacao-pf" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
