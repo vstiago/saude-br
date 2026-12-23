@@ -6570,10 +6570,11 @@ def test_sw_v080_shard_caches_and_app_relative_data_urls() -> None:
         assert prefix in sw_src
 
     app_src = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'new URL("data/sigtap/", ROOT_URL).pathname' in app_src
-    assert 'new URL("data/conitec/", ROOT_URL).pathname' in app_src
-    assert 'rootAssetUrl("data/sigtap/opm-sigtap-manifest.json")' in app_src
-    assert 'rootAssetUrl("data/conitec/conitec-pcdts-manifest.json")' in app_src
+    assert 'opmSigtapBaseUrl: rootAssetUrl("data/sigtap/")' in app_src
+    assert 'conitecPcdtsBaseUrl: rootAssetUrl("data/conitec/")' in app_src
+    assert 'path: "data/sigtap/opm-sigtap-manifest.json"' in app_src
+    assert 'path: "data/conitec/conitec-pcdts-manifest.json"' in app_src
+    assert "fetchJsonOptional(rootAssetUrl(spec.path))" in app_src
     assert "localStorage" not in app_src
     assert "sessionStorage" not in app_src
     assert 'document.getElementById("cnes-categoria")' in app_src
@@ -6618,7 +6619,7 @@ process.stdout.write(JSON.stringify({ allOk: checks.every((c) => c.ok), checks }
 
 def test_pr85_review_regressions_ui_loader_and_dynamic_citations() -> None:
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'operadorasAnsBaseUrl: new URL("data/ans/", ROOT_URL).pathname' in app_js
+    assert 'operadorasAnsBaseUrl: rootAssetUrl("data/ans/")' in app_js
     assert 'precoRaw.replace(",", ".")' not in app_js
     assert "parseBrDecimal(precoRaw)" in app_js
     assert "parseBrDecimal(valorRaw)" in app_js
