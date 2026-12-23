@@ -12795,6 +12795,7 @@ const vacSel = {
   style: {},
   getAttribute: (name) => (name === "tabindex" ? "-1" : null),
   matches: () => false,
+  closest: () => null,
 };
 const panelVac = {
   id: "panel-vacinas",
