@@ -104,14 +104,15 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
     # LAI (Lei nº 12.527/2011, art. 11, §§ 1º e 2º)
     prazo_lai_maximo = fr.prazo_lai_dias + fr.prorrogacao_lai_dias
     if input_data.canal_pedido == "lai_esic" and d_prot is not None:
-        prazo_lai_total: int | None = fr.prazo_lai_dias + (
+        prazo_lai_ativo = fr.prazo_lai_dias + (
             fr.prorrogacao_lai_dias if input_data.houve_prorrogacao_justificada else 0
         )
-        data_limite_lai: str | None = (d_prot + timedelta(days=prazo_lai_total)).isoformat()
+        prazo_lai_total: int | None = prazo_lai_ativo
+        data_limite_lai: str | None = (d_prot + timedelta(days=prazo_lai_ativo)).isoformat()
         dias_decorridos_lai = (d_ref - d_prot).days
-        dias_atraso_lai: int | None = max(0, dias_decorridos_lai - prazo_lai_total)
+        dias_atraso_lai: int | None = max(0, dias_decorridos_lai - prazo_lai_ativo)
         status_lai: StatusPrazoRegulacao = (
-            "vencido" if dias_decorridos_lai > prazo_lai_total else "no_prazo"
+            "vencido" if dias_decorridos_lai > prazo_lai_ativo else "no_prazo"
         )
     else:
         prazo_lai_total = None
@@ -122,14 +123,15 @@ def avaliar_fila_regulacao_sus(input_data: FilaRegulacaoSusInput) -> FilaRegulac
     # OuvSUS 136 (Lei nº 13.460/2017, art. 16)
     prazo_ouvsus_maximo = fr.prazo_ouvsus_dias + fr.prorrogacao_ouvsus_dias
     if input_data.canal_pedido == "ouvsus_136" and d_prot is not None:
-        prazo_ouvsus_total: int | None = fr.prazo_ouvsus_dias + (
+        prazo_ouvsus_ativo = fr.prazo_ouvsus_dias + (
             fr.prorrogacao_ouvsus_dias if input_data.houve_prorrogacao_justificada else 0
         )
-        data_limite_ouvsus: str | None = (d_prot + timedelta(days=prazo_ouvsus_total)).isoformat()
+        prazo_ouvsus_total: int | None = prazo_ouvsus_ativo
+        data_limite_ouvsus: str | None = (d_prot + timedelta(days=prazo_ouvsus_ativo)).isoformat()
         dias_decorridos_ouvsus = (d_ref - d_prot).days
-        dias_atraso_ouvsus: int | None = max(0, dias_decorridos_ouvsus - prazo_ouvsus_total)
+        dias_atraso_ouvsus: int | None = max(0, dias_decorridos_ouvsus - prazo_ouvsus_ativo)
         status_ouvsus: StatusPrazoRegulacao = (
-            "vencido" if dias_decorridos_ouvsus > prazo_ouvsus_total else "no_prazo"
+            "vencido" if dias_decorridos_ouvsus > prazo_ouvsus_ativo else "no_prazo"
         )
     else:
         prazo_ouvsus_total = None
