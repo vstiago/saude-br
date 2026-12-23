@@ -13,7 +13,7 @@
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
 - `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
-- `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB).
+- `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011 C3; Lei nº 9.965/2000 C5; RDC nº 973/2025 e IN ANVISA nº 360/2025 GLP-1; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB).
 - `/tfd-sus/` — Elegibilidade ao Tratamento Fora de Domicílio — TFD no SUS (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º, origem: Portaria SAS/MS nº 55/1999: >= 50 km, vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante, Lei nº 15.390/2026 com vigência em 16/04/2027 e Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021).
 - `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027) e auditoria completa de faixas etárias (RN 563 / CONSU 6 / Tema 1.016 STJ / 60+).
 - `/prazos-rol-ans/` — Prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) e consulta offline ao Rol ANS (TUSS/DUT).
