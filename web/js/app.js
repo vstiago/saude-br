@@ -29,6 +29,7 @@ import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
+  addDaysIso,
   assertZeroPii,
   formatBrlFromCents,
   formatIsoToBrDate,
@@ -61,6 +62,7 @@ import {
   resolveFormForFields,
 } from "./report.js";
 import {
+  applyBrDateMask,
   bindDateDaysSync,
   bindPresetButtons,
   bindProgressiveDisclosure,
@@ -125,6 +127,19 @@ const runtime = {
 };
 
 const VALID_CNES_HABILITACOES = new Set(["todas", "cacon_unacon", "cer", "hemocentro", "crie"]);
+const VALID_CNES_CATEGORIAS = new Set([
+  "todas",
+  "ubs",
+  "upa",
+  "caps",
+  "ceo",
+  "farmacia_sus",
+  "policlinica",
+  "hospital",
+  "pronto_socorro",
+  "unidade_mista",
+  "hemocentro",
+]);
 
 function isSafeGovBrHttpsUrl(raw) {
   if (typeof raw !== "string" || !raw.startsWith("https://")) return false;
@@ -142,20 +157,53 @@ function isSafeGovBrHttpsUrl(raw) {
   }
 }
 
-function openCnesWithHabilitacao(hab) {
-  const safeHab = VALID_CNES_HABILITACOES.has(hab) ? hab : "todas";
+function getSessionUfSafe() {
+  try {
+    const profile = typeof sessionStore !== "undefined" ? sessionStore?.load?.() : null;
+    const rawUf = String(profile?.uf || "")
+      .trim()
+      .toUpperCase();
+    return UF_SET.has(rawUf) ? rawUf : "";
+  } catch {
+    return "";
+  }
+}
+
+function openCnesWithFilter({ categoria = "todas", habilitacao = "todas", uf = "" } = {}) {
+  const safeCat = VALID_CNES_CATEGORIAS.has(categoria) ? categoria : "todas";
+  const safeHab = VALID_CNES_HABILITACOES.has(habilitacao) ? habilitacao : "todas";
+  const explicitUf = String(uf || "")
+    .trim()
+    .toUpperCase();
+  const safeUf = UF_SET.has(explicitUf) ? explicitUf : getSessionUfSafe();
+  const shareFields = {
+    "cnes-categoria": safeCat,
+    "cnes-habilitacao": safeHab,
+  };
+  if (safeUf) shareFields["cnes-uf"] = safeUf;
   const hash =
     isOnStaticSubpage() && (document.body.dataset.initialTool || "") !== "unidades-sus"
-      ? buildToolShareHash(ROOT_URL.toString(), "unidades-sus", {
-          "cnes-categoria": "todas",
-          "cnes-habilitacao": safeHab,
-        })
+      ? buildToolShareHash(ROOT_URL.toString(), "unidades-sus", shareFields)
       : "";
   if (openTool("unidades-sus", { hash })) return;
   const catSel = document.getElementById("cnes-categoria");
-  if (catSel) catSel.value = "todas";
+  if (catSel && Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
+    catSel.value = safeCat;
+  }
   const sel = document.getElementById("cnes-habilitacao");
-  if (sel) sel.value = safeHab;
+  if (sel && Array.from(sel.options || []).some((opt) => opt.value === safeHab)) {
+    sel.value = safeHab;
+  }
+  if (safeUf) {
+    const ufSel = document.getElementById("cnes-uf");
+    if (ufSel && Array.from(ufSel.options || []).some((opt) => opt.value === safeUf)) {
+      ufSel.value = safeUf;
+    }
+  }
+}
+
+function openCnesWithHabilitacao(hab, uf = "") {
+  openCnesWithFilter({ categoria: "todas", habilitacao: hab, uf });
 }
 
 function parseStrictNonNegInt(
@@ -497,6 +545,29 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   dias_corridos_desde_protocolo: "dias corridos desde o protocolo",
   dias_aviso_previo_operadora: "dias de aviso prévio da operadora",
   dias_desde_descredenciamento: "dias desde o descredenciamento",
+  etapa_oncologia: "etapa oncológica",
+  dias_corridos_espera: "dias corridos de espera",
+  data_solicitacao_ou_laudo: "data da solicitação ou laudo",
+  rede_atendimento: "rede de atendimento",
+  perfil_acompanhante: "perfil de acompanhante",
+  tipo_servico: "tipo de serviço",
+  perfil_solicitante: "perfil do solicitante",
+  anos_desde_ultimo_registro: "anos desde o último registro",
+  dias_corridos_desde_pedido: "dias corridos desde o pedido formal",
+  houve_recusa_ou_cobranca_abusiva: "recusa ou cobrança abusiva",
+  retencao_por_inadimplencia: "retenção por inadimplência",
+  pcdt_slug: "protocolo PCDT",
+  etapa_gestacao: "etapa da gestação",
+  maternidade_vinculada_informada: "maternidade de referência informada",
+  publico_raps: "público RAPS",
+  modalidade_internacao: "modalidade de internação",
+  horas_desde_internacao_involuntaria: "horas desde internação involuntária",
+  tipo_modelo: "modelo de requerimento",
+  tipo_demanda: "tipo de demanda",
+  canal_pedido: "canal do pedido",
+  data_solicitacao_fila: "data da solicitação na fila",
+  data_protocolo_pedido_info: "data do protocolo LAI/OuvSUS",
+  houve_prorrogacao_justificada: "prorrogação justificada",
 });
 
 function isValidIsoCalendarDate(iso) {
@@ -533,6 +604,13 @@ function formatCitizenText(raw) {
   msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) =>
     isValidIsoCalendarDate(iso) ? formatIsoToBrDate(iso) : iso,
   );
+  msg = msg
+    .replaceAll("'nenhuma_ambulatorial'", '"nenhuma / ambulatorial"')
+    .replaceAll("'voluntaria'", '"voluntária"')
+    .replaceAll("'involuntaria'", '"involuntária"')
+    .replaceAll("'compulsoria'", '"compulsória"')
+    .replaceAll("=False", "=não")
+    .replaceAll("=True", "=sim");
   return msg;
 }
 
@@ -571,14 +649,20 @@ const ENUM_LABELS = Object.freeze({
       "Não listado em controlados/antimicrobianos/GLP-1 (receita simples ou verificar bula)",
   },
   status_lai: {
-    nao_aplicavel: "Não informado / não aplicável",
-    no_prazo: "Dentro do prazo legal",
-    vencido: "Prazo legal vencido",
+    nao_aplicavel: "Não iniciado",
+    no_prazo: "No prazo",
+    vencido: "Vencido",
   },
   status_ouvsus: {
-    nao_aplicavel: "Não informado / não aplicável",
-    no_prazo: "Dentro do prazo legal",
-    vencido: "Prazo legal vencido",
+    nao_aplicavel: "Não iniciado",
+    no_prazo: "No prazo",
+    vencido: "Vencido",
+  },
+  modalidade_internacao: {
+    nenhuma_ambulatorial: "Nenhuma / ambulatorial",
+    voluntaria: "Voluntária",
+    involuntaria: "Involuntária (72h ao MP)",
+    compulsoria: "Compulsória (judicial)",
   },
   status_autorizacao_cannabis: {
     nao_aplicavel: "Não aplicável",
@@ -758,15 +842,16 @@ function populateUfSelects() {
       sel.appendChild(opt);
     }
   }
-  const opUf = document.getElementById("op-ans-uf");
-  if (opUf) {
-    opUf.innerHTML = "";
+  for (const optionalUfId of ["op-ans-uf", "raps-uf"]) {
+    const ufSel = document.getElementById(optionalUfId);
+    if (!ufSel) continue;
+    ufSel.innerHTML = "";
     const allOpt = el("option", { value: "" }, "Todas as UFs");
     allOpt.defaultSelected = true;
     allOpt.selected = true;
-    opUf.appendChild(allOpt);
+    ufSel.appendChild(allOpt);
     for (const uf of UFS) {
-      opUf.appendChild(el("option", { value: uf }, uf));
+      ufSel.appendChild(el("option", { value: uf }, uf));
     }
   }
 }
@@ -775,7 +860,7 @@ const SESSION_FIELD_LINKS = Object.freeze({
   uf: {
     type: "uf",
     label: "UF",
-    controls: ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf", "cesta-uf", "op-ans-uf"],
+    controls: ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf", "cesta-uf", "op-ans-uf", "raps-uf"],
   },
   idade: {
     type: "int",
@@ -1498,11 +1583,32 @@ function setupNavigationBindings() {
 
   document.addEventListener("click", (ev) => {
     const target = ev.target instanceof Element ? ev.target.closest("[data-open-cnes-hab]") : null;
-    if (!target) return;
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
-    const hab = target.getAttribute("data-open-cnes-hab") || "todas";
-    ev.preventDefault();
-    openCnesWithHabilitacao(hab);
+    if (target) {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      const hab = target.getAttribute("data-open-cnes-hab") || "todas";
+      ev.preventDefault();
+      openCnesWithHabilitacao(hab);
+      return;
+    }
+    const catTarget =
+      ev.target instanceof Element ? ev.target.closest("[data-open-cnes-cat]") : null;
+    if (catTarget) {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      const cat = catTarget.getAttribute("data-open-cnes-cat") || "todas";
+      ev.preventDefault();
+      const ufVal = (document.getElementById("raps-uf")?.value || "").trim();
+      openCnesWithFilter({ categoria: cat, habilitacao: "todas", uf: ufVal });
+      return;
+    }
+    const filasOnco =
+      ev.target instanceof Element ? ev.target.closest("[data-handoff-filas-onco]") : null;
+    if (filasOnco) {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      ev.preventDefault();
+      navigateWithHandoff("filas-regulacao", {
+        tipo_demanda: "oncologia_suspeita_ou_confirmada",
+      });
+    }
   });
 }
 
@@ -2960,6 +3066,96 @@ function appendAnsRequerimentoCta(container, label, tipoModelo) {
   });
   row.appendChild(btn);
   container.appendChild(row);
+}
+
+function shouldNotifyReasonGlobal(reason) {
+  return (
+    !navState.suppressJumpUpdate &&
+    reason !== "initial" &&
+    reason !== "data-ready" &&
+    reason !== "share"
+  );
+}
+
+function formatPacienteText(raw) {
+  return formatPctPtBr(formatCitizenText(raw));
+}
+
+function appendAlertBanner(container, text, { warn = false } = {}) {
+  if (!text) return;
+  container.appendChild(
+    el(
+      "div",
+      {
+        class: warn ? "alert-box is-warn" : "alert-box",
+        "data-share-highlight": "true",
+        role: "note",
+      },
+      formatPacienteText(text),
+    ),
+  );
+}
+
+function bindSplitReactiveTool({
+  slug,
+  panelId,
+  formId,
+  outId,
+  runFn,
+  onExtraReset = null,
+  onAfterPreset = null,
+  onAfterRun = null,
+}) {
+  const panelEl = document.getElementById(panelId);
+  const formEl = document.getElementById(formId);
+  const outEl = document.getElementById(outId);
+  const disclosure = bindProgressiveDisclosure(panelEl);
+  const reactive = registerReactiveTool({
+    slug,
+    mode: "instant",
+    formEl,
+    startActive: false,
+    onRun: ({ reason }) => {
+      runFn({
+        panelEl,
+        formEl,
+        outEl,
+        reason,
+        disclosure,
+        notifyJump: shouldNotifyReasonGlobal(reason),
+      });
+      onAfterRun?.({ panelEl, formEl, outEl, reason });
+    },
+  });
+  navState.reactiveTools.set(slug, {
+    activate: ({ runInitial = true } = {}) => {
+      disclosure.update();
+      reactive.activate({ runInitial });
+    },
+    deactivate: () => reactive.deactivate(),
+    runNow: (reason, opts) => {
+      disclosure.update();
+      reactive.runNow(reason, opts);
+    },
+    cancel: () => reactive.cancel(),
+  });
+  bindPresetButtons(panelEl, {
+    onApply: (meta) => {
+      disclosure.update();
+      onAfterPreset?.(meta);
+      reactive.runNow("preset", { force: false });
+    },
+  });
+  navState.resetHooks.set(slug, () => {
+    disclosure.update();
+    onExtraReset?.();
+    for (const chip of panelEl?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outEl);
+  });
+  return { panelEl, formEl, outEl, disclosure, reactive };
 }
 
 const ANS_BAND_LABELS = Object.freeze({
@@ -4674,6 +4870,15 @@ function wireVacinas() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+
+  navState.handoffHandlers.set("vacinas", (handoff) => {
+    const grupo = String(handoff?.grupo || "").trim();
+    const sel = document.getElementById("vac-grupo");
+    if (grupo && sel && Array.from(sel.options || []).some((opt) => opt.value === grupo)) {
+      sel.value = grupo;
+      if (runtime.paramsBundle) run(false);
+    }
+  });
 }
 
 function appendCitations(container, citacoes) {
@@ -4699,72 +4904,184 @@ function appendCitations(container, citacoes) {
 }
 
 function wirePaciente() {
-  const formOnco = document.getElementById("form-paciente-onco");
-  const outOnco = document.getElementById("result-paciente-onco");
-  formOnco?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outOnco) return;
-    try {
-      const dataVal = (document.getElementById("pac-data")?.value || "").trim();
-      const payload = {
-        modo: "oncologia_30_60",
-        etapa_oncologia: document.getElementById("pac-etapa")?.value || "pos_laudo_tratamento_60d",
-        dias_corridos_espera: Number(document.getElementById("pac-dias")?.value || 0),
-        rede_atendimento: document.getElementById("pac-rede")?.value || "sus",
-      };
-      if (dataVal) payload.data_solicitacao_ou_laudo = parseBrDateToIso(dataVal);
-      const res = avaliarDireitosPaciente(payload, runtime.paramsBundle || {});
-      clearAndShow(outOnco, res.status === "prazo_excedido" ? "alert" : "ok");
-      outOnco.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.data_limite_iso) {
-        outOnco.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Data-limite legal estimada: ${formatIsoToBrDate(res.data_limite_iso)}`,
-          ),
-        );
-      }
-      appendList(outOnco, "Exceções / observações legais", res.excecoes_legais);
-      appendList(outOnco, "Passos práticos", res.passos_praticos);
-      appendCitations(outOnco, res.citacoes);
-    } catch (err) {
-      renderError(outOnco, err);
-    }
+  const pacDataEl = document.getElementById("pac-data");
+  const pacDiasEl = document.getElementById("pac-dias");
+  bindDateDaysSync({
+    dateInputEl: pacDataEl,
+    daysInputEl: pacDiasEl,
+    mode: "elapsed",
   });
 
-  const formAcomp = document.getElementById("form-paciente-acomp");
-  const outAcomp = document.getElementById("result-paciente-acomp");
-  formAcomp?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outAcomp) return;
-    try {
-      const res = avaliarDireitosPaciente(
-        {
-          modo: "direito_acompanhante",
-          perfil_acompanhante: document.getElementById("pac-perfil")?.value || "mulher_lei_14737",
-          tipo_servico: document.getElementById("pac-servico")?.value || "sus_publico",
-          envolve_sedacao_ou_rebaixamento: Boolean(document.getElementById("pac-sedacao")?.checked),
-          ambiente_restrito_centro_cirurgico_uti: Boolean(
-            document.getElementById("pac-restrito")?.checked,
-          ),
-          houve_recusa_unidade: Boolean(document.getElementById("pac-recusa")?.checked),
-        },
-        runtime.paramsBundle || {},
-      );
-      const tone =
-        res.status === "recusa_irregular"
-          ? "alert"
-          : res.status === "atencao_excecao_tecnica"
-            ? "warn"
-            : "ok";
-      clearAndShow(outAcomp, tone);
-      outAcomp.appendChild(el("p", { class: "result-title" }, res.resumo));
-      appendList(outAcomp, "Exceções e regras legais", res.excecoes_legais);
-      appendList(outAcomp, "Passos práticos", res.passos_praticos);
-      appendCitations(outAcomp, res.citacoes);
-    } catch (err) {
-      renderError(outAcomp, err);
+  bindSplitReactiveTool({
+    slug: "oncologia-prazos",
+    panelId: "panel-oncologia-prazos",
+    formId: "form-paciente-onco",
+    outId: "result-paciente-onco",
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const etapa = document.getElementById("pac-etapa")?.value || "pos_laudo_tratamento_60d";
+        const diasVal = readOptionalNonNegIntInput("pac-dias", "Dias corridos de espera", 0);
+        const dataVal = (pacDataEl?.value || "").trim();
+        const payload = {
+          modo: "oncologia_30_60",
+          etapa_oncologia: etapa,
+          dias_corridos_espera: diasVal,
+          rede_atendimento: document.getElementById("pac-rede")?.value || "sus",
+        };
+        if (dataVal) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(dataVal)) {
+            payload.data_solicitacao_ou_laudo = parseBrDateToIso(dataVal);
+          } else if (reason === "submit") {
+            throw new Error("Data da solicitação ou laudo deve estar no formato dd/mm/aaaa.");
+          }
+        }
+        const res = avaliarDireitosPaciente(payload, runtime.paramsBundle || {});
+        const exceeded = res.status === "prazo_excedido";
+        clearAndShow(outEl, exceeded ? "alert" : "ok", { notifyJump });
+        if (exceeded) {
+          appendAlertBanner(
+            outEl,
+            `Prazo legal de ${res.prazo_legal_dias} dias corridos excedido: procure a Ouvidoria, OuvSUS 136, Defensoria Pública ou Ministério Público com protocolo formal.`,
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const saldo = res.dias_restantes_ou_excedidos;
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Prazo legal",
+            value: `${res.prazo_legal_dias} dias`,
+            sub: etapa === "suspeita_diagnostico_30d" ? "Lei nº 13.896/2019" : "Lei nº 12.732/2012",
+          },
+          {
+            label: saldo !== null && saldo < 0 ? "Prazo excedido" : "Dias restantes",
+            value: saldo !== null ? `${Math.abs(saldo)} dia(s)` : "—",
+            tone: saldo !== null && saldo < 0 ? "alert" : "ok",
+          },
+          {
+            label: "Data-limite",
+            value: res.data_limite_iso ? formatIsoToBrDate(res.data_limite_iso) : "Informe a data",
+            sub: res.data_limite_iso ? "Contagem corrida" : "Opcional (dd/mm/aaaa)",
+          },
+        ]);
+        appendList(
+          outEl,
+          "Exceções / observações legais",
+          (res.excecoes_legais || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        appendCitations(outEl, res.citacoes);
+        const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+        const filasBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Avaliar prazos de fila (LAI/OuvSUS) →",
+        );
+        filasBtn.addEventListener("click", () => {
+          navigateWithHandoff("filas-regulacao", {
+            tipo_demanda: "oncologia_suspeita_ou_confirmada",
+          });
+        });
+        ctas.appendChild(filasBtn);
+        const cnesBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Buscar CACON/UNACON no CNES →",
+        );
+        cnesBtn.addEventListener("click", () => {
+          openCnesWithHabilitacao("cacon_unacon");
+        });
+        ctas.appendChild(cnesBtn);
+        outEl.appendChild(ctas);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
+  bindSplitReactiveTool({
+    slug: "direito-acompanhante",
+    panelId: "panel-direito-acompanhante",
+    formId: "form-paciente-acomp",
+    outId: "result-paciente-acomp",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const perfil = document.getElementById("pac-perfil")?.value || "mulher_lei_14737";
+        const tipoServico = document.getElementById("pac-servico")?.value || "sus_publico";
+        const sedacao =
+          perfil === "mulher_lei_14737"
+            ? Boolean(document.getElementById("pac-sedacao")?.checked)
+            : false;
+        const res = avaliarDireitosPaciente(
+          {
+            modo: "direito_acompanhante",
+            perfil_acompanhante: perfil,
+            tipo_servico: tipoServico,
+            envolve_sedacao_ou_rebaixamento: sedacao,
+            ambiente_restrito_centro_cirurgico_uti: Boolean(
+              document.getElementById("pac-restrito")?.checked,
+            ),
+            houve_recusa_unidade: Boolean(document.getElementById("pac-recusa")?.checked),
+          },
+          runtime.paramsBundle || {},
+        );
+        const tone =
+          res.status === "recusa_irregular"
+            ? "alert"
+            : res.status === "atencao_excecao_tecnica"
+              ? "warn"
+              : "ok";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (res.status === "recusa_irregular") {
+          appendAlertBanner(
+            outEl,
+            "Recusa irregular: exija justificativa formal por escrito e registre reclamação na Ouvidoria / OuvSUS 136 ou ANS 0800 701 9656.",
+          );
+        } else if (res.status === "atencao_excecao_tecnica") {
+          appendAlertBanner(
+            outEl,
+            "Exceção sanitária (centro cirúrgico / UTI): somente profissional de saúde pode acompanhar quando houver restrição técnica justificada.",
+            { warn: true },
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const situacaoLabel =
+          res.status === "recusa_irregular"
+            ? "Recusa irregular"
+            : res.status === "atencao_excecao_tecnica"
+              ? "Exceção técnica"
+              : "Garantido";
+        appendAnsKpiGrid(outEl, [
+          { label: "Situação", value: situacaoLabel, tone },
+          {
+            label: "Base legal",
+            value: res.citacoes?.[0]?.norma || "Legislação federal",
+          },
+          {
+            label: "Rede",
+            value: tipoServico === "sus_publico" ? "SUS (público)" : "Privado / conveniado",
+          },
+        ]);
+        appendList(
+          outEl,
+          "Exceções e regras legais",
+          (res.excecoes_legais || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        appendCitations(outEl, res.citacoes);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
+  navState.handoffHandlers.set("direito-acompanhante", (handoff) => {
+    const perfil = String(handoff?.perfil_acompanhante || "").trim();
+    const sel = document.getElementById("pac-perfil");
+    if (perfil && sel && Array.from(sel.options || []).some((opt) => opt.value === perfil)) {
+      sel.value = perfil;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
     }
   });
 }
@@ -4947,72 +5264,127 @@ function wireTfd() {
 }
 
 function wireProntuarioLme() {
-  const formPront = document.getElementById("form-prontuario");
-  const outPront = document.getElementById("result-prontuario");
-  formPront?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPront) return;
-    try {
-      const res = avaliarAcessoProntuario(
-        {
-          perfil_solicitante:
-            document.getElementById("pront-perfil")?.value || "proprio_paciente",
-          tipo_servico: document.getElementById("pront-servico")?.value || "sus_publico",
-          anos_desde_ultimo_registro: readOptionalNonNegIntInput(
-            "pront-anos",
-            "Anos desde o último registro",
-            0,
-          ),
-          dias_corridos_desde_pedido: readOptionalNonNegIntInput(
-            "pront-dias",
-            "Dias corridos desde o pedido formal",
-            0,
-          ),
-          houve_recusa_ou_cobranca_abusiva: Boolean(
-            document.getElementById("pront-recusa")?.checked,
-          ),
-          retencao_por_inadimplencia: Boolean(document.getElementById("pront-retencao")?.checked),
-        },
-        runtime.paramsBundle,
-      );
-      const tone =
-        res.status === "direito_assegurado"
-          ? "ok"
-          : res.status === "fora_prazo_guarda"
-            ? "warn"
-            : "alert";
-      clearAndShow(outPront, tone);
-      outPront.appendChild(el("p", { class: "result-title" }, res.resumo));
-      outPront.appendChild(
-        el(
-          "p",
-          { class: "status-note" },
-          `Guarda mínima: ${res.guarda_minima_anos} anos · Prazo LGPD (declaração completa): ${res.lgpd_prazo_dias} dias`,
-        ),
-      );
-      appendList(outPront, "Critérios atendidos", res.criterios_atendidos);
-      appendList(outPront, "Alertas", res.alertas);
-      appendList(outPront, "Passos práticos", res.passos_praticos);
-      appendCitations(outPront, res.citacoes);
-      appendNormativeNote(outPront, res.nota_monitoramento_normativo);
-      appendVersionNote(outPront, res);
-    } catch (err) {
-      renderError(outPront, err);
-    }
+  bindSplitReactiveTool({
+    slug: "acesso-prontuario",
+    panelId: "panel-acesso-prontuario",
+    formId: "form-prontuario",
+    outId: "result-prontuario",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const perfil = document.getElementById("pront-perfil")?.value || "proprio_paciente";
+        const isTerceiro = perfil === "terceiro_sem_procuracao";
+        const anosVal = readOptionalNonNegIntInput(
+          "pront-anos",
+          "Anos desde o último registro",
+          0,
+        );
+        const diasVal = isTerceiro
+          ? 0
+          : readOptionalNonNegIntInput(
+              "pront-dias",
+              "Dias corridos desde o pedido formal",
+              0,
+            );
+        const recusaVal = isTerceiro
+          ? false
+          : Boolean(document.getElementById("pront-recusa")?.checked);
+        const retencaoVal = isTerceiro
+          ? false
+          : Boolean(document.getElementById("pront-retencao")?.checked);
+        const res = avaliarAcessoProntuario(
+          {
+            perfil_solicitante: perfil,
+            tipo_servico: document.getElementById("pront-servico")?.value || "sus_publico",
+            anos_desde_ultimo_registro: anosVal,
+            dias_corridos_desde_pedido: diasVal,
+            houve_recusa_ou_cobranca_abusiva: recusaVal,
+            retencao_por_inadimplencia: retencaoVal,
+          },
+          runtime.paramsBundle,
+        );
+        const tone =
+          res.status === "direito_assegurado"
+            ? "ok"
+            : res.status === "fora_prazo_guarda"
+              ? "warn"
+              : "alert";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (retencaoVal) {
+          appendAlertBanner(
+            outEl,
+            "Recusa grave: é vedada a retenção de prontuário, laudos ou exames por dívida ou inadimplência financeira.",
+          );
+        } else if (res.status === "prazo_excedido") {
+          appendAlertBanner(
+            outEl,
+            `Prazo LGPD excedido (${diasVal} de ${res.lgpd_prazo_dias} dias para declaração completa — art. 19, II).`,
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const acessoLabel =
+          res.status === "direito_assegurado"
+            ? "Assegurado"
+            : res.status === "fora_prazo_guarda"
+              ? "Fora da guarda"
+              : res.status === "prazo_excedido"
+                ? "Prazo excedido"
+                : res.status === "negado_sigilo"
+                  ? "Negado (sigilo)"
+                  : "Recusa irregular";
+        appendAnsKpiGrid(outEl, [
+          { label: "Situação", value: acessoLabel, tone },
+          {
+            label: "Guarda mínima",
+            value: `${res.guarda_minima_anos} anos`,
+            sub: "Lei nº 13.787/2018",
+          },
+          {
+            label: "Prazo LGPD",
+            value: isTerceiro ? "N/A (sigilo)" : `${res.lgpd_prazo_dias} dias`,
+            sub: "Declaração completa",
+          },
+        ]);
+        appendList(
+          outEl,
+          "Critérios atendidos",
+          (res.criterios_atendidos || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Alertas", (res.alertas || []).map(formatPacienteText));
+        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        if (res.acesso_garantido) {
+          appendAnsRequerimentoCta(
+            outEl,
+            "Gerar requerimento de cópia de prontuário (LGPD) →",
+            "copia_prontuario_lgpd",
+          );
+        }
+        appendCitations(outEl, res.citacoes);
+        appendNormativeNote(outEl, res.nota_monitoramento_normativo);
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
   });
 
-  const formLme = document.getElementById("form-lme-calendario");
-  const outLme = document.getElementById("result-lme-calendario");
+  const lmeEmissaoEl = document.getElementById("lme-data-emissao");
+  const lmeVigenciaEl = document.getElementById("lme-data-vigencia");
+  applyBrDateMask(lmeEmissaoEl);
+  applyBrDateMask(lmeVigenciaEl);
   const btnIcs = document.getElementById("btn-download-lme-ics");
+  const outLme = document.getElementById("result-lme-calendario");
 
-  const runLme = (withIcs = false) => {
-    if (!outLme) return null;
+  const runLme = (withIcs = false, reason = "manual", notifyJump = false) => {
+    if (!outLme || !runtime.paramsBundle) return null;
     try {
-      const emissaoVal = (document.getElementById("lme-data-emissao")?.value || "").trim();
-      const vigenciaVal = (document.getElementById("lme-data-vigencia")?.value || "").trim();
+      const emissaoVal = (lmeEmissaoEl?.value || "").trim();
+      const vigenciaVal = (lmeVigenciaEl?.value || "").trim();
       const slugVal = (document.getElementById("lme-pcdt-slug")?.value || "").trim();
+      const hasEmissaoComplete = /^\d{2}\/\d{2}\/\d{4}$/.test(emissaoVal);
+      const hasVigenciaComplete = /^\d{2}\/\d{2}\/\d{4}$/.test(vigenciaVal);
       if (withIcs && !emissaoVal && !vigenciaVal) {
-        clearAndShow(outLme, "warn");
+        clearAndShow(outLme, "warn", { notifyJump: true });
         outLme.appendChild(
           el(
             "p",
@@ -5029,17 +5401,57 @@ function wireProntuarioLme() {
         );
         return null;
       }
+      if (reason !== "submit" && !withIcs) {
+        if ((emissaoVal && !hasEmissaoComplete) || (vigenciaVal && !hasVigenciaComplete)) {
+          return null;
+        }
+        if (!emissaoVal && !vigenciaVal) {
+          clearResultBox(outLme);
+          return null;
+        }
+      }
       const payload = { gerar_ics: withIcs };
       if (emissaoVal) payload.data_emissao_lme = parseBrDateToIso(emissaoVal);
       if (vigenciaVal) payload.data_inicio_vigencia = parseBrDateToIso(vigenciaVal);
       if (slugVal) payload.pcdt_slug = slugVal;
       const res = calcularCalendarioLmeCeaf(payload, runtime.paramsBundle);
-      clearAndShow(outLme, res.prazos_legais?.length ? "ok" : "warn");
-      outLme.appendChild(el("p", { class: "result-title" }, formatCitizenText(res.resumo)));
+      clearAndShow(outLme, res.prazos_legais?.length ? "ok" : "warn", { notifyJump });
+      if (slugVal) {
+        appendAlertBanner(
+          outLme,
+          "Privacidade clínica: o protocolo PCDT selecionado não vai no link compartilhado nem no QR Code. Revise antes de compartilhar o resumo ou PDF.",
+          { warn: true },
+        );
+      }
+      outLme.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+      const kpis = [];
+      if (res.data_limite_protocolo_iso) {
+        kpis.push({
+          label: "Limite p/ protocolar",
+          value: formatIsoToBrDate(res.data_limite_protocolo_iso),
+          sub: "Validade do LME",
+          tone: "ok",
+        });
+      }
+      if (res.data_protocolo_renovacao_sugerida_iso) {
+        kpis.push({
+          label: "Renovação sugerida",
+          value: formatIsoToBrDate(res.data_protocolo_renovacao_sugerida_iso),
+          sub: "Protocolo CEAF",
+        });
+      }
+      if (res.data_fim_vigencia_iso) {
+        kpis.push({
+          label: "Fim da vigência",
+          value: formatIsoToBrDate(res.data_fim_vigencia_iso),
+          sub: "Autorização CEAF",
+        });
+      }
+      if (kpis.length > 0) appendAnsKpiGrid(outLme, kpis);
       const prazosFmt = (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
         const unitLabel = p.unidade === "dias_corridos" ? "dias corridos" : p.unidade;
-        return `${p.descricao}: ${p.prazo_quantidade} ${unitLabel}${dt}`;
+        return formatPacienteText(`${p.descricao}: ${p.prazo_quantidade} ${unitLabel}${dt}`);
       });
       appendList(outLme, "Datas e prazos administrativos", prazosFmt);
       appendCitations(outLme, res.citacoes);
@@ -5051,13 +5463,18 @@ function wireProntuarioLme() {
     }
   };
 
-  formLme?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    runLme(false);
+  bindSplitReactiveTool({
+    slug: "calendario-lme",
+    panelId: "panel-calendario-lme",
+    formId: "form-lme-calendario",
+    outId: "result-lme-calendario",
+    runFn: ({ reason, notifyJump }) => {
+      runLme(false, reason, notifyJump);
+    },
   });
 
   btnIcs?.addEventListener("click", () => {
-    const res = runLme(true);
+    const res = runLme(true, "submit", true);
     if (!res?.ics_conteudo) return;
     const blob = new Blob([res.ics_conteudo], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -5072,173 +5489,313 @@ function wireProntuarioLme() {
 }
 
 function wireGestanteRaps() {
-  const formGest = document.getElementById("form-gestante");
-  const outGest = document.getElementById("result-gestante");
-  formGest?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outGest) return;
-    try {
-      const res = avaliarGestanteERaps(
-        {
-          modo: "gestante_parto_neonatal",
-          etapa_gestacao:
-            document.getElementById("gest-etapa")?.value || "vinculacao_maternidade",
-          maternidade_vinculada_informada: Boolean(
-            document.getElementById("gest-maternidade")?.checked,
-          ),
-          houve_recusa_vaga_ou_acompanhante: Boolean(
-            document.getElementById("gest-recusa")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outGest, res.status === "direito_assegurado" ? "ok" : "alert");
-      outGest.appendChild(el("p", { class: "result-title" }, res.resumo));
-      appendList(outGest, "Direitos garantidos", res.direitos_garantidos);
-      appendList(outGest, "Testes neonatais gratuitos no SUS", res.testes_neonatais_gratuitos);
-      appendList(outGest, "Alertas", res.alertas);
-      appendList(outGest, "Passos práticos", res.passos_praticos);
-      appendCitations(outGest, res.citacoes);
-      appendVersionNote(outGest, res);
-    } catch (err) {
-      renderError(outGest, err);
-    }
+  bindSplitReactiveTool({
+    slug: "gestante-neonatal",
+    panelId: "panel-gestante-neonatal",
+    formId: "form-gestante",
+    outId: "result-gestante",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const etapa = document.getElementById("gest-etapa")?.value || "vinculacao_maternidade";
+        const usesMaternidade = etapa === "pre_natal" || etapa === "vinculacao_maternidade";
+        const matInformada = usesMaternidade
+          ? Boolean(document.getElementById("gest-maternidade")?.checked)
+          : true;
+        const res = avaliarGestanteERaps(
+          {
+            modo: "gestante_parto_neonatal",
+            etapa_gestacao: etapa,
+            maternidade_vinculada_informada: matInformada,
+            houve_recusa_vaga_ou_acompanhante: Boolean(
+              document.getElementById("gest-recusa")?.checked,
+            ),
+          },
+          runtime.paramsBundle,
+        );
+        const ok = res.status === "direito_assegurado";
+        clearAndShow(outEl, ok ? "ok" : "alert", { notifyJump });
+        if (!ok) {
+          appendAlertBanner(
+            outEl,
+            "Atenção: possível irregularidade — exija formalização por escrito e acione a Ouvidoria local ou o Disque Saúde / OuvSUS 136.",
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const kpis = [
+          {
+            label: "Situação",
+            value: ok ? "Assegurado" : "Atenção",
+            tone: ok ? "ok" : "alert",
+          },
+          {
+            label: "Etapa",
+            value:
+              etapa === "pre_natal"
+                ? "Pré-natal"
+                : etapa === "vinculacao_maternidade"
+                  ? "Vinculação"
+                  : etapa === "parto_pos_parto"
+                    ? "Parto e pós-parto"
+                    : "Triagem neonatal",
+          },
+        ];
+        if (etapa === "triagem_neonatal") {
+          kpis.push({ label: "Testes no SUS", value: "5 gratuitos", tone: "ok" });
+        }
+        appendAnsKpiGrid(outEl, kpis);
+        appendList(
+          outEl,
+          "Direitos garantidos",
+          (res.direitos_garantidos || []).map(formatPacienteText),
+        );
+        appendList(
+          outEl,
+          "Testes neonatais gratuitos no SUS",
+          (res.testes_neonatais_gratuitos || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Alertas", (res.alertas || []).map(formatPacienteText));
+        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        appendCitations(outEl, res.citacoes);
+        const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+        const vacBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          etapa === "triagem_neonatal"
+            ? "Ver vacinas da criança (PNI 2026) →"
+            : "Ver vacinas da gestante (PNI 2026) →",
+        );
+        vacBtn.addEventListener("click", () => {
+          navigateWithHandoff("vacinas", {
+            grupo: etapa === "triagem_neonatal" ? "crianca" : "gestante",
+          });
+        });
+        ctas.appendChild(vacBtn);
+        const acompBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Direito a acompanhante no parto →",
+        );
+        acompBtn.addEventListener("click", () => {
+          navigateWithHandoff("direito-acompanhante", {
+            perfil_acompanhante: "gestante_parto_lei_11108",
+          });
+        });
+        ctas.appendChild(acompBtn);
+        const ansBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Incluir recém-nascido no plano (30d) →",
+        );
+        ansBtn.addEventListener("click", () => {
+          openTool("inclusao-dependente-ans");
+        });
+        ctas.appendChild(ansBtn);
+        outEl.appendChild(ctas);
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
   });
 
-  const formRaps = document.getElementById("form-raps");
-  const outRaps = document.getElementById("result-raps");
-  formRaps?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outRaps) return;
-    try {
-      const res = avaliarGestanteERaps(
-        {
-          modo: "saude_mental_raps",
-          publico_raps: document.getElementById("raps-publico")?.value || "adulto_geral",
-          modalidade_internacao:
-            document.getElementById("raps-modalidade")?.value || "nenhuma_ambulatorial",
-          horas_desde_internacao_involuntaria: readOptionalNonNegIntInput(
-            "raps-horas",
-            "Horas desde internação involuntária",
-            0,
-          ),
-          comunicacao_mp_realizada: Boolean(
-            document.getElementById("raps-mp-comunicado")?.checked,
-          ),
-          unidade_exigiu_encaminhamento_caps: Boolean(
-            document.getElementById("raps-exigiu-encam")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outRaps, res.status === "direito_assegurado" ? "ok" : "alert");
-      outRaps.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.porta_entrada_recomendada) {
-        outRaps.appendChild(
-          el("p", { class: "status-note" }, `Porta de entrada: ${res.porta_entrada_recomendada}`),
+  bindSplitReactiveTool({
+    slug: "saude-mental-raps",
+    panelId: "panel-saude-mental-raps",
+    formId: "form-raps",
+    outId: "result-raps",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const publico = document.getElementById("raps-publico")?.value || "adulto_geral";
+        const modalidade = document.getElementById("raps-modalidade")?.value || "nenhuma_ambulatorial";
+        const isInvol = modalidade === "involuntaria";
+        const horas = isInvol
+          ? readOptionalNonNegIntInput(
+              "raps-horas",
+              "Horas desde internação involuntária",
+              0,
+            )
+          : 0;
+        const mpComunicado = isInvol
+          ? Boolean(document.getElementById("raps-mp-comunicado")?.checked)
+          : false;
+        const res = avaliarGestanteERaps(
+          {
+            modo: "saude_mental_raps",
+            publico_raps: publico,
+            modalidade_internacao: modalidade,
+            horas_desde_internacao_involuntaria: horas,
+            comunicacao_mp_realizada: mpComunicado,
+            unidade_exigiu_encaminhamento_caps: Boolean(
+              document.getElementById("raps-exigiu-encam")?.checked,
+            ),
+          },
+          runtime.paramsBundle,
         );
+        const ok = res.status === "direito_assegurado";
+        clearAndShow(outEl, ok ? "ok" : "alert", { notifyJump });
+        if (res.prazo_mp_excedido) {
+          appendAlertBanner(
+            outEl,
+            `Urgente: prazo legal de ${res.prazo_comunicacao_mp_horas}h excedido (${horas}h) sem comunicação ao Ministério Público Estadual.`,
+          );
+        } else if (publico === "urgencia_crise") {
+          appendAlertBanner(
+            outEl,
+            "Em crise imediata, ligue agora para o CVV 188 (apoio emocional 24h, gratuito e sigiloso), SAMU 192 ou Bombeiros 193.",
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const kpis = [
+          {
+            label: "Acesso RAPS/CAPS",
+            value: "Porta aberta",
+            sub: "Sem encaminhamento",
+            tone: "ok",
+          },
+          {
+            label: "Modalidade",
+            value: formatEnumLabel("modalidade_internacao", modalidade),
+          },
+        ];
+        if (isInvol) {
+          kpis.push({
+            label: "Comunicação ao MP",
+            value: res.prazo_mp_excedido
+              ? "Excedido (>72h)"
+              : mpComunicado
+                ? "Realizada"
+                : `${Math.max(0, (res.prazo_comunicacao_mp_horas || 72) - horas)}h rest.`,
+            sub: `Limite: ${res.prazo_comunicacao_mp_horas || 72}h`,
+            tone: res.prazo_mp_excedido ? "alert" : "ok",
+          });
+        }
+        appendAnsKpiGrid(outEl, kpis);
+        if (res.porta_entrada_recomendada) {
+          outEl.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Porta de entrada: ${formatPacienteText(res.porta_entrada_recomendada)}`,
+            ),
+          );
+        }
+        appendList(
+          outEl,
+          "Direitos garantidos",
+          (res.direitos_garantidos || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Alertas", (res.alertas || []).map(formatPacienteText));
+        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+        const capsBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Localizar unidades CAPS no CNES →",
+        );
+        capsBtn.addEventListener("click", () => {
+          const ufVal = (document.getElementById("raps-uf")?.value || "").trim();
+          openCnesWithFilter({ categoria: "caps", habilitacao: "todas", uf: ufVal });
+        });
+        ctas.appendChild(capsBtn);
+        outEl.appendChild(ctas);
+        appendCitations(outEl, res.citacoes);
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
       }
-      appendList(outRaps, "Direitos garantidos", res.direitos_garantidos);
-      appendList(outRaps, "Alertas", res.alertas);
-      appendList(outRaps, "Passos práticos", res.passos_praticos);
-      appendCitations(outRaps, res.citacoes);
-      appendVersionNote(outRaps, res);
-    } catch (err) {
-      renderError(outRaps, err);
-    }
+    },
   });
 }
 
 function wireRequerimentos() {
-  const form = document.getElementById("form-requerimentos");
   const out = document.getElementById("result-requerimentos");
-  const card = out?.closest?.(".card-subtle") || null;
+  const resultSheet = out?.closest?.(".result-sheet") || null;
+  const formCard = document
+    .getElementById("form-requerimentos")
+    ?.closest?.(".card-subtle") || null;
   const syncCardPrintState = () => {
-    if (card) card.classList.toggle("no-print", Boolean(out?.hidden));
+    if (formCard) formCard.classList.add("no-print");
+    if (resultSheet) resultSheet.classList.toggle("no-print", Boolean(out?.hidden));
   };
-  navState.resetHooks.set("requerimentos-card", syncCardPrintState);
   syncCardPrintState();
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const res = gerarRequerimentoAdministrativo(
-        {
-          tipo_modelo: document.getElementById("req-modelo")?.value || "negativa_escrita_rn623",
-          incluir_checklist_anexos: Boolean(document.getElementById("req-checklist")?.checked),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(out, "ok");
-      syncCardPrintState();
-      out.appendChild(el("p", { class: "result-title" }, res.titulo));
-      out.appendChild(
-        el(
-          "p",
-          { class: "status-note" },
-          `Destinatário sugerido: ${res.destinatario_sugerido} · Base legal: ${res.base_legal}`,
-        ),
-      );
-      const pre = el(
-        "pre",
-        {
-          class: "req-template-text",
-          style:
-            "white-space:pre-wrap;font-family:inherit;background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:var(--radius-sm);padding:1rem;margin:0.75rem 0;line-height:1.5;",
-        },
-        res.texto_modelo,
-      );
-      out.appendChild(pre);
-      const btnRow = el("div", { class: "actions-row no-print" });
-      const copyBtn = el("button", { type: "button", class: "btn-primary" }, "Copiar texto");
-      const copyStatus = el("span", {
-        class: "status-note",
-        role: "status",
-        "aria-live": "polite",
-        style: "margin:0;",
-      });
-      let copyTimer = 0;
-      copyBtn.addEventListener("click", async () => {
-        const ok = await copyTextToClipboard(res.texto_modelo);
-        copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
-        copyStatus.textContent = ok
-          ? "Texto da minuta copiado para a área de transferência."
-          : "Não foi possível copiar o texto.";
-        window.clearTimeout(copyTimer);
-        copyTimer = window.setTimeout(() => {
-          copyBtn.textContent = "Copiar texto";
-          copyStatus.textContent = "";
-        }, 2500);
-      });
-      const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir modelo");
-      printBtn.addEventListener("click", () => {
-        window.print();
-      });
-      btnRow.appendChild(copyBtn);
-      btnRow.appendChild(printBtn);
-      btnRow.appendChild(copyStatus);
-      out.appendChild(btnRow);
-      appendList(out, "Checklist sugerido de anexos", res.checklist_anexos);
-      out.appendChild(
-        el("p", { class: "status-note", style: "margin-top:0.65rem;" }, res.orientacao_envio),
-      );
-      appendList(out, "Campos para preencher fora do navegador", res.placeholders_utilizados);
-      appendCitations(out, res.citacoes);
-    } catch (err) {
-      renderError(out, err);
-      syncCardPrintState();
-    }
+
+  bindSplitReactiveTool({
+    slug: "requerimentos",
+    panelId: "panel-requerimentos",
+    formId: "form-requerimentos",
+    outId: "result-requerimentos",
+    onExtraReset: syncCardPrintState,
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const res = gerarRequerimentoAdministrativo(
+          {
+            tipo_modelo: document.getElementById("req-modelo")?.value || "negativa_escrita_rn623",
+            incluir_checklist_anexos: Boolean(document.getElementById("req-checklist")?.checked),
+          },
+          runtime.paramsBundle,
+        );
+        clearAndShow(outEl, "ok", { notifyJump });
+        syncCardPrintState();
+        outEl.appendChild(el("p", { class: "result-title" }, res.titulo));
+        outEl.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `Destinatário sugerido: ${res.destinatario_sugerido} · Base legal: ${res.base_legal}`,
+          ),
+        );
+        outEl.appendChild(el("pre", { class: "req-template-text" }, res.texto_modelo));
+        const btnRow = el("div", { class: "actions-row no-print" });
+        const copyBtn = el("button", { type: "button", class: "btn-primary" }, "Copiar texto");
+        const copyStatus = el("span", {
+          class: "status-note",
+          role: "status",
+          "aria-live": "polite",
+          style: "margin:0;",
+        });
+        let copyTimer = 0;
+        copyBtn.addEventListener("click", async () => {
+          const ok = await copyTextToClipboard(res.texto_modelo);
+          copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
+          copyStatus.textContent = ok
+            ? "Texto da minuta copiado para a área de transferência."
+            : "Não foi possível copiar o texto.";
+          window.clearTimeout(copyTimer);
+          copyTimer = window.setTimeout(() => {
+            copyBtn.textContent = "Copiar texto";
+            copyStatus.textContent = "";
+          }, 2500);
+        });
+        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir modelo");
+        printBtn.addEventListener("click", () => {
+          window.print();
+        });
+        btnRow.appendChild(copyBtn);
+        btnRow.appendChild(printBtn);
+        btnRow.appendChild(copyStatus);
+        outEl.appendChild(btnRow);
+        appendList(outEl, "Checklist sugerido de anexos", res.checklist_anexos);
+        outEl.appendChild(
+          el("p", { class: "status-note", style: "margin-top:0.65rem;" }, res.orientacao_envio),
+        );
+        appendList(outEl, "Campos para preencher fora do navegador", res.placeholders_utilizados);
+        appendCitations(outEl, res.citacoes);
+      } catch (err) {
+        renderError(outEl, err);
+        syncCardPrintState();
+      }
+    },
   });
+  navState.resetHooks.set("requerimentos-card", syncCardPrintState);
 
   navState.handoffHandlers.set("requerimentos", (handoff) => {
     const modelo = String(handoff?.tipo_modelo || "").trim();
     const sel = document.getElementById("req-modelo");
     if (modelo && sel && Array.from(sel.options || []).some((opt) => opt.value === modelo)) {
       sel.value = modelo;
-      if (runtime.paramsBundle && form) {
-        if (typeof form.requestSubmit === "function") form.requestSubmit();
-        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-      }
     }
   });
 }
@@ -5672,6 +6229,14 @@ document.addEventListener("DOMContentLoaded", () => {
     "reembolso-ans",
     "coparticipacao-ans",
     "descredenciamento-hospitalar-ans",
+    "oncologia-prazos",
+    "direito-acompanhante",
+    "acesso-prontuario",
+    "calendario-lme",
+    "gestante-neonatal",
+    "saude-mental-raps",
+    "requerimentos",
+    "filas-regulacao",
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
@@ -6796,93 +7361,212 @@ function wireConitecPcdts() {
 }
 
 function wireFilasRegulacao() {
-  const form = document.getElementById("form-filas-regulacao");
-  const out = document.getElementById("result-filas-regulacao");
+  const solInput = document.getElementById("fila-data-sol");
+  const protInput = document.getElementById("fila-data-prot");
   const refInput = document.getElementById("fila-data-ref");
-  if (refInput && !refInput.value) {
-    const now = new Date();
-    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
-    refInput.defaultValue = todayBr;
-    refInput.value = todayBr;
-  }
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const tipo_demanda = document.getElementById("fila-tipo")?.value || "consulta_especializada";
-      const canal_pedido = document.getElementById("fila-canal")?.value || "nenhum";
-      const dataSolRaw = (document.getElementById("fila-data-sol")?.value || "").trim();
-      const dataProtRaw = (document.getElementById("fila-data-prot")?.value || "").trim();
-      const dataRefRaw = (document.getElementById("fila-data-ref")?.value || "").trim();
-      const houve_prorrogacao_justificada = Boolean(
-        document.getElementById("fila-prorrogado")?.checked,
-      );
-      const payload = {
-        tipo_demanda,
-        canal_pedido,
-        houve_prorrogacao_justificada,
-        data_referencia: dataRefRaw,
-      };
-      if (dataSolRaw) payload.data_solicitacao_fila = dataSolRaw;
-      if (dataProtRaw) payload.data_protocolo_pedido_info = dataProtRaw;
+  applyBrDateMask(solInput);
+  applyBrDateMask(protInput);
+  applyBrDateMask(refInput);
 
-      const res = avaliarFilaRegulacaoSus(payload, runtime.paramsBundle || {});
-      const tone =
-        res.status_lai === "vencido" || res.status_ouvsus === "vencido"
-          ? "alert"
-          : res.alerta_oncologia_sus
-            ? "warn"
-            : "ok";
-      clearAndShow(out, tone);
-      out.appendChild(
-        el(
-          "p",
-          { class: "result-title" },
-          `Transparência em filas — LAI: ${formatEnumLabel("status_lai", res.status_lai)} · OuvSUS 136: ${formatEnumLabel("status_ouvsus", res.status_ouvsus)}`,
-        ),
-      );
-      if (res.dias_na_fila !== null && res.dias_na_fila !== undefined) {
-        out.appendChild(el("p", {}, `Dias corridos na fila até a referência: ${res.dias_na_fila}`));
+  const ensureRefToday = () => {
+    if (refInput && !String(refInput.value || "").trim()) {
+      const todayBr = formatIsoToBrDate(todayIsoLocal());
+      refInput.defaultValue = todayBr;
+      refInput.value = todayBr;
+    }
+  };
+  ensureRefToday();
+
+  bindSplitReactiveTool({
+    slug: "filas-regulacao",
+    panelId: "panel-filas-regulacao",
+    formId: "form-filas-regulacao",
+    outId: "result-filas-regulacao",
+    onAfterPreset: ({ button }) => {
+      ensureRefToday();
+      const presetKey = button?.getAttribute?.("data-fila-preset") || "";
+      if (!presetKey) return;
+      const refRaw = String(refInput?.value || "").trim();
+      const refIso = /^\d{2}\/\d{2}\/\d{4}$/.test(refRaw)
+        ? parseBrDateToIso(refRaw)
+        : todayIsoLocal();
+      if (presetKey === "consulta_90d") {
+        if (solInput) solInput.value = formatIsoToBrDate(addDaysIso(refIso, -90));
+        if (protInput) protInput.value = "";
+      } else if (presetKey === "lai_vencido_5d") {
+        if (solInput) solInput.value = formatIsoToBrDate(addDaysIso(refIso, -40));
+        if (protInput) protInput.value = formatIsoToBrDate(addDaysIso(refIso, -25));
+      } else if (presetKey === "onco_45d") {
+        if (solInput) solInput.value = formatIsoToBrDate(addDaysIso(refIso, -45));
+        if (protInput) protInput.value = "";
       }
-      if (res.data_limite_lai) {
-        out.appendChild(
+    },
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        ensureRefToday();
+        const tipo_demanda = document.getElementById("fila-tipo")?.value || "consulta_especializada";
+        const canal_pedido = document.getElementById("fila-canal")?.value || "nenhum";
+        const dataSolRaw = (solInput?.value || "").trim();
+        const dataProtRaw = (protInput?.value || "").trim();
+        const dataRefRaw = (refInput?.value || "").trim();
+        const isCompleteBr = (v) => /^\d{2}\/\d{2}\/\d{4}$/.test(v);
+
+        if (reason !== "submit") {
+          if (
+            (dataSolRaw && !isCompleteBr(dataSolRaw)) ||
+            (dataRefRaw && !isCompleteBr(dataRefRaw)) ||
+            (canal_pedido !== "nenhum" && dataProtRaw && !isCompleteBr(dataProtRaw))
+          ) {
+            return;
+          }
+          if (canal_pedido !== "nenhum" && !dataProtRaw) {
+            clearAndShow(outEl, "warn", { notifyJump });
+            outEl.appendChild(
+              el(
+                "p",
+                { class: "result-title" },
+                "Informe a data do protocolo LAI/OuvSUS (dd/mm/aaaa).",
+              ),
+            );
+            outEl.appendChild(
+              el(
+                "p",
+                {},
+                "Com a data do protocolo, o painel calcula automaticamente o vencimento legal (LAI 20+10d ou OuvSUS 30+30d).",
+              ),
+            );
+            return;
+          }
+        }
+
+        const houve_prorrogacao_justificada =
+          canal_pedido !== "nenhum" && Boolean(document.getElementById("fila-prorrogado")?.checked);
+        const payload = {
+          tipo_demanda,
+          canal_pedido,
+          houve_prorrogacao_justificada,
+          data_referencia: dataRefRaw,
+        };
+        if (dataSolRaw) payload.data_solicitacao_fila = dataSolRaw;
+        if (canal_pedido !== "nenhum" && dataProtRaw) {
+          payload.data_protocolo_pedido_info = dataProtRaw;
+        }
+
+        const res = avaliarFilaRegulacaoSus(payload, runtime.paramsBundle || {});
+        const anyExpired = res.status_lai === "vencido" || res.status_ouvsus === "vencido";
+        const tone = anyExpired ? "alert" : res.alerta_oncologia_sus ? "warn" : "ok";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (anyExpired) {
+          appendAlertBanner(
+            outEl,
+            "Prazo legal de transparência vencido: acione a Ouvidoria, o OuvSUS 136, a Defensoria Pública ou o Ministério Público.",
+          );
+        } else if (res.alerta_oncologia_sus) {
+          appendAlertBanner(outEl, res.alerta_oncologia_sus.mensagem, { warn: true });
+        }
+        outEl.appendChild(
           el(
             "p",
-            {},
-            `LAI/e-SIC (${res.prazo_lai_total_dias}d): limite em ${formatIsoToBrDate(res.data_limite_lai)}${res.dias_atraso_lai ? ` (atraso: ${res.dias_atraso_lai}d)` : ""}.`,
+            { class: "result-title" },
+            `Transparência em filas — LAI: ${formatEnumLabel("status_lai", res.status_lai)} · OuvSUS 136: ${formatEnumLabel("status_ouvsus", res.status_ouvsus)}`,
           ),
         );
-      }
-      if (res.data_limite_ouvsus) {
-        out.appendChild(
-          el(
-            "p",
-            {},
-            `OuvSUS 136 (${res.prazo_ouvsus_total_dias}d): limite em ${formatIsoToBrDate(res.data_limite_ouvsus)}${res.dias_atraso_ouvsus ? ` (atraso: ${res.dias_atraso_ouvsus}d)` : ""}.`,
+        const kpis = [
+          {
+            label: "Dias na fila",
+            value:
+              res.dias_na_fila !== null && res.dias_na_fila !== undefined
+                ? `${res.dias_na_fila} dia(s)`
+                : "Não informada",
+          },
+          {
+            label: "Status LAI",
+            value: formatEnumLabel("status_lai", res.status_lai),
+            tone:
+              res.status_lai === "vencido"
+                ? "alert"
+                : res.status_lai === "no_prazo"
+                  ? "ok"
+                  : undefined,
+          },
+          {
+            label: "Status OuvSUS 136",
+            value: formatEnumLabel("status_ouvsus", res.status_ouvsus),
+            tone:
+              res.status_ouvsus === "vencido"
+                ? "alert"
+                : res.status_ouvsus === "no_prazo"
+                  ? "ok"
+                  : undefined,
+          },
+        ];
+        if (res.data_limite_lai) {
+          kpis.push({
+            label: "Limite LAI",
+            value: formatIsoToBrDate(res.data_limite_lai),
+            sub: res.dias_atraso_lai ? `Atraso: ${res.dias_atraso_lai}d` : `${res.prazo_lai_total_dias}d`,
+            tone: res.dias_atraso_lai ? "alert" : "ok",
+          });
+        }
+        if (res.data_limite_ouvsus) {
+          kpis.push({
+            label: "Limite OuvSUS",
+            value: formatIsoToBrDate(res.data_limite_ouvsus),
+            sub: res.dias_atraso_ouvsus
+              ? `Atraso: ${res.dias_atraso_ouvsus}d`
+              : `${res.prazo_ouvsus_total_dias}d`,
+            tone: res.dias_atraso_ouvsus ? "alert" : "ok",
+          });
+        }
+        appendAnsKpiGrid(outEl, kpis);
+        if (res.alerta_oncologia_sus) {
+          const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.5rem;" });
+          const oncoBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Avaliar prazos de Oncologia (30/60d) →",
+          );
+          oncoBtn.addEventListener("click", () => {
+            openTool("oncologia-prazos");
+          });
+          ctas.appendChild(oncoBtn);
+          const cnesBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Localizar CACON/UNACON no CNES →",
+          );
+          cnesBtn.addEventListener("click", () => {
+            openCnesWithHabilitacao("cacon_unacon");
+          });
+          ctas.appendChild(cnesBtn);
+          outEl.appendChild(ctas);
+        }
+        appendList(
+          outEl,
+          "Direitos de transparência",
+          (res.direitos_transparencia || []).map(formatPacienteText),
+        );
+        appendList(
+          outEl,
+          "Escalonamento administrativo",
+          (res.escalonamento_administrativo || []).map((p) =>
+            formatPacienteText(`${p.ordem}. ${p.canal}: ${p.acao}`),
           ),
         );
+        appendCitations(outEl, res.citacoes);
+        appendConsolidatedResultFooter(outEl, [res.aviso_nao_medico, res.aviso_legal]);
+      } catch (err) {
+        renderError(outEl, err);
       }
-      if (res.alerta_oncologia_sus) {
-        out.appendChild(el("p", { class: "status-note" }, res.alerta_oncologia_sus.mensagem));
-        const oncoP = el("p", { class: "status-note" });
-        oncoP.appendChild(
-          el(
-            "a",
-            { href: "./unidades-sus/", "data-open-cnes-hab": "cacon_unacon" },
-            "Localizar hospitais habilitados CACON/UNACON no CNES →",
-          ),
-        );
-        out.appendChild(oncoP);
-      }
-      appendList(out, "Direitos de transparência", res.direitos_transparencia);
-      appendList(
-        out,
-        "Escalonamento administrativo",
-        (res.escalonamento_administrativo || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
-      );
-      appendConsolidatedResultFooter(out, [res.aviso_nao_medico, res.aviso_legal]);
-    } catch (err) {
-      renderError(out, err);
+    },
+  });
+
+  navState.handoffHandlers.set("filas-regulacao", (handoff) => {
+    const tipo = String(handoff?.tipo_demanda || "").trim();
+    const sel = document.getElementById("fila-tipo");
+    if (tipo && sel && Array.from(sel.options || []).some((opt) => opt.value === tipo)) {
+      sel.value = tipo;
     }
   });
 }
