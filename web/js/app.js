@@ -4,6 +4,11 @@
  */
 
 import {
+  compareScenarios,
+  createScenarioSnapshot,
+  renderCompareTable,
+} from "../vendor/ecobr/compare-core.js";
+import {
   bindHubSearchShortcuts,
   createCommandPalette,
   formatShortcutLabel,
@@ -6941,6 +6946,7 @@ document.addEventListener("DOMContentLoaded", () => {
     "doacao-sangue-medula",
     "carencias-portabilidade-ans",
     "conitec-pcdts",
+    "opm-sigtap",
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
@@ -6990,27 +6996,296 @@ document.addEventListener("DOMContentLoaded", () => {
   registerSw();
 });
 
+function parseScaledBigInt(raw, decimals) {
+  const s = String(raw ?? "").trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(s)) return null;
+  const neg = s.startsWith("-");
+  const unsigned = neg ? s.slice(1) : s;
+  const [intPart, fracRaw = ""] = unsigned.split(".");
+  const fracPart = fracRaw.slice(0, decimals).padEnd(decimals, "0");
+  const val = BigInt(`${intPart}${fracPart}`);
+  return neg ? -val : val;
+}
+
+function formatScaledPtBr(rawBigInt, decimals) {
+  const neg = rawBigInt < 0n;
+  const abs = neg ? -rawBigInt : rawBigInt;
+  const base = 10n ** BigInt(decimals);
+  const intPart = abs / base;
+  const fracPart = (abs % base).toString().padStart(decimals, "0");
+  const sign = neg ? "-" : "";
+  return decimals > 0 ? `${sign}${intPart},${fracPart}` : `${sign}${intPart}`;
+}
+
+function buildOperadorasComparison(opA, opB, fallbackMeta = {}) {
+  const anoA = opA.ano_base_idss || fallbackMeta.ano_base_idss || "n/d";
+  const anoB = opB.ano_base_idss || fallbackMeta.ano_base_idss || "n/d";
+  const igrCompA = opA.competencia_igr || fallbackMeta.competencia_igr || "n/d";
+  const igrCompB = opB.competencia_igr || fallbackMeta.competencia_igr || "n/d";
+  const nipCompA = opA.competencia_nip || fallbackMeta.competencia_nip || "n/d";
+  const nipCompB = opB.competencia_nip || fallbackMeta.competencia_nip || "n/d";
+
+  const idssA = parseScaledBigInt(opA.nota_idss, 4);
+  const idssB = parseScaledBigInt(opB.nota_idss, 4);
+  const igrA = parseScaledBigInt(opA.igr, 2);
+  const igrB = parseScaledBigInt(opB.igr, 2);
+  const nipA = parseScaledBigInt(opA.resolutividade_nip_pct, 2);
+  const nipB = parseScaledBigInt(opB.resolutividade_nip_pct, 2);
+
+  const labelA = opA.nome_fantasia || opA.razao_social || opA.registro_ans;
+  const labelB = opB.nome_fantasia || opB.razao_social || opB.registro_ans;
+
+  const snapA = createScenarioSnapshot({
+    id: opA.registro_ans,
+    label: labelA,
+    metrics: [
+      {
+        key: "idss",
+        label: anoA === anoB ? `IDSS (ano-base ${anoA})` : `IDSS (A: ${anoA} / B: ${anoB})`,
+        kind: "int",
+        better: "higher",
+        rawCents: idssA ?? 0n,
+        formatted: idssA !== null ? `${formatScaledPtBr(idssA, 4)} [IDSS ${anoA}]` : "n/d",
+      },
+      {
+        key: "igr",
+        label:
+          igrCompA === igrCompB
+            ? `IGR / 100 mil (comp. IGR: ${igrCompA})`
+            : `IGR / 100 mil (A: ${igrCompA} / B: ${igrCompB})`,
+        kind: "int",
+        better: "lower",
+        rawCents: igrA ?? 0n,
+        formatted: igrA !== null ? `${formatScaledPtBr(igrA, 2)} [IGR ${igrCompA}]` : "n/d",
+      },
+      {
+        key: "nip",
+        label:
+          nipCompA === nipCompB
+            ? `Resolutividade NIP % (comp. NIP: ${nipCompA})`
+            : `Resolutividade NIP % (A: ${nipCompA} / B: ${nipCompB})`,
+        kind: "pct",
+        better: "higher",
+        rawCents: nipA ?? 0n,
+        formatted: nipA !== null ? `${formatScaledPtBr(nipA, 2)}% [NIP ${nipCompA}]` : "n/d",
+      },
+    ],
+  });
+  const snapB = createScenarioSnapshot({
+    id: opB.registro_ans,
+    label: labelB,
+    metrics: [
+      {
+        key: "idss",
+        label: anoA === anoB ? `IDSS (ano-base ${anoA})` : `IDSS (A: ${anoA} / B: ${anoB})`,
+        kind: "int",
+        better: "higher",
+        rawCents: idssB ?? 0n,
+        formatted: idssB !== null ? `${formatScaledPtBr(idssB, 4)} [IDSS ${anoB}]` : "n/d",
+      },
+      {
+        key: "igr",
+        label:
+          igrCompA === igrCompB
+            ? `IGR / 100 mil (comp. IGR: ${igrCompA})`
+            : `IGR / 100 mil (A: ${igrCompA} / B: ${igrCompB})`,
+        kind: "int",
+        better: "lower",
+        rawCents: igrB ?? 0n,
+        formatted: igrB !== null ? `${formatScaledPtBr(igrB, 2)} [IGR ${igrCompB}]` : "n/d",
+      },
+      {
+        key: "nip",
+        label:
+          nipCompA === nipCompB
+            ? `Resolutividade NIP % (comp. NIP: ${nipCompA})`
+            : `Resolutividade NIP % (A: ${nipCompA} / B: ${nipCompB})`,
+        kind: "pct",
+        better: "higher",
+        rawCents: nipB ?? 0n,
+        formatted: nipB !== null ? `${formatScaledPtBr(nipB, 2)}% [NIP ${nipCompB}]` : "n/d",
+      },
+    ],
+  });
+
+  const base = compareScenarios(snapA, snapB);
+  const rows = base.rows.map((row) => {
+    if (row.key === "idss") {
+      if (idssA === null || idssB === null) {
+        return { ...row, deltaFormatted: "n/d", pctFormatted: "—", tone: "neutral" };
+      }
+      if (anoA !== anoB) {
+        return { ...row, deltaFormatted: "Anos-base distintos", pctFormatted: "—", tone: "neutral" };
+      }
+      const sign = row.deltaCents > 0n ? "+" : row.deltaCents < 0n ? "-" : "";
+      const absDelta = row.deltaCents < 0n ? -row.deltaCents : row.deltaCents;
+      return {
+        ...row,
+        deltaFormatted:
+          row.deltaCents === 0n ? "Sem variação" : `${sign}${formatScaledPtBr(absDelta, 4)} pts`,
+      };
+    }
+    if (row.key === "igr") {
+      if (igrA === null || igrB === null) {
+        return { ...row, deltaFormatted: "n/d", pctFormatted: "—", tone: "neutral" };
+      }
+      if (igrCompA !== igrCompB) {
+        return { ...row, deltaFormatted: "Comp. distintas", pctFormatted: "—", tone: "neutral" };
+      }
+      const sign = row.deltaCents > 0n ? "+" : row.deltaCents < 0n ? "-" : "";
+      const absDelta = row.deltaCents < 0n ? -row.deltaCents : row.deltaCents;
+      return {
+        ...row,
+        deltaFormatted:
+          row.deltaCents === 0n ? "Sem variação" : `${sign}${formatScaledPtBr(absDelta, 2)} /100k`,
+      };
+    }
+    if (row.key === "nip") {
+      if (nipA === null || nipB === null) {
+        return { ...row, deltaFormatted: "n/d", pctFormatted: "—", tone: "neutral" };
+      }
+      if (nipCompA !== nipCompB) {
+        return { ...row, deltaFormatted: "Comp. distintas", pctFormatted: "—", tone: "neutral" };
+      }
+    }
+    return row;
+  });
+
+  return {
+    titleA: `${labelA} (${opA.registro_ans})`,
+    titleB: `${labelB} (${opB.registro_ans})`,
+    heading: "Comparação lado a lado (competências separadas)",
+    comparison: { metricsCount: rows.length, rows },
+  };
+}
+
 function wireOperadorasAns() {
   const form = document.getElementById("form-operadoras-ans");
   const out = document.getElementById("result-operadoras-ans");
-  form?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const consultaEl = document.getElementById("op-ans-consulta");
+  const ufEl = document.getElementById("op-ans-uf");
+  const sitEl = document.getElementById("op-ans-situacao");
+  const limiteEl = document.getElementById("op-ans-limite");
+  const compareBarEl = document.getElementById("op-ans-compare-bar");
+  const compareHostEl = document.getElementById("op-ans-compare-table");
+  const selectedCompare = new Map();
+  let lastCompMeta = {};
+
+  const renderCompareState = () => {
+    const items = Array.from(selectedCompare.values());
+    if (compareBarEl) {
+      compareBarEl.textContent = "";
+      if (items.length === 0) {
+        compareBarEl.hidden = true;
+      } else {
+        compareBarEl.hidden = false;
+        const pills = el("div", { class: "op-ans-compare-pills" });
+        pills.appendChild(
+          el("strong", {}, `Comparação (${items.length}/2):`),
+        );
+        for (const item of items) {
+          const shortName = item.nome_fantasia || item.razao_social || item.registro_ans;
+          const pill = el("span", { class: "op-ans-compare-pill" }, shortName);
+          const rmBtn = el(
+            "button",
+            {
+              type: "button",
+              "aria-label": `Remover ${shortName} da comparação`,
+            },
+            "×",
+          );
+          rmBtn.addEventListener("click", () => {
+            selectedCompare.delete(item.registro_ans);
+            syncCompareButtons();
+            renderCompareState();
+          });
+          pill.appendChild(rmBtn);
+          pills.appendChild(pill);
+        }
+        compareBarEl.appendChild(pills);
+        const clearBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Limpar comparação",
+        );
+        clearBtn.addEventListener("click", () => {
+          selectedCompare.clear();
+          syncCompareButtons();
+          renderCompareState();
+        });
+        compareBarEl.appendChild(clearBtn);
+      }
+    }
+    if (compareHostEl) {
+      if (items.length === 2) {
+        const built = buildOperadorasComparison(items[0], items[1], lastCompMeta);
+        compareHostEl.hidden = false;
+        renderCompareTable(compareHostEl, built.comparison, {
+          titleA: built.titleA,
+          titleB: built.titleB,
+          heading: built.heading,
+        });
+      } else {
+        compareHostEl.hidden = true;
+        compareHostEl.textContent = "";
+      }
+    }
+  };
+
+  const syncCompareButtons = () => {
+    for (const btn of out?.querySelectorAll?.("[data-compare-reg]") || []) {
+      const reg = btn.getAttribute("data-compare-reg") || "";
+      const isSelected = selectedCompare.has(reg);
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      btn.classList.toggle("is-active", isSelected);
+      btn.textContent = isSelected ? "Selecionada" : "Comparar";
+    }
+  };
+
+  const toggleCompareItem = (item) => {
+    if (selectedCompare.has(item.registro_ans)) {
+      selectedCompare.delete(item.registro_ans);
+    } else {
+      if (selectedCompare.size >= 2) {
+        const firstKey = selectedCompare.keys().next().value;
+        selectedCompare.delete(firstKey);
+      }
+      selectedCompare.set(item.registro_ans, item);
+    }
+    syncCompareButtons();
+    renderCompareState();
+  };
+
+  const runOperadoras = async ({ isStale = () => false, reason = "submit" } = {}) => {
     if (!out) return;
+    const notifyJump = shouldNotifyReasonGlobal(reason);
     try {
-      const consulta = (document.getElementById("op-ans-consulta")?.value || "").trim();
-      const ufVal = (document.getElementById("op-ans-uf")?.value || "").trim();
-      const situacao = document.getElementById("op-ans-situacao")?.value || "todas";
-      const limiteEl = document.getElementById("op-ans-limite");
+      const consulta = (consultaEl?.value || "").trim();
+      if (consulta.length < 2) {
+        if (reason === "submit") {
+          throw new Error("Digite ao menos 2 caracteres (nome ou registro ANS de 6 dígitos).");
+        }
+        clearResultBox(out);
+        return;
+      }
+      const ufVal = (ufEl?.value || "").trim();
+      const situacao = sitEl?.value || "todas";
       if (limiteEl?.validity?.badInput) {
         throw new Error("Limite de resultados deve ser um número inteiro entre 1 e 50.");
       }
-      const limite = Number(limiteEl?.value || 10);
+      const limite = parseStrictNonNegInt(limiteEl?.value ?? "", "Limite de resultados", {
+        allowEmptyDefault: 10,
+        min: 1,
+        max: 50,
+      });
 
       await ensureManifestLoaded("operadoras-ans");
+      if (isStale()) return;
       if (!runtime.operadorasAnsData && runtime.operadorasAnsManifest) {
         runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
           baseUrl: runtime.operadorasAnsBaseUrl,
         });
+        if (isStale()) return;
       }
       const payload = { consulta, situacao, limite };
       if (ufVal) payload.uf = ufVal;
@@ -7018,33 +7293,75 @@ function wireOperadorasAns() {
         payload: runtime.operadorasAnsData || null,
         paramsBundle: runtime.paramsBundle,
       });
+      if (isStale()) return;
 
-      clearAndShow(out, res.total_encontrado > 0 ? "ok" : "warn");
+      lastCompMeta = {
+        ano_base_idss: res.ano_base_idss,
+        competencia_igr: res.competencia_igr,
+        competencia_nip: res.competencia_nip,
+      };
+
+      clearAndShow(out, res.total_encontrado > 0 ? "ok" : "warn", { notifyJump });
+      if (res.fonte_dados === "catalogo_nao_baixado") {
+        const notice = el("div", { class: "alert-box is-warn", role: "note" });
+        notice.appendChild(
+          document.createTextNode(
+            "Base offline de operadoras ANS ainda não está disponível neste ambiente. ",
+          ),
+        );
+        const ansUrl = "https://www.gov.br/ans/pt-br";
+        if (isSafeGovBrHttpsUrl(ansUrl)) {
+          notice.appendChild(
+            el(
+              "a",
+              { href: ansUrl, target: "_blank", rel: "noopener noreferrer" },
+              "Consultar no portal oficial da ANS (gov.br) ↗",
+            ),
+          );
+        }
+        out.appendChild(notice);
+      }
       const opResumoUi =
         res.fonte_dados === "catalogo_nao_baixado"
-          ? "Base offline de operadoras ANS ainda não está disponível neste ambiente. Consulte a situação cadastral e indicadores diretamente no portal da ANS em gov.br."
-          : res.resumo;
+          ? "Base offline de operadoras ANS ainda não publicada neste ambiente."
+          : formatPacienteText(res.resumo);
       out.appendChild(el("p", { class: "result-title" }, opResumoUi));
-      out.appendChild(
+      const compBadges = el("div", { class: "catalog-item-badges", style: "margin-bottom:0.55rem;" });
+      compBadges.appendChild(
+        el("span", { class: "op-ans-comp-badge" }, `IDSS ano-base: ${res.ano_base_idss || "n/d"}`),
+      );
+      compBadges.appendChild(
         el(
-          "p",
-          { class: "status-note", role: "note" },
-          `Escala IGR: reclamações por 100 mil beneficiários (menor indica menor incidência proporcional). Competências mantidas separadamente (IGR e NIP podem se referir a meses distintos — não compare como a mesma competência) — IDSS: ${res.ano_base_idss || "n/d"} · IGR: ${res.competencia_igr || "n/d"} · NIP: ${res.competencia_nip || "n/d"}.`,
+          "span",
+          { class: "op-ans-comp-badge is-igr" },
+          `IGR (/100 mil benef.) · comp.: ${res.competencia_igr || "n/d"}`,
         ),
       );
+      compBadges.appendChild(
+        el(
+          "span",
+          { class: "op-ans-comp-badge is-nip" },
+          `NIP (%) · comp.: ${res.competencia_nip || "n/d"}`,
+        ),
+      );
+      out.appendChild(compBadges);
+
       if (res.resultados?.length) {
+        // Visão desktop em tabela com rolagem horizontal segura
+        const desktopWrap = el("div", { class: "op-ans-desktop-table" });
         const wrap = el("div", { class: "table-wrap" });
         const table = el("table");
         const thead = el("thead");
         const hr = el("tr");
         for (const h of [
-          "Registro ANS",
+          "Registro",
           "Operadora",
           "UF / Município",
           "Situação",
           "IDSS",
-          "IGR (por 100 mil)",
+          "IGR (/100 mil)",
           "NIP (%)",
+          "Comparar",
         ]) {
           hr.appendChild(el("th", {}, h));
         }
@@ -7065,42 +7382,155 @@ function wireOperadorasAns() {
               "td",
               {},
               item.nota_idss
-                ? `${item.nota_idss}${item.ano_base_idss ? ` (${item.ano_base_idss})` : ""}`
+                ? `${formatDecimalPtBr(item.nota_idss)}${item.ano_base_idss ? ` (${item.ano_base_idss})` : ""}`
                 : "n/d",
             ),
           );
-          tr.appendChild(
+          const tdIgr = el("td");
+          tdIgr.appendChild(
             el(
-              "td",
-              {},
+              "span",
+              { class: "op-ans-comp-badge is-igr" },
               item.igr
-                ? `${item.igr}${item.competencia_igr ? ` [comp. IGR: ${item.competencia_igr}]` : ""}`
+                ? `${formatDecimalPtBr(item.igr)} · IGR ${item.competencia_igr || res.competencia_igr || "n/d"}`
                 : "n/d",
             ),
           );
-          tr.appendChild(
+          tr.appendChild(tdIgr);
+          const tdNip = el("td");
+          tdNip.appendChild(
             el(
-              "td",
-              {},
+              "span",
+              { class: "op-ans-comp-badge is-nip" },
               item.resolutividade_nip_pct
-                ? `${item.resolutividade_nip_pct}%${item.competencia_nip ? ` [comp. NIP: ${item.competencia_nip}]` : ""}`
+                ? `${formatDecimalPtBr(item.resolutividade_nip_pct)}% · NIP ${item.competencia_nip || res.competencia_nip || "n/d"}`
                 : "n/d",
             ),
           );
+          tr.appendChild(tdNip);
+          const tdCmp = el("td");
+          const cmpBtn = el(
+            "button",
+            {
+              type: "button",
+              class: "preset-chip op-ans-compare-toggle",
+              "data-compare-reg": item.registro_ans,
+              "aria-pressed": selectedCompare.has(item.registro_ans) ? "true" : "false",
+            },
+            selectedCompare.has(item.registro_ans) ? "Selecionada" : "Comparar",
+          );
+          cmpBtn.addEventListener("click", () => toggleCompareItem(item));
+          tdCmp.appendChild(cmpBtn);
+          tr.appendChild(tdCmp);
           tbody.appendChild(tr);
         }
         table.appendChild(tbody);
         wrap.appendChild(table);
-        out.appendChild(wrap);
+        desktopWrap.appendChild(wrap);
+        out.appendChild(desktopWrap);
+
+        // Visão mobile em cards (390×844 sem overflow horizontal)
+        const cardList = el("ul", { class: "catalog-card-list op-ans-card-list" });
+        for (const item of res.resultados) {
+          const card = el("li", { class: "catalog-item-card" });
+          const head = el("div", { class: "catalog-item-head" });
+          head.appendChild(
+            el("p", { class: "catalog-item-title" }, item.nome_fantasia || item.razao_social),
+          );
+          const cmpBtn = el(
+            "button",
+            {
+              type: "button",
+              class: "preset-chip op-ans-compare-toggle",
+              "data-compare-reg": item.registro_ans,
+              "aria-pressed": selectedCompare.has(item.registro_ans) ? "true" : "false",
+            },
+            selectedCompare.has(item.registro_ans) ? "Selecionada" : "Comparar",
+          );
+          cmpBtn.addEventListener("click", () => toggleCompareItem(item));
+          head.appendChild(cmpBtn);
+          card.appendChild(head);
+          card.appendChild(
+            el(
+              "p",
+              { class: "catalog-item-meta" },
+              `ANS ${item.registro_ans} · ${item.uf} · ${item.municipio || "-"} · ${item.situacao}`,
+            ),
+          );
+          const badges = el("div", { class: "catalog-item-badges" });
+          badges.appendChild(
+            el(
+              "span",
+              { class: "op-ans-comp-badge" },
+              item.nota_idss
+                ? `IDSS: ${formatDecimalPtBr(item.nota_idss)} (${item.ano_base_idss || res.ano_base_idss || "n/d"})`
+                : "IDSS: n/d",
+            ),
+          );
+          badges.appendChild(
+            el(
+              "span",
+              { class: "op-ans-comp-badge is-igr" },
+              item.igr
+                ? `IGR: ${formatDecimalPtBr(item.igr)}/100k · comp. ${item.competencia_igr || res.competencia_igr || "n/d"}`
+                : "IGR: n/d",
+            ),
+          );
+          badges.appendChild(
+            el(
+              "span",
+              { class: "op-ans-comp-badge is-nip" },
+              item.resolutividade_nip_pct
+                ? `NIP: ${formatDecimalPtBr(item.resolutividade_nip_pct)}% · comp. ${item.competencia_nip || res.competencia_nip || "n/d"}`
+                : "NIP: n/d",
+            ),
+          );
+          card.appendChild(badges);
+          cardList.appendChild(card);
+        }
+        out.appendChild(cardList);
+        syncCompareButtons();
       }
+      renderCompareState();
       appendConsolidatedResultFooter(out, [
         res.nota_fiscalizacao_ans,
         res.aviso_nao_comercial,
         res.aviso_legal,
       ]);
     } catch (err) {
-      renderError(out, err);
+      if (!isStale()) renderError(out, err);
     }
+  };
+
+  const opReactive = registerReactiveTool({
+    slug: "operadoras-ans",
+    mode: "hybrid",
+    formEl: form,
+    debounceMs: 300,
+    hybridInstantIds: ["op-ans-uf", "op-ans-situacao"],
+    hybridDebouncedIds: ["op-ans-consulta"],
+    startActive: false,
+    onRun: ({ isStale, reason }) => {
+      void runOperadoras({ isStale, reason });
+    },
+  });
+
+  navState.reactiveTools.set("operadoras-ans", {
+    activate: ({ runInitial = true } = {}) => {
+      renderCompareState();
+      opReactive.activate({ runInitial });
+    },
+    deactivate: () => opReactive.deactivate(),
+    runNow: (reason, opts) => opReactive.runNow(reason, opts),
+    cancel: () => opReactive.cancel(),
+  });
+
+  navState.resetHooks.set("operadoras-ans", () => {
+    opReactive.cancel();
+    selectedCompare.clear();
+    lastCompMeta = {};
+    renderCompareState();
+    clearResultBox(out);
   });
 }
 
@@ -8002,13 +8432,103 @@ function wireImportacaoPf() {
 function wireOpmSigtap() {
   const form = document.getElementById("form-opm-sigtap");
   const out = document.getElementById("result-opm-sigtap");
-  form?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const consultaEl = document.getElementById("opm-consulta");
+  const subgrupoSel = document.getElementById("opm-subgrupo");
+  const limiteEl = document.getElementById("opm-limite");
+  const chipsEl = document.getElementById("opm-example-chips");
+
+  const chipGroup = bindFilterChipGroup(chipsEl, {
+    attr: "data-opm-query",
+    getValue: () => (consultaEl?.value || "").trim().toLocaleLowerCase("pt-BR"),
+    onSelect: (queryText) => {
+      if (consultaEl) {
+        consultaEl.value = queryText;
+        chipGroup.sync(queryText.toLocaleLowerCase("pt-BR"));
+        opmReactive.runNow("chip", { force: true });
+      }
+    },
+  });
+
+  consultaEl?.addEventListener("input", () => {
+    chipGroup.sync((consultaEl.value || "").trim().toLocaleLowerCase("pt-BR"));
+  });
+
+  const appendOpmGuideAndChecklist = (container, res) => {
+    if (res.roteiro_acesso) {
+      appendList(
+        container,
+        res.roteiro_acesso.titulo,
+        (res.roteiro_acesso.fluxo_administrativo || []).map(formatPacienteText),
+      );
+      container.appendChild(
+        el("p", { class: "status-note" }, formatPacienteText(res.roteiro_acesso.observacao_gratuidade)),
+      );
+    }
+    const ctaRow = el("div", { class: "result-actions-inline no-print", style: "margin:0.65rem 0;" });
+    ctaRow.appendChild(
+      el(
+        "a",
+        {
+          href: "./unidades-sus/",
+          class: "handoff-link-btn",
+          "data-open-cnes-hab": "cer",
+        },
+        "Localizar unidades CER no CNES →",
+      ),
+    );
+    ctaRow.appendChild(
+      el(
+        "a",
+        {
+          href: "https://vstiago.github.io/direitos-br/passe-livre-pcd/",
+          class: "handoff-link-btn",
+          target: "_blank",
+          rel: "noopener noreferrer",
+        },
+        "Passe Livre PcD (direitos-br) ↗",
+      ),
+    );
+    container.appendChild(ctaRow);
+    appendList(
+      container,
+      "Checklist documental (apresentar presencialmente)",
+      (res.checklist_documental || []).map(formatPacienteText),
+    );
+  };
+
+  const runOpm = async ({ isStale = () => false, reason = "submit" } = {}) => {
     if (!out) return;
+    const notifyJump = shouldNotifyReasonGlobal(reason);
     try {
-      const consulta = (document.getElementById("opm-consulta")?.value || "").trim();
-      const subgrupo = document.getElementById("opm-subgrupo")?.value || "todos";
-      const limiteEl = document.getElementById("opm-limite");
+      const consulta = (consultaEl?.value || "").trim();
+      const subgrupo = subgrupoSel?.value || "todos";
+      chipGroup.sync(consulta.toLocaleLowerCase("pt-BR"));
+
+      // Estado inicial ou busca vazia: exibe guia gratuito e checklist documental imediatamente sem fetch
+      if (consulta.length < 2) {
+        if (reason === "submit") {
+          throw new Error("Digite ao menos 2 caracteres ou código SIGTAP de 10 dígitos.");
+        }
+        if (!runtime.paramsBundle) return;
+        const guideRes = consultarOpmSigtap(
+          { consulta: "cadeira de rodas", subgrupo, limite: 1 },
+          null,
+          runtime.paramsBundle,
+        );
+        clearAndShow(out, "ok", { notifyJump: false });
+        out.appendChild(
+          el("p", { class: "result-title" }, "Como obter órteses, próteses e materiais gratuitamente pelo SUS"),
+        );
+        appendOpmGuideAndChecklist(out, guideRes);
+        appendNormativeNote(out, guideRes.nota_monitoramento_normativo);
+        appendConsolidatedResultFooter(out, [
+          guideRes.aviso_valores_sigtap,
+          guideRes.aviso_nao_clinico,
+          guideRes.aviso_legal,
+        ]);
+        return;
+      }
+
       if (limiteEl?.validity?.badInput) {
         throw new Error("Limite de resultados deve ser inteiro entre 1 e 50.");
       }
@@ -8018,18 +8538,29 @@ function wireOpmSigtap() {
         max: 50,
       });
       await ensureManifestLoaded("opm-sigtap");
+      if (isStale()) return;
       if (!runtime.opmSigtapData && runtime.opmSigtapManifest) {
         runtime.opmSigtapData = await loadOpmSigtap(runtime.opmSigtapManifest, {
           baseUrl: runtime.opmSigtapBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = consultarOpmSigtap(
         { consulta, subgrupo, limite },
         runtime.opmSigtapData || null,
         runtime.paramsBundle || null,
       );
-      clearAndShow(out, res.total_encontrados > 0 ? "ok" : "warn");
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (isStale()) return;
+
+      clearAndShow(out, res.total_encontrados > 0 ? "ok" : "warn", { notifyJump });
+      if (res.fonte_dados === "catalogo_nao_baixado") {
+        appendAlertBanner(
+          out,
+          "Catálogo offline SIGTAP Grupo 07 ainda não publicado neste ambiente. O roteiro administrativo gratuito e o checklist abaixo continuam válidos.",
+          { warn: true },
+        );
+      }
+      out.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
       if (res.procedimentos?.length) {
         const wrap = el("div", { class: "table-wrap" });
         const table = el("table");
@@ -8064,29 +8595,46 @@ function wireOpmSigtap() {
         wrap.appendChild(table);
         out.appendChild(wrap);
       }
-      if (res.roteiro_acesso) {
-        appendList(out, res.roteiro_acesso.titulo, res.roteiro_acesso.fluxo_administrativo);
-        out.appendChild(el("p", { class: "status-note" }, res.roteiro_acesso.observacao_gratuidade));
-      }
-      const cnesLinkP = el("p", { class: "status-note" });
-      cnesLinkP.appendChild(
-        el(
-          "a",
-          { href: "./unidades-sus/", "data-open-cnes-hab": "cer" },
-          "Localizar unidades CER no CNES (incl. 2208–2210 CER II–IV e 2211 Oficina Ortopédica) →",
-        ),
-      );
-      out.appendChild(cnesLinkP);
-      appendList(out, "Checklist documental (apresentar presencialmente)", res.checklist_documental);
+      appendOpmGuideAndChecklist(out, res);
+      appendNormativeNote(out, res.nota_monitoramento_normativo);
       appendConsolidatedResultFooter(out, [
-        res.nota_monitoramento_normativo,
         res.aviso_valores_sigtap,
         res.aviso_nao_clinico,
         res.aviso_legal,
       ]);
     } catch (err) {
-      renderError(out, err);
+      if (!isStale()) renderError(out, err);
     }
+  };
+
+  const opmReactive = registerReactiveTool({
+    slug: "opm-sigtap",
+    mode: "hybrid",
+    formEl: form,
+    debounceMs: 300,
+    guard: () => true,
+    hybridInstantIds: ["opm-subgrupo"],
+    hybridDebouncedIds: ["opm-consulta"],
+    startActive: false,
+    onRun: ({ isStale, reason }) => {
+      void runOpm({ isStale, reason });
+    },
+  });
+
+  navState.reactiveTools.set("opm-sigtap", {
+    activate: ({ runInitial = true } = {}) => {
+      chipGroup.sync((consultaEl?.value || "").trim().toLocaleLowerCase("pt-BR"));
+      opmReactive.activate({ runInitial });
+    },
+    deactivate: () => opmReactive.deactivate(),
+    runNow: (reason, opts) => opmReactive.runNow(reason, opts),
+    cancel: () => opmReactive.cancel(),
+  });
+
+  navState.resetHooks.set("opm-sigtap", () => {
+    opmReactive.cancel();
+    chipGroup.sync("");
+    clearResultBox(out);
   });
 }
 

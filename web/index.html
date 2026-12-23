@@ -2550,39 +2550,76 @@
 
     <!-- 18. Operadoras ANS -->
     <section id="panel-operadoras-ans" class="panel" hidden aria-label="Operadoras ANS">
-      <h2>Operadoras ANS (CADOP, IDSS, IGR e Resolutividade NIP)</h2>
-      <p class="panel-lead">Pesquisa offline indicadores institucionais públicos de operadoras reguladas pela ANS. O IGR é medido por <strong>100 mil beneficiários</strong> (menor indica menos reclamações proporcionais) e as datas de referência de <strong>IGR</strong> e <strong>NIP</strong> são exibidas separadamente — nunca combinadas.</p>
+      <h2>Operadoras ANS (CADOP, IDSS, IGR e NIP)</h2>
+      <p class="panel-lead">Pesquisa offline indicadores institucionais públicos de operadoras reguladas pela ANS. O IGR é medido por <strong>100 mil beneficiários</strong> e as competências de <strong>IGR</strong> e <strong>NIP</strong> são mantidas sempre separadas.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escalas e separação de competências</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li><strong>IDSS</strong>: nota institucional anual (0,0000 a 1,0000; maior indica melhor desempenho no ano-base).</li>
+            <li><strong>IGR</strong>: índice geral de reclamações por 100 mil beneficiários (menor indica menor incidência proporcional).</li>
+            <li><strong>NIP</strong>: percentual de resolutividade na notificação de intermediação preliminar (maior indica maior resolução).</li>
+            <li>IGR e NIP podem se referir a competências mensais diferentes e nunca são combinados em uma única nota.</li>
+          </ul>
+        </div>
+      </details>
       <p id="ans-operadoras-status" class="status-note">Verificando catálogo local de operadoras ANS…</p>
-      <div class="card-subtle">
-        <h3>Buscar operadora</h3>
-        <form id="form-operadoras-ans">
-          <div class="form-grid">
-            <div class="field">
-              <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
-              <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: Unimed, Bradesco ou 326305">
-            </div>
-            <div class="field">
-              <label for="op-ans-uf">UF (opcional)</label>
-              <select id="op-ans-uf" name="uf" data-include-empty="true"></select>
-            </div>
-            <div class="field">
-              <label for="op-ans-situacao">Situação cadastral</label>
-              <select id="op-ans-situacao" name="situacao">
-                <option value="todas">Todas</option>
-                <option value="ativa">Ativa</option>
-                <option value="cancelada">Cancelada</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="op-ans-limite">Limite de resultados</label>
-              <input id="op-ans-limite" name="limite" type="number" min="1" max="50" value="10">
-            </div>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Buscar e comparar operadoras</h3>
+            <form id="form-operadoras-ans" data-result-target="result-operadoras-ans">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
+                  <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" autocomplete="off" placeholder="Ex.: Unimed, Bradesco ou 326305">
+                </div>
+                <div class="field">
+                  <label for="op-ans-uf">UF (opcional)</label>
+                  <select id="op-ans-uf" name="uf" data-include-empty="true"></select>
+                </div>
+                <div class="field">
+                  <label for="op-ans-situacao">Situação cadastral</label>
+                  <select id="op-ans-situacao" name="situacao">
+                    <option value="todas">Todas</option>
+                    <option value="ativa">Ativa</option>
+                    <option value="cancelada">Cancelada</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="op-ans-limite">Limite de resultados</label>
+                    <input id="op-ans-limite" name="limite" type="number" min="1" max="50" value="10">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar operadoras</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">Você pode selecionar até 2 operadoras em memória para comparação lado a lado (sem salvar nem enviar dados).</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar operadoras</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Indicadores ANS e comparador</h3>
+            <p class="result-sheet-sub">IDSS anual · IGR / 100 mil e NIP (%) com competências distintas</p>
           </div>
-        </form>
-        <div id="result-operadoras-ans" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div id="op-ans-compare-bar" class="op-ans-compare-bar no-print" data-report-ignore="true" hidden></div>
+            <div id="op-ans-compare-table" class="op-ans-compare-box" data-report-ignore="true" hidden></div>
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Digite ao menos 2 caracteres (nome ou registro ANS de 6 dígitos) para buscar operadoras.</p>
+            </div>
+            <div id="result-operadoras-ans" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2758,35 +2795,81 @@
     <!-- 21. OPM SIGTAP (Grupo 07) -->
     <section id="panel-opm-sigtap" class="panel" hidden aria-label="OPM no SUS (Tabela SIGTAP Grupo 07)">
       <h2>OPM no SUS (Tabela SIGTAP — Grupo 07)</h2>
-      <p class="panel-lead">Pesquisa órteses, próteses e materiais especiais catalogados no Grupo 07 da Tabela SIGTAP/DataSUS, exibindo valores federais de referência (SA/SH/SP — não é preço de varejo) e fluxo administrativo de acesso gratuito pelo SUS.</p>
+      <p class="panel-lead">Pesquisa órteses, próteses e materiais especiais do Grupo 07 da Tabela SIGTAP/DataSUS (valores federais de referência SA/SH/SP — não é preço de varejo) e exibe o roteiro gratuito de acesso pelo SUS.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escopo dos códigos CER/Oficina (2208–2211) e fundamentação</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Tabela SIGTAP/DataSUS — Grupo 07 (subgrupos 0701 e 0702).</li>
+            <li>Rede de reabilitação habilitada no CNES: o filtro CER II–IV e Oficina Ortopédica inclui os códigos <code>2208–2210</code> (CER II–IV) e <code>2211</code> (Oficina Ortopédica). Serviços autônomos de ostomia devem ser confirmados na UBS/regulação local.</li>
+            <li>Os valores exibidos (SA, SH e SP) são tabelas federais de repasse e não correspondem a preço de varejo nem orçamento clínico.</li>
+          </ul>
+        </div>
+      </details>
       <p id="sigtap-opm-status" class="status-note">Verificando catálogo local SIGTAP OPM…</p>
-      <div class="card-subtle">
-        <form id="form-opm-sigtap">
-          <div class="form-grid">
-            <div class="field">
-              <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
-              <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Consultar órteses, próteses e materiais</h3>
+            <div id="opm-example-chips" class="quick-chip-row" role="group" aria-label="Exemplos rápidos de OPM SIGTAP">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="cadeira de rodas">Cadeira de rodas</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="prótese">Prótese</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="aparelho auditivo">Aparelho auditivo</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-opm-query="ostomia">Ostomia</button>
             </div>
-            <div class="field">
-              <label for="opm-subgrupo">Subgrupo</label>
-              <select id="opm-subgrupo" name="subgrupo">
-                <option value="todos">Todos (0701 e 0702)</option>
-                <option value="0701">0701 — Não relacionados ao ato cirúrgico</option>
-                <option value="0702">0702 — Relacionados ao ato cirúrgico</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="opm-limite">Limite de resultados</label>
-              <input id="opm-limite" name="limite" type="number" min="1" max="50" value="15">
-            </div>
+            <form id="form-opm-sigtap" data-result-target="result-opm-sigtap">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
+                  <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+                </div>
+                <div class="field">
+                  <label for="opm-subgrupo">Subgrupo</label>
+                  <select id="opm-subgrupo" name="subgrupo">
+                    <option value="todos">Todos (0701 e 0702)</option>
+                    <option value="0701">0701 — Não relacionados ao ato cirúrgico</option>
+                    <option value="0702">0702 — Relacionados ao ato cirúrgico</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="opm-limite">Limite de resultados</label>
+                    <input id="opm-limite" name="limite" type="number" min="1" max="50" value="15">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar OPM SIGTAP</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">
+              Rede habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a>
+            </p>
+            <p class="status-note" style="margin-top:0.35rem;">
+              Direitos e isenções PcD: <a href="https://vstiago.github.io/direitos-br/passe-livre-pcd/" target="_blank" rel="noopener noreferrer">Passe Livre e Isenções PcD (direitos-br) ↗</a>
+            </p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar OPM SIGTAP</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Roteiro SUS, checklist e procedimentos</h3>
+            <p class="result-sheet-sub">Acesso gratuito pelo SUS · SIGTAP Grupo 07</p>
           </div>
-        </form>
-        <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">O guia de acesso gratuito e o checklist documental são carregados automaticamente.</p>
+            </div>
+            <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <p class="status-note">Rede de reabilitação habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a> (atenção: o filtro CER II–IV e Oficina Ortopédica inclui tanto os códigos <code>2208–2210</code> — CER II–IV — quanto o código <code>2211</code> — Oficina Ortopédica; serviços autônomos de ostomia devem ser confirmados na UBS/regulação local).</p>
     </section>
 
     <!-- 22. CONITEC e PCDTs -->

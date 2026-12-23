@@ -16,6 +16,7 @@ const PRECACHE_URLS = [
   "./vendor/ecobr/qrcode.js",
   "./vendor/ecobr/pii-guard.js",
   "./vendor/ecobr/decimal-math.js",
+  "./vendor/ecobr/compare-core.js",
   "./vendor/ecobr/webmcp-core.js",
   "./vendor/ecobr/sw-runtime.js",
   "./vendor/ecobr/ecosystem.json",
