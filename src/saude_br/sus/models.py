@@ -112,6 +112,9 @@ class FarmaciaPopularResult(BaseModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+_CONITEC_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
     componente_suspeito: Literal[
         "nao_sei",
@@ -138,6 +141,20 @@ class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
     renda_familiar_sm: Decimal = Field(default=Decimal("1.0"), ge=0)
     tratamento_oncologico: bool = False
     pcdt_slug: str | None = Field(default=None, max_length=64)
+    medicamento_ou_tecnologia: StrictStr | None = Field(default=None, max_length=120)
+
+    @field_validator("medicamento_ou_tecnologia", mode="before")
+    @classmethod
+    def _validate_strict_medicamento_ou_tecnologia(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("medicamento_ou_tecnologia deve ser string ou nulo.")
+        if _CONITEC_CONTROL_CHARS_RE.search(value):
+            raise ValueError("medicamento_ou_tecnologia não aceita caracteres de controle ASCII.")
+        if len(value.strip()) > 120:
+            raise ValueError("medicamento_ou_tecnologia excede o limite de 120 caracteres.")
+        return value
 
 
 class PcdtChecklistItemResult(BaseModel):
@@ -200,6 +217,8 @@ class AcessoRenameFaltaSusResult(BaseModel):
     elegivel_defensoria_referencia: bool
     documentos_exigidos: list[str]
     checklist_pcdt: PcdtChecklistItemResult | None = None
+    conitec_matches: list[ConitecPcdtItem] = Field(default_factory=list)
+    nota_conitec: str | None = None
     resumo: str
     pendencias: list[str]
     prazos_legais: list[StatutoryDeadline]
@@ -532,6 +551,94 @@ class ConsultarOpmSigtapResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+ConitecTipoDocumento = Literal[
+    "pcdt",
+    "ddt",
+    "protocolo_uso",
+    "diretriz",
+    "recomendacao_tecnologia",
+]
+ConitecTipoDocumentoFiltro = Literal[
+    "todos",
+    "pcdt",
+    "ddt",
+    "protocolo_uso",
+    "diretriz",
+    "recomendacao_tecnologia",
+]
+ConitecStatusRecomendacao = Literal[
+    "incorporado",
+    "nao_incorporado",
+    "em_analise",
+    "excluido",
+    "vigente",
+]
+ConitecStatusFiltro = Literal[
+    "todos",
+    "incorporado",
+    "nao_incorporado",
+    "em_analise",
+    "excluido",
+    "vigente",
+]
+
+
+class ConsultarConitecPcdtsInput(StrictZeroPIIModel):
+    consulta: StrictStr = Field(..., min_length=2, max_length=120)
+    status: ConitecStatusFiltro = "todos"
+    tipo_documento: ConitecTipoDocumentoFiltro = "todos"
+    limite: int = Field(default=15, strict=True, ge=1, le=50)
+
+    @field_validator("consulta", mode="before")
+    @classmethod
+    def _validate_strict_consulta(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            raise ValueError("consulta deve ser string.")
+        if _CONITEC_CONTROL_CHARS_RE.search(value):
+            raise ValueError("consulta não aceita caracteres de controle ASCII.")
+        trimmed = value.strip()
+        if len(trimmed) < 2 or len(trimmed) > 120:
+            raise ValueError("consulta deve ter entre 2 e 120 caracteres.")
+        return trimmed
+
+    @field_validator("limite", mode="before")
+    @classmethod
+    def _validate_strict_limite(cls, value: Any) -> Any:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("limite deve ser inteiro estrito (sem booleano, float ou string).")
+        return value
+
+
+class ConitecPcdtItem(_OutModel):
+    id_registro: str
+    titulo: str
+    tipo_documento: ConitecTipoDocumento
+    portaria_vigente: str
+    data_publicacao: str | None = None
+    status_recomendacao: ConitecStatusRecomendacao
+    tecnologia_ou_condicao: str
+    url_oficial: str
+
+
+class ConsultarConitecPcdtsResult(_OutModel):
+    consulta: str
+    status_filtrado: ConitecStatusFiltro
+    tipo_documento_filtrado: ConitecTipoDocumentoFiltro
+    limite: int
+    fonte_dados: Literal["sqlite_local", "payload_local", "catalogo_nao_baixado"]
+    data_atualizacao: str | None = None
+    total_encontrados: int
+    registros: list[ConitecPcdtItem] = Field(default_factory=list)
+    aviso_nao_clinico: str
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
@@ -541,8 +648,15 @@ __all__ = [
     "BuscarFarmaciasPfpbResult",
     "CalendarioLmeCeafInput",
     "CalendarioLmeCeafResult",
+    "ConitecPcdtItem",
+    "ConitecStatusFiltro",
+    "ConitecStatusRecomendacao",
+    "ConitecTipoDocumento",
+    "ConitecTipoDocumentoFiltro",
     "ConsultarChecklistPcdtInput",
     "ConsultarChecklistPcdtResult",
+    "ConsultarConitecPcdtsInput",
+    "ConsultarConitecPcdtsResult",
     "ConsultarOpmSigtapInput",
     "ConsultarOpmSigtapResult",
     "FarmaciaCredenciadaItem",

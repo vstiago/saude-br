@@ -1,5 +1,11 @@
 """Domínio SUS: Farmácia Popular (41 itens), RENAME/CEAF/LME e Falta no SUS (OuvSUS/STF)."""
 
+from saude_br.sus.conitec import (
+    AVISO_NAO_CLINICO_CONITEC,
+    consultar_conitec_pcdts,
+    match_conitec_para_rename,
+    validate_conitec_pcdts_payload,
+)
 from saude_br.sus.engine import (
     AVISO_ESTOQUE_RECEITA_PFPB,
     avaliar_acesso_rename_e_falta_sus,
@@ -21,8 +27,15 @@ from saude_br.sus.models import (
     BuscarFarmaciasPfpbResult,
     CalendarioLmeCeafInput,
     CalendarioLmeCeafResult,
+    ConitecPcdtItem,
+    ConitecStatusFiltro,
+    ConitecStatusRecomendacao,
+    ConitecTipoDocumento,
+    ConitecTipoDocumentoFiltro,
     ConsultarChecklistPcdtInput,
     ConsultarChecklistPcdtResult,
+    ConsultarConitecPcdtsInput,
+    ConsultarConitecPcdtsResult,
     ConsultarOpmSigtapInput,
     ConsultarOpmSigtapResult,
     FarmaciaCredenciadaItem,
@@ -46,6 +59,7 @@ from saude_br.sus.tfd import avaliar_tfd_sus
 
 __all__ = [
     "AVISO_ESTOQUE_RECEITA_PFPB",
+    "AVISO_NAO_CLINICO_CONITEC",
     "AVISO_NAO_CLINICO_OPM",
     "AVISO_VALORES_SIGTAP_OPM",
     "CHECKLIST_DOCUMENTAL_OPM",
@@ -57,8 +71,15 @@ __all__ = [
     "BuscarFarmaciasPfpbResult",
     "CalendarioLmeCeafInput",
     "CalendarioLmeCeafResult",
+    "ConitecPcdtItem",
+    "ConitecStatusFiltro",
+    "ConitecStatusRecomendacao",
+    "ConitecTipoDocumento",
+    "ConitecTipoDocumentoFiltro",
     "ConsultarChecklistPcdtInput",
     "ConsultarChecklistPcdtResult",
+    "ConsultarConitecPcdtsInput",
+    "ConsultarConitecPcdtsResult",
     "ConsultarOpmSigtapInput",
     "ConsultarOpmSigtapResult",
     "FarmaciaCredenciadaItem",
@@ -78,6 +99,9 @@ __all__ = [
     "buscar_farmacias_credenciadas_pfpb",
     "calcular_calendario_lme_ceaf",
     "consultar_checklist_lme_pcdt",
+    "consultar_conitec_pcdts",
     "consultar_opm_sigtap",
+    "match_conitec_para_rename",
+    "validate_conitec_pcdts_payload",
     "validate_opm_sigtap_payload",
 ]

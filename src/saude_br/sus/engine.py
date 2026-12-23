@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import unicodedata
 import urllib.parse
+from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -25,11 +26,13 @@ from saude_br.core.params import (
     load_params,
     load_pcdt_lme_checklists,
 )
+from saude_br.sus.conitec import match_conitec_para_rename
 from saude_br.sus.models import (
     AcessoRenameFaltaSusInput,
     AcessoRenameFaltaSusResult,
     BuscarFarmaciasPfpbInput,
     BuscarFarmaciasPfpbResult,
+    ConitecPcdtItem,
     ConsultarChecklistPcdtInput,
     ConsultarChecklistPcdtResult,
     FarmaciaCredenciadaItem,
@@ -322,6 +325,8 @@ def avaliar_acesso_rename_e_falta_sus(
     *,
     competencia: str | None = None,
     reference_date: date | None = None,
+    conitec_payload: Mapping[str, Any] | None = None,
+    sqlite_path: Path | None = None,
 ) -> AcessoRenameFaltaSusResult:
     """Roteia retirada RENAME (CBAF/CESAF/CEAF/LME) e escalonamento em falta no SUS (STF)."""
     params = load_params(competencia, reference_date=reference_date)
@@ -559,11 +564,13 @@ def avaliar_acesso_rename_e_falta_sus(
     ]
 
     checklist_pcdt: PcdtChecklistItemResult | None = None
+    checklist_titulo: str | None = None
     if inp.pcdt_slug:
         slug_norm = inp.pcdt_slug.strip().lower()
         catalog = load_pcdt_lme_checklists()
         entry = next((p for p in catalog.pcdts if p.slug == slug_norm), None)
         if entry is not None:
+            checklist_titulo = entry.titulo
             checklist_pcdt = _build_pcdt_checklist_item(entry, catalog.meta, "abertura")
             for doc_item in (*entry.documentos_especificos, *entry.exames_previstos_protocolo):
                 if doc_item not in docs:
@@ -576,6 +583,47 @@ def avaliar_acesso_rename_e_falta_sus(
                     resumo="Requisitos estritamente administrativos/documentais do CEAF.",
                 )
             )
+
+    conitec_matches: list[ConitecPcdtItem] = []
+    nota_conitec: str | None = None
+    conitec_query: str | None = None
+    if inp.medicamento_ou_tecnologia and inp.medicamento_ou_tecnologia.strip():
+        conitec_query = inp.medicamento_ou_tecnologia.strip()
+    elif checklist_titulo:
+        conitec_query = checklist_titulo
+    elif inp.pcdt_slug and inp.pcdt_slug.strip():
+        conitec_query = inp.pcdt_slug.strip().replace("_", " ")
+
+    if conitec_query and (conitec_payload is not None or sqlite_path is not None):
+        conitec_matches, fonte_conitec = match_conitec_para_rename(
+            conitec_query,
+            conitec_payload=conitec_payload,
+            sqlite_path=sqlite_path,
+            limite=5,
+        )
+        if fonte_conitec:
+            if conitec_matches:
+                statuses_str = ", ".join(
+                    sorted({m.status_recomendacao for m in conitec_matches})
+                )
+                prioridade_txt = (
+                    " O checklist detalhado de LME acima permanece como referência prioritária "
+                    "para abertura/renovação no CEAF."
+                    if checklist_pcdt is not None
+                    else ""
+                )
+                nota_conitec = (
+                    f"{len(conitec_matches)} registro(s) oficial(is) CONITEC localizado(s) "
+                    f"para '{conitec_query}' (status: {statuses_str}). Metadados estritamente "
+                    "regulatórios — confirme a portaria vigente no portal da CONITEC."
+                    f"{prioridade_txt}"
+                )
+            else:
+                nota_conitec = (
+                    f"Nenhum registro oficial CONITEC localizado por correspondência exata ou "
+                    f"de termo para '{conitec_query}' no índice local. Confirme eventuais "
+                    "atualizações diretamente no portal da CONITEC."
+                )
 
     return AcessoRenameFaltaSusResult(
         status=status,
@@ -591,6 +639,8 @@ def avaliar_acesso_rename_e_falta_sus(
         elegivel_defensoria_referencia=elegivel_defensoria,
         documentos_exigidos=docs,
         checklist_pcdt=checklist_pcdt,
+        conitec_matches=conitec_matches,
+        nota_conitec=nota_conitec,
         resumo=resumo,
         pendencias=pendencias,
         prazos_legais=prazos,
