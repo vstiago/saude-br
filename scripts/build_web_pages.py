@@ -164,37 +164,92 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         pills=("Lei 9.656/98", "RN 438 / 585", "CPT 24 meses"),
     ),
     ModulePageSpec(
-        slug="manutencao-rescisao-ans",
-        title="Manutenção (Arts. 30-31), Inadimplência e Cancelamento ANS — saude-br",
-        short_title="Manutenção & Rescisão ANS",
+        slug="manutencao-demitido-aposentado-ans",
+        title="Manutenção do Plano — Demitidos e Aposentados (Arts. 30-31) — saude-br",
+        short_title="Demitidos & Aposentados ANS",
         category="Planos & Direitos",
         description=(
-            "Avalie manutenção de demitidos e aposentados (RN 488), rescisão por inadimplência "
-            "(RN 593 / Tema 1.082 STJ) e cancelamento imediato a pedido (RN 561)."
+            "Calcule o prazo de permanência e a janela de 30 dias para manutenção do plano "
+            "empresarial por demitidos sem justa causa ou aposentados (Lei 9.656/98 e RN 488)."
         ),
-        pills=("Arts. 30-31", "RN 593 / Tema 1.082", "RN 561"),
+        pills=("Arts. 30-31", "RN 488/2022", "Prazo 30 dias"),
     ),
     ModulePageSpec(
-        slug="dependentes-urgencia-ans",
-        title="RN, Filho Adotivo (30d) e Urgência em Carência ANS — saude-br",
-        short_title="RN, Adotivo & Urgência ANS",
+        slug="inadimplencia-rescisao-ans",
+        title="Inadimplência e Rescisão Unilateral ANS (RN 593 / Tema 1.082) — saude-br",
+        short_title="Inadimplência & Rescisão ANS",
         category="Planos & Direitos",
         description=(
-            "Calcule prazo de 30 dias para inclusão de recém-nascido ou filho adotivo e regras "
-            "de urgência e emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ)."
+            "Audite rescisão por inadimplência (mais de 60 dias em 12 meses), notificação prévia "
+            "até o 50º dia (RN 593) e vedação durante internação ou doença grave (STJ Tema 1.082)."
         ),
-        pills=("30 dias", "CONSU 13", "Súmula 597 STJ"),
+        pills=("RN 593/2023", "STJ Tema 1.082", "Até 50º dia"),
     ),
     ModulePageSpec(
-        slug="reembolso-rede-ans",
-        title="Reembolso, Coparticipação e Rede Hospitalar ANS — saude-br",
-        short_title="Reembolso & Rede ANS",
+        slug="cancelamento-plano-ans",
+        title="Cancelamento Imediato de Plano de Saúde (RN 561) — saude-br",
+        short_title="Cancelamento ANS",
         category="Planos & Direitos",
         description=(
-            "Audite reembolso contratual ou integral (30 dias), coparticipação e franquia "
-            "(CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585)."
+            "Confira as regras de cancelamento imediato a pedido (RN 561/2022), vedação à "
+            "exigência de quitação prévia e prazo de 10 dias úteis para comprovante definitivo."
         ),
-        pills=("30d / Integral", "CONSU 8", "RN 585"),
+        pills=("RN 561/2022", "Efeito imediato", "Sem quitação prévia"),
+    ),
+    ModulePageSpec(
+        slug="inclusao-dependente-ans",
+        title="Inclusão de Recém-Nascido e Filho Adotivo (30 dias) — saude-br",
+        short_title="RN & Filho Adotivo ANS",
+        category="Planos & Direitos",
+        description=(
+            "Calcule a data-limite de 30 dias para inclusão de recém-nascido ou filho adotivo "
+            "menor de 12 anos aproveitando carências do titular (Lei 9.656/98, art. 12, III e VII)."
+        ),
+        pills=("30 dias", "Recém-nascido", "Adoção < 12 anos"),
+    ),
+    ModulePageSpec(
+        slug="urgencia-carencia-ans",
+        title="Urgência e Emergência em Carência ou CPT (CONSU 13) — saude-br",
+        short_title="Urgência em Carência ANS",
+        category="Planos & Direitos",
+        description=(
+            "Confira o teto de 24h para urgência e emergência (Súmula 597 STJ), limite "
+            "ambulatorial de 12h e remoção segura ao SUS na carência ou CPT (CONSU 13 e art. 35-C)."
+        ),
+        pills=("24h urgência", "CONSU 13", "Súmula 597 STJ"),
+    ),
+    ModulePageSpec(
+        slug="reembolso-ans",
+        title="Reembolso de Plano de Saúde (30 dias / Integral ou US) — saude-br",
+        short_title="Reembolso ANS",
+        category="Planos & Direitos",
+        description=(
+            "Calcule reembolso integral (indisponibilidade RN 566 ou urgência sem rede) ou pela "
+            "tabela contratual em US e confira o prazo legal de 30 dias corridos."
+        ),
+        pills=("30 dias corridos", "Integral / RN 566", "Tabela US"),
+    ),
+    ModulePageSpec(
+        slug="coparticipacao-ans",
+        title="Coparticipação e Franquia ANS (CONSU nº 8/1998) — saude-br",
+        short_title="Coparticipação ANS",
+        category="Planos & Direitos",
+        description=(
+            "Audite o percentual efetivo de coparticipação ou franquia, verifique a exigência de "
+            "teto contratual claro e a vedação a percentual em internações (CONSU nº 8/1998)."
+        ),
+        pills=("CONSU nº 8", "Teto claro", "Internação"),
+    ),
+    ModulePageSpec(
+        slug="descredenciamento-hospitalar-ans",
+        title="Descredenciamento Hospitalar ANS (Art. 17 / RN 585) — saude-br",
+        short_title="Descredenciamento ANS",
+        category="Planos & Direitos",
+        description=(
+            "Verifique aviso prévio de 30 dias, hospital substituto equivalente, manutenção "
+            "de internação até alta médica e portabilidade especial de 180 dias (RN 585)."
+        ),
+        pills=("Art. 17", "RN 585/2023", "Portabilidade 180d"),
     ),
     ModulePageSpec(
         slug="operadoras-ans",

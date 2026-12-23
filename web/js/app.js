@@ -30,8 +30,10 @@ import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
   assertZeroPii,
+  formatBrlFromCents,
   formatIsoToBrDate,
   parseBrDateToIso,
+  toCents,
 } from "./core.js";
 import {
   auditarPrecoCmed,
@@ -59,6 +61,7 @@ import {
   resolveFormForFields,
 } from "./report.js";
 import {
+  bindDateDaysSync,
   bindPresetButtons,
   bindProgressiveDisclosure,
   captureReportToolbarAnchor,
@@ -185,7 +188,11 @@ function el(tag, attrs = {}, text = null) {
   return node;
 }
 
-function clearAndShow(container, tone = "neutral") {
+function clearAndShow(
+  container,
+  tone = "neutral",
+  { notifyJump = !navState.suppressJumpUpdate } = {},
+) {
   container.innerHTML = "";
   container.hidden = false;
   container.className = "result-box";
@@ -199,7 +206,7 @@ function clearAndShow(container, tone = "neutral") {
     const activePanel = document.getElementById(`panel-${navState.activeTool}`);
     if (activePanel?.contains?.(container)) {
       navState.jumpIndicator?.observePanel?.(activePanel);
-      navState.jumpIndicator?.markUpdated();
+      if (notifyJump) navState.jumpIndicator?.markUpdated();
     }
   }
 }
@@ -263,6 +270,16 @@ function buildStaticHandoffHash(target, payload = {}) {
       return buildToolShareHash(ROOT_URL.toString(), target, {
         "req-modelo": String(payload.tipo_modelo),
       });
+    }
+    if (target === "carencias-portabilidade-ans" && payload.modo) {
+      const fields = { "ans-modo": String(payload.modo) };
+      if (Object.hasOwn(payload, "descredenciamento_hospital_rn585")) {
+        fields["ans-descred"] = Boolean(payload.descredenciamento_hospital_rn585);
+      }
+      if (Object.hasOwn(payload, "perda_vinculo_ou_extincao")) {
+        fields["ans-perda"] = Boolean(payload.perda_vinculo_ou_extincao);
+      }
+      return buildToolShareHash(ROOT_URL.toString(), target, fields);
     }
   }
   if (
@@ -354,9 +371,16 @@ function extractBrlInputValue(brlText) {
 }
 
 function formatPctPtBr(raw) {
-  return String(raw ?? "")
-    .replace(/(\d+)\.(\d+)/g, "$1,$2")
-    .trim();
+  const s = String(raw ?? "").trim();
+  if (/^-?\d+\.\d+$/.test(s)) {
+    return s.replace(".", ",");
+  }
+  return s.replace(/(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto))/gi, "$1,$2");
+}
+
+function formatDecimalPtBr(raw) {
+  const s = String(raw ?? "").trim();
+  return /^-?\d+\.\d+$/.test(s) ? s.replace(".", ",") : s;
 }
 
 function formatCmedAuditDisplay(res) {
@@ -454,6 +478,25 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   data_emissao_autorizacao_cannabis: "data de emissão da autorização Cannabis",
   data_referencia: "data de referência",
   derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
+  valor_unidade_servico_brl: "valor da US do contrato",
+  multiplo_reembolso: "múltiplo de reembolso",
+  quantidade_us: "quantidade de US",
+  valor_pago_brl: "valor pago",
+  valor_procedimento_brl: "valor do procedimento",
+  valor_coparticipacao_cobrado_brl: "coparticipação cobrada",
+  faixa_atual_indice: "faixa atual",
+  anos_no_plano_pre2004: "anos no plano pré-2004",
+  meses_contribuicao_titular: "meses de contribuição do titular",
+  dias_desde_comunicacao_empregador: "dias desde a comunicação do empregador",
+  dias_inadimplencia_ultimos_12m: "dias de inadimplência nos últimos 12 meses",
+  idade_filho_adotivo_anos: "idade do filho adotivo",
+  idade_beneficiario: "idade do beneficiário",
+  dias_desde_evento: "dias desde o parto ou adoção",
+  horas_desde_contratacao: "horas desde a contratação",
+  dias_desde_contratacao: "dias desde a contratação",
+  dias_corridos_desde_protocolo: "dias corridos desde o protocolo",
+  dias_aviso_previo_operadora: "dias de aviso prévio da operadora",
+  dias_desde_descredenciamento: "dias desde o descredenciamento",
 });
 
 function isValidIsoCalendarDate(iso) {
@@ -475,8 +518,17 @@ function isValidIsoCalendarDate(iso) {
 
 function formatCitizenText(raw) {
   let msg = String(raw ?? "");
+  msg = msg.replaceAll(
+    "(consulte avaliar_carencias_e_portabilidade_ans)",
+    "(use o botão abaixo para conferir portabilidade especial)",
+  );
+  msg = msg.replaceAll(
+    "avaliar_carencias_e_portabilidade_ans",
+    "a ferramenta Carências e Portabilidade ANS",
+  );
   for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
-    msg = msg.replaceAll(rawKey, humanLabel);
+    const keyRe = new RegExp(`'${rawKey}'|\\b${rawKey}\\b`, "g");
+    msg = msg.replace(keyRe, humanLabel);
   }
   msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) =>
     isValidIsoCalendarDate(iso) ? formatIsoToBrDate(iso) : iso,
@@ -728,7 +780,7 @@ const SESSION_FIELD_LINKS = Object.freeze({
   idade: {
     type: "int",
     label: "Idade",
-    controls: ["pfpb-idade", "ans-idade", "ans-faixas-idade", "doacao-idade"],
+    controls: ["pfpb-idade", "ans-idade", "doacao-idade"],
   },
   renda_familiar: {
     type: "money",
@@ -1081,6 +1133,7 @@ const navState = {
   routeSeq: 0,
   toolbarAnchor: null,
   jumpIndicator: null,
+  suppressJumpUpdate: false,
   reactiveTools: new Map(),
   resetHooks: new Map(),
   handoffHandlers: new Map(),
@@ -1233,7 +1286,12 @@ function openTool(
   renderSessionSyncBar();
   navState.jumpIndicator?.clear();
   navState.jumpIndicator?.observePanel?.(activePanel);
-  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
+  navState.suppressJumpUpdate = true;
+  try {
+    navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
+  } finally {
+    navState.suppressJumpUpdate = false;
+  }
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -1565,7 +1623,6 @@ const MODULE_MANIFESTS = Object.freeze({
   "cesta-medicamentos": ["meds"],
   "unidades-sus": ["cnes"],
   "farmacia-popular": ["pfpb"],
-  "prazos-rol-ans": ["rol-ans"],
   "operadoras-ans": ["operadoras-ans"],
   "opm-sigtap": ["opm-sigtap"],
   "conitec-pcdts": ["conitec-pcdts"],
@@ -1573,11 +1630,17 @@ const MODULE_MANIFESTS = Object.freeze({
 });
 
 const manifestPromises = new Map();
+const absentManifests = new Set();
 
 function ensureManifestLoaded(key) {
   const spec = CATALOG_MANIFEST_SPECS[key];
   if (!spec) return Promise.resolve(null);
   if (runtime[spec.runtimeKey]) return Promise.resolve(runtime[spec.runtimeKey]);
+  if (absentManifests.has(key)) {
+    const statusEl = document.getElementById(spec.statusId);
+    if (statusEl) statusEl.textContent = spec.missingText;
+    return Promise.resolve(null);
+  }
   if (manifestPromises.has(key)) return manifestPromises.get(key);
 
   const pending = (async () => {
@@ -1590,9 +1653,13 @@ function ensureManifestLoaded(key) {
       );
       if (isValidObj) {
         runtime[spec.runtimeKey] = manifest;
+        absentManifests.delete(key);
         loaded = true;
         if (statusEl) statusEl.textContent = spec.formatReady(manifest);
         return manifest;
+      }
+      if (key === "rol-ans") {
+        absentManifests.add(key);
       }
       if (statusEl) statusEl.textContent = spec.missingText;
       return null;
@@ -2858,40 +2925,512 @@ function wireSus() {
   });
 }
 
+function parseBrlDisplayToFloat(brlText) {
+  const cleaned = String(brlText ?? "")
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .replace(/\./g, "")
+    .replace(",", ".");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function appendAnsKpiGrid(container, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const grid = el("div", { class: "ans-kpi-grid" });
+  for (const item of items) {
+    const cls = ["ans-kpi-card", "kpi-box"];
+    if (item.tone === "alert") cls.push("is-alert");
+    else if (item.tone === "ok") cls.push("is-ok");
+    else if (item.tone === "warn") cls.push("is-warn");
+    const card = el("div", { class: cls.join(" ") });
+    card.appendChild(el("p", { class: "ans-kpi-label", "data-share-label": "true" }, item.label));
+    card.appendChild(el("p", { class: "ans-kpi-value", "data-share-value": "true" }, item.value));
+    if (item.sub) card.appendChild(el("p", { class: "ans-kpi-sub" }, item.sub));
+    grid.appendChild(card);
+  }
+  container.appendChild(grid);
+}
+
+function appendAnsRequerimentoCta(container, label, tipoModelo) {
+  const row = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+  const btn = el("button", { type: "button", class: "handoff-link-btn" }, label);
+  btn.addEventListener("click", () => {
+    navigateWithHandoff("requerimentos", { tipo_modelo: tipoModelo });
+  });
+  row.appendChild(btn);
+  container.appendChild(row);
+}
+
+const ANS_BAND_LABELS = Object.freeze({
+  rn563_10_faixas: [
+    "0–18",
+    "19–23",
+    "24–28",
+    "29–33",
+    "34–38",
+    "39–43",
+    "44–48",
+    "49–53",
+    "54–58",
+    "59+",
+  ],
+  consu6_7_faixas: ["0–17", "18–29", "30–39", "40–49", "50–59", "60–69", "70+"],
+});
+
 function wireAns() {
+  const panelPlano = document.getElementById("panel-plano-saude");
   const formReaj = document.getElementById("form-ans-reajuste");
   const outReaj = document.getElementById("result-ans-reajuste");
-  formReaj?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outReaj) return;
+  const planoModeSel = document.getElementById("ans-plano-mode");
+  const faixasRegimeSel = document.getElementById("ans-faixas-regime");
+  const faixasIdxEl = document.getElementById("ans-faixas-indice");
+  const faixasPasteEl = document.getElementById("ans-faixas-valores");
+  const faixasApplyBtn = document.getElementById("btn-ans-faixas-apply");
+  const planoDisclosure = bindProgressiveDisclosure(panelPlano);
+  const bandInputs = Array.from({ length: 10 }, (_, idx) =>
+    document.getElementById(`ans-band-${idx + 1}`),
+  );
+  let syncingBands = false;
+
+  const getActiveBandCount = () =>
+    (faixasRegimeSel?.value || "rn563_10_faixas") === "consu6_7_faixas" ? 7 : 10;
+
+  const updateBandLabels = () => {
+    const regime = faixasRegimeSel?.value || "rn563_10_faixas";
+    const labels = ANS_BAND_LABELS[regime] || ANS_BAND_LABELS.rn563_10_faixas;
+    const expected = labels.length;
+    if (faixasIdxEl) {
+      faixasIdxEl.max = String(expected);
+      const rawIdx = String(faixasIdxEl.value ?? "").trim();
+      if (/^\d+$/.test(rawIdx) && Number.parseInt(rawIdx, 10) > expected) {
+        faixasIdxEl.value = String(expected);
+      }
+    }
+    for (let i = 0; i < 10; i += 1) {
+      const lbl = document.getElementById(`ans-band-label-${i + 1}`);
+      if (lbl && labels[i]) {
+        lbl.textContent = `${i + 1}ª faixa (${labels[i]})`;
+      }
+    }
+  };
+
+  const syncPasteFromBands = () => {
+    if (syncingBands || !faixasPasteEl) return;
+    const count = getActiveBandCount();
+    const vals = bandInputs
+      .slice(0, count)
+      .map((inp) => String(inp?.value ?? "").trim());
+    const hasAny = vals.some((v) => v !== "");
+    syncingBands = true;
     try {
+      faixasPasteEl.value = hasAny ? vals.join("; ") : "";
+    } finally {
+      syncingBands = false;
+    }
+  };
+
+  const syncBandsFromPaste = () => {
+    if (syncingBands || !faixasPasteEl) return false;
+    const raw = String(faixasPasteEl.value ?? "");
+    if (raw.trim() === "") return false;
+    const count = getActiveBandCount();
+    const parts = raw.split(/;|\r\n|\r|\n/).map((s) => s.trim());
+    while (parts.length > 0 && parts[parts.length - 1] === "") {
+      parts.pop();
+    }
+    syncingBands = true;
+    try {
+      for (let i = 0; i < count; i += 1) {
+        const inp = bandInputs[i];
+        if (inp) inp.value = parts[i] ?? "";
+      }
+    } finally {
+      syncingBands = false;
+    }
+    return true;
+  };
+
+  for (const inp of bandInputs) {
+    inp?.addEventListener("input", syncPasteFromBands);
+    inp?.addEventListener("change", syncPasteFromBands);
+  }
+  faixasPasteEl?.addEventListener("change", () => {
+    if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+  });
+  faixasPasteEl?.addEventListener("paste", () => {
+    window.setTimeout(() => {
+      if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+    }, 0);
+  });
+  faixasApplyBtn?.addEventListener("click", () => {
+    if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+  });
+  faixasRegimeSel?.addEventListener("change", () => {
+    updateBandLabels();
+    planoDisclosure.update();
+    syncPasteFromBands();
+  });
+  updateBandLabels();
+
+  const shouldNotifyReason = (reason) =>
+    !navState.suppressJumpUpdate &&
+    reason !== "initial" &&
+    reason !== "data-ready" &&
+    reason !== "share";
+
+  const runPlanoSaude = ({ reason = "manual" } = {}) => {
+    if (!outReaj || !runtime.paramsBundle) return;
+    planoDisclosure.update();
+    updateBandLabels();
+    const mode = planoModeSel?.value || "reajuste";
+    const notifyJump = shouldNotifyReason(reason);
+    try {
+      if (mode === "faixas") {
+        const regime = faixasRegimeSel?.value || "rn563_10_faixas";
+        const expected = regime === "consu6_7_faixas" ? 7 : 10;
+        const activeBandVals = bandInputs
+          .slice(0, expected)
+          .map((inp) => String(inp?.value ?? "").trim());
+        const filledCount = activeBandVals.filter((v) => v !== "").length;
+        if (filledCount < expected && reason !== "submit") {
+          clearAndShow(outReaj, "neutral", { notifyJump });
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "result-title" },
+              `Preencha as ${expected} faixas etárias (${filledCount}/${expected} preenchidas)`,
+            ),
+          );
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              'Informe os valores mensais em reais ou abra "Colar lista separada por ;" para importar de uma vez.',
+            ),
+          );
+          return;
+        }
+        const valoresFaixas = activeBandVals.map((raw, idx) => {
+          const parsed = parseBrDecimal(raw);
+          if (!parsed) {
+            throw new Error(`Informe o valor mensal da ${idx + 1}ª faixa em R$.`);
+          }
+          return parsed;
+        });
+        const payload = {
+          regime,
+          valores_faixas: valoresFaixas,
+          reajuste_por_idade_aplicado: Boolean(document.getElementById("ans-reaj-idade")?.checked),
+        };
+        const idxVal = readOptionalNonNegIntInput("ans-faixas-indice", "Faixa atual", null);
+        const idadeVal = readOptionalNonNegIntInput("ans-idade", "Idade do beneficiário", null);
+        const preVal = readOptionalNonNegIntInput(
+          "ans-faixas-anos-pre",
+          "Anos no plano pré-2004",
+          null,
+        );
+        if (idxVal !== null) payload.faixa_atual_indice = idxVal;
+        if (idadeVal !== null) payload.idade_beneficiario = idadeVal;
+        if (regime === "consu6_7_faixas" && preVal !== null) {
+          payload.anos_no_plano_pre2004 = preVal;
+        }
+
+        const res = auditarFaixasEtariasAns(payload, runtime.paramsBundle);
+        const hasViolation = Boolean(res.violacoes_detectadas?.length);
+        clearAndShow(
+          outReaj,
+          res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn",
+          { notifyJump },
+        );
+        outReaj.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
+        const lastRow = res.tabela_faixas?.[res.tabela_faixas.length - 1] || null;
+        const centsVals = valoresFaixas.map((v) => toCents(v));
+        const v1Cents = centsVals[0];
+        const vLastCents = centsVals[centsVals.length - 1];
+        const maxRazaoCents = toCents(res.limite_razao_ultima_primeira);
+        const overRatio = vLastCents * 100n > v1Cents * maxRazaoCents;
+        const tetoLastCents = toCents(parseBrDecimal(extractBrlInputValue(res.teto_ultima_faixa_brl)));
+        appendAnsKpiGrid(outReaj, [
+          {
+            label: "Teto ANS (última faixa)",
+            value: res.teto_ultima_faixa_brl || "—",
+            sub: regime === "consu6_7_faixas" ? "CONSU nº 6 (7 faixas)" : "RN 563 (10 faixas)",
+          },
+          {
+            label: "Aplicado (última faixa)",
+            value: lastRow?.valor_informado_brl || "—",
+            tone: hasViolation ? "alert" : "ok",
+          },
+          {
+            label: "Diferença/mês",
+            value: res.excesso_mensal_estimado_brl || "R$ 0,00",
+            sub: `${res.excesso_anual_estimado_brl || "R$ 0,00"}/ano`,
+            tone: res.excesso_mensal_estimado_brl !== "R$ 0,00" ? "alert" : "ok",
+          },
+          {
+            label: "Razão última/1ª — máx. 6×",
+            value: `${formatDecimalPtBr(res.razao_ultima_primeira)}×`,
+            sub: `Limite: ${formatDecimalPtBr(res.limite_razao_ultima_primeira)}×`,
+            tone: overRatio ? "alert" : "ok",
+          },
+        ]);
+
+        if (res.variacao_1a_7a_pct !== null && res.variacao_7a_10a_pct !== null) {
+          outReaj.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Variação geométrica 1ª→7ª: ${formatDecimalPtBr(res.variacao_1a_7a_pct)}% · 7ª→10ª: ${formatDecimalPtBr(res.variacao_7a_10a_pct)}%`,
+            ),
+          );
+        }
+
+        if (res.tabela_faixas?.length) {
+          const barsWrap = el("div", {
+            class: "ans-band-bars",
+            role: "list",
+            "aria-label": "Comparação visual de valores por faixa etária",
+          });
+          const numVals = res.tabela_faixas.map((r) => parseBrlDisplayToFloat(r.valor_informado_brl));
+          const maxVal = Math.max(1, ...numVals);
+          res.tabela_faixas.forEach((row, idx) => {
+            const valFloat = numVals[idx];
+            const rowCents = centsVals[idx] ?? 0n;
+            const widthPct = Math.max(4, Math.min(100, Math.round((valFloat / maxVal) * 100)));
+            const isOverCeiling =
+              idx === res.tabela_faixas.length - 1 && rowCents > tetoLastCents;
+            const isDrop = idx > 0 && rowCents < (centsVals[idx - 1] ?? 0n);
+            const isOver = isOverCeiling || isDrop;
+            const barRow = el("div", {
+              class: `ans-band-bar-row ${isOver ? "is-over-limit" : "is-regular"}`,
+              role: "listitem",
+            });
+            barRow.appendChild(
+              el("span", { class: "ans-band-bar-label" }, `${row.indice}ª (${row.rotulo})`),
+            );
+            const track = el("div", { class: "ans-band-bar-track", "aria-hidden": "true" });
+            const fill = el("div", {
+              class: "ans-band-bar-fill",
+              style: `width:${widthPct}%`,
+            });
+            track.appendChild(fill);
+            barRow.appendChild(track);
+            const varText =
+              row.variacao_anterior_pct != null
+                ? ` (${formatDecimalPtBr(row.variacao_anterior_pct)}%)`
+                : "";
+            const meta = el(
+              "span",
+              { class: "ans-band-bar-meta" },
+              `${row.valor_informado_brl}${varText}`,
+            );
+            if (isOver) {
+              meta.appendChild(
+                el(
+                  "span",
+                  { class: "ans-band-bar-flag" },
+                  isOverCeiling ? " · acima do limite" : " · queda",
+                ),
+              );
+            }
+            barRow.appendChild(meta);
+            barsWrap.appendChild(barRow);
+          });
+          outReaj.appendChild(barsWrap);
+        }
+
+        appendList(
+          outReaj,
+          "Violações ou alertas detectados",
+          (res.violacoes_detectadas || []).map(formatAnsLine),
+        );
+        if (res.tabela_faixas?.length) {
+          const wrap = el("div", { class: "table-wrap" });
+          const table = el("table");
+          const thead = el("thead");
+          const hr = el("tr");
+          for (const h of ["#", "Faixa", "Valor", "Var. ant.", "Razão 1ª", "Teto / Excesso"]) {
+            hr.appendChild(el("th", { scope: "col" }, h));
+          }
+          thead.appendChild(hr);
+          table.appendChild(thead);
+          const tbody = el("tbody");
+          for (const row of res.tabela_faixas) {
+            const tr = el("tr");
+            tr.appendChild(el("td", {}, String(row.indice)));
+            tr.appendChild(el("td", {}, row.rotulo));
+            tr.appendChild(el("td", {}, row.valor_informado_brl));
+            tr.appendChild(
+              el(
+                "td",
+                {},
+                row.variacao_anterior_pct != null
+                  ? `${formatDecimalPtBr(row.variacao_anterior_pct)}%`
+                  : "—",
+              ),
+            );
+            tr.appendChild(el("td", {}, `${formatDecimalPtBr(row.razao_sobre_primeira)}×`));
+            tr.appendChild(
+              el(
+                "td",
+                {},
+                row.teto_legal_referencia_brl
+                  ? `${row.teto_legal_referencia_brl} (+${row.excesso_mensal_brl})`
+                  : "—",
+              ),
+            );
+            tbody.appendChild(tr);
+          }
+          table.appendChild(tbody);
+          wrap.appendChild(table);
+          outReaj.appendChild(wrap);
+        }
+        if (hasViolation) {
+          appendAnsRequerimentoCta(outReaj, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+        return;
+      }
+
+      const pctRaw = String(document.getElementById("ans-pct")?.value ?? "").trim();
+      if (pctRaw === "") {
+        if (reason !== "submit") {
+          clearResultBox(outReaj);
+          return;
+        }
+        throw new Error("Informe o percentual de reajuste aplicado (%).");
+      }
       const payload = {
         tipo_plano: document.getElementById("ans-tipo")?.value || "individual_familiar",
         periodo_referencia: document.getElementById("ans-periodo")?.value || "2026-2027",
-        percentual_aplicado: parseBrDecimal(document.getElementById("ans-pct")?.value || "0"),
+        percentual_aplicado: parseBrDecimal(pctRaw),
         reajuste_por_idade_aplicado: Boolean(document.getElementById("ans-reaj-idade")?.checked),
       };
-      const idade = document.getElementById("ans-idade")?.value;
-      const f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
-      const f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
-      if (idade) payload.idade_beneficiario = Number(idade);
-      if (f1) payload.valor_primeira_faixa = f1;
-      if (f10) payload.valor_decima_faixa = f10;
-      const res = auditarReajustePlanoSaude(payload, runtime.paramsBundle);
-      const tone = res.status === "regular" ? "ok" : res.violacoes_detectadas?.length ? "alert" : "warn";
-      clearAndShow(outReaj, tone);
-      outReaj.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      if (res.teto_ans_pct != null) {
-        outReaj.appendChild(
-          el("p", {}, `Teto ANS: ${res.teto_ans_pct}% · Aplicado: ${res.percentual_aplicado}%`),
-        );
+      const idadeVal = readOptionalNonNegIntInput("ans-idade", "Idade do beneficiário", null);
+      if (idadeVal !== null) payload.idade_beneficiario = idadeVal;
+      let f1 = "";
+      let f10 = "";
+      if (payload.reajuste_por_idade_aplicado) {
+        f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
+        f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
+        if (f1) payload.valor_primeira_faixa = f1;
+        if (f10) payload.valor_decima_faixa = f10;
       }
-      appendList(outReaj, "Violações ou alertas detectados", res.violacoes_detectadas || []);
+      const res = auditarReajustePlanoSaude(payload, runtime.paramsBundle);
+      const hasViolation = Boolean(res.violacoes_detectadas?.length);
+      const tone = res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn";
+      clearAndShow(outReaj, tone, { notifyJump });
+      outReaj.appendChild(
+        el("p", { class: "result-title" }, formatPctPtBr(res.resumo || `Status: ${res.status}`)),
+      );
+      const excNum = res.excesso_sobre_teto_pp != null ? Number(res.excesso_sobre_teto_pp) : null;
+      const diffLabel =
+        excNum !== null
+          ? excNum > 0
+            ? `+${formatDecimalPtBr(res.excesso_sobre_teto_pp)} p.p.`
+            : "0,00 p.p."
+          : "N/A (coletivo)";
+      let razao10Over = false;
+      if (f1 && f10) {
+        razao10Over = toCents(f10) > toCents(f1) * 6n;
+      }
+      appendAnsKpiGrid(outReaj, [
+        {
+          label: "Teto ANS",
+          value: res.teto_ans_pct != null ? `${formatDecimalPtBr(res.teto_ans_pct)}%` : "Sem teto",
+          sub:
+            res.tipo_plano === "individual_familiar"
+              ? res.periodo_referencia
+              : "Exige demonstração atuarial",
+        },
+        {
+          label: "Aplicado",
+          value: `${formatDecimalPtBr(res.percentual_aplicado)}%`,
+          tone: hasViolation ? "alert" : "ok",
+        },
+        {
+          label: "Excesso s/ teto",
+          value: diffLabel,
+          sub:
+            excNum === null
+              ? "Sem teto numérico ANS"
+              : excNum > 0
+                ? "Acima do teto legal"
+                : "Dentro do esperado",
+          tone:
+            excNum === null
+              ? hasViolation
+                ? "warn"
+                : undefined
+              : excNum > 0
+                ? "alert"
+                : "ok",
+        },
+        {
+          label: "Razão última/1ª — máx. 6×",
+          value: res.razao_10a_1a != null ? `${formatDecimalPtBr(res.razao_10a_1a)}×` : "—",
+          sub: res.razao_10a_1a != null ? "Limite RN 563: 6,0×" : "Informe 1ª e 10ª faixas",
+          tone: res.razao_10a_1a == null ? undefined : razao10Over ? "alert" : "ok",
+        },
+      ]);
+      appendList(
+        outReaj,
+        "Violações ou alertas detectados",
+        (res.violacoes_detectadas || []).map(formatAnsLine),
+      );
       appendNormativeNote(outReaj, res.nota_fiscalizacao_ans);
+      if (hasViolation) {
+        appendAnsRequerimentoCta(outReaj, "Gerar roteiro de NIP na ANS →", "nip_ans");
+      }
     } catch (err) {
       renderError(outReaj, err);
     }
+  };
+
+  const planoReactive = registerReactiveTool({
+    slug: "plano-saude",
+    mode: "instant",
+    formEl: formReaj,
+    startActive: false,
+    onRun: ({ reason }) => runPlanoSaude({ reason }),
   });
+  navState.reactiveTools.set("plano-saude", {
+    activate: ({ runInitial = true } = {}) => {
+      planoDisclosure.update();
+      updateBandLabels();
+      planoReactive.activate({ runInitial });
+    },
+    deactivate: () => planoReactive.deactivate(),
+    runNow: (reason, opts) => {
+      planoDisclosure.update();
+      updateBandLabels();
+      planoReactive.runNow(reason, opts);
+    },
+    cancel: () => planoReactive.cancel(),
+  });
+  bindPresetButtons(panelPlano, {
+    onApply: () => {
+      planoDisclosure.update();
+      updateBandLabels();
+      syncPasteFromBands();
+      planoReactive.runNow("preset", { force: false });
+    },
+  });
+  navState.handoffHandlers.set("plano-saude-sync-paste", () => {
+    updateBandLabels();
+    syncPasteFromBands();
+  });
+  navState.resetHooks.set("plano-saude", () => {
+    planoDisclosure.update();
+    updateBandLabels();
+    if (faixasPasteEl) faixasPasteEl.value = "";
+    for (const chip of panelPlano?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outReaj);
+  });
+
 
   const ADI_7265_LABELS = [
     "Prescrição por médico ou dentista habilitado",
@@ -2901,6 +3440,7 @@ function wireAns() {
     "Registro válido do medicamento/tecnologia na ANVISA",
   ];
 
+  const panelPrazos = document.getElementById("panel-prazos-rol-ans");
   const formPrazos = document.getElementById("form-ans-prazos");
   const outPrazos = document.getElementById("result-ans-prazos");
   const ansDemandaSel = document.getElementById("ans-demanda");
@@ -2915,27 +3455,35 @@ function wireAns() {
   const syncAdiFieldsetState = () => {
     const tipo = ansDemandaSel?.value || "prazo_atendimento";
     const isExtraRol = tipo === "negativa_fora_do_rol";
-    ansAdiFieldset?.classList.toggle("is-inactive", !isExtraRol);
+    const isInRolNeg = tipo === "negativa_cobertura_rol";
+    if (ansAdiFieldset) {
+      ansAdiFieldset.hidden = !isExtraRol && !isInRolNeg;
+      ansAdiFieldset.classList.toggle("is-inactive", !isExtraRol);
+    }
     for (const id of ADI_EXTRA_ONLY_IDS) {
       const box = document.getElementById(id);
-      if (box) box.disabled = !isExtraRol;
+      if (box) {
+        box.disabled = !isExtraRol;
+        const lbl = box.closest?.(".is-adi-extra-only");
+        if (lbl) lbl.hidden = !isExtraRol;
+      }
     }
     if (ansAdiHint) {
       ansAdiHint.textContent = isExtraRol
         ? "Avalie os 5 critérios cumulativos exigidos pelo STF (ADI 7.265) para cobertura fora do Rol ANS."
-        : tipo === "negativa_cobertura_rol"
-          ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão desativados."
-          : "Estes 4 critérios exclusivamente extra-rol estão desativados para análise de prazo de atendimento (RN 566). Selecione 'Negativa / procedimento fora do rol (ADI 7.265)' para avaliá-los.";
+        : isInRolNeg
+          ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão ocultos."
+          : "Para análise de prazo de atendimento (RN 566), os critérios extra-rol não são necessários.";
     }
   };
   ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
   navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
-  formPrazos?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outPrazos) return;
+  const runAnsPrazos = async ({ isStale = () => false, reason = "manual" } = {}) => {
+    if (!outPrazos || !runtime.paramsBundle) return;
     syncAdiFieldsetState();
+    const notifyJump = shouldNotifyReason(reason);
     try {
       const espera = readOptionalNonNegIntInput("ans-espera", "Dias úteis de espera", 0);
       const semResp = readOptionalNonNegIntInput(
@@ -2949,6 +3497,7 @@ function wireAns() {
 
       if (codigoTuss.length >= 2) {
         await ensureManifestLoaded("rol-ans");
+        if (isStale()) return;
       }
       if (codigoTuss.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
         try {
@@ -2958,6 +3507,7 @@ function wireAns() {
         } catch {
           // Conferência no índice offline do Rol ANS é opcional; prazos e ADI 7.265 seguem disponíveis.
         }
+        if (isStale()) return;
       }
 
       const res = avaliarPrazosECoberturaAns(
@@ -2989,23 +3539,15 @@ function wireAns() {
         null,
         runtime.rolAnsData || null,
       );
+      if (isStale()) return;
       const tone =
         res.prazo_rn566_excedido || res.prazo_rn623_excedido
           ? "alert"
           : res.status === "nao_aplicavel" || res.status === "elegivel_com_ressalvas"
             ? "warn"
             : "ok";
-      clearAndShow(outPrazos, tone);
+      clearAndShow(outPrazos, tone, { notifyJump });
       outPrazos.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      const rn566Flag = res.prazo_rn566_excedido ? " (excedido)" : "";
-      const rn623Flag = res.prazo_rn623_excedido ? " (excedido)" : "";
-      outPrazos.appendChild(
-        el(
-          "p",
-          {},
-          `Prazo RN 566: ${res.prazo_maximo_rn566_dias_uteis ?? "-"} dias úteis${rn566Flag} · Resposta RN 623: ${res.prazo_resposta_rn623_dias_uteis ?? "-"} dias úteis${rn623Flag}`,
-        ),
-      );
 
       const verif = res.rol_ans_verificacao;
       const showAdi =
@@ -3016,6 +3558,41 @@ function wireAns() {
               verif.fonte_dados !== "catalogo_nao_baixado" &&
               !verif.encontrado_no_rol,
           ));
+
+      const kpis = [
+        {
+          label: "Prazo RN 566",
+          value:
+            res.prazo_maximo_rn566_dias_uteis === 0
+              ? "Imediato"
+              : `${res.prazo_maximo_rn566_dias_uteis ?? "-"} d.u.`,
+          sub: res.prazo_rn566_excedido ? "Prazo excedido" : "Limite legal",
+          tone: res.prazo_rn566_excedido ? "alert" : "ok",
+        },
+        {
+          label: "Resposta RN 623",
+          value:
+            res.prazo_resposta_rn623_dias_uteis === 0
+              ? "Imediata"
+              : `${res.prazo_resposta_rn623_dias_uteis ?? "-"} d.u.`,
+          sub: res.prazo_rn623_excedido ? "Sem resposta no prazo" : "Prazo da operadora",
+          tone: res.prazo_rn623_excedido ? "alert" : "ok",
+        },
+        {
+          label: "Espera informada",
+          value: `${espera} d.u.`,
+          sub: semResp > 0 ? `${semResp} d.u. sem resposta` : "Sem atraso de resposta informado",
+        },
+      ];
+      if (showAdi && typeof res.criterios_adi7265_atendidos === "number") {
+        kpis.push({
+          label: "ADI 7.265 / STF",
+          value: `${res.criterios_adi7265_atendidos}/5`,
+          sub: res.criterios_adi7265_atendidos === 5 ? "Todos atendidos" : "Requisitos pendentes",
+          tone: res.criterios_adi7265_atendidos === 5 ? "ok" : "warn",
+        });
+      }
+      appendAnsKpiGrid(outPrazos, kpis);
 
       if (verif) {
         if (verif.encontrado_no_rol && verif.procedimento_principal) {
@@ -3065,16 +3642,7 @@ function wireAns() {
             el(
               "p",
               { class: "status-note" },
-              'Procedimento não localizado no Rol ANS: para marcar e avaliar os 5 critérios da ADI 7.265, altere "Tipo de análise" para "Negativa / procedimento fora do rol (ADI 7.265)".',
-            ),
-          );
-        }
-        if (typeof res.criterios_adi7265_atendidos === "number") {
-          outPrazos.appendChild(
-            el(
-              "p",
-              { class: "status-note" },
-              `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`,
+              'Procedimento não localizado no Rol ANS: para marcar e avaliar os 5 critérios da ADI 7.265, altere "Tipo de análise" para "Negativa fora do Rol — ADI 7.265".',
             ),
           );
         }
@@ -3085,10 +3653,94 @@ function wireAns() {
         }
         appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
       }
+
+      const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+      const negBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Pedir negativa por escrito (RN 623) →",
+      );
+      negBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "negativa_escrita_rn623" });
+      });
+      const nipBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Gerar roteiro de NIP na ANS →",
+      );
+      nipBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "nip_ans" });
+      });
+      ctas.appendChild(negBtn);
+      ctas.appendChild(nipBtn);
+      outPrazos.appendChild(ctas);
+
       appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans);
     } catch (err) {
-      renderError(outPrazos, err);
+      if (!isStale()) renderError(outPrazos, err);
     }
+  };
+
+  const prazosReactive = registerReactiveTool({
+    slug: "prazos-rol-ans",
+    mode: "hybrid",
+    formEl: formPrazos,
+    debounceMs: 300,
+    hybridInstantIds: [
+      "ans-demanda",
+      "ans-cat",
+      "ans-espera",
+      "ans-sem-resp",
+      "ans-prazos-seg",
+      "ans-seg-ok",
+      "ans-carencia-ok",
+      "ans-adi-prescricao",
+      "ans-adi-sem-negativa",
+      "ans-adi-sem-alt",
+      "ans-adi-evidencia",
+      "ans-adi-anvisa",
+    ],
+    hybridDebouncedIds: ["ans-prazos-tuss"],
+    startActive: false,
+    onRun: ({ isStale, reason }) => {
+      void runAnsPrazos({ isStale, reason });
+    },
+  });
+  let rolLookupReactive = null;
+  navState.reactiveTools.set("prazos-rol-ans", {
+    activate: ({ runInitial = true } = {}) => {
+      syncAdiFieldsetState();
+      prazosReactive.activate({ runInitial });
+      rolLookupReactive?.activate?.({ runInitial: false });
+    },
+    deactivate: () => {
+      prazosReactive.deactivate();
+      rolLookupReactive?.deactivate?.();
+    },
+    runNow: (reason, opts) => {
+      syncAdiFieldsetState();
+      prazosReactive.runNow(reason, opts);
+    },
+    cancel: () => {
+      prazosReactive.cancel();
+      rolLookupReactive?.cancel?.();
+    },
+  });
+  bindPresetButtons(panelPrazos, {
+    onApply: () => {
+      syncAdiFieldsetState();
+      prazosReactive.runNow("preset", { force: false });
+    },
+  });
+  navState.resetHooks.set("prazos-rol-ans", () => {
+    syncAdiFieldsetState();
+    rolLookupReactive?.cancel?.();
+    for (const chip of panelPrazos?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outPrazos);
+    clearResultBox(document.getElementById("result-ans-rol"));
   });
 
   const formPort = document.getElementById("form-ans-portab");
@@ -3121,20 +3773,51 @@ function wireAns() {
     }
   });
 
+  navState.handoffHandlers.set("carencias-portabilidade-ans", (handoff) => {
+    const modoSel = document.getElementById("ans-modo");
+    if (handoff?.modo && modoSel) {
+      const val = String(handoff.modo);
+      if (Array.from(modoSel.options || []).some((opt) => opt.value === val)) {
+        modoSel.value = val;
+      }
+    }
+    const descredChk = document.getElementById("ans-descred");
+    if (descredChk && Object.hasOwn(handoff || {}, "descredenciamento_hospital_rn585")) {
+      descredChk.checked = Boolean(handoff.descredenciamento_hospital_rn585);
+    }
+    const perdaChk = document.getElementById("ans-perda");
+    if (perdaChk && Object.hasOwn(handoff || {}, "perda_vinculo_ou_extincao")) {
+      perdaChk.checked = Boolean(handoff.perda_vinculo_ou_extincao);
+    }
+    if (runtime.paramsBundle && formPort) {
+      if (typeof formPort.requestSubmit === "function") formPort.requestSubmit();
+      else formPort.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
+  });
+
   const formRol = document.getElementById("form-ans-rol");
   const outRol = document.getElementById("result-ans-rol");
-  formRol?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const runAnsRol = async ({ isStale = () => false, force = false } = {}) => {
     if (!outRol) return;
+    const consulta = (document.getElementById("ans-rol-consulta")?.value || "").trim();
+    if (consulta.length < 2) {
+      if (!force) {
+        clearResultBox(outRol);
+        return;
+      }
+    }
     try {
-      const consulta = document.getElementById("ans-rol-consulta")?.value || "";
       const segmentacao = document.getElementById("ans-rol-seg")?.value || "todas";
       const apenasDut = Boolean(document.getElementById("ans-rol-dut")?.checked);
-      await ensureManifestLoaded("rol-ans");
-      if (runtime.rolAnsManifest && !runtime.rolAnsData) {
+      if (consulta.length >= 2) {
+        await ensureManifestLoaded("rol-ans");
+        if (isStale()) return;
+      }
+      if (consulta.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
         runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
           baseUrl: runtime.rolAnsBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = consultarRolAnsTuss(
         {
@@ -3146,6 +3829,7 @@ function wireAns() {
         runtime.rolAnsData || null,
         runtime.paramsBundle,
       );
+      if (isStale()) return;
       clearAndShow(outRol, res.total_encontrados > 0 ? "ok" : "warn");
       const rolResumoUi =
         res.fonte_dados === "catalogo_nao_baixado"
@@ -3178,8 +3862,20 @@ function wireAns() {
       }
       appendCitations(outRol, res.citacoes);
     } catch (err) {
-      renderError(outRol, err);
+      if (!isStale()) renderError(outRol, err);
     }
+  };
+  rolLookupReactive = registerReactiveTool({
+    slug: "prazos-rol-ans-lookup",
+    mode: "debounced",
+    formEl: formRol,
+    debounceMs: 300,
+    startActive: false,
+    guard: () => (document.getElementById("ans-rol-consulta")?.value || "").trim().length >= 2,
+    onClear: () => clearResultBox(outRol),
+    onRun: ({ reason, isStale }) => {
+      void runAnsRol({ isStale, force: reason === "submit" });
+    },
   });
 
   const toneForAnsStatus = (status) => {
@@ -3188,406 +3884,729 @@ function wireAns() {
     return "warn";
   };
 
+  const formatAnsLine = (raw) => formatPctPtBr(formatCitizenText(raw));
+
   const renderAnsLists = (container, res) => {
-    appendList(container, "Critérios atendidos", res.criterios_atendidos || []);
-    appendList(container, "Alertas", res.alertas || []);
-    appendList(container, "Pendências", res.pendencias || []);
+    appendList(
+      container,
+      "Critérios atendidos",
+      (res.criterios_atendidos || []).map(formatAnsLine),
+    );
+    appendList(container, "Alertas", (res.alertas || []).map(formatAnsLine));
+    appendList(container, "Pendências", (res.pendencias || []).map(formatAnsLine));
     appendList(
       container,
       "Prazos legais",
       (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
-        return `${p.descricao}: ${p.prazo_quantidade} ${formatEnumLabel("unidade_prazo", p.unidade)}${dt} (${p.base_legal})`;
+        return formatAnsLine(
+          `${p.descricao}: ${p.prazo_quantidade} ${formatEnumLabel("unidade_prazo", p.unidade)}${dt} (${p.base_legal})`,
+        );
       }),
     );
   };
 
-  const formFaixas = document.getElementById("form-ans-faixas");
-  const outFaixas = document.getElementById("result-ans-faixas");
-  formFaixas?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outFaixas) return;
-    try {
-      const rawVals = document.getElementById("ans-faixas-valores")?.value || "";
-      const valoresFaixas = rawVals
-        .split(/[;\n]+/)
-        .map((s) => parseBrDecimal(s))
-        .filter((s) => s !== "");
-      const payload = {
-        regime: document.getElementById("ans-faixas-regime")?.value || "rn563_10_faixas",
-        valores_faixas: valoresFaixas,
-        reajuste_por_idade_aplicado: Boolean(
-          document.getElementById("ans-faixas-reaj-idade")?.checked,
-        ),
-      };
-      const idxRaw = (document.getElementById("ans-faixas-indice")?.value || "").trim();
-      const idadeRaw = (document.getElementById("ans-faixas-idade")?.value || "").trim();
-      const preRaw = (document.getElementById("ans-faixas-anos-pre")?.value || "").trim();
-      if (idxRaw) payload.faixa_atual_indice = Number(idxRaw);
-      if (idadeRaw) payload.idade_beneficiario = Number(idadeRaw);
-      if (preRaw) payload.anos_no_plano_pre2004 = Number(preRaw);
 
-      const res = auditarFaixasEtariasAns(payload, runtime.paramsBundle);
-      clearAndShow(outFaixas, toneForAnsStatus(res.status));
-      outFaixas.appendChild(el("p", { class: "result-title" }, res.resumo));
-      outFaixas.appendChild(
-        el(
-          "p",
-          {},
-          `Razão última/1ª: ${res.razao_ultima_primeira}x (limite ${res.limite_razao_ultima_primeira}x) · Teto última faixa: ${res.teto_ultima_faixa_brl} · Excesso estimado: ${res.excesso_mensal_estimado_brl}/mês (${res.excesso_anual_estimado_brl}/ano)`,
-        ),
-      );
-      if (res.variacao_1a_7a_pct !== null && res.variacao_7a_10a_pct !== null) {
-        outFaixas.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Variação geométrica 1ª→7ª: ${res.variacao_1a_7a_pct}% · 7ª→10ª: ${res.variacao_7a_10a_pct}%`,
-          ),
-        );
+  const bindSplitAnsTool = ({ slug, panelId, formId, outId, runFn, onExtraReset = null, onAfterPreset = null }) => {
+    const panelEl = document.getElementById(panelId);
+    const formEl = document.getElementById(formId);
+    const outEl = document.getElementById(outId);
+    const disclosure = bindProgressiveDisclosure(panelEl);
+    const reactive = registerReactiveTool({
+      slug,
+      mode: "instant",
+      formEl,
+      startActive: false,
+      onRun: ({ reason }) =>
+        runFn({
+          outEl,
+          reason,
+          disclosure,
+          notifyJump: shouldNotifyReason(reason),
+        }),
+    });
+    navState.reactiveTools.set(slug, {
+      activate: ({ runInitial = true } = {}) => {
+        disclosure.update();
+        reactive.activate({ runInitial });
+      },
+      deactivate: () => reactive.deactivate(),
+      runNow: (reason, opts) => {
+        disclosure.update();
+        reactive.runNow(reason, opts);
+      },
+      cancel: () => reactive.cancel(),
+    });
+    bindPresetButtons(panelEl, {
+      onApply: () => {
+        disclosure.update();
+        onAfterPreset?.();
+        reactive.runNow("preset", { force: false });
+      },
+    });
+    navState.resetHooks.set(slug, () => {
+      disclosure.update();
+      onExtraReset?.();
+      for (const chip of panelEl?.querySelectorAll?.("[data-preset]") || []) {
+        chip.classList.remove("is-active");
+        chip.setAttribute("aria-pressed", "false");
       }
-      appendList(outFaixas, "Violações ou alertas detectados", res.violacoes_detectadas || []);
-      if (res.tabela_faixas?.length) {
-        const wrap = el("div", { class: "table-wrap" });
-        const table = el("table");
-        const thead = el("thead");
-        const hr = el("tr");
-        for (const h of ["#", "Faixa", "Valor", "Var. ant.", "Razão 1ª", "Teto / Excesso"]) {
-          hr.appendChild(el("th", { scope: "col" }, h));
-        }
-        thead.appendChild(hr);
-        table.appendChild(thead);
-        const tbody = el("tbody");
-        for (const row of res.tabela_faixas) {
-          const tr = el("tr");
-          tr.appendChild(el("td", {}, String(row.indice)));
-          tr.appendChild(el("td", {}, row.rotulo));
-          tr.appendChild(el("td", {}, row.valor_informado_brl));
-          tr.appendChild(
-            el("td", {}, row.variacao_anterior_pct != null ? `${row.variacao_anterior_pct}%` : "—"),
-          );
-          tr.appendChild(el("td", {}, `${row.razao_sobre_primeira}x`));
-          tr.appendChild(
-            el(
-              "td",
-              {},
-              row.teto_legal_referencia_brl
-                ? `${row.teto_legal_referencia_brl} (+${row.excesso_mensal_brl})`
+      clearResultBox(outEl);
+    });
+  };
+
+  // 9a. Manutenção — Demitidos e Aposentados
+  bindSplitAnsTool({
+    slug: "manutencao-demitido-aposentado-ans",
+    panelId: "panel-manutencao-demitido-aposentado-ans",
+    formId: "form-ans-manutencao",
+    outId: "result-ans-manutencao",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const meses = readOptionalNonNegIntInput("ans-man-meses", "Meses de contribuição", 0);
+        const diasCom = readOptionalNonNegIntInput(
+          "ans-man-dias-com",
+          "Dias desde comunicação do empregador",
+          0,
+        );
+        const res = avaliarManutencaoRescisaoAns(
+          {
+            modo: "demitido_aposentado",
+            tipo_desligamento:
+              document.getElementById("ans-man-deslig")?.value || "demissao_sem_justa_causa",
+            meses_contribuicao_titular: meses,
+            dias_desde_comunicacao_empregador: diasCom,
+            assume_pagamento_integral: Boolean(document.getElementById("ans-man-assume")?.checked),
+            houve_comunicacao_inequivoca: Boolean(document.getElementById("ans-man-ineq")?.checked),
+            contribuicao_apenas_coparticipacao_ou_franquia: Boolean(
+              document.getElementById("ans-man-copart")?.checked,
+            ),
+            admitido_novo_emprego_com_plano: Boolean(
+              document.getElementById("ans-man-novo-emp")?.checked,
+            ),
+          },
+          runtime.paramsBundle,
+        );
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Permanência estimada",
+            value: res.permanencia_vitalicia
+              ? "Vitalícia"
+              : res.tempo_permanencia_meses !== null
+                ? `${res.tempo_permanencia_meses} meses`
+                : "Não aplicável",
+            sub: res.permanencia_vitalicia ? "Art. 31 (10+ anos)" : "Lei 9.656/98",
+            tone: res.elegivel_ou_regular ? "ok" : "warn",
+          },
+          {
+            label: "Prazo para optar",
+            value: res.prazo_opcao_dias !== null ? `${res.prazo_opcao_dias} dias` : "—",
+            sub: "Após aviso inequívoco",
+          },
+          {
+            label: "Dias restantes",
+            value:
+              res.dias_restantes_opcao !== null
+                ? res.dias_restantes_opcao >= 0
+                  ? `${res.dias_restantes_opcao} dia(s)`
+                  : `Expirado (${Math.abs(res.dias_restantes_opcao)}d)`
                 : "—",
+            tone:
+              res.dias_restantes_opcao === null
+                ? undefined
+                : res.dias_restantes_opcao < 0
+                  ? "alert"
+                  : "ok",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+        const reqBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Gerar requerimento (arts. 30–31) →",
+        );
+        reqBtn.addEventListener("click", () => {
+          navigateWithHandoff("requerimentos", { tipo_modelo: "manutencao_plano_arts_30_31" });
+        });
+        ctas.appendChild(reqBtn);
+        const portBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Avaliar portabilidade (60d perda de vínculo) →",
+        );
+        portBtn.addEventListener("click", () => {
+          navigateWithHandoff("carencias-portabilidade-ans", {
+            modo: "portabilidade",
+            perda_vinculo_ou_extincao: true,
+            descredenciamento_hospital_rn585: false,
+          });
+        });
+        ctas.appendChild(portBtn);
+        outEl.appendChild(ctas);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
+  // 9b. Inadimplência e Rescisão Unilateral
+  bindSplitAnsTool({
+    slug: "inadimplencia-rescisao-ans",
+    panelId: "panel-inadimplencia-rescisao-ans",
+    formId: "form-ans-inadimplencia",
+    outId: "result-ans-inadimplencia",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const dias = readOptionalNonNegIntInput(
+          "ans-inad-dias",
+          "Dias de inadimplência",
+          0,
+        );
+        const notifValida = Boolean(document.getElementById("ans-inad-notif")?.checked);
+        const notifAte50 = notifValida
+          ? Boolean(document.getElementById("ans-inad-ate50")?.checked)
+          : false;
+        const internado = Boolean(document.getElementById("ans-inad-internado")?.checked);
+        const res = avaliarManutencaoRescisaoAns(
+          {
+            modo: "inadimplencia_rescisao",
+            tipo_contrato_rescisao:
+              document.getElementById("ans-inad-contrato")?.value || "individual_familiar",
+            dias_inadimplencia_ultimos_12m: dias,
+            notificacao_previa_valida: notifValida,
+            notificacao_ate_50_dia: notifAte50,
+            em_internacao_ou_tratamento_doenca_grave: internado,
+          },
+          runtime.paramsBundle,
+        );
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        if (internado) {
+          outEl.appendChild(
+            el(
+              "div",
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
+              "VEDAÇÃO JUDICIAL (STJ Tema 1.082): é proibido cancelar ou rescindir o plano durante internação ou tratamento de doença grave até a alta médica.",
             ),
           );
-          tbody.appendChild(tr);
         }
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        outFaixas.appendChild(wrap);
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const notifIrregular = dias > 60 && (!notifValida || !notifAte50);
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Inadimplência (12m)",
+            value: `${dias} dia(s)`,
+            sub: dias > 60 ? "Superior a 60 dias" : "Até 60 dias",
+            tone: dias > 60 ? "warn" : "ok",
+          },
+          {
+            label: "Limite legal",
+            value: "60 dias",
+            sub: "Consecutivos ou não",
+          },
+          {
+            label: "Notificação até",
+            value: "50º dia",
+            sub: notifValida && notifAte50 ? "Entregue no prazo" : "RN ANS nº 593/2023",
+            tone: notifIrregular ? "alert" : notifValida && notifAte50 ? "ok" : undefined,
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.status === "atencao_ou_indicio_abusividade") {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
       }
-    } catch (err) {
-      renderError(outFaixas, err);
-    }
+    },
   });
 
-  const formManut = document.getElementById("form-ans-manutencao");
-  const outManut = document.getElementById("result-ans-manutencao");
-  formManut?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outManut) return;
-    try {
-      const res = avaliarManutencaoRescisaoAns(
-        {
-          modo: "demitido_aposentado",
-          tipo_desligamento:
-            document.getElementById("ans-man-deslig")?.value || "demissao_sem_justa_causa",
-          meses_contribuicao_titular: Number(document.getElementById("ans-man-meses")?.value || 0),
-          dias_desde_comunicacao_empregador: Number(
-            document.getElementById("ans-man-dias-com")?.value || 0,
-          ),
-          assume_pagamento_integral: Boolean(document.getElementById("ans-man-assume")?.checked),
-          houve_comunicacao_inequivoca: Boolean(document.getElementById("ans-man-ineq")?.checked),
-          contribuicao_apenas_coparticipacao_ou_franquia: Boolean(
-            document.getElementById("ans-man-copart")?.checked,
-          ),
-          admitido_novo_emprego_com_plano: Boolean(
-            document.getElementById("ans-man-novo-emp")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outManut, toneForAnsStatus(res.status));
-      outManut.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.permanencia_vitalicia) {
-        outManut.appendChild(
-          el("p", { class: "status-note" }, "Permanência: indeterminada (vitalícia — art. 31)."),
+  // 9c. Cancelamento Imediato a Pedido
+  bindSplitAnsTool({
+    slug: "cancelamento-plano-ans",
+    panelId: "panel-cancelamento-plano-ans",
+    formId: "form-ans-cancelamento",
+    outId: "result-ans-cancelamento",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const res = avaliarManutencaoRescisaoAns(
+          {
+            modo: "cancelamento_pedido",
+            canal_solicitacao: document.getElementById("ans-canc-canal")?.value || "digital",
+            operadora_emitiu_comprovante: Boolean(document.getElementById("ans-canc-comp")?.checked),
+            operadora_condicionou_a_quitacao: Boolean(
+              document.getElementById("ans-canc-quit")?.checked,
+            ),
+          },
+          runtime.paramsBundle,
         );
-      } else if (res.tempo_permanencia_meses !== null) {
-        outManut.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Tempo estimado de permanência: ${res.tempo_permanencia_meses} mês(es)`,
-          ),
-        );
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        appendAnsKpiGrid(outEl, [
+          { label: "Efeito", value: "Imediato", sub: "RN 561/2022", tone: "ok" },
+          { label: "Comprovante", value: "Até 10 d.u.", sub: "Definitivo" },
+          {
+            label: "Quitação prévia",
+            value: "Proibida",
+            sub: document.getElementById("ans-canc-quit")?.checked ? "Irregularidade" : "Sem exigência",
+            tone: document.getElementById("ans-canc-quit")?.checked ? "alert" : "ok",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.status === "atencao_ou_indicio_abusividade") {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
       }
-      renderAnsLists(outManut, res);
-    } catch (err) {
-      renderError(outManut, err);
-    }
+    },
   });
 
-  const formInad = document.getElementById("form-ans-inadimplencia");
-  const outInad = document.getElementById("result-ans-inadimplencia");
-  formInad?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outInad) return;
-    try {
-      const res = avaliarManutencaoRescisaoAns(
-        {
-          modo: "inadimplencia_rescisao",
-          tipo_contrato_rescisao:
-            document.getElementById("ans-inad-contrato")?.value || "individual_familiar",
-          dias_inadimplencia_ultimos_12m: Number(
-            document.getElementById("ans-inad-dias")?.value || 0,
-          ),
-          notificacao_previa_valida: Boolean(document.getElementById("ans-inad-notif")?.checked),
-          notificacao_ate_50_dia: Boolean(document.getElementById("ans-inad-ate50")?.checked),
-          em_internacao_ou_tratamento_doenca_grave: Boolean(
-            document.getElementById("ans-inad-internado")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outInad, toneForAnsStatus(res.status));
-      outInad.appendChild(el("p", { class: "result-title" }, res.resumo));
-      renderAnsLists(outInad, res);
-    } catch (err) {
-      renderError(outInad, err);
-    }
+  // 10a. Inclusão de Recém-Nascido e Filho Adotivo (30 dias)
+  const depDataEl = document.getElementById("ans-dep-data");
+  const depDiasEl = document.getElementById("ans-dep-dias");
+  bindDateDaysSync({
+    dateInputEl: depDataEl,
+    daysInputEl: depDiasEl,
+    mode: "elapsed",
   });
-
-  const formCanc = document.getElementById("form-ans-cancelamento");
-  const outCanc = document.getElementById("result-ans-cancelamento");
-  formCanc?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outCanc) return;
-    try {
-      const res = avaliarManutencaoRescisaoAns(
-        {
-          modo: "cancelamento_pedido",
-          canal_solicitacao: document.getElementById("ans-canc-canal")?.value || "digital",
-          operadora_emitiu_comprovante: Boolean(document.getElementById("ans-canc-comp")?.checked),
-          operadora_condicionou_a_quitacao: Boolean(
-            document.getElementById("ans-canc-quit")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outCanc, toneForAnsStatus(res.status));
-      outCanc.appendChild(el("p", { class: "result-title" }, res.resumo));
-      renderAnsLists(outCanc, res);
-    } catch (err) {
-      renderError(outCanc, err);
-    }
-  });
-
-  const formRnAdot = document.getElementById("form-ans-rn-adotivo");
-  const outRnAdot = document.getElementById("result-ans-rn-adotivo");
-  formRnAdot?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outRnAdot) return;
-    try {
-      const payload = {
-        modo: document.getElementById("ans-dep-modo")?.value || "inclusao_recem_nascido",
-        dias_desde_evento: Number(document.getElementById("ans-dep-dias")?.value || 0),
-        possui_segmentacao_hospitalar_obstetricia: Boolean(
-          document.getElementById("ans-dep-obst")?.checked,
-        ),
-        carencia_parto_titular_cumprida: Boolean(
-          document.getElementById("ans-dep-parto-ok")?.checked,
-        ),
-      };
-      const dataVal = (document.getElementById("ans-dep-data")?.value || "").trim();
-      if (dataVal) payload.data_evento_parto_ou_adocao = parseBrDateToIso(dataVal);
-      const idadeAdotRaw = (document.getElementById("ans-dep-idade-adotivo")?.value || "").trim();
-      if (idadeAdotRaw) payload.idade_filho_adotivo_anos = Number(idadeAdotRaw);
-
-      const res = avaliarRnEUrgenciaCarenciaAns(payload, runtime.paramsBundle);
-      clearAndShow(outRnAdot, toneForAnsStatus(res.status));
-      outRnAdot.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.data_limite_iso) {
-        outRnAdot.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Data-limite legal estimada: ${formatIsoToBrDate(res.data_limite_iso)}`,
-          ),
-        );
-      }
-      renderAnsLists(outRnAdot, res);
-    } catch (err) {
-      renderError(outRnAdot, err);
-    }
-  });
-
-  const formUrg = document.getElementById("form-ans-urgencia");
-  const outUrg = document.getElementById("result-ans-urgencia");
-  formUrg?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outUrg) return;
-    try {
-      const res = avaliarRnEUrgenciaCarenciaAns(
-        {
-          modo: "urgencia_em_carencia_cpt",
-          motivo_urgencia:
-            document.getElementById("ans-urg-motivo")?.value || "urgencia_emergencia_geral",
-          horas_desde_contratacao: Number(document.getElementById("ans-urg-horas")?.value || 0),
-          dias_desde_contratacao: Number(document.getElementById("ans-urg-dias")?.value || 0),
-          em_carencia_geral_ou_cpt: Boolean(document.getElementById("ans-urg-cpt")?.checked),
-          possui_segmentacao_hospitalar: Boolean(document.getElementById("ans-urg-hosp")?.checked),
+  bindSplitAnsTool({
+    slug: "inclusao-dependente-ans",
+    panelId: "panel-inclusao-dependente-ans",
+    formId: "form-ans-rn-adotivo",
+    outId: "result-ans-rn-adotivo",
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const modo = document.getElementById("ans-dep-modo")?.value || "inclusao_recem_nascido";
+        const diasVal = readOptionalNonNegIntInput("ans-dep-dias", "Dias desde o parto ou adoção", 0);
+        const payload = {
+          modo,
+          dias_desde_evento: diasVal,
           possui_segmentacao_hospitalar_obstetricia: Boolean(
-            document.getElementById("ans-urg-obst")?.checked,
+            document.getElementById("ans-dep-obst")?.checked,
           ),
-          operadora_limitou_12h_ou_negou: Boolean(
-            document.getElementById("ans-urg-limitou")?.checked,
+          carencia_parto_titular_cumprida: Boolean(
+            document.getElementById("ans-dep-parto-ok")?.checked,
           ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outUrg, toneForAnsStatus(res.status));
-      outUrg.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.limite_ambulatorial_horas !== null) {
-        outUrg.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Limite ambulatorial de estabilização: ${res.limite_ambulatorial_horas} horas${res.obrigacao_remocao_segura_sus ? " · Obrigação de remoção segura para o SUS" : ""}`,
-          ),
-        );
+        };
+        const dataVal = (depDataEl?.value || "").trim();
+        if (dataVal) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(dataVal)) {
+            payload.data_evento_parto_ou_adocao = parseBrDateToIso(dataVal);
+          } else if (reason === "submit") {
+            throw new Error("Data do parto ou adoção deve estar no formato dd/mm/aaaa.");
+          }
+        }
+        if (modo === "inclusao_filho_adotivo") {
+          const idadeAdotVal = readOptionalNonNegIntInput(
+            "ans-dep-idade-adotivo",
+            "Idade do filho adotivo",
+            null,
+          );
+          if (idadeAdotVal !== null) payload.idade_filho_adotivo_anos = idadeAdotVal;
+        }
+
+        const res = avaliarRnEUrgenciaCarenciaAns(payload, runtime.paramsBundle);
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const rest = res.dias_restantes_ou_excedidos;
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Prazo legal",
+            value: res.prazo_limite_dias !== null ? `${res.prazo_limite_dias} dias` : "30 dias",
+            sub: "Art. 12, III e VII",
+          },
+          {
+            label: rest !== null && rest < 0 ? "Prazo excedido" : "Dias restantes",
+            value: rest !== null ? (rest < 0 ? `${Math.abs(rest)} dia(s)` : `${rest} dia(s)`) : "—",
+            tone: rest !== null && rest < 0 ? "alert" : "ok",
+          },
+          {
+            label: "Data-limite",
+            value: res.data_limite_iso ? formatIsoToBrDate(res.data_limite_iso) : "Informe a data",
+            sub: res.data_limite_iso ? "30 dias corridos" : "Opcional (dd/mm/aaaa)",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.status !== "direito_configurado") {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
       }
-      renderAnsLists(outUrg, res);
-    } catch (err) {
-      renderError(outUrg, err);
-    }
+    },
   });
 
-  const formReemb = document.getElementById("form-ans-reembolso");
-  const outReemb = document.getElementById("result-ans-reembolso");
-  formReemb?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outReemb) return;
-    try {
-      const payload = {
-        modo: "reembolso",
-        motivo_reembolso:
-          document.getElementById("ans-reemb-motivo")?.value || "livre_escolha_contratual",
-        dias_corridos_desde_protocolo: Number(document.getElementById("ans-reemb-dias")?.value || 0),
-      };
-      const pagoRaw = parseBrDecimal(document.getElementById("ans-reemb-pago")?.value || "");
-      const usRaw = parseBrDecimal(document.getElementById("ans-reemb-us")?.value || "");
-      const multRaw = parseBrDecimal(document.getElementById("ans-reemb-mult")?.value || "");
-      const qtdRaw = parseBrDecimal(document.getElementById("ans-reemb-qtd")?.value || "");
-      if (pagoRaw) payload.valor_pago_brl = pagoRaw;
-      if (usRaw) payload.valor_unidade_servico_brl = usRaw;
-      if (multRaw) payload.multiplo_reembolso = multRaw;
-      if (qtdRaw) payload.quantidade_us = qtdRaw;
-
-      const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
-      clearAndShow(outReemb, toneForAnsStatus(res.status));
-      outReemb.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.valor_reembolso_estimado_brl) {
-        outReemb.appendChild(
-          el(
-            "p",
-            {},
-            `Reembolso estimado: ${res.valor_reembolso_estimado_brl}${res.diferenca_nao_reembolsada_brl ? ` · Diferença não reembolsada: ${res.diferenca_nao_reembolsada_brl}` : ""}`,
-          ),
-        );
+  // 10b. Urgência e Emergência em Carência ou CPT
+  const urgHorasEl = document.getElementById("ans-urg-horas");
+  const urgDiasEl = document.getElementById("ans-urg-dias");
+  let syncingUrgTime = false;
+  urgHorasEl?.addEventListener("input", () => {
+    if (syncingUrgTime || !urgDiasEl) return;
+    if (urgHorasEl.validity?.badInput) return;
+    const raw = String(urgHorasEl.value ?? "").trim();
+    if (raw === "") {
+      syncingUrgTime = true;
+      try {
+        urgDiasEl.value = "";
+      } finally {
+        syncingUrgTime = false;
       }
-      renderAnsLists(outReemb, res);
-    } catch (err) {
-      renderError(outReemb, err);
+      return;
+    }
+    if (!/^\d+$/.test(raw)) return;
+    syncingUrgTime = true;
+    try {
+      urgDiasEl.value = String(Math.min(833, Math.floor(Number.parseInt(raw, 10) / 24)));
+    } finally {
+      syncingUrgTime = false;
     }
   });
-
-  const formCopart = document.getElementById("form-ans-copart");
-  const outCopart = document.getElementById("result-ans-copart");
-  formCopart?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outCopart) return;
-    try {
-      const payload = {
-        modo: "coparticipacao_franquia",
-        possui_teto_contratual_claro: Boolean(document.getElementById("ans-copart-teto")?.checked),
-        internacao_cobranca_percentual: Boolean(
-          document.getElementById("ans-copart-int-pct")?.checked,
-        ),
-      };
-      const procRaw = parseBrDecimal(document.getElementById("ans-copart-proc")?.value || "");
-      const valRaw = parseBrDecimal(document.getElementById("ans-copart-val")?.value || "");
-      if (procRaw) payload.valor_procedimento_brl = procRaw;
-      if (valRaw) payload.valor_coparticipacao_cobrado_brl = valRaw;
-
-      const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
-      clearAndShow(outCopart, toneForAnsStatus(res.status));
-      outCopart.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.percentual_coparticipacao !== null) {
-        outCopart.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `Percentual efetivo cobrado: ${res.percentual_coparticipacao}%`,
-          ),
-        );
+  urgDiasEl?.addEventListener("input", () => {
+    if (syncingUrgTime || !urgHorasEl) return;
+    if (urgDiasEl.validity?.badInput) return;
+    const raw = String(urgDiasEl.value ?? "").trim();
+    if (raw === "") {
+      syncingUrgTime = true;
+      try {
+        urgHorasEl.value = "";
+      } finally {
+        syncingUrgTime = false;
       }
-      renderAnsLists(outCopart, res);
-    } catch (err) {
-      renderError(outCopart, err);
+      return;
+    }
+    if (!/^\d+$/.test(raw)) return;
+    syncingUrgTime = true;
+    try {
+      const nextH = Math.min(20000, Number.parseInt(raw, 10) * 24);
+      urgHorasEl.value = String(nextH);
+    } finally {
+      syncingUrgTime = false;
     }
   });
-
-  const formDescred = document.getElementById("form-ans-descred");
-  const outDescred = document.getElementById("result-ans-descred");
-  formDescred?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outDescred) return;
-    try {
-      const res = avaliarReembolsoEDescredenciamentoAns(
-        {
-          modo: "descredenciamento_hospitalar",
-          dias_aviso_previo_operadora: Number(
-            document.getElementById("ans-descred-aviso")?.value || 0,
-          ),
-          dias_desde_descredenciamento: Number(
-            document.getElementById("ans-descred-dias")?.value || 0,
-          ),
-          substituto_equivalente_informado: Boolean(
-            document.getElementById("ans-descred-equiv")?.checked,
-          ),
-          substituto_mesmo_municipio_ou_limitrofe: Boolean(
-            document.getElementById("ans-descred-limitrofe")?.checked,
-          ),
-          beneficiario_internado_no_hospital: Boolean(
-            document.getElementById("ans-descred-internado")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outDescred, toneForAnsStatus(res.status));
-      outDescred.appendChild(el("p", { class: "result-title" }, res.resumo));
-      if (res.portabilidade_especial_rn585_disponivel !== null) {
-        outDescred.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            res.portabilidade_especial_rn585_disponivel
-              ? `Portabilidade especial RN 585 disponível (${res.dias_restantes_portabilidade_rn585} dia(s) restante(s)).`
-              : "Prazo de portabilidade especial RN 585 expirado.",
-          ),
+  bindSplitAnsTool({
+    slug: "urgencia-carencia-ans",
+    panelId: "panel-urgencia-carencia-ans",
+    formId: "form-ans-urgencia",
+    outId: "result-ans-urgencia",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const horas = readOptionalNonNegIntInput("ans-urg-horas", "Horas desde a contratação", 0);
+        const dias = readOptionalNonNegIntInput("ans-urg-dias", "Dias desde a contratação", 0);
+        const res = avaliarRnEUrgenciaCarenciaAns(
+          {
+            modo: "urgencia_em_carencia_cpt",
+            motivo_urgencia:
+              document.getElementById("ans-urg-motivo")?.value || "urgencia_emergencia_geral",
+            horas_desde_contratacao: horas,
+            dias_desde_contratacao: dias,
+            em_carencia_geral_ou_cpt: Boolean(document.getElementById("ans-urg-cpt")?.checked),
+            possui_segmentacao_hospitalar: Boolean(document.getElementById("ans-urg-hosp")?.checked),
+            possui_segmentacao_hospitalar_obstetricia: Boolean(
+              document.getElementById("ans-urg-obst")?.checked,
+            ),
+            operadora_limitou_12h_ou_negou: Boolean(
+              document.getElementById("ans-urg-limitou")?.checked,
+            ),
+          },
+          runtime.paramsBundle,
         );
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const horasEfetivas = Math.max(horas, dias * 24);
+        appendAnsKpiGrid(outEl, [
+          { label: "Carência urgência", value: "24 horas", sub: "Súmula 597 STJ" },
+          {
+            label: "Tempo efetivo",
+            value: `${horasEfetivas} h`,
+            sub: `${Math.floor(horasEfetivas / 24)} dia(s)`,
+            tone: horasEfetivas < 24 ? "warn" : "ok",
+          },
+          {
+            label: "Cobertura",
+            value: res.cobertura_integral_obrigatoria
+              ? "Integral"
+              : res.limite_ambulatorial_horas !== null
+                ? `Até ${res.limite_ambulatorial_horas} h`
+                : "Em carência",
+            sub: res.obrigacao_remocao_segura_sus ? "Remoção segura ao SUS" : "Conforme segmentação",
+            tone:
+              res.status === "atencao_ou_indicio_abusividade"
+                ? "alert"
+                : res.cobertura_integral_obrigatoria
+                  ? "ok"
+                  : "warn",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.status === "atencao_ou_indicio_abusividade") {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
       }
-      renderAnsLists(outDescred, res);
-    } catch (err) {
-      renderError(outDescred, err);
-    }
+    },
+  });
+
+  // 11a. Reembolso ANS
+  bindSplitAnsTool({
+    slug: "reembolso-ans",
+    panelId: "panel-reembolso-ans",
+    formId: "form-ans-reembolso",
+    outId: "result-ans-reembolso",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const motivo =
+          document.getElementById("ans-reemb-motivo")?.value || "livre_escolha_contratual";
+        const diasProt = readOptionalNonNegIntInput(
+          "ans-reemb-dias",
+          "Dias corridos desde entrega dos docs",
+          0,
+        );
+        const payload = {
+          modo: "reembolso",
+          motivo_reembolso: motivo,
+          dias_corridos_desde_protocolo: diasProt,
+        };
+        const pagoRaw = parseBrDecimal(document.getElementById("ans-reemb-pago")?.value || "");
+        if (pagoRaw) payload.valor_pago_brl = pagoRaw;
+        if (motivo === "livre_escolha_contratual") {
+          const usRaw = parseBrDecimal(document.getElementById("ans-reemb-us")?.value || "");
+          const multRaw = parseBrDecimal(document.getElementById("ans-reemb-mult")?.value || "");
+          const qtdRaw = parseBrDecimal(document.getElementById("ans-reemb-qtd")?.value || "");
+          if (usRaw) payload.valor_unidade_servico_brl = usRaw;
+          if (multRaw) payload.multiplo_reembolso = multRaw;
+          if (qtdRaw) payload.quantidade_us = qtdRaw;
+        }
+
+        const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const isIntegral = motivo !== "livre_escolha_contratual";
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Reembolso estimado",
+            value: res.valor_reembolso_estimado_brl || "—",
+            sub: isIntegral ? "Integral obrigatório" : "Tabela contratual (US)",
+            tone: res.valor_reembolso_estimado_brl ? "ok" : "warn",
+          },
+          {
+            label: "Diferença não reembolsada",
+            value: res.diferenca_nao_reembolsada_brl || "—",
+            sub: isIntegral
+              ? "Reembolso integral"
+              : res.diferenca_nao_reembolsada_brl === "R$ 0,00"
+                ? "Sem diferença"
+                : "Teto contratual",
+          },
+          {
+            label: "Prazo legal",
+            value: "30 dias corridos",
+            sub: res.prazo_reembolso_excedido ? `Excedido (${diasProt}d)` : `${diasProt}/30 dias`,
+            tone: res.prazo_reembolso_excedido ? "alert" : "ok",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.prazo_reembolso_excedido) {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
+  // 11b. Coparticipação e Franquia (CONSU nº 8/1998)
+  bindSplitAnsTool({
+    slug: "coparticipacao-ans",
+    panelId: "panel-coparticipacao-ans",
+    formId: "form-ans-copart",
+    outId: "result-ans-copart",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const internacaoPct = Boolean(document.getElementById("ans-copart-int-pct")?.checked);
+        const payload = {
+          modo: "coparticipacao_franquia",
+          possui_teto_contratual_claro: Boolean(document.getElementById("ans-copart-teto")?.checked),
+          internacao_cobranca_percentual: internacaoPct,
+        };
+        const procRaw = parseBrDecimal(document.getElementById("ans-copart-proc")?.value || "");
+        const valRaw = parseBrDecimal(document.getElementById("ans-copart-val")?.value || "");
+        if (procRaw) payload.valor_procedimento_brl = procRaw;
+        if (valRaw) payload.valor_coparticipacao_cobrado_brl = valRaw;
+
+        const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        if (internacaoPct) {
+          outEl.appendChild(
+            el(
+              "div",
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
+              "ATENÇÃO (CONSU nº 8/1998, art. 2º, VI): é vedada cobrança de coparticipação em percentual durante internação (salvo psiquiátrica após o 30º dia).",
+            ),
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
+        const procCents = procRaw ? toCents(procRaw) : null;
+        const copartCents = valRaw ? toCents(valRaw) : null;
+        const copartGteProc =
+          procCents !== null && copartCents !== null && copartCents >= procCents;
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Percentual efetivo",
+            value:
+              res.percentual_coparticipacao !== null
+                ? `${formatDecimalPtBr(res.percentual_coparticipacao)}%`
+                : "—",
+            sub: copartGteProc ? "Igual/acima do integral" : "Sobre o procedimento",
+            tone:
+              res.percentual_coparticipacao === null
+                ? undefined
+                : copartGteProc
+                  ? "alert"
+                  : "ok",
+          },
+          {
+            label: "Procedimento",
+            value: procCents !== null ? formatBrlFromCents(procCents) : "—",
+            sub: "Valor informado",
+          },
+          {
+            label: "Coparticipação",
+            value: copartCents !== null ? formatBrlFromCents(copartCents) : "—",
+            sub: internacaoPct ? "Percentual em internação" : "Cobrança informada",
+            tone: internacaoPct ? "alert" : undefined,
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        if (res.status === "atencao_ou_indicio_abusividade") {
+          appendAnsRequerimentoCta(outEl, "Gerar roteiro de NIP na ANS →", "nip_ans");
+        }
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
+  // 11c. Descredenciamento Hospitalar (Art. 17 / RN 585)
+  bindSplitAnsTool({
+    slug: "descredenciamento-hospitalar-ans",
+    panelId: "panel-descredenciamento-hospitalar-ans",
+    formId: "form-ans-descred",
+    outId: "result-ans-descred",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const avisoDias = readOptionalNonNegIntInput(
+          "ans-descred-aviso",
+          "Dias de aviso prévio da operadora",
+          0,
+        );
+        const diasDescred = readOptionalNonNegIntInput(
+          "ans-descred-dias",
+          "Dias desde o descredenciamento",
+          0,
+        );
+        const internado = Boolean(document.getElementById("ans-descred-internado")?.checked);
+        const res = avaliarReembolsoEDescredenciamentoAns(
+          {
+            modo: "descredenciamento_hospitalar",
+            dias_aviso_previo_operadora: avisoDias,
+            dias_desde_descredenciamento: diasDescred,
+            substituto_equivalente_informado: Boolean(
+              document.getElementById("ans-descred-equiv")?.checked,
+            ),
+            substituto_mesmo_municipio_ou_limitrofe: Boolean(
+              document.getElementById("ans-descred-limitrofe")?.checked,
+            ),
+            beneficiario_internado_no_hospital: internado,
+          },
+          runtime.paramsBundle,
+        );
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
+        if (internado) {
+          outEl.appendChild(
+            el(
+              "div",
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
+              "MANUTENÇÃO OBRIGATÓRIA (art. 17, § 2º): beneficiário internado tem direito de permanecer no hospital até a alta médica definitiva sob custeio integral da operadora.",
+            ),
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Aviso prévio",
+            value: `${avisoDias} dia(s)`,
+            sub: "Mínimo legal: 30 dias",
+            tone: avisoDias < 30 ? "alert" : "ok",
+          },
+          {
+            label: "Portabilidade RN 585",
+            value: res.portabilidade_especial_rn585_disponivel
+              ? `${res.dias_restantes_portabilidade_rn585}d rest.`
+              : "Expirada",
+            sub: "Prazo: 180 dias",
+            tone: res.portabilidade_especial_rn585_disponivel ? "ok" : "warn",
+          },
+          {
+            label: "Internação ativa",
+            value: internado ? "Até a alta" : "Não marcada",
+            sub: "Art. 17, § 2º",
+          },
+        ]);
+        renderAnsLists(outEl, res);
+        const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+        const portBtn = el(
+          "button",
+          { type: "button", class: "handoff-link-btn" },
+          "Conferir portabilidade especial (RN 585) →",
+        );
+        portBtn.addEventListener("click", () => {
+          navigateWithHandoff("carencias-portabilidade-ans", {
+            modo: "portabilidade",
+            descredenciamento_hospital_rn585: true,
+            perda_vinculo_ou_extincao: false,
+          });
+        });
+        ctas.appendChild(portBtn);
+        if (res.status === "atencao_ou_indicio_abusividade") {
+          const nipBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Gerar roteiro de NIP na ANS →",
+          );
+          nipBtn.addEventListener("click", () => {
+            navigateWithHandoff("requerimentos", { tipo_modelo: "nip_ans" });
+          });
+          ctas.appendChild(nipBtn);
+        }
+        outEl.appendChild(ctas);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
   });
 }
 
@@ -4306,30 +5325,132 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let initialDataPromise = Promise.resolve();
 
+  const LEGACY_HASH_MAP = Object.freeze({
+    "manutencao-rescisao-ans": {
+      defaultTarget: "manutencao-demitido-aposentado-ans",
+      prefixRules: [
+        ["ans-inad-", "inadimplencia-rescisao-ans"],
+        ["ans-canc-", "cancelamento-plano-ans"],
+        ["ans-man-", "manutencao-demitido-aposentado-ans"],
+      ],
+    },
+    "dependentes-urgencia-ans": {
+      defaultTarget: "inclusao-dependente-ans",
+      prefixRules: [
+        ["ans-urg-", "urgencia-carencia-ans"],
+        ["ans-dep-", "inclusao-dependente-ans"],
+      ],
+    },
+    "reembolso-rede-ans": {
+      defaultTarget: "reembolso-ans",
+      prefixRules: [
+        ["ans-copart-", "coparticipacao-ans"],
+        ["ans-descred-", "descredenciamento-hospitalar-ans"],
+        ["ans-reemb-", "reembolso-ans"],
+      ],
+    },
+  });
+
+  const resolveLegacyHashTarget = (slug, fields = null) => {
+    const rule = Object.hasOwn(LEGACY_HASH_MAP, slug) ? LEGACY_HASH_MAP[slug] : null;
+    if (!rule) return null;
+    if (fields && typeof fields === "object") {
+      const keys = Object.keys(fields);
+      for (const [prefix, target] of rule.prefixRules) {
+        if (keys.some((k) => k.startsWith(prefix))) {
+          return target;
+        }
+      }
+    }
+    return rule.defaultTarget;
+  };
+
+  const applyTriggerControl = (panel, trigId, rawVal) => {
+    const trigEl = document.getElementById(trigId);
+    if (!trigEl || !panel?.contains?.(trigEl)) return false;
+    if (trigEl.type === "checkbox") {
+      trigEl.checked = rawVal === true;
+      trigEl.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }
+    const targetVal = String(rawVal ?? "");
+    if (trigEl.tagName === "SELECT") {
+      const hasOpt = Array.from(trigEl.options || []).some((opt) => opt.value === targetVal);
+      if (!hasOpt) return false;
+    }
+    trigEl.value = targetVal;
+    trigEl.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+
   const applyRouteFromHash = (rawHash, { scrollTop = false } = {}) => {
     const seq = ++navState.routeSeq;
     const shared = parseIncomingShareHash(rawHash);
-    if (shared?.slug && MODULE_IDS.includes(shared.slug)) {
-      if (
-        openTool(shared.slug, {
-          updateHash: false,
-          scrollTop,
-          hash: isShareableSlug(shared.slug) ? rawHash : "",
-          preserveRouteSeq: true,
-          skipPrefill: true,
-          runInitial: false,
-        })
-      ) {
+    const resolvedSharedSlug = shared?.slug
+      ? resolveLegacyHashTarget(shared.slug, shared.payload?.fields) || shared.slug
+      : null;
+    if (resolvedSharedSlug && MODULE_IDS.includes(resolvedSharedSlug)) {
+      const isLegacyRedirect = resolvedSharedSlug !== shared.slug;
+      const targetPanel = document.getElementById(`panel-${resolvedSharedSlug}`);
+      const safeRedirectFields = Object.create(null);
+      if (isLegacyRedirect && shared.payload?.fields && typeof shared.payload.fields === "object") {
+        for (const [k, v] of Object.entries(shared.payload.fields)) {
+          const ctrl = document.getElementById(k);
+          if (
+            ctrl?.getAttribute?.("data-no-persist") === "true" ||
+            k === "ans-inad-internado" ||
+            k === "ans-descred-internado"
+          ) {
+            continue;
+          }
+          if (targetPanel && ctrl && !targetPanel.contains(ctrl)) {
+            continue;
+          }
+          safeRedirectFields[k] = v;
+        }
+      }
+      const hasSafeRedirectFields = Object.keys(safeRedirectFields).length > 0;
+      const targetHash = isLegacyRedirect
+        ? isShareableSlug(resolvedSharedSlug) && hasSafeRedirectFields
+          ? buildToolShareHash(ROOT_URL.toString(), resolvedSharedSlug, safeRedirectFields)
+          : `#${resolvedSharedSlug}`
+        : isShareableSlug(shared.slug)
+          ? rawHash
+          : "";
+      const redirected = isLegacyRedirect
+        ? openTool(resolvedSharedSlug, {
+            updateHash: false,
+            scrollTop,
+            hash: targetHash,
+            preserveRouteSeq: true,
+            skipPrefill: true,
+            runInitial: false,
+          })
+        : openTool(shared.slug, {
+            updateHash: false,
+            scrollTop,
+            hash: isShareableSlug(shared.slug) ? rawHash : "",
+            preserveRouteSeq: true,
+            skipPrefill: true,
+            runInitial: false,
+          });
+      if (redirected) {
         return true;
       }
-      if (!isShareableSlug(shared.slug)) {
+      if (isLegacyRedirect && targetHash) {
+        window.history.replaceState?.(null, "", `${window.location.pathname}${targetHash}`);
+      }
+      if (!isShareableSlug(resolvedSharedSlug)) {
         return true;
       }
-      const panel = document.getElementById(`panel-${shared.slug}`);
-      const fields = shared.payload?.fields;
+      const panel = targetPanel;
+      const fields = isLegacyRedirect ? safeRedirectFields : shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {
-        // Sincroniza #ans-demanda antes de hidratar para desbloquear os 4 checkboxes ADI 7.265 extra-rol.
+        // Sincroniza controles que destravam campos condicionais antes de hidratar.
+        const reactiveToPause = navState.reactiveTools.get(resolvedSharedSlug);
         isApplyingSessionPrefill = true;
+        navState.suppressJumpUpdate = true;
+        reactiveToPause?.deactivate?.();
         try {
           if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
             const demSel = document.getElementById("ans-demanda");
@@ -4343,8 +5464,62 @@ document.addEventListener("DOMContentLoaded", () => {
               demSel.dispatchEvent(new Event("change", { bubbles: true }));
             }
           }
-          hydratePanelFields(panel, fields);
+          if (resolvedSharedSlug === "plano-saude") {
+            const normalizedFields = { ...fields };
+            if (
+              Object.hasOwn(normalizedFields, "ans-faixas-idade") &&
+              !Object.hasOwn(normalizedFields, "ans-idade")
+            ) {
+              normalizedFields["ans-idade"] = normalizedFields["ans-faixas-idade"];
+            }
+            if (
+              Object.hasOwn(normalizedFields, "ans-faixas-reaj-idade") &&
+              !Object.hasOwn(normalizedFields, "ans-reaj-idade")
+            ) {
+              normalizedFields["ans-reaj-idade"] = normalizedFields["ans-faixas-reaj-idade"];
+            }
+            if (
+              Object.hasOwn(normalizedFields, "ans-faixas-valores") &&
+              !Object.hasOwn(normalizedFields, "ans-band-1")
+            ) {
+              normalizedFields["ans-plano-mode"] = "faixas";
+            }
+            for (const trigId of ["ans-plano-mode", "ans-tipo", "ans-reaj-idade", "ans-faixas-regime"]) {
+              if (Object.hasOwn(normalizedFields, trigId)) {
+                applyTriggerControl(panel, trigId, normalizedFields[trigId]);
+              }
+            }
+            if (
+              Object.hasOwn(normalizedFields, "ans-faixas-valores") &&
+              !Object.hasOwn(normalizedFields, "ans-band-1")
+            ) {
+              const pasteEl = document.getElementById("ans-faixas-valores");
+              if (pasteEl && panel.contains(pasteEl)) {
+                pasteEl.value = String(normalizedFields["ans-faixas-valores"] ?? "");
+                pasteEl.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+            }
+            hydratePanelFields(panel, normalizedFields);
+            navState.handoffHandlers.get("plano-saude-sync-paste")?.();
+          } else {
+            for (const trigId of [
+              "ans-inad-notif",
+              "ans-man-deslig",
+              "ans-man-ineq",
+              "ans-dep-modo",
+              "ans-reemb-motivo",
+              "ans-urg-cpt",
+              "ans-urg-motivo",
+            ]) {
+              if (Object.hasOwn(fields, trigId)) {
+                applyTriggerControl(panel, trigId, fields[trigId]);
+              }
+            }
+            hydratePanelFields(panel, fields);
+          }
         } finally {
+          reactiveToPause?.activate?.({ runInitial: false });
+          navState.suppressJumpUpdate = false;
           isApplyingSessionPrefill = false;
         }
         const initialForm = resolveFormForFields(panel, fields);
@@ -4359,8 +5534,8 @@ document.addEventListener("DOMContentLoaded", () => {
         void (async () => {
           try {
             await initialDataPromise;
-            await ensureManifestsForTool(shared.slug);
-            if (seq !== navState.routeSeq || navState.activeTool !== shared.slug) return;
+            await ensureManifestsForTool(resolvedSharedSlug);
+            if (seq !== navState.routeSeq || navState.activeTool !== resolvedSharedSlug) return;
             // Re-hidrata apenas <select>s ainda não editados manualmente (ex.: PCDTs populados após params.json).
             const pendingSelectFields = {};
             for (const [id, val] of Object.entries(fields)) {
@@ -4399,10 +5574,20 @@ document.addEventListener("DOMContentLoaded", () => {
               }
             }
             if (!runtime.paramsBundle) return;
-            const targetForm = resolveFormForFields(panel, fields);
-            if (targetForm) {
-              navState.activeFormByPanel.set(panel.id, targetForm);
-              triggerAutoCalculate(panel, targetForm);
+            navState.suppressJumpUpdate = true;
+            try {
+              const reactiveCtrl = navState.reactiveTools.get(resolvedSharedSlug);
+              if (reactiveCtrl) {
+                reactiveCtrl.runNow("share", { force: false });
+              } else {
+                const targetForm = resolveFormForFields(panel, fields);
+                if (targetForm) {
+                  navState.activeFormByPanel.set(panel.id, targetForm);
+                  triggerAutoCalculate(panel, targetForm);
+                }
+              }
+            } finally {
+              navState.suppressJumpUpdate = false;
             }
           } catch {
             // Falha ao carregar dados opcionais não deve gerar rejeição não tratada no boot.
@@ -4442,6 +5627,11 @@ document.addEventListener("DOMContentLoaded", () => {
         return true;
       }
     }
+    const legacyBareTarget = resolveLegacyHashTarget(hashMod);
+    if (legacyBareTarget && MODULE_IDS.includes(legacyBareTarget)) {
+      openTool(legacyBareTarget, { updateHash: true, scrollTop, preserveRouteSeq: true });
+      return true;
+    }
     if (MODULE_IDS.includes(hashMod)) {
       openTool(hashMod, { updateHash: false, scrollTop, preserveRouteSeq: true });
       return true;
@@ -4468,14 +5658,29 @@ document.addEventListener("DOMContentLoaded", () => {
   wireFilasRegulacao();
   wireDoacaoSangueMedula();
   initialDataPromise = loadInitialData();
+  const AUTO_RERUN_ON_PARAMS_READY = new Set([
+    "farmacia-popular",
+    "falta-sus",
+    "cesta-medicamentos",
+    "plano-saude",
+    "prazos-rol-ans",
+    "manutencao-demitido-aposentado-ans",
+    "inadimplencia-rescisao-ans",
+    "cancelamento-plano-ans",
+    "inclusao-dependente-ans",
+    "urgencia-carencia-ans",
+    "reembolso-ans",
+    "coparticipacao-ans",
+    "descredenciamento-hospitalar-ans",
+  ]);
   void initialDataPromise.then(() => {
-    if (
-      runtime.paramsBundle &&
-      (navState.activeTool === "farmacia-popular" ||
-        navState.activeTool === "falta-sus" ||
-        navState.activeTool === "cesta-medicamentos")
-    ) {
-      navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+    if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
+      navState.suppressJumpUpdate = true;
+      try {
+        navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+      } finally {
+        navState.suppressJumpUpdate = false;
+      }
     }
   });
 

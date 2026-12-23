@@ -67,8 +67,8 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert root_types["WebApplication"].get("description")
     assert len(root_types["FAQPage"]["mainEntity"]) == 3
 
-    # Todas as 24 rotas
-    assert len(MODULE_SPECS) == 24
+    # Todas as 29 rotas
+    assert len(MODULE_SPECS) == 29
     for spec in MODULE_SPECS:
         page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
         expected_url = f"{BASE_URL}/{spec.slug}/"
@@ -103,9 +103,24 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         "conitec-pcdts",
         "filas-regulacao",
         "doacao-sangue-medula",
+        "manutencao-demitido-aposentado-ans",
+        "inadimplencia-rescisao-ans",
+        "cancelamento-plano-ans",
+        "inclusao-dependente-ans",
+        "urgencia-carencia-ans",
+        "reembolso-ans",
+        "coparticipacao-ans",
+        "descredenciamento-hospitalar-ans",
     ):
         assert f"/{slug}/" in sitemap
         assert f"/{slug}/" in llms
+    for removed in (
+        "manutencao-rescisao-ans",
+        "dependentes-urgencia-ans",
+        "reembolso-rede-ans",
+    ):
+        assert f"/{removed}/" not in sitemap
+        assert f"/{removed}/" not in llms
     assert "30 tools" in llms
     assert "30 tools" in llms_full
     assert "`0.8.0`" in llms_full
@@ -124,15 +139,15 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert "Oficina Ortopédica" in root_html
     assert "20 ferramentas" not in root_html
     assert "Exibindo 20 de 20" not in root_html
-    assert "Exibindo 24 de 24 ferramentas" in root_html
+    assert "Exibindo 29 de 29 ferramentas" in root_html
     meta_desc = _extract_meta(
         root_html, r'<meta name="description" content="([^"]+)">', "meta desc"
     )
-    assert "24 ferramentas" in meta_desc
-    assert "24 ferramentas" in root_types["WebApplication"]["description"]
-    assert len(root_types["WebApplication"]["featureList"]) == 24
+    assert "29 ferramentas" in meta_desc
+    assert "29 ferramentas" in root_types["WebApplication"]["description"]
+    assert len(root_types["WebApplication"]["featureList"]) == 29
 
-    # #quick-calc-select deve listar os 24 MODULE_SPECS com optgroups (7), (5), (12)
+    # #quick-calc-select deve listar os 29 MODULE_SPECS com optgroups (7), (5), (17)
     from html.parser import HTMLParser
 
     class _QuickSelectParser(HTMLParser):
@@ -160,10 +175,10 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert parser.optgroups == [
         "Medicamentos & Acesso (7)",
         "Rede Pública SUS & Prevenção (5)",
-        "Planos de Saúde & Direitos (12)",
+        "Planos de Saúde & Direitos (17)",
     ]
     assert set(parser.values) == {s.slug for s in MODULE_SPECS}
-    assert len(parser.values) == 24
+    assert len(parser.values) == 29
 
 
 def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None:
@@ -797,3 +812,123 @@ def test_wbs93_round1_blocking_and_major_dom_regressions() -> None:
     mobile_css = styles_css.split("@media (max-width: 959px) {")[1].split("body.is-tool-mode")[0]
     assert "min-height: 40px;" in mobile_css
     assert "min-height: 36px;" in mobile_css
+
+
+def test_wbs94_ans_integration_split_dom_and_privacy() -> None:
+    from html.parser import HTMLParser
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (root / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+
+    ans_slugs = (
+        "plano-saude",
+        "prazos-rol-ans",
+        "manutencao-demitido-aposentado-ans",
+        "inadimplencia-rescisao-ans",
+        "cancelamento-plano-ans",
+        "inclusao-dependente-ans",
+        "urgencia-carencia-ans",
+        "reembolso-ans",
+        "coparticipacao-ans",
+        "descredenciamento-hospitalar-ans",
+    )
+
+    assert 'type="date"' not in html_src.lower()
+    for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
+        assert "localStorage" not in src, fname
+        assert "sessionStorage" not in src, fname
+    for spec in MODULE_SPECS:
+        assert "Zero-PII" not in spec.title
+        assert "Zero-PII" not in spec.description
+
+    for removed in (
+        "panel-manutencao-rescisao-ans",
+        "panel-dependentes-urgencia-ans",
+        "panel-reembolso-rede-ans",
+    ):
+        assert f'id="{removed}"' not in html_src, removed
+
+    class _AnsParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.active_panel: str | None = None
+            self.panel_classes: dict[str, set[str]] = {}
+            self.elements_by_id: dict[str, dict[str, str]] = {}
+            self.ids: list[str] = []
+            self.label_fors: list[str] = []
+            self.forms_by_panel: dict[str, list[str]] = {}
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            amap = {k: (v or "") for k, v in attrs}
+            el_id = amap.get("id", "")
+            if el_id:
+                self.ids.append(el_id)
+                self.elements_by_id[el_id] = amap
+            if tag == "label" and amap.get("for"):
+                self.label_fors.append(amap["for"])
+            if tag == "section" and el_id in {f"panel-{s}" for s in ans_slugs}:
+                self.active_panel = el_id
+                self.panel_classes[el_id] = set()
+                self.forms_by_panel[el_id] = []
+            if self.active_panel is not None:
+                for cls in amap.get("class", "").split():
+                    self.panel_classes[self.active_panel].add(cls)
+                if tag == "form" and el_id:
+                    self.forms_by_panel[self.active_panel].append(el_id)
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "section" and self.active_panel is not None:
+                self.active_panel = None
+
+    parsed = _AnsParser()
+    parsed.feed(html_src)
+
+    assert len(parsed.ids) == len(set(parsed.ids)), "IDs duplicados encontrados"
+    id_set = set(parsed.ids)
+    orphans = [t for t in parsed.label_fors if t not in id_set]
+    assert not orphans, f"Labels órfãos encontrados: {orphans}"
+
+    for slug in ans_slugs:
+        pid = f"panel-{slug}"
+        assert pid in parsed.panel_classes, f"Painel ausente: {pid}"
+        assert "split-grid" in parsed.panel_classes[pid], pid
+        assert "result-sheet" in parsed.panel_classes[pid], pid
+        assert "preset-row" in parsed.panel_classes[pid], pid
+        block = html_src.split(f'id="{pid}"')[1].split("</section>")[0]
+        assert 'class="split-grid-form no-print"' in block, pid
+
+    # plano-saude: 10 faixas estruturadas + details de colar lista + modo unificado
+    assert "ans-plano-mode" in parsed.elements_by_id
+    for idx in range(1, 11):
+        assert f"ans-band-{idx}" in parsed.elements_by_id
+    assert parsed.elements_by_id["ans-faixas-valores"].get("data-report-ignore") == "true"
+
+    # prazos-rol-ans: Rol sob demanda (sem fetch no boot/openTool) + privacidade
+    manifest_block = app_js.split("const MODULE_MANIFESTS =")[1].split("});")[0]
+    assert '"prazos-rol-ans"' not in manifest_block
+    assert parsed.elements_by_id["ans-rol-details"].get("data-report-ignore") == "true"
+    assert parsed.elements_by_id["ans-prazos-tuss"].get("data-no-persist") == "true"
+    assert parsed.elements_by_id["ans-rol-consulta"].get("data-no-persist") == "true"
+
+    # Privacidade clínica: flags de internação / doença grave nunca persistidas nem compartilhadas
+    for clinical_id in ("ans-inad-internado", "ans-descred-internado"):
+        assert parsed.elements_by_id[clinical_id].get("data-no-persist") == "true", clinical_id
+    session_links = app_js.split("const SESSION_FIELD_LINKS =")[1].split("});")[0]
+    assert "ans-inad-internado" not in session_links
+    assert "ans-descred-internado" not in session_links
+    assert "ans-faixas-idade" not in session_links
+
+    # Urgência com destaque SAMU 192 e atalho para carências/portabilidade
+    urg_block = html_src.split('id="panel-urgencia-carencia-ans"')[1].split("</section>")[0]
+    assert "SAMU 192" in urg_block
+    assert "carencias-portabilidade-ans" in urg_block
+
+    # 29 rotas registradas em catalog.js e footer directory
+    catalog_js = (root / "web" / "js" / "catalog.js").read_text(encoding="utf-8")
+    for slug in ans_slugs:
+        assert f'slug: "{slug}"' in catalog_js, slug
+    assert "Mapa das 29 ferramentas" in html_src
+    assert "Planos &amp; Direitos (17)" in html_src
+    assert "Todas (29)" in html_src
