@@ -89,13 +89,13 @@ const runtime = {
   rolAnsBaseUrl: rootAssetUrl("data/ans"),
   operadorasAnsManifest: null,
   operadorasAnsData: null,
-  operadorasAnsBaseUrl: new URL("data/ans/", ROOT_URL).pathname,
+  operadorasAnsBaseUrl: rootAssetUrl("data/ans/"),
   opmSigtapManifest: null,
   opmSigtapData: null,
-  opmSigtapBaseUrl: new URL("data/sigtap/", ROOT_URL).pathname,
+  opmSigtapBaseUrl: rootAssetUrl("data/sigtap/"),
   conitecPcdtsManifest: null,
   conitecPcdtsData: null,
-  conitecPcdtsBaseUrl: new URL("data/conitec/", ROOT_URL).pathname,
+  conitecPcdtsBaseUrl: rootAssetUrl("data/conitec/"),
   lastVacinasResult: null,
 };
 
@@ -334,6 +334,7 @@ function openTool(moduleId, { updateHash = true, scrollTop = true } = {}) {
       window.history.replaceState(null, "", nextUrl);
     }
   }
+  void ensureManifestsForTool(moduleId);
   if (scrollTop) {
     window.scrollTo?.({ top: 0, behavior: "smooth" });
     const heading = activePanel?.querySelector("h2");
@@ -550,39 +551,29 @@ function populatePcdtSelects(params) {
   }
 }
 
-async function loadInitialData() {
-  const params = await fetchJsonOptional(rootAssetUrl("data/params.json"));
-  if (params) {
-    runtime.paramsBundle = params;
-    populatePcdtSelects(params);
-  }
-
-  const medsManifest = await fetchJsonOptional(rootAssetUrl("data/meds/meds-manifest.json"));
-  const medsStatus = document.getElementById("meds-catalog-status");
-  if (medsManifest) {
-    runtime.medsManifest = medsManifest;
-    if (medsStatus) {
-      medsStatus.textContent = `Catálogo local pronto (snapshot ${medsManifest.snapshot_tag || "atual"}).`;
-    }
-  } else if (medsStatus) {
-    medsStatus.textContent =
-      "Base completa ANVISA/CMED ainda não baixada neste ambiente — consulta usando regras oficiais locais (Farmácia Popular 41 itens e RENAME).";
-  }
-
-  const cnesManifest = await fetchJsonOptional(rootAssetUrl("data/cnes/cnes-manifest.json"));
-  const cnesStatus = document.getElementById("cnes-catalog-status");
-  if (cnesManifest) {
-    runtime.cnesManifest = cnesManifest;
-    if (cnesStatus) {
+const CATALOG_MANIFEST_SPECS = Object.freeze({
+  meds: {
+    path: "data/meds/meds-manifest.json",
+    runtimeKey: "medsManifest",
+    statusId: "meds-catalog-status",
+    formatReady: (m) => `Catálogo local pronto (snapshot ${m.snapshot_tag || "atual"}).`,
+    missingText:
+      "Base completa ANVISA/CMED ainda não baixada neste ambiente — consulta usando regras oficiais locais (Farmácia Popular 41 itens e RENAME).",
+  },
+  cnes: {
+    path: "data/cnes/cnes-manifest.json",
+    runtimeKey: "cnesManifest",
+    statusId: "cnes-catalog-status",
+    formatReady: (m) => {
       let missingHabs = false;
-      if (typeof cnesManifest.has_habilitacoes === "boolean") {
-        missingHabs = !cnesManifest.has_habilitacoes;
+      if (typeof m.has_habilitacoes === "boolean") {
+        missingHabs = !m.has_habilitacoes;
       } else if (
-        cnesManifest.habilitacoes_counts &&
-        typeof cnesManifest.habilitacoes_counts === "object" &&
-        !Array.isArray(cnesManifest.habilitacoes_counts)
+        m.habilitacoes_counts &&
+        typeof m.habilitacoes_counts === "object" &&
+        !Array.isArray(m.habilitacoes_counts)
       ) {
-        const hc = cnesManifest.habilitacoes_counts;
+        const hc = m.habilitacoes_counts;
         missingHabs = ["cacon_unacon", "cer", "crie"].every(
           (k) =>
             Object.hasOwn(hc, k) &&
@@ -591,79 +582,111 @@ async function loadInitialData() {
             hc[k] === 0,
         );
       }
-      cnesStatus.textContent = missingHabs
-        ? `Base CNES local pronta (snapshot ${cnesManifest.snapshot_tag || "atual"} — sem camada opcional de habilitações/serviços rlEstabSipac/rlEstabServClass; Hemocentros tipo 69 disponíveis).`
-        : `Base CNES local pronta (snapshot ${cnesManifest.snapshot_tag || "atual"}).`;
-    }
-  } else if (cnesStatus) {
-    cnesStatus.textContent =
-      "Partições CNES por UF serão baixadas automaticamente quando o snapshot mensal estiver publicado.";
-  }
+      return missingHabs
+        ? `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"} — sem camada opcional de habilitações/serviços rlEstabSipac/rlEstabServClass; Hemocentros tipo 69 disponíveis).`
+        : `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"}).`;
+    },
+    missingText:
+      "Partições CNES por UF serão baixadas automaticamente quando o snapshot mensal estiver publicado.",
+  },
+  pfpb: {
+    path: "data/pfpb/pfpb-manifest.json",
+    runtimeKey: "pfpbManifest",
+    statusId: "pfpb-catalog-status",
+    formatReady: (m) =>
+      `Base PFPB local pronta (snapshot ${m.snapshot_tag || "atual"} — ${m.total_farmacias ?? 0} farmácias).`,
+    missingText:
+      "Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.",
+  },
+  "rol-ans": {
+    path: "data/ans/rol-ans-manifest.json",
+    runtimeKey: "rolAnsManifest",
+    statusId: "ans-rol-status",
+    formatReady: (m) =>
+      `Índice offline do Rol ANS pronto (${m.versao_rol || "vigente"} — ${m.total_procedimentos ?? 0} procedimentos).`,
+    missingText:
+      "O índice offline do Rol ANS/TUSS será carregado sob demanda quando publicado no snapshot.",
+  },
+  "operadoras-ans": {
+    path: "data/ans/operadoras-ans-manifest.json",
+    runtimeKey: "operadorasAnsManifest",
+    statusId: "ans-operadoras-status",
+    formatReady: (m) => {
+      const igrComp = m.competencia_igr || "n/d";
+      const nipComp = m.competencia_nip || "n/d";
+      return `Base local de operadoras ANS pronta (${m.record_count ?? 0} registros · IDSS: ${m.ano_base_idss || "n/d"} · IGR: ${igrComp} · NIP: ${nipComp}).`;
+    },
+    missingText:
+      "Base offline de operadoras ANS (operadoras-ans.json.gz) ainda não está no pacote local; ao publicar o snapshot mensal, será carregada sob demanda.",
+  },
+  "opm-sigtap": {
+    path: "data/sigtap/opm-sigtap-manifest.json",
+    runtimeKey: "opmSigtapManifest",
+    statusId: "sigtap-opm-status",
+    formatReady: (m) =>
+      `Catálogo local SIGTAP OPM pronto (${m.record_count ?? 0} procedimentos · competência ${m.competencia || "atual"}).`,
+    missingText:
+      "Catálogo offline SIGTAP Grupo 07 (opm-sigtap.json.gz) indisponível neste snapshot; o roteiro administrativo SUS e os atalhos CNES continuam disponíveis.",
+  },
+  "conitec-pcdts": {
+    path: "data/conitec/conitec-pcdts-manifest.json",
+    runtimeKey: "conitecPcdtsManifest",
+    statusId: "conitec-pcdts-status",
+    formatReady: (m) =>
+      `Índice local CONITEC/PCDTs pronto (${m.record_count ?? 0} registros · atualização ${m.data_atualizacao || "n/d"}).`,
+    missingText:
+      "Índice offline CONITEC/PCDTs (conitec-pcdts.json.gz) indisponível neste snapshot; consulte também o checklist LME/PCDT ou o portal oficial gov.br.",
+  },
+});
 
-  const pfpbManifest = await fetchJsonOptional(rootAssetUrl("data/pfpb/pfpb-manifest.json"));
-  const pfpbStatus = document.getElementById("pfpb-catalog-status");
-  if (pfpbManifest) {
-    runtime.pfpbManifest = pfpbManifest;
-    if (pfpbStatus) {
-      pfpbStatus.textContent = `Base PFPB local pronta (snapshot ${pfpbManifest.snapshot_tag || "atual"} — ${pfpbManifest.total_farmacias ?? 0} farmácias).`;
-    }
-  } else if (pfpbStatus) {
-    pfpbStatus.textContent =
-      "Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.";
-  }
+const MODULE_MANIFESTS = Object.freeze({
+  medicamentos: ["meds"],
+  "cesta-medicamentos": ["meds"],
+  "unidades-sus": ["cnes"],
+  "farmacia-popular": ["pfpb"],
+  "prazos-rol-ans": ["rol-ans"],
+  "operadoras-ans": ["operadoras-ans"],
+  "opm-sigtap": ["opm-sigtap"],
+  "conitec-pcdts": ["conitec-pcdts"],
+  "falta-sus": ["conitec-pcdts"],
+});
 
-  const rolManifest = await fetchJsonOptional(rootAssetUrl("data/ans/rol-ans-manifest.json"));
-  const rolStatus = document.getElementById("ans-rol-status");
-  if (rolManifest) {
-    runtime.rolAnsManifest = rolManifest;
-    if (rolStatus) {
-      rolStatus.textContent = `Índice offline do Rol ANS pronto (${rolManifest.versao_rol || "vigente"} — ${rolManifest.total_procedimentos ?? 0} procedimentos).`;
-    }
-  } else if (rolStatus) {
-    rolStatus.textContent =
-      "O índice offline do Rol ANS/TUSS será carregado sob demanda quando publicado no snapshot.";
-  }
+const manifestPromises = new Map();
 
-  const opManifest = await fetchJsonOptional(rootAssetUrl("data/ans/operadoras-ans-manifest.json"));
-  const opStatus = document.getElementById("ans-operadoras-status");
-  if (opManifest) {
-    runtime.operadorasAnsManifest = opManifest;
-    if (opStatus) {
-      const igrComp = opManifest.competencia_igr || "n/d";
-      const nipComp = opManifest.competencia_nip || "n/d";
-      opStatus.textContent = `Base local de operadoras ANS pronta (${opManifest.record_count ?? 0} registros · IDSS: ${opManifest.ano_base_idss || "n/d"} · IGR: ${igrComp} · NIP: ${nipComp}).`;
-    }
-  } else if (opStatus) {
-    opStatus.textContent =
-      "Base offline de operadoras ANS (operadoras-ans.json.gz) ainda não está no pacote local; ao publicar o snapshot mensal, será carregada sob demanda.";
-  }
+function ensureManifestLoaded(key) {
+  const spec = CATALOG_MANIFEST_SPECS[key];
+  if (!spec) return Promise.resolve(null);
+  if (runtime[spec.runtimeKey]) return Promise.resolve(runtime[spec.runtimeKey]);
+  if (manifestPromises.has(key)) return manifestPromises.get(key);
 
-  const opmManifest = await fetchJsonOptional(rootAssetUrl("data/sigtap/opm-sigtap-manifest.json"));
-  const opmStatus = document.getElementById("sigtap-opm-status");
-  if (opmManifest) {
-    runtime.opmSigtapManifest = opmManifest;
-    if (opmStatus) {
-      opmStatus.textContent = `Catálogo local SIGTAP OPM pronto (${opmManifest.record_count ?? 0} procedimentos · competência ${opmManifest.competencia || "atual"}).`;
+  const pending = (async () => {
+    const manifest = await fetchJsonOptional(rootAssetUrl(spec.path));
+    const statusEl = document.getElementById(spec.statusId);
+    if (manifest) {
+      runtime[spec.runtimeKey] = manifest;
+      if (statusEl) statusEl.textContent = spec.formatReady(manifest);
+    } else if (statusEl) {
+      statusEl.textContent = spec.missingText;
     }
-  } else if (opmStatus) {
-    opmStatus.textContent =
-      "Catálogo offline SIGTAP Grupo 07 (opm-sigtap.json.gz) indisponível neste snapshot; o roteiro administrativo SUS e os atalhos CNES continuam disponíveis.";
-  }
+    return manifest;
+  })();
 
-  const conitecManifest = await fetchJsonOptional(
-    rootAssetUrl("data/conitec/conitec-pcdts-manifest.json"),
-  );
-  const conitecStatus = document.getElementById("conitec-pcdts-status");
-  if (conitecManifest) {
-    runtime.conitecPcdtsManifest = conitecManifest;
-    if (conitecStatus) {
-      conitecStatus.textContent = `Índice local CONITEC/PCDTs pronto (${conitecManifest.record_count ?? 0} registros · atualização ${conitecManifest.data_atualizacao || "n/d"}).`;
-    }
-  } else if (conitecStatus) {
-    conitecStatus.textContent =
-      "Índice offline CONITEC/PCDTs (conitec-pcdts.json.gz) indisponível neste snapshot; consulte também o checklist LME/PCDT ou o portal oficial gov.br.";
-  }
+  manifestPromises.set(key, pending);
+  return pending;
+}
 
+function ensureManifestsForTool(moduleId) {
+  const keys = MODULE_MANIFESTS[moduleId];
+  if (!keys || keys.length === 0) return Promise.resolve([]);
+  return Promise.allSettled(keys.map((key) => ensureManifestLoaded(key)));
+}
+
+async function loadInitialData() {
+  const params = await fetchJsonOptional(rootAssetUrl("data/params.json"));
+  if (params) {
+    runtime.paramsBundle = params;
+    populatePcdtSelects(params);
+  }
   await registerSaudeBrWebMcp(runtime);
 }
 
@@ -676,6 +699,7 @@ function wireMedicamentos() {
     try {
       const consulta = document.getElementById("med-consulta")?.value || "";
       const uf = document.getElementById("med-uf")?.value || "SP";
+      await ensureManifestLoaded("meds");
       await ensureMedsShardsForQuery(runtime, consulta, 10);
       const res = consultarMedicamentoUnificado(
         { consulta, uf, limite: 10 },
@@ -779,6 +803,7 @@ function wireMedicamentos() {
       const consulta = document.getElementById("cmed-consulta")?.value || "";
       const tetoRaw = parseBrDecimal(document.getElementById("cmed-teto")?.value || "");
       if (!tetoRaw) {
+        await ensureManifestLoaded("meds");
         await ensureMedsShardsForQuery(runtime, consulta, 1);
       }
       const payload = {
@@ -832,6 +857,7 @@ function wireCnes() {
       else if (munRaw) payload.municipio = munRaw;
       if (busca_nome) payload.busca_nome = busca_nome;
 
+      await ensureManifestLoaded("cnes");
       let shard = runtime.cnesShards[uf] || null;
       if (!shard && runtime.cnesManifest?.ufs?.[uf]) {
         shard = await loadCnesUf(uf, runtime.cnesManifest, { baseUrl: runtime.cnesBaseUrl });
@@ -955,6 +981,7 @@ function wireSus() {
       const uf = document.getElementById("pfpb-uf")?.value || "SP";
       const municipio = document.getElementById("pfpb-municipio")?.value || "";
       const buscaNome = document.getElementById("pfpb-busca")?.value || "";
+      await ensureManifestLoaded("pfpb");
       if (runtime.pfpbManifest?.ufs?.[uf] && !runtime.pfpbShards[uf]) {
         runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
           baseUrl: runtime.pfpbBaseUrl,
@@ -1023,6 +1050,9 @@ function wireSus() {
     try {
       const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
       const medOuTec = (document.getElementById("sus-medicamento")?.value || "").trim();
+      if (medOuTec || pcdtSlug) {
+        await ensureManifestLoaded("conitec-pcdts");
+      }
       if ((medOuTec || pcdtSlug) && !runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         try {
           runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
@@ -1233,6 +1263,9 @@ function wireAns() {
       const codigoTuss = (document.getElementById("ans-prazos-tuss")?.value || "").trim();
       const segPlano = document.getElementById("ans-prazos-seg")?.value || "nao_informada";
 
+      if (codigoTuss.length >= 2) {
+        await ensureManifestLoaded("rol-ans");
+      }
       if (codigoTuss.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
         try {
           runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
@@ -1386,6 +1419,7 @@ function wireAns() {
       const consulta = document.getElementById("ans-rol-consulta")?.value || "";
       const segmentacao = document.getElementById("ans-rol-seg")?.value || "todas";
       const apenasDut = Boolean(document.getElementById("ans-rol-dut")?.checked);
+      await ensureManifestLoaded("rol-ans");
       if (runtime.rolAnsManifest && !runtime.rolAnsData) {
         runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
           baseUrl: runtime.rolAnsBaseUrl,
@@ -2555,6 +2589,7 @@ function wireOperadorasAns() {
       }
       const limite = Number(limiteEl?.value || 10);
 
+      await ensureManifestLoaded("operadoras-ans");
       if (!runtime.operadorasAnsData && runtime.operadorasAnsManifest) {
         runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
           baseUrl: runtime.operadorasAnsBaseUrl,
@@ -2759,6 +2794,7 @@ function wireCestaMedicamentos() {
       }
       const mesesProjecao = Number(mesesEl?.value || 12);
 
+      await ensureManifestLoaded("meds");
       for (const it of cestaItens) {
         await ensureMedsShardsForQuery(runtime, it.consulta, 10);
       }
@@ -2931,6 +2967,7 @@ function wireOpmSigtap() {
         min: 1,
         max: 50,
       });
+      await ensureManifestLoaded("opm-sigtap");
       if (!runtime.opmSigtapData && runtime.opmSigtapManifest) {
         runtime.opmSigtapData = await loadOpmSigtap(runtime.opmSigtapManifest, {
           baseUrl: runtime.opmSigtapBaseUrl,
@@ -3020,6 +3057,7 @@ function wireConitecPcdts() {
         min: 1,
         max: 50,
       });
+      await ensureManifestLoaded("conitec-pcdts");
       if (!runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
           baseUrl: runtime.conitecPcdtsBaseUrl,
