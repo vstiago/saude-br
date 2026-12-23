@@ -1203,3 +1203,1150 @@ export function validarReceitaAdministrativa(
     aviso_legal: paramsBundle.aviso_legal || "",
   };
 }
+
+// ============================================================================
+// WBS 6.2 — Planejador de Cesta de Medicamentos (paridade com cesta.py)
+// ============================================================================
+
+export const AVISO_NAO_SUBSTITUICAO =
+  "Esta ferramenta NÃO sugere substituição terapêutica entre princípios ativos diferentes. " +
+  "A comparação de genéricos considera exclusivamente medicamentos registrados com o mesmo " +
+  "princípio ativo (DCB) e apresentação equivalente. Qualquer troca entre medicamento de " +
+  "marca, similar ou genérico deve ser confirmada com o prescritor ou farmacêutico " +
+  "responsável (Lei nº 9.787/1999).";
+
+const CESTA_URL_CMED =
+  "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/precos-de-medicamentos";
+const CESTA_URL_RENAME = "https://www.gov.br/saude/pt-br/composicao/sectics/daf/rename";
+const CESTA_URL_PFPB = "https://www.gov.br/saude/pt-br/composicao/sectics/farmacia-popular";
+const CESTA_URL_LEI_9787 = "https://www.planalto.gov.br/ccivil_03/leis/l9787.htm";
+
+export const CESTA_CITATIONS = Object.freeze([
+  Object.freeze({
+    norma: "CMED/ANVISA — Preço Máximo ao Consumidor (PMC) e PMVG",
+    dispositivo: "Tabelas de preços-teto por UF/alíquota de ICMS",
+    url_oficial: CESTA_URL_CMED,
+    resumo:
+      "Define o teto legal máximo de venda no varejo (PMC) por alíquota de ICMS da UF; " +
+      "não representa preço mínimo ou obrigatório de mercado.",
+  }),
+  Object.freeze({
+    norma: "RENAME 2024 (Portaria GM/MS nº 6.212/2024)",
+    dispositivo: "Anexos CBAF, CESAF e CEAF",
+    url_oficial: CESTA_URL_RENAME,
+    resumo:
+      "Relação Nacional de Medicamentos Essenciais que orienta a dispensação gratuita " +
+      "no SUS conforme o componente da assistência farmacêutica.",
+  }),
+  Object.freeze({
+    norma: "Programa Farmácia Popular do Brasil (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026)",
+    dispositivo: "41 itens 100% gratuitos",
+    url_oficial: CESTA_URL_PFPB,
+    resumo:
+      "Assegura gratuidade integral em farmácias credenciadas mediante receita válida, " +
+      "documento oficial com foto e CPF.",
+  }),
+  Object.freeze({
+    norma: "Lei nº 9.787/1999",
+    dispositivo: "Art. 3º (medicamentos genéricos)",
+    url_oficial: CESTA_URL_LEI_9787,
+    resumo:
+      "Disciplina o registro e a intercambialidade de medicamentos genéricos com o mesmo " +
+      "princípio ativo, dose e forma farmacêutica, mediante orientação farmacêutica/médica.",
+  }),
+]);
+
+export const ROTEIRO_CANAL_ORDEM = Object.freeze([
+  "Farmácia Credenciada PFPB",
+  "UBS / CBAF",
+  "CEAF / LME",
+  "CESAF",
+  "Varejo",
+  "Não encontrado",
+]);
+
+const CESTA_CANAL_ORIENTACOES = Object.freeze({
+  "Farmácia Credenciada PFPB":
+    "Retirada gratuita em drogarias credenciadas do Programa Farmácia Popular mediante " +
+    "receita dentro da validade, documento oficial com foto e CPF.",
+  "UBS / CBAF":
+    "Dispensação gratuita na farmácia da UBS/posto municipal (Componente Básico da " +
+    "Assistência Farmacêutica), com receita válida e identificação/CNS.",
+  "CEAF / LME":
+    "Solicitação gratuita na farmácia estadual de alto custo (Componente Especializado) " +
+    "via processo administrativo com LME e exames previstos no PCDT aplicável.",
+  CESAF:
+    "Acesso gratuito via programas estratégicos do SUS (Componente Estratégico), em unidade " +
+    "de referência indicada pela rede municipal/estadual de saúde.",
+  Varejo:
+    "Sem canal público gratuito identificado neste catálogo. Confirme com o prescritor ou " +
+    "farmacêutico opções genéricas do mesmo princípio ativo (Lei nº 9.787/1999) e confira " +
+    "o teto legal PMC da UF na nota fiscal.",
+  "Não encontrado":
+    "Item não localizado no catálogo offline atual. Confira a grafia do princípio ativo " +
+    "ou sincronize o snapshot mensal ANVISA/CMED/RENAME.",
+});
+
+const CESTA_VALID_UFS = new Set([
+  "AC",
+  "AL",
+  "AM",
+  "AP",
+  "BA",
+  "CE",
+  "DF",
+  "ES",
+  "GO",
+  "MA",
+  "MG",
+  "MS",
+  "MT",
+  "PA",
+  "PB",
+  "PE",
+  "PI",
+  "PR",
+  "RJ",
+  "RN",
+  "RO",
+  "RR",
+  "RS",
+  "SC",
+  "SE",
+  "SP",
+  "TO",
+]);
+
+const CESTA_INPUT_ALLOWED_KEYS = new Set(["itens", "uf", "meses_projecao"]);
+const CESTA_ITEM_ALLOWED_KEYS = new Set([
+  "consulta",
+  "caixas_por_mes",
+  "preco_referencia_pago_brl",
+]);
+const CESTA_OPTIONS_ALLOWED_KEYS = new Set(["paramsBundle", "indexItems", "shardByKey"]);
+const CESTA_CTRL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const CESTA_STRICT_DECIMAL_RE = /^[+-]?[0-9]+(?:[.,][0-9]+)?$/;
+const CESTA_NUMERIC_RATE_RE = /^[0-9]+(?:\.[0-9]+)?$/;
+const CESTA_DOSE_TOKEN_RE =
+  /(?<![A-Z0-9])([0-9]+(?:[.,][0-9]+)?)\s*(MCG|MG|ML|UI|G)(?:\s*\/\s*(ML|L))?(?![A-Z])/g;
+const CESTA_MAX_PRECO_CENTS = 100000000n;
+const CESTA_FREE_CHANNELS = new Set([
+  "Farmácia Credenciada PFPB",
+  "UBS / CBAF",
+  "CEAF / LME",
+  "CESAF",
+]);
+
+function isStrictPlainObjectCesta(value) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function assertAllowedKeysCesta(obj, allowedSet, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Campo Symbol não permitido em ${label}: ${String(key)}.`);
+    }
+    if (!allowedSet.has(key)) {
+      throw new Error(`Campo desconhecido em ${label}: '${key}'.`);
+    }
+  }
+}
+
+function foldCestaText(value) {
+  return String(value)
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7F]/g, "")
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function parseStrictSafeIntCesta(value, label, minVal, maxVal) {
+  if (typeof value !== "number") {
+    throw new TypeError(`'${label}' deve ser inteiro seguro.`);
+  }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${label}' não aceita -0.`);
+  }
+  if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`'${label}' deve ser inteiro seguro.`);
+  }
+  if (value < minVal || value > maxVal) {
+    throw new RangeError(`'${label}' deve estar entre ${minVal} e ${maxVal}.`);
+  }
+  return value;
+}
+
+function parseStrictPrecoReferenciaCentsCesta(value, label) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean") {
+    throw new TypeError(`'${label}' não aceita valor booleano.`);
+  }
+  if (typeof value === "number") {
+    if (Object.is(value, -0)) {
+      throw new RangeError(`'${label}' não aceita -0.`);
+    }
+    if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+      throw new RangeError(`'${label}' não aceita float; use inteiro ou string ASCII.`);
+    }
+    if (value < 0) {
+      throw new RangeError(`'${label}' não pode ser negativo.`);
+    }
+    const cents = BigInt(value) * 100n;
+    if (cents > CESTA_MAX_PRECO_CENTS) {
+      throw new RangeError(`'${label}' não pode exceder R$ 1.000.000,00.`);
+    }
+    return cents;
+  }
+  if (typeof value === "string") {
+    if (CESTA_CTRL_CHAR_RE.test(value)) {
+      throw new RangeError(`'${label}' não pode conter caracteres de controle ASCII.`);
+    }
+    if (!CESTA_STRICT_DECIMAL_RE.test(value)) {
+      throw new RangeError(
+        `'${label}' deve seguir formato decimal ASCII estrito (ex.: '29.90' ou '29,90').`,
+      );
+    }
+    if (value.startsWith("-")) {
+      throw new RangeError(`'${label}' não aceita valor negativo ou -0.`);
+    }
+    const unsigned = value.startsWith("+") ? value.slice(1) : value;
+    const normalized = unsigned.replace(",", ".");
+    const dotIdx = normalized.indexOf(".");
+    const intPart = dotIdx >= 0 ? normalized.slice(0, dotIdx) : normalized;
+    const fracPart = dotIdx >= 0 ? normalized.slice(dotIdx + 1) : "";
+    if (fracPart.length > 2) {
+      throw new RangeError(`'${label}' aceita no máximo 2 casas decimais (centavos exatos).`);
+    }
+    const cents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+    if (cents > CESTA_MAX_PRECO_CENTS) {
+      throw new RangeError(`'${label}' não pode exceder R$ 1.000.000,00.`);
+    }
+    return cents;
+  }
+  throw new TypeError(`'${label}' deve ser string ASCII, inteiro seguro ou null.`);
+}
+
+function normalizeDoseNumberCesta(raw) {
+  const norm = raw.replace(",", ".");
+  const dotIdx = norm.indexOf(".");
+  if (dotIdx >= 0) {
+    const intPart = norm.slice(0, dotIdx).replace(/^0+/, "") || "0";
+    const fracPart = norm.slice(dotIdx + 1).replace(/0+$/, "");
+    return fracPart ? `${intPart}.${fracPart}` : intPart;
+  }
+  return norm.replace(/^0+/, "") || "0";
+}
+
+function extractDoseTokensCesta(foldedText) {
+  const tokens = new Set();
+  CESTA_DOSE_TOKEN_RE.lastIndex = 0;
+  let match = CESTA_DOSE_TOKEN_RE.exec(foldedText);
+  while (match !== null) {
+    const num = normalizeDoseNumberCesta(match[1]);
+    const unit = match[2];
+    const denom = match[3];
+    tokens.add(denom ? `${num}${unit}/${denom}` : `${num}${unit}`);
+    match = CESTA_DOSE_TOKEN_RE.exec(foldedText);
+  }
+  return tokens;
+}
+
+function stripDoseTokensCesta(foldedText) {
+  CESTA_DOSE_TOKEN_RE.lastIndex = 0;
+  return foldedText.replace(CESTA_DOSE_TOKEN_RE, " ").trim().replace(/\s+/g, " ");
+}
+
+function isValidAnvisaStatusCesta(rawStatus) {
+  const sitNorm = rawStatus !== undefined && rawStatus !== null ? foldCestaText(rawStatus) : "";
+  return !sitNorm || sitNorm.startsWith("VALID") || sitNorm.startsWith("ATIV");
+}
+
+function parseAsciiRateScaledCesta(rawKey) {
+  const dotIdx = rawKey.indexOf(".");
+  const intPart = dotIdx >= 0 ? rawKey.slice(0, dotIdx) : rawKey;
+  const fracPart = dotIdx >= 0 ? rawKey.slice(dotIdx + 1) : "";
+  return { intVal: BigInt(intPart + fracPart), scale: fracPart.length };
+}
+
+function compareAsciiRateCesta(keyA, keyB) {
+  const a = parseAsciiRateScaledCesta(keyA);
+  const b = parseAsciiRateScaledCesta(keyB);
+  const maxScale = Math.max(a.scale, b.scale);
+  const va = a.intVal * 10n ** BigInt(maxScale - a.scale);
+  const vb = b.intVal * 10n ** BigInt(maxScale - b.scale);
+  if (va < vb) return -1;
+  if (va > vb) return 1;
+  return 0;
+}
+
+function absDiffAsciiRateScaledCesta(keyA, keyB, targetScale) {
+  const a = parseAsciiRateScaledCesta(keyA);
+  const b = parseAsciiRateScaledCesta(keyB);
+  const va = a.intVal * 10n ** BigInt(targetScale - a.scale);
+  const vb = b.intVal * 10n ** BigInt(targetScale - b.scale);
+  const diff = va - vb;
+  return diff < 0n ? -diff : diff;
+}
+
+function parsePmcMapStrictCesta(rawMap) {
+  if (!isStrictPlainObjectCesta(rawMap)) {
+    throw new TypeError("Mapa PMC por ICMS inválido no catálogo CMED: esperado objeto.");
+  }
+  const parsed = Object.create(null);
+  const keys = [];
+  for (const key of Reflect.ownKeys(rawMap)) {
+    if (typeof key === "symbol" || !CESTA_NUMERIC_RATE_RE.test(key)) {
+      throw new RangeError(`Chave de alíquota ICMS inválida no catálogo CMED: '${String(key)}'.`);
+    }
+    const val = rawMap[key];
+    if (val === null || val === undefined) continue;
+    const centsInt = parseStrictSafeIntCesta(val, `pmc[${key}]`, 0, Number.MAX_SAFE_INTEGER);
+    if (centsInt > 0) {
+      parsed[key] = BigInt(centsInt);
+      keys.push(key);
+    }
+  }
+  return { parsed, keys };
+}
+
+function resolvePmcExactCesta(pmcData, targetKey) {
+  const { parsed, keys } = pmcData;
+  if (keys.length === 0) return { cents: null, aliquota: null };
+  if (Object.hasOwn(parsed, targetKey)) {
+    return { cents: parsed[targetKey], aliquota: targetKey };
+  }
+  let maxScale = parseAsciiRateScaledCesta(targetKey).scale;
+  for (const k of keys) {
+    const s = parseAsciiRateScaledCesta(k).scale;
+    if (s > maxScale) maxScale = s;
+  }
+  let bestKey = keys[0];
+  let bestDiff = absDiffAsciiRateScaledCesta(keys[0], targetKey, maxScale);
+  for (let i = 1; i < keys.length; i += 1) {
+    const k = keys[i];
+    const diff = absDiffAsciiRateScaledCesta(k, targetKey, maxScale);
+    if (diff < bestDiff || (diff === bestDiff && compareAsciiRateCesta(k, bestKey) < 0)) {
+      bestKey = k;
+      bestDiff = diff;
+    }
+  }
+  return { cents: parsed[bestKey], aliquota: bestKey };
+}
+
+function resolveChannelsCesta(flags) {
+  const canais = [];
+  if (flags & FLAG_FARMACIA_POPULAR) canais.push("Farmácia Credenciada PFPB");
+  if (flags & FLAG_RENAME_CBAF) canais.push("UBS / CBAF");
+  if (flags & FLAG_RENAME_CESAF) canais.push("CESAF");
+  if (flags & FLAG_RENAME_CEAF) canais.push("CEAF / LME");
+  if (canais.length === 0) {
+    return { principal: "Varejo", disponiveis: ["Varejo"] };
+  }
+  return { principal: canais[0], disponiveis: canais };
+}
+
+function builtinPfpbIndexCesta(paramsBundle) {
+  if (
+    !Object.hasOwn(paramsBundle, "farmacia_popular_elenco") ||
+    !isStrictPlainObjectCesta(paramsBundle.farmacia_popular_elenco) ||
+    !Object.hasOwn(paramsBundle.farmacia_popular_elenco, "itens") ||
+    !Array.isArray(paramsBundle.farmacia_popular_elenco.itens)
+  ) {
+    throw new TypeError(
+      "Catálogo 'indexItems' ausente e 'paramsBundle.farmacia_popular_elenco.itens' inválido.",
+    );
+  }
+  const seen = new Set();
+  const rows = [];
+  for (const item of paramsBundle.farmacia_popular_elenco.itens) {
+    if (!isStrictPlainObjectCesta(item)) continue;
+    const norm = foldCestaText(item.principio_ativo_norm);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    const first = norm[0];
+    const shard = first >= "A" && first <= "Z" ? first : "0";
+    rows.push([norm, String(item.principio_ativo), [], shard, FLAG_FARMACIA_POPULAR]);
+  }
+  return rows;
+}
+
+function compareLexAscii(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+function extractCmedComparisonCesta(detail, qDoses, targetRateKey) {
+  const empty = {
+    apresentacao_referencia: null,
+    apresentacao_correspondencia: "indisponivel",
+    pmc_referencia_produto: null,
+    pmc_aliquota_usada: null,
+    pmc_unitario_cents: null,
+    menor_generico_produto: null,
+    menor_generico_laboratorio: null,
+    menor_generico_unitario_cents: null,
+    tem_generico_em_cmed: false,
+    observacao: null,
+  };
+  if (detail === null) return empty;
+
+  const genericRegs = new Set();
+  const anvisaRows = Object.hasOwn(detail, "a") ? detail.a : [];
+  if (!Array.isArray(anvisaRows)) {
+    throw new TypeError("Campo 'a' inválido no shard de medicamentos: esperado lista.");
+  }
+  for (const a of anvisaRows) {
+    if (!Array.isArray(a) || a.length < 3) {
+      throw new TypeError("Registro ANVISA inválido no shard de medicamentos.");
+    }
+    if (a.length > 5 && !isValidAnvisaStatusCesta(a[5])) continue;
+    const catNorm = foldCestaText(a[1]);
+    const reg = String(a[2]).trim();
+    if (catNorm.includes("GENERIC") && reg) genericRegs.add(reg);
+  }
+
+  const cmedRaw = Object.hasOwn(detail, "c") ? detail.c : [];
+  if (!Array.isArray(cmedRaw)) {
+    throw new TypeError("Campo 'c' inválido no shard de medicamentos: esperado lista.");
+  }
+  if (cmedRaw.length === 0) return empty;
+
+  const candidates = [];
+  for (const row of cmedRaw) {
+    if (!Array.isArray(row) || row.length < 6) {
+      throw new TypeError("Registro CMED inválido no shard de medicamentos.");
+    }
+    const pmcData = parsePmcMapStrictCesta(row[5]);
+    const { cents, aliquota } = resolvePmcExactCesta(pmcData, targetRateKey);
+    if (cents === null || aliquota === null) continue;
+    const produto = String(row[0]).trim();
+    const apresentacao = String(row[1]).trim();
+    const apresentacaoNorm = foldCestaText(apresentacao);
+    const laboratorio = String(row[2]).trim();
+    const numeroRegistro = String(row[3]).trim();
+    const tipoProdGeneric = row.length > 10 && foldCestaText(row[10]).includes("GENERIC");
+    const isGeneric = (Boolean(numeroRegistro) && genericRegs.has(numeroRegistro)) || tipoProdGeneric;
+    candidates.push({
+      produto,
+      produto_norm: foldCestaText(produto),
+      apresentacao,
+      apresentacao_norm: apresentacaoNorm,
+      dose_tokens: extractDoseTokensCesta(apresentacaoNorm),
+      laboratorio,
+      numero_registro: numeroRegistro,
+      pmc_cents: cents,
+      aliquota_usada: `${aliquota}%`,
+      is_generic: isGeneric,
+    });
+  }
+
+  if (candidates.length === 0) return empty;
+
+  let filtered;
+  let correspondencia;
+  if (qDoses.size > 0) {
+    const doseMatched = candidates.filter((c) => {
+      for (const tok of qDoses) {
+        if (!c.dose_tokens.has(tok)) return false;
+      }
+      return true;
+    });
+    if (doseMatched.length === 0) {
+      return {
+        ...empty,
+        apresentacao_correspondencia: "concentracao_nao_encontrada",
+        observacao:
+          "Concentração/apresentação informada na consulta não foi localizada nas " +
+          "entradas CMED deste princípio ativo; preços omitidos para evitar comparação " +
+          "entre concentrações distintas.",
+      };
+    }
+    filtered = doseMatched;
+    correspondencia = "exata_concentracao";
+  } else {
+    filtered = candidates;
+    correspondencia = "principio_ativo";
+  }
+
+  const byPres = new Map();
+  for (const row of filtered) {
+    if (!byPres.has(row.apresentacao_norm)) byPres.set(row.apresentacao_norm, []);
+    byPres.get(row.apresentacao_norm).push(row);
+  }
+
+  const presKeys = Array.from(byPres.keys());
+  presKeys.sort((ka, kb) => {
+    const aHasGen = byPres.get(ka).some((r) => r.is_generic);
+    const bHasGen = byPres.get(kb).some((r) => r.is_generic);
+    if (aHasGen !== bHasGen) return aHasGen ? -1 : 1;
+    return compareLexAscii(ka, kb);
+  });
+  const group = byPres.get(presKeys[0]);
+
+  let pmcRef = group[0];
+  for (let i = 1; i < group.length; i += 1) {
+    const cand = group[i];
+    if (
+      cand.pmc_cents > pmcRef.pmc_cents ||
+      (cand.pmc_cents === pmcRef.pmc_cents &&
+        (compareLexAscii(cand.produto_norm, pmcRef.produto_norm) > 0 ||
+          (cand.produto_norm === pmcRef.produto_norm &&
+            compareLexAscii(cand.numero_registro, pmcRef.numero_registro) > 0)))
+    ) {
+      pmcRef = cand;
+    }
+  }
+
+  const genericGroup = group.filter((r) => r.is_generic);
+  let menorGen = null;
+  if (genericGroup.length > 0) {
+    menorGen = genericGroup[0];
+    for (let i = 1; i < genericGroup.length; i += 1) {
+      const cand = genericGroup[i];
+      if (
+        cand.pmc_cents < menorGen.pmc_cents ||
+        (cand.pmc_cents === menorGen.pmc_cents &&
+          (compareLexAscii(cand.produto_norm, menorGen.produto_norm) < 0 ||
+            (cand.produto_norm === menorGen.produto_norm &&
+              compareLexAscii(cand.numero_registro, menorGen.numero_registro) < 0)))
+      ) {
+        menorGen = cand;
+      }
+    }
+  }
+
+  return {
+    apresentacao_referencia: pmcRef.apresentacao || null,
+    apresentacao_correspondencia: correspondencia,
+    pmc_referencia_produto: pmcRef.produto || null,
+    pmc_aliquota_usada: pmcRef.aliquota_usada,
+    pmc_unitario_cents: pmcRef.pmc_cents,
+    menor_generico_produto: menorGen ? menorGen.produto : null,
+    menor_generico_laboratorio: menorGen ? menorGen.laboratorio || null : null,
+    menor_generico_unitario_cents: menorGen ? menorGen.pmc_cents : null,
+    tem_generico_em_cmed: menorGen !== null,
+    observacao: null,
+  };
+}
+
+function fmtPairCesta(totalMes, mesesProjecaoBig) {
+  if (totalMes === null) return [null, null];
+  return [formatBrlFromCents(totalMes), formatBrlFromCents(totalMes * mesesProjecaoBig)];
+}
+
+export function planejarCestaMedicamentos(rawInput, options = {}) {
+  if (!isStrictPlainObjectCesta(rawInput)) {
+    throw new TypeError("Entrada inválida para planejarCestaMedicamentos.");
+  }
+  assertAllowedKeysCesta(rawInput, CESTA_INPUT_ALLOWED_KEYS, "planejarCestaMedicamentos");
+  assertZeroPii(rawInput);
+
+  if (!isStrictPlainObjectCesta(options)) {
+    throw new TypeError("Opções inválidas para planejarCestaMedicamentos.");
+  }
+  assertAllowedKeysCesta(options, CESTA_OPTIONS_ALLOWED_KEYS, "options");
+
+  if (!Object.hasOwn(options, "paramsBundle") || !isStrictPlainObjectCesta(options.paramsBundle)) {
+    throw new TypeError("'paramsBundle' obrigatório e deve ser objeto simples.");
+  }
+  const paramsBundle = options.paramsBundle;
+
+  if (!Object.hasOwn(rawInput, "uf") || typeof rawInput.uf !== "string") {
+    throw new TypeError("'uf' obrigatória e deve ser string.");
+  }
+  const uf = rawInput.uf;
+  if (!CESTA_VALID_UFS.has(uf)) {
+    throw new RangeError(`'uf' inválida: '${uf}'. Informe uma das 27 siglas oficiais em maiúsculas.`);
+  }
+
+  if (
+    !Object.hasOwn(paramsBundle, "icms_uf") ||
+    !isStrictPlainObjectCesta(paramsBundle.icms_uf) ||
+    !Object.hasOwn(paramsBundle.icms_uf, "ufs") ||
+    !isStrictPlainObjectCesta(paramsBundle.icms_uf.ufs) ||
+    !Object.hasOwn(paramsBundle.icms_uf.ufs, uf) ||
+    !isStrictPlainObjectCesta(paramsBundle.icms_uf.ufs[uf])
+  ) {
+    throw new RangeError(`Tabela 'icms_uf.ufs.${uf}' ausente ou inválida em paramsBundle.`);
+  }
+  const icmsInfo = paramsBundle.icms_uf.ufs[uf];
+  if (
+    !Object.hasOwn(icmsInfo, "cmed_aliquota_coluna") ||
+    typeof icmsInfo.cmed_aliquota_coluna !== "string" ||
+    !CESTA_NUMERIC_RATE_RE.test(icmsInfo.cmed_aliquota_coluna)
+  ) {
+    throw new RangeError(`'icms_uf.ufs.${uf}.cmed_aliquota_coluna' ausente ou inválida.`);
+  }
+  if (
+    !Object.hasOwn(icmsInfo, "aliquota_pct") ||
+    typeof icmsInfo.aliquota_pct !== "string" ||
+    !CESTA_NUMERIC_RATE_RE.test(icmsInfo.aliquota_pct)
+  ) {
+    throw new RangeError(`'icms_uf.ufs.${uf}.aliquota_pct' ausente ou inválida.`);
+  }
+  const targetRateKey = icmsInfo.cmed_aliquota_coluna;
+  const icmsUfPct = icmsInfo.aliquota_pct;
+
+  const mesesProjecao =
+    Object.hasOwn(rawInput, "meses_projecao") && rawInput.meses_projecao !== undefined
+      ? parseStrictSafeIntCesta(rawInput.meses_projecao, "meses_projecao", 1, 24)
+      : 12;
+  const mesesBig = BigInt(mesesProjecao);
+
+  if (!Object.hasOwn(rawInput, "itens") || !Array.isArray(rawInput.itens)) {
+    throw new TypeError("'itens' obrigatório e deve ser uma lista.");
+  }
+  if (rawInput.itens.length < 1 || rawInput.itens.length > 25) {
+    throw new RangeError("'itens' deve conter entre 1 e 25 medicamentos.");
+  }
+
+  let indexItems;
+  if (
+    Object.hasOwn(options, "indexItems") &&
+    options.indexItems !== undefined &&
+    options.indexItems !== null
+  ) {
+    if (!Array.isArray(options.indexItems)) {
+      throw new TypeError("'indexItems' deve ser uma lista ou null.");
+    }
+    indexItems = options.indexItems;
+  } else {
+    indexItems = builtinPfpbIndexCesta(paramsBundle);
+  }
+
+  let shardByKey = null;
+  if (
+    Object.hasOwn(options, "shardByKey") &&
+    options.shardByKey !== undefined &&
+    options.shardByKey !== null
+  ) {
+    if (!isStrictPlainObjectCesta(options.shardByKey)) {
+      throw new TypeError("'shardByKey' deve ser um objeto simples ou null.");
+    }
+    shardByKey = options.shardByKey;
+  }
+
+  const canaisEmergencia =
+    Object.hasOwn(paramsBundle, "canais_emergencia") &&
+    Array.isArray(paramsBundle.canais_emergencia)
+      ? paramsBundle.canais_emergencia
+      : [];
+  const avisoLegal =
+    Object.hasOwn(paramsBundle, "aviso_legal") && typeof paramsBundle.aviso_legal === "string"
+      ? paramsBundle.aviso_legal
+      : "";
+
+  const groupedCanais = new Map(ROTEIRO_CANAL_ORDEM.map((c) => [c, []]));
+  const itensOut = [];
+
+  let encontrados = 0;
+  let naoEncontrados = 0;
+  let gratuitos = 0;
+  let comGenerico = 0;
+  let semGenerico = 0;
+  let comPrecoCmed = 0;
+  let semPrecoCmed = 0;
+  let comPrecoPago = 0;
+  let acimaPmc = 0;
+  let excluidosSoma = 0;
+  let refPaidCount = 0;
+  let refPmcCount = 0;
+
+  let sumPagoMes = 0n;
+  let hasSumPago = false;
+  let sumPmcMes = 0n;
+  let hasSumPmc = false;
+  let sumRefBaseMes = 0n;
+  let hasSumRefBase = false;
+  let sumGenMes = 0n;
+  let hasSumGen = false;
+  let sumSusMes = 0n;
+  let hasSumSus = false;
+  let sumEconGenMes = 0n;
+  let hasSumEconGen = false;
+  let sumEconSusMes = 0n;
+  let hasSumEconSus = false;
+
+  for (let idx = 0; idx < rawInput.itens.length; idx += 1) {
+    const rawItem = rawInput.itens[idx];
+    if (!isStrictPlainObjectCesta(rawItem)) {
+      throw new TypeError(`Item ${idx} inválido em 'itens': esperado objeto simples.`);
+    }
+    assertAllowedKeysCesta(rawItem, CESTA_ITEM_ALLOWED_KEYS, `itens[${idx}]`);
+
+    if (!Object.hasOwn(rawItem, "consulta") || typeof rawItem.consulta !== "string") {
+      throw new TypeError(`'itens[${idx}].consulta' obrigatória e deve ser string.`);
+    }
+    if (CESTA_CTRL_CHAR_RE.test(rawItem.consulta)) {
+      throw new RangeError(
+        `'itens[${idx}].consulta' não pode conter caracteres de controle ASCII.`,
+      );
+    }
+    const consulta = rawItem.consulta.trim();
+    if (consulta.length < 2 || consulta.length > 120) {
+      throw new RangeError(`'itens[${idx}].consulta' deve ter entre 2 e 120 caracteres.`);
+    }
+
+    if (!Object.hasOwn(rawItem, "caixas_por_mes")) {
+      throw new TypeError(`'itens[${idx}].caixas_por_mes' obrigatório.`);
+    }
+    const caixas = parseStrictSafeIntCesta(
+      rawItem.caixas_por_mes,
+      `itens[${idx}].caixas_por_mes`,
+      1,
+      30,
+    );
+    const caixasBig = BigInt(caixas);
+
+    const pagoUnitCents = Object.hasOwn(rawItem, "preco_referencia_pago_brl")
+      ? parseStrictPrecoReferenciaCentsCesta(
+          rawItem.preco_referencia_pago_brl,
+          `itens[${idx}].preco_referencia_pago_brl`,
+        )
+      : null;
+
+    const qNorm = foldCestaText(consulta);
+    const qDoses = extractDoseTokensCesta(qNorm);
+
+    let matches = searchMedsIndex(consulta, indexItems, 5);
+    if (matches.length === 0 && qDoses.size > 0) {
+      const baseQuery = stripDoseTokensCesta(qNorm);
+      if (baseQuery.length >= 2) {
+        matches = searchMedsIndex(baseQuery, indexItems, 5);
+      }
+    }
+
+    const observacoes = [];
+
+    if (matches.length === 0) {
+      const refUnitCents = pagoUnitCents;
+      const refFonte = pagoUnitCents !== null ? "preco_pago" : "indisponivel";
+      const custoPagoMes = pagoUnitCents !== null ? pagoUnitCents * caixasBig : null;
+      observacoes.push("Medicamento não localizado no catálogo offline; não tratado como gratuito.");
+
+      const [pagoM, pagoP] = fmtPairCesta(custoPagoMes, mesesBig);
+      const econZeroM = refUnitCents !== null ? formatBrlFromCents(0n) : null;
+
+      itensOut.push({
+        indice: idx,
+        consulta,
+        consulta_normalizada: qNorm,
+        status: "nao_encontrado",
+        caixas_por_mes: caixas,
+        principio_ativo: null,
+        principio_ativo_norm: null,
+        shard_key: null,
+        score: null,
+        outros_principios_encontrados: [],
+        apresentacao_referencia: null,
+        apresentacao_correspondencia: "indisponivel",
+        pmc_referencia_produto: null,
+        pmc_aliquota_usada: null,
+        pmc_unitario_brl: null,
+        menor_generico_produto: null,
+        menor_generico_laboratorio: null,
+        menor_generico_unitario_brl: null,
+        preco_referencia_pago_brl:
+          pagoUnitCents !== null ? formatBrlFromCents(pagoUnitCents) : null,
+        referencia_fonte: refFonte,
+        alerta_acima_pmc: false,
+        excesso_unitario_pmc_brl: null,
+        excesso_mensal_pmc_brl: null,
+        farmacia_popular_gratuito: false,
+        rename_cbaf: false,
+        rename_cesaf: false,
+        rename_ceaf: false,
+        eh_gratuito_sus_pfpb: false,
+        tem_generico_registrado: false,
+        canal_principal: "Não encontrado",
+        canais_disponiveis: ["Não encontrado"],
+        custo_mensal_referencia_pago_brl: pagoM,
+        custo_projetado_referencia_pago_brl: pagoP,
+        custo_mensal_pmc_brl: null,
+        custo_projetado_pmc_brl: null,
+        custo_mensal_menor_generico_brl: null,
+        custo_projetado_menor_generico_brl: null,
+        custo_mensal_sus_pfpb_brl: pagoM,
+        custo_projetado_sus_pfpb_brl: pagoP,
+        economia_mensal_generico_brl: econZeroM,
+        economia_projetada_generico_brl: econZeroM,
+        economia_mensal_sus_pfpb_brl: econZeroM,
+        economia_projetada_sus_pfpb_brl: econZeroM,
+        observacoes,
+      });
+      groupedCanais.get("Não encontrado").push(consulta);
+      naoEncontrados += 1;
+      semPrecoCmed += 1;
+      if (pagoUnitCents !== null) {
+        comPrecoPago += 1;
+        refPaidCount += 1;
+        sumPagoMes += custoPagoMes;
+        hasSumPago = true;
+        sumRefBaseMes += custoPagoMes;
+        hasSumRefBase = true;
+        sumGenMes += custoPagoMes;
+        hasSumGen = true;
+        sumSusMes += custoPagoMes;
+        hasSumSus = true;
+        hasSumEconGen = true;
+        hasSumEconSus = true;
+      } else {
+        excluidosSoma += 1;
+      }
+      continue;
+    }
+
+    const [topScore, topEntry] = matches[0];
+    if (!Array.isArray(topEntry) || topEntry.length < 5) {
+      throw new TypeError("Entrada de índice de medicamentos inválida: mínimo 5 campos esperados.");
+    }
+    const flags = parseStrictSafeIntCesta(
+      topEntry[4],
+      "indexEntry[4]",
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    const paNorm = String(topEntry[0]);
+    const paLabel = String(topEntry[1]);
+    const shardKey = String(topEntry[3]);
+
+    const outrosPrincipios = [];
+    for (let m = 1; m < matches.length; m += 1) {
+      const otherEntry = matches[m][1];
+      if (foldCestaText(otherEntry[0]) !== foldCestaText(paNorm)) {
+        outrosPrincipios.push(String(otherEntry[1]));
+      }
+    }
+    if (outrosPrincipios.length > 0) {
+      observacoes.push(
+        "A consulta correspondeu a outros princípios ativos; não houve substituição entre " +
+          "princípios ativos diferentes.",
+      );
+    }
+
+    let detail = null;
+    if (shardByKey !== null && Object.hasOwn(shardByKey, shardKey)) {
+      const shardPayload = shardByKey[shardKey];
+      if (shardPayload !== null && shardPayload !== undefined) {
+        if (!isStrictPlainObjectCesta(shardPayload)) {
+          throw new TypeError(`Shard '${shardKey}' inválido: esperado objeto.`);
+        }
+        const itemsMap = Object.hasOwn(shardPayload, "items") ? shardPayload.items : {};
+        if (!isStrictPlainObjectCesta(itemsMap)) {
+          throw new TypeError(`Campo 'items' inválido no shard '${shardKey}'.`);
+        }
+        if (
+          Object.hasOwn(itemsMap, paNorm) &&
+          itemsMap[paNorm] !== null &&
+          itemsMap[paNorm] !== undefined
+        ) {
+          if (!isStrictPlainObjectCesta(itemsMap[paNorm])) {
+            throw new TypeError(`Detalhe inválido para '${paNorm}' no shard '${shardKey}'.`);
+          }
+          detail = itemsMap[paNorm];
+        }
+      }
+    }
+
+    const cmedInfo = extractCmedComparisonCesta(detail, qDoses, targetRateKey);
+    if (cmedInfo.observacao) observacoes.push(cmedInfo.observacao);
+
+    const pmcUnitCents = cmedInfo.pmc_unitario_cents;
+    const menorGenUnitCents = cmedInfo.menor_generico_unitario_cents;
+
+    const pfpb = Boolean(flags & FLAG_FARMACIA_POPULAR);
+    const cbaf = Boolean(flags & FLAG_RENAME_CBAF);
+    const cesaf = Boolean(flags & FLAG_RENAME_CESAF);
+    const ceaf = Boolean(flags & FLAG_RENAME_CEAF);
+    const ehGratuito = pfpb || cbaf || cesaf || ceaf;
+    const { principal: canalPrincipal, disponiveis: canaisDisponiveis } =
+      resolveChannelsCesta(flags);
+    const temGenRegistrado = Boolean(flags & FLAG_TEM_GENERICO) || cmedInfo.tem_generico_em_cmed;
+
+    if (canaisDisponiveis.length > 1) {
+      observacoes.push(
+        `Disponível em múltiplos canais públicos (${canaisDisponiveis.join(", ")}); ` +
+          `canal principal selecionado: ${canalPrincipal}.`,
+      );
+    }
+    if (pmcUnitCents !== null && menorGenUnitCents === null) {
+      observacoes.push(
+        "Nenhum medicamento genérico precificado localizado para o mesmo princípio ativo e " +
+          "apresentação; cenário de genérico mantém referência CMED/paga.",
+      );
+    }
+
+    let refUnitCents = null;
+    let refFonte = "indisponivel";
+    if (pagoUnitCents !== null) {
+      refUnitCents = pagoUnitCents;
+      refFonte = "preco_pago";
+    } else if (pmcUnitCents !== null) {
+      refUnitCents = pmcUnitCents;
+      refFonte = "teto_cmed_pmc";
+    }
+
+    const alertaAcimaPmc =
+      pagoUnitCents !== null && pmcUnitCents !== null && pagoUnitCents > pmcUnitCents;
+    const excessoUnitCents = alertaAcimaPmc ? pagoUnitCents - pmcUnitCents : null;
+    const excessoMesCents = excessoUnitCents !== null ? excessoUnitCents * caixasBig : null;
+    if (alertaAcimaPmc) {
+      observacoes.push(
+        `ALERTA: preço pago informado está ${formatBrlFromCents(excessoUnitCents)}/caixa ` +
+          `acima do teto legal PMC da UF ${uf}.`,
+      );
+    }
+
+    const custoPagoMes = pagoUnitCents !== null ? pagoUnitCents * caixasBig : null;
+    const custoPmcMes = pmcUnitCents !== null ? pmcUnitCents * caixasBig : null;
+    const custoRefBaseMes = refUnitCents !== null ? refUnitCents * caixasBig : null;
+    const custoGenOnlyMes = menorGenUnitCents !== null ? menorGenUnitCents * caixasBig : null;
+
+    let genScenarioMes = null;
+    if (menorGenUnitCents !== null) genScenarioMes = menorGenUnitCents * caixasBig;
+    else if (pmcUnitCents !== null) genScenarioMes = pmcUnitCents * caixasBig;
+    else if (pagoUnitCents !== null) genScenarioMes = pagoUnitCents * caixasBig;
+
+    let susScenarioMes = null;
+    if (ehGratuito) susScenarioMes = 0n;
+    else if (menorGenUnitCents !== null) susScenarioMes = menorGenUnitCents * caixasBig;
+    else if (pmcUnitCents !== null) susScenarioMes = pmcUnitCents * caixasBig;
+    else if (pagoUnitCents !== null) susScenarioMes = pagoUnitCents * caixasBig;
+
+    let econGenMes = null;
+    if (refUnitCents !== null && menorGenUnitCents !== null) {
+      const diff = (refUnitCents - menorGenUnitCents) * caixasBig;
+      econGenMes = diff > 0n ? diff : 0n;
+    } else if (refUnitCents !== null) {
+      econGenMes = 0n;
+    }
+
+    let econSusMes = null;
+    if (refUnitCents !== null) {
+      if (ehGratuito) {
+        econSusMes = refUnitCents * caixasBig;
+      } else {
+        const retailAltUnit =
+          menorGenUnitCents !== null
+            ? menorGenUnitCents
+            : pmcUnitCents !== null
+              ? pmcUnitCents
+              : refUnitCents;
+        const diff = (refUnitCents - retailAltUnit) * caixasBig;
+        econSusMes = diff > 0n ? diff : 0n;
+      }
+    }
+
+    const [pagoM, pagoP] = fmtPairCesta(custoPagoMes, mesesBig);
+    const [pmcM, pmcP] = fmtPairCesta(custoPmcMes, mesesBig);
+    const [genM, genP] = fmtPairCesta(custoGenOnlyMes, mesesBig);
+    const [susM, susP] = fmtPairCesta(susScenarioMes, mesesBig);
+    const [econGenM, econGenP] = fmtPairCesta(econGenMes, mesesBig);
+    const [econSusM, econSusP] = fmtPairCesta(econSusMes, mesesBig);
+
+    itensOut.push({
+      indice: idx,
+      consulta,
+      consulta_normalizada: qNorm,
+      status: "encontrado",
+      caixas_por_mes: caixas,
+      principio_ativo: paLabel,
+      principio_ativo_norm: paNorm,
+      shard_key: shardKey,
+      score: topScore,
+      outros_principios_encontrados: outrosPrincipios,
+      apresentacao_referencia: cmedInfo.apresentacao_referencia,
+      apresentacao_correspondencia: cmedInfo.apresentacao_correspondencia,
+      pmc_referencia_produto: cmedInfo.pmc_referencia_produto,
+      pmc_aliquota_usada: cmedInfo.pmc_aliquota_usada,
+      pmc_unitario_brl: pmcUnitCents !== null ? formatBrlFromCents(pmcUnitCents) : null,
+      menor_generico_produto: cmedInfo.menor_generico_produto,
+      menor_generico_laboratorio: cmedInfo.menor_generico_laboratorio,
+      menor_generico_unitario_brl:
+        menorGenUnitCents !== null ? formatBrlFromCents(menorGenUnitCents) : null,
+      preco_referencia_pago_brl:
+        pagoUnitCents !== null ? formatBrlFromCents(pagoUnitCents) : null,
+      referencia_fonte: refFonte,
+      alerta_acima_pmc: alertaAcimaPmc,
+      excesso_unitario_pmc_brl:
+        excessoUnitCents !== null ? formatBrlFromCents(excessoUnitCents) : null,
+      excesso_mensal_pmc_brl: excessoMesCents !== null ? formatBrlFromCents(excessoMesCents) : null,
+      farmacia_popular_gratuito: pfpb,
+      rename_cbaf: cbaf,
+      rename_cesaf: cesaf,
+      rename_ceaf: ceaf,
+      eh_gratuito_sus_pfpb: ehGratuito,
+      tem_generico_registrado: temGenRegistrado,
+      canal_principal: canalPrincipal,
+      canais_disponiveis: canaisDisponiveis,
+      custo_mensal_referencia_pago_brl: pagoM,
+      custo_projetado_referencia_pago_brl: pagoP,
+      custo_mensal_pmc_brl: pmcM,
+      custo_projetado_pmc_brl: pmcP,
+      custo_mensal_menor_generico_brl: genM,
+      custo_projetado_menor_generico_brl: genP,
+      custo_mensal_sus_pfpb_brl: susM,
+      custo_projetado_sus_pfpb_brl: susP,
+      economia_mensal_generico_brl: econGenM,
+      economia_projetada_generico_brl: econGenP,
+      economia_mensal_sus_pfpb_brl: econSusM,
+      economia_projetada_sus_pfpb_brl: econSusP,
+      observacoes,
+    });
+
+    groupedCanais.get(canalPrincipal).push(paLabel || consulta);
+    encontrados += 1;
+    if (menorGenUnitCents !== null) comGenerico += 1;
+    else semGenerico += 1;
+    if (ehGratuito) gratuitos += 1;
+    if (pmcUnitCents !== null) comPrecoCmed += 1;
+    else semPrecoCmed += 1;
+    if (pagoUnitCents !== null) comPrecoPago += 1;
+    if (alertaAcimaPmc) acimaPmc += 1;
+    if (susScenarioMes === null) excluidosSoma += 1;
+    if (refFonte === "preco_pago") refPaidCount += 1;
+    if (refFonte === "teto_cmed_pmc") refPmcCount += 1;
+
+    if (custoPagoMes !== null) {
+      sumPagoMes += custoPagoMes;
+      hasSumPago = true;
+    }
+    if (custoPmcMes !== null) {
+      sumPmcMes += custoPmcMes;
+      hasSumPmc = true;
+    }
+    if (custoRefBaseMes !== null) {
+      sumRefBaseMes += custoRefBaseMes;
+      hasSumRefBase = true;
+    }
+    if (genScenarioMes !== null) {
+      sumGenMes += genScenarioMes;
+      hasSumGen = true;
+    }
+    if (susScenarioMes !== null) {
+      sumSusMes += susScenarioMes;
+      hasSumSus = true;
+    }
+    if (econGenMes !== null) {
+      sumEconGenMes += econGenMes;
+      hasSumEconGen = true;
+    }
+    if (econSusMes !== null) {
+      sumEconSusMes += econSusMes;
+      hasSumEconSus = true;
+    }
+  }
+
+  let baseCalculo = "indisponivel";
+  if (refPaidCount > 0 && refPmcCount > 0) baseCalculo = "misto";
+  else if (refPaidCount > 0) baseCalculo = "preco_pago";
+  else if (refPmcCount > 0) baseCalculo = "teto_cmed_pmc";
+
+  const [totPagoM, totPagoP] = fmtPairCesta(hasSumPago ? sumPagoMes : null, mesesBig);
+  const [totPmcM, totPmcP] = fmtPairCesta(hasSumPmc ? sumPmcMes : null, mesesBig);
+  const [totRefM, totRefP] = fmtPairCesta(hasSumRefBase ? sumRefBaseMes : null, mesesBig);
+  const [totGenM, totGenP] = fmtPairCesta(hasSumGen ? sumGenMes : null, mesesBig);
+  const [totSusM, totSusP] = fmtPairCesta(hasSumSus ? sumSusMes : null, mesesBig);
+  const [econGenTotM, econGenTotP] = fmtPairCesta(hasSumEconGen ? sumEconGenMes : null, mesesBig);
+  const [econSusTotM, econSusTotP] = fmtPairCesta(hasSumEconSus ? sumEconSusMes : null, mesesBig);
+
+  const roteiroCanais = [];
+  for (const canal of ROTEIRO_CANAL_ORDEM) {
+    const itemsList = groupedCanais.get(canal);
+    if (itemsList.length > 0) {
+      roteiroCanais.push({
+        canal,
+        gratuito_sus_pfpb: CESTA_FREE_CHANNELS.has(canal),
+        orientacao: CESTA_CANAL_ORIENTACOES[canal],
+        itens: itemsList,
+        quantidade_itens: itemsList.length,
+      });
+    }
+  }
+
+  const notaPartes = [];
+  if (baseCalculo === "teto_cmed_pmc") {
+    notaPartes.push(
+      "Economia máxima teórica calculada sobre o teto legal CMED (PMC da UF), " +
+        "que não é preço obrigatório de venda no varejo.",
+    );
+  } else if (baseCalculo === "misto") {
+    notaPartes.push(
+      "Base mista: usa o preço pago informado onde disponível e o teto legal CMED (PMC) " +
+        "nos demais itens precificados (economia máxima teórica para estes).",
+    );
+  } else if (baseCalculo === "preco_pago") {
+    notaPartes.push("Economia calculada exclusivamente sobre os preços pagos informados.");
+  } else {
+    notaPartes.push(
+      "Sem preços de referência (pago ou CMED) disponíveis para estimar economia monetária.",
+    );
+  }
+  notaPartes.push(
+    "Valores de economia são limitados ao mínimo de R$ 0,00 quando a alternativa não é " +
+      "mais barata que a referência. Itens sem preço não são tratados como R$ 0,00.",
+  );
+  if (semPrecoCmed > 0) {
+    notaPartes.push(`${semPrecoCmed} item(ns) sem preço PMC CMED localizado.`);
+  }
+  if (excluidosSoma > 0) {
+    notaPartes.push(
+      `${excluidosSoma} item(ns) excluído(s) da soma de custo por ausência de preço ` +
+        "e de canal gratuito.",
+    );
+  }
+
+  const resumo =
+    `Cesta com ${rawInput.itens.length} item(ns) para UF ${uf} ` +
+    `(ICMS modal ${icmsUfPct}%, projeção de ${mesesProjecao} mês(es)): ` +
+    `${encontrados} encontrado(s), ${gratuitos} elegível(is) a canal gratuito SUS/PFPB, ` +
+    `${acimaPmc} acima do teto PMC.`;
+
+  return {
+    uf,
+    icms_uf_pct: icmsUfPct,
+    cmed_aliquota_coluna: targetRateKey,
+    meses_projecao: mesesProjecao,
+    total_itens: rawInput.itens.length,
+    itens_encontrados: encontrados,
+    itens_nao_encontrados: naoEncontrados,
+    itens_gratuitos_sus_pfpb: gratuitos,
+    itens_com_generico: comGenerico,
+    itens_sem_generico: semGenerico,
+    itens_com_preco_cmed: comPrecoCmed,
+    itens_sem_preco_cmed: semPrecoCmed,
+    itens_com_preco_pago: comPrecoPago,
+    itens_acima_pmc: acimaPmc,
+    itens_excluidos_soma_custo: excluidosSoma,
+    base_calculo_economia: baseCalculo,
+    total_mensal_referencia_pago_brl: totPagoM,
+    total_projetado_referencia_pago_brl: totPagoP,
+    total_mensal_pmc_brl: totPmcM,
+    total_projetado_pmc_brl: totPmcP,
+    total_mensal_referencia_base_brl: totRefM,
+    total_projetado_referencia_base_brl: totRefP,
+    total_mensal_menor_generico_brl: totGenM,
+    total_projetado_menor_generico_brl: totGenP,
+    total_mensal_sus_pfpb_brl: totSusM,
+    total_projetado_sus_pfpb_brl: totSusP,
+    economia_mensal_generico_brl: econGenTotM,
+    economia_projetada_generico_brl: econGenTotP,
+    economia_mensal_sus_pfpb_brl: econSusTotM,
+    economia_projetada_sus_pfpb_brl: econSusTotP,
+    nota_economia: notaPartes.join(" "),
+    itens: itensOut,
+    roteiro_canais: roteiroCanais,
+    resumo,
+    aviso_nao_substituicao: AVISO_NAO_SUBSTITUICAO,
+    citacoes: CESTA_CITATIONS,
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
+  };
+}
