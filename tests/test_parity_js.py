@@ -13057,8 +13057,16 @@ searchInput.dispatch("input");
 const sEmpty = snap();
 clearFilterBtn.dispatch("click");
 const sReset = snap();
+chipDir.dispatch("click");
+searchInput.value = "losartana";
+searchInput.dispatch("input");
+const sEmpty2 = snap();
+emptyClearBtn.dispatch("click");
+const sEmptyReset = snap();
 
-console.log(JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sReset }));
+console.log(
+  JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sReset, sEmpty2, sEmptyReset }),
+);
 """
     )
     proc = subprocess.run(
@@ -13071,11 +13079,13 @@ console.log(JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sR
     res = json.loads(proc.stdout)
 
     assert res["sInit"]["visible"] == 32
+    assert res["sInit"]["countText"] == "Exibindo 32 de 32 ferramentas"
     assert res["sInit"]["barHidden"] is True
     assert res["sInit"]["emptyHidden"] is True
     assert res["sInit"]["allChipPressed"] == "true"
 
     assert res["sGest"]["visible"] == 4
+    assert res["sGest"]["countText"] == "Exibindo 4 de 32 ferramentas"
     assert res["sGest"]["barHidden"] is False
     assert (
         res["sGest"]["barText"]
@@ -13087,16 +13097,20 @@ console.log(JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sR
     assert res["sGest"]["scrollCalls"] == 1
 
     assert res["sToggleOff"]["visible"] == 32
+    assert res["sToggleOff"]["countText"] == "Exibindo 32 de 32 ferramentas"
     assert res["sToggleOff"]["barHidden"] is True
     assert res["sToggleOff"]["triagePressed"]["gestante-bebe-adocao"] == "false"
 
     assert res["sApoio"]["visible"] == 3
+    assert res["sApoio"]["countText"] == "Exibindo 3 de 32 ferramentas"
     assert res["sApoio"]["crisisHidden"] is False
-    assert res["sApoio"]["crisisHrefs"] == ["tel:188", "tel:192"]
+    assert res["sApoio"]["crisisHrefs"] == ["tel:188", "tel:192", "tel:193"]
     assert "CVV 188" in res["sApoio"]["crisisText"]
     assert "SAMU 192" in res["sApoio"]["crisisText"]
+    assert "Bombeiros 193" in res["sApoio"]["crisisText"]
 
     assert res["sChip"]["visible"] == 5
+    assert res["sChip"]["countText"] == "Exibindo 5 de 32 ferramentas"
     assert res["sChip"]["triagePressed"]["apoio-emocional-emergencia"] == "false"
     assert res["sChip"]["crisisHidden"] is True
     assert (
@@ -13105,10 +13119,20 @@ console.log(JSON.stringify({ sInit, sGest, sToggleOff, sApoio, sChip, sEmpty, sR
     )
 
     assert res["sEmpty"]["visible"] == 0
+    assert res["sEmpty"]["countText"] == "Exibindo 0 de 32 ferramentas"
     assert res["sEmpty"]["emptyHidden"] is False
     assert res["sEmpty"]["barHidden"] is False
 
     assert res["sReset"]["visible"] == 32
+    assert res["sReset"]["countText"] == "Exibindo 32 de 32 ferramentas"
     assert res["sReset"]["emptyHidden"] is True
     assert res["sReset"]["barHidden"] is True
     assert res["sReset"]["allChipPressed"] == "true"
+
+    assert res["sEmpty2"]["visible"] == 0
+    assert res["sEmpty2"]["emptyHidden"] is False
+    assert res["sEmptyReset"]["visible"] == 32
+    assert res["sEmptyReset"]["countText"] == "Exibindo 32 de 32 ferramentas"
+    assert res["sEmptyReset"]["emptyHidden"] is True
+    assert res["sEmptyReset"]["barHidden"] is True
+    assert res["sEmptyReset"]["allChipPressed"] == "true"

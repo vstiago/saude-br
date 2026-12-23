@@ -13,7 +13,7 @@
 ### Medicamentos & Farmácia (8)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
-- `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, projeção em centavos e roteiro gratuito SUS/PFPB/genéricos).
+- `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, estimativa de custo exato (R$) e roteiro gratuito SUS/PFPB/genéricos).
 - `/falta-sus/` — Roteamento RENAME (CBAF/CESAF/CEAF/LME), Lei da Oncologia 30/60 dias, OuvSUS 136 e STF Temas 1.234/6/500.
 - `/calendario-lme/` — Calendário administrativo LME/CEAF (validade de protocolo e renovação) com exportação `.ics` anônima e vínculo ao checklist PCDT.
 - `/validador-receitas/` — Validação administrativa de receitas comuns e controladas (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011 C3; Lei nº 9.965/2000 C5; RDC nº 973/2025 e IN ANVISA nº 360/2025 GLP-1; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB).
@@ -50,7 +50,7 @@
 - `/direito-acompanhante/` — Direito legal a acompanhante no SUS e rede privada (Lei nº 14.737/2023 incluindo sedação, parto Lei nº 11.108/2005, ECA, Pessoa Idosa 60+ e LBI).
 - `/filas-regulacao/` — Prazos legais de transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e cruzamento oncológico (30/60 dias).
 - `/acesso-prontuario/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014).
-- `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com placeholders neutros (sem coleta de dados pessoais).
+- `/requerimentos/` — Gerador local de 6 modelos de requerimento administrativo com campos neutros (sem coleta de dados pessoais).
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`

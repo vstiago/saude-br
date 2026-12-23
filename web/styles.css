@@ -1353,12 +1353,16 @@ pre.req-template-text {
   color: var(--ink-secondary);
 }
 
-.hub-search-count {
+.hub-search-count,
+.hub-search-count.eco-section-status {
   margin: 0;
   font-size: 0.86rem;
   font-weight: 700;
   color: var(--ink-muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hub-search-wrap {
@@ -1483,6 +1487,10 @@ pre.req-template-text {
 
 .triage-btn.is-active {
   box-shadow: 0 0 0 1px var(--accent);
+}
+
+.triage-btn.is-active:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent), var(--focus-ring);
 }
 
 .triage-btn.is-active::after {
@@ -2839,6 +2847,11 @@ th {
 @media (max-width: 640px) {
   .triage-grid {
     grid-template-columns: 1fr;
+  }
+
+  .hub-crisis-note a {
+    line-height: 1.6;
+    padding-block: 0.1rem;
   }
 
   .cnes-filter-row-1 {

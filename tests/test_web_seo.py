@@ -1111,12 +1111,18 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
     active_bar_css = styles_css.split(".hub-active-filter {")[1].split("}")[0]
     assert "scroll-margin-top: 3.75rem;" in active_bar_css
     assert "grid-template-columns: repeat(3, minmax(0, 1fr));" in styles_css
+    search_count_css = styles_css.split(".hub-search-count.eco-section-status {")[1].split("}")[0]
+    assert "white-space: nowrap" not in search_count_css
+    assert "white-space: normal;" in search_count_css
+    assert ".triage-btn.is-active:focus-visible" in styles_css
 
     # llms.txt agrupado nas 5 categorias e llms-full.txt "Versão:"
     llms_src = (root / "web" / "llms.txt").read_text(encoding="utf-8")
     llms_full_src = (root / "web" / "llms-full.txt").read_text(encoding="utf-8")
     for _cid, lbl, cnt in expected_categories:
         assert f"### {lbl} ({cnt})" in llms_src
+    assert "estimativa de custo exato (R$)" in llms_src
+    assert "campos neutros" in llms_src
     assert "- Versão: `0.9.0`" in llms_full_src
     assert "Versão alvo:" not in llms_full_src
 

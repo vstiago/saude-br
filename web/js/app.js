@@ -1540,7 +1540,12 @@ function setupHubFiltering() {
         samuLink.href = "tel:192";
         samuLink.textContent = "SAMU 192";
         activeFilterCrisisEl.appendChild(samuLink);
-        activeFilterCrisisEl.appendChild(document.createTextNode(" · Bombeiros 193."));
+        activeFilterCrisisEl.appendChild(document.createTextNode(" · "));
+        const bombLink = document.createElement("a");
+        bombLink.href = "tel:193";
+        bombLink.textContent = "Bombeiros 193";
+        activeFilterCrisisEl.appendChild(bombLink);
+        activeFilterCrisisEl.appendChild(document.createTextNode("."));
       } else {
         activeFilterCrisisEl.hidden = true;
       }
@@ -1587,12 +1592,7 @@ function setupHubFiltering() {
     }
 
     if (countEl) {
-      const activeTriage = navState.activeTriageGroup
-        ? triageMetaMap.get(navState.activeTriageGroup) || null
-        : null;
-      countEl.textContent = activeTriage
-        ? `Situação: ${activeTriage.title} — Exibindo ${visibleCount} de ${totalTools} ferramentas`
-        : `Exibindo ${visibleCount} de ${totalTools} ferramentas`;
+      countEl.textContent = `Exibindo ${visibleCount} de ${totalTools} ferramentas`;
     }
     if (emptyEl) {
       emptyEl.hidden = visibleCount > 0;
