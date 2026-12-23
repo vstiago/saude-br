@@ -26,7 +26,7 @@ from saude_br.core.citations import (
     LegalCitation,
     StatutoryDeadline,
 )
-from saude_br.core.zero_pii import StrictZeroPIIModel, _scan_payload
+from saude_br.core.zero_pii import StrictZeroPIIModel, scan_payload_zero_pii
 
 
 class _OutModel(BaseModel):
@@ -458,9 +458,9 @@ class ConsultarOpmSigtapInput(StrictZeroPIIModel):
         ):
             masked = dict(raw_map)
             masked["consulta"] = "sigtap_opm_code"
-            _scan_payload(masked)
+            scan_payload_zero_pii(masked)
             return data
-        _scan_payload(raw_map)
+        scan_payload_zero_pii(raw_map)
         return data
 
     @field_validator("consulta", mode="before")
