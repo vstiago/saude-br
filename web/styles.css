@@ -992,6 +992,16 @@ th {
   justify-content: center;
 }
 
+.qr-url-wrap {
+  margin-top: 0.7rem;
+}
+
+.qr-url-input {
+  width: 100%;
+  font-size: 0.78rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 /* Rodapé padronizado do ecossistema */
 .site-footer.eco-footer {
   border-top: 1px solid var(--border-hairline);

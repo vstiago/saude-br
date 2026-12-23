@@ -29,6 +29,26 @@ export const EMERGENCY_FOOTER_TEXT =
 const PII_OPTIONS = { allowedKeys: ALLOWED_NON_PII_KEYS };
 const NON_SHAREABLE_SLUGS = new Set(["cesta-medicamentos"]);
 
+export function isShareableSlug(slug) {
+  return Boolean(slug && !NON_SHAREABLE_SLUGS.has(slug));
+}
+
+export function buildToolShareHash(baseUrl, slug, fields) {
+  if (!isShareableSlug(slug)) return "";
+  assertZeroPii(fields, "compartilhamento");
+  const cleanFields = sanitizeShareFields(fields, { piiOptions: PII_OPTIONS });
+  assertZeroPii(cleanFields, "compartilhamento");
+  const fullUrl = buildFragmentShareUrl({
+    baseUrl,
+    slug,
+    payload: { v: 1, fields: cleanFields },
+    format: "slug_and_s",
+    piiOptions: PII_OPTIONS,
+  });
+  const hashIdx = fullUrl.indexOf("#");
+  return hashIdx >= 0 ? fullUrl.slice(hashIdx) : "";
+}
+
 function isHiddenWithin(el, boundary) {
   let cur = el;
   while (cur && cur !== boundary) {
@@ -90,7 +110,7 @@ export function resolveReportScope(panelEl, activeForm = null) {
 export function resolveFormForFields(panelEl, fields) {
   if (!panelEl || !fields || typeof fields !== "object") return null;
   const forms = Array.from(panelEl.querySelectorAll?.("form") || []).filter(
-    (f) => !f.closest?.("[data-report-toolbar]"),
+    (f) => !f.closest?.("[data-report-toolbar]") && !isHiddenWithin(f, panelEl),
   );
   if (forms.length === 0) return null;
   let bestForm = null;
@@ -250,6 +270,7 @@ export function createReportController({
   let qrDialog = null;
   let qrContainer = null;
   let qrTitleEl = null;
+  let qrUrlInput = null;
   let qrCopyBtn = null;
   let qrFeedbackEl = null;
   let currentQrUrl = "";
@@ -258,11 +279,12 @@ export function createReportController({
     if (qrDialog) return qrDialog;
     qrDialog = document.createElement("dialog");
     qrDialog.className = "eco-dialog-card eco-qr-dialog no-print";
-    qrDialog.setAttribute("aria-label", "Compartilhar consulta por QR Code");
+    qrDialog.setAttribute("aria-labelledby", "eco-qr-dialog-title");
 
     const head = document.createElement("div");
     head.className = "eco-dialog-head";
     qrTitleEl = document.createElement("h3");
+    qrTitleEl.id = "eco-qr-dialog-title";
     qrTitleEl.textContent = "Compartilhar link e QR Code";
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
@@ -281,6 +303,24 @@ export function createReportController({
     qrContainer = document.createElement("div");
     qrContainer.className = "qr-code-frame";
 
+    const urlWrap = document.createElement("div");
+    urlWrap.className = "field qr-url-wrap";
+    const urlLabel = document.createElement("label");
+    urlLabel.setAttribute("for", "eco-qr-share-url");
+    urlLabel.textContent = "Link para compartilhar";
+    qrUrlInput = document.createElement("input");
+    qrUrlInput.id = "eco-qr-share-url";
+    qrUrlInput.type = "text";
+    qrUrlInput.readOnly = true;
+    qrUrlInput.className = "qr-url-input";
+    const selectShareUrl = () => {
+      qrUrlInput.select?.();
+    };
+    qrUrlInput.addEventListener("focus", selectShareUrl);
+    qrUrlInput.addEventListener("click", selectShareUrl);
+    urlWrap.appendChild(urlLabel);
+    urlWrap.appendChild(qrUrlInput);
+
     const actions = document.createElement("div");
     actions.className = "actions-row qr-actions";
     qrCopyBtn = document.createElement("button");
@@ -294,8 +334,9 @@ export function createReportController({
       if (qrFeedbackEl) {
         qrFeedbackEl.textContent = ok
           ? "Link copiado localmente para a área de transferência."
-          : "Copie manualmente o endereço exibido na barra do navegador.";
+          : "Selecione e copie manualmente o link exibido abaixo.";
       }
+      if (!ok) qrUrlInput?.select?.();
     });
 
     qrFeedbackEl = document.createElement("p");
@@ -309,6 +350,7 @@ export function createReportController({
     qrDialog.appendChild(qrContainer);
     qrDialog.appendChild(actions);
     qrDialog.appendChild(qrFeedbackEl);
+    qrDialog.appendChild(urlWrap);
 
     qrDialog.addEventListener("click", (ev) => {
       if (ev.target === qrDialog) qrDialog.close();
@@ -327,7 +369,7 @@ export function createReportController({
   }
 
   function isShareableTool(tool) {
-    return Boolean(tool && !NON_SHAREABLE_SLUGS.has(tool.slug));
+    return isShareableSlug(tool?.slug);
   }
 
   function getCompetenciaText() {
@@ -475,6 +517,7 @@ export function createReportController({
     const dialog = ensureQrDialog();
     currentQrUrl = shareUrl;
     if (qrTitleEl) qrTitleEl.textContent = `QR Code · ${tool.shortTitle}`;
+    if (qrUrlInput) qrUrlInput.value = shareUrl;
     if (qrFeedbackEl) qrFeedbackEl.textContent = "";
     renderShareQrInto(qrContainer, shareUrl, {
       size: 184,
@@ -529,7 +572,6 @@ export function createReportController({
           const btnEl = bar.querySelector(`#${btnId}`);
           if (btnEl) {
             btnEl.disabled = true;
-            btnEl.setAttribute("aria-disabled", "true");
             btnEl.title =
               "Cesta mantida apenas em memória desta aba — link e QR Code não são gerados.";
           }

@@ -44,8 +44,10 @@ import {
   gerarRequerimentoAdministrativo,
 } from "./paciente.js";
 import {
+  buildToolShareHash,
   createReportController,
   hydratePanelFields,
+  isShareableSlug,
   parseIncomingShareHash,
   resolveFormForFields,
 } from "./report.js";
@@ -121,7 +123,14 @@ function isSafeGovBrHttpsUrl(raw) {
 
 function openCnesWithHabilitacao(hab) {
   const safeHab = VALID_CNES_HABILITACOES.has(hab) ? hab : "todas";
-  if (openTool("unidades-sus")) return;
+  const hash =
+    isOnStaticSubpage() && (document.body.dataset.initialTool || "") !== "unidades-sus"
+      ? buildToolShareHash(ROOT_URL.toString(), "unidades-sus", {
+          "cnes-categoria": "todas",
+          "cnes-habilitacao": safeHab,
+        })
+      : "";
+  if (openTool("unidades-sus", { hash })) return;
   const catSel = document.getElementById("cnes-categoria");
   if (catSel) catSel.value = "todas";
   const sel = document.getElementById("cnes-habilitacao");
@@ -332,6 +341,7 @@ const navState = {
   activeCategory: "all",
   reportCtrl: null,
   activeFormByPanel: new Map(),
+  routeSeq: 0,
 };
 
 function getCompetenciaLabel() {
@@ -356,6 +366,7 @@ function isOnStaticSubpage() {
 }
 
 function showHub({ updateHash = true, scrollTop = true } = {}) {
+  navState.routeSeq += 1;
   if (updateHash && isOnStaticSubpage()) {
     window.location.assign(ROOT_URL.toString());
     return;
@@ -384,7 +395,13 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
   }
 }
 
-function openTool(moduleId, { updateHash = true, scrollTop = true, hash = "" } = {}) {
+function openTool(
+  moduleId,
+  { updateHash = true, scrollTop = true, hash = "", preserveRouteSeq = false } = {},
+) {
+  if (!preserveRouteSeq) {
+    navState.routeSeq += 1;
+  }
   if (!MODULE_IDS.includes(moduleId)) {
     showHub({ updateHash: false, scrollTop });
     return false;
@@ -1300,15 +1317,34 @@ function wireSus() {
         appendList(card, "Observações administrativas", item.observacoes_administrativas);
         const btnRow = el("div", { class: "actions-row no-print" });
         const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
+        const copyStatus = el("span", {
+          class: "status-note",
+          role: "status",
+          "aria-live": "polite",
+          style: "margin:0;",
+        });
+        let copyTimer = 0;
         copyBtn.addEventListener("click", async () => {
           const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
-          copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
-          setTimeout(() => {
+          const msg = ok ? "Copiado!" : "Falha ao copiar";
+          copyBtn.textContent = msg;
+          copyStatus.textContent = ok
+            ? "Checklist copiado para a área de transferência."
+            : "Não foi possível copiar o checklist.";
+          window.clearTimeout(copyTimer);
+          copyTimer = window.setTimeout(() => {
             copyBtn.textContent = "Copiar checklist";
+            copyStatus.textContent = "";
           }, 2500);
         });
         const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
         printBtn.addEventListener("click", () => {
+          if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+            window.__saudeBrPcdtPrintCleanup();
+          }
+          if (formPcdt) {
+            navState.activeFormByPanel.set("panel-falta-sus", formPcdt);
+          }
           const panelEl = document.getElementById("panel-falta-sus");
           const tempHidden = [];
           const hideTemp = (node) => {
@@ -1340,12 +1376,17 @@ function wireSus() {
             for (const node of tempHidden) {
               node.classList.remove("no-print");
             }
+            if (window.__saudeBrPcdtPrintCleanup === cleanup) {
+              window.__saudeBrPcdtPrintCleanup = null;
+            }
           };
+          window.__saudeBrPcdtPrintCleanup = cleanup;
           window.addEventListener("afterprint", cleanup, { once: true });
           window.print();
         });
         btnRow.appendChild(copyBtn);
         btnRow.appendChild(printBtn);
+        btnRow.appendChild(copyStatus);
         card.appendChild(btnRow);
         outPcdt.appendChild(card);
       }
@@ -2644,11 +2685,23 @@ function wireRequerimentos() {
       out.appendChild(pre);
       const btnRow = el("div", { class: "actions-row no-print" });
       const copyBtn = el("button", { type: "button", class: "btn-primary" }, "Copiar texto");
+      const copyStatus = el("span", {
+        class: "status-note",
+        role: "status",
+        "aria-live": "polite",
+        style: "margin:0;",
+      });
+      let copyTimer = 0;
       copyBtn.addEventListener("click", async () => {
         const ok = await copyTextToClipboard(res.texto_modelo);
         copyBtn.textContent = ok ? "Copiado!" : "Falha ao copiar";
-        setTimeout(() => {
+        copyStatus.textContent = ok
+          ? "Texto da minuta copiado para a área de transferência."
+          : "Não foi possível copiar o texto.";
+        window.clearTimeout(copyTimer);
+        copyTimer = window.setTimeout(() => {
           copyBtn.textContent = "Copiar texto";
+          copyStatus.textContent = "";
         }, 2500);
       });
       const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir modelo");
@@ -2657,6 +2710,7 @@ function wireRequerimentos() {
       });
       btnRow.appendChild(copyBtn);
       btnRow.appendChild(printBtn);
+      btnRow.appendChild(copyStatus);
       out.appendChild(btnRow);
       appendList(out, "Checklist sugerido de anexos", res.checklist_anexos);
       out.appendChild(
@@ -2695,11 +2749,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!(target instanceof Element)) return;
     const form = target.closest("section.panel form");
     const panel = form?.closest("section.panel");
-    if (form && panel?.id) {
-      navState.activeFormByPanel.set(panel.id, form);
+    if (!form || !panel?.id) return;
+    // Em cesta-medicamentos, manter #form-cesta-calcular como escopo de relatório ao editar itens.
+    if (form.id === "form-cesta-add") {
+      const calcForm = document.getElementById("form-cesta-calcular");
+      if (calcForm) {
+        navState.activeFormByPanel.set(panel.id, calcForm);
+        return;
+      }
     }
+    navState.activeFormByPanel.set(panel.id, form);
   };
-  for (const evtName of ["submit", "change", "input", "focusin"]) {
+  for (const evtName of ["submit", "change", "input"]) {
     document.addEventListener(evtName, (ev) => recordActiveForm(ev.target), true);
   }
 
@@ -2728,13 +2789,22 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   let initialDataPromise = Promise.resolve();
-  let routeSeq = 0;
 
   const applyRouteFromHash = (rawHash, { scrollTop = false } = {}) => {
-    const seq = ++routeSeq;
+    const seq = ++navState.routeSeq;
     const shared = parseIncomingShareHash(rawHash);
     if (shared?.slug && MODULE_IDS.includes(shared.slug)) {
-      if (openTool(shared.slug, { updateHash: false, scrollTop, hash: rawHash })) {
+      if (
+        openTool(shared.slug, {
+          updateHash: false,
+          scrollTop,
+          hash: rawHash,
+          preserveRouteSeq: true,
+        })
+      ) {
+        return true;
+      }
+      if (!isShareableSlug(shared.slug)) {
         return true;
       }
       const panel = document.getElementById(`panel-${shared.slug}`);
@@ -2743,15 +2813,52 @@ document.addEventListener("DOMContentLoaded", () => {
         hydratePanelFields(panel, fields);
         const initialForm = resolveFormForFields(panel, fields);
         if (initialForm) navState.activeFormByPanel.set(panel.id, initialForm);
+        if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
+          document.getElementById("ans-demanda")?.dispatchEvent(new Event("change"));
+        }
+        const editedIds = new Set();
+        const markEdited = (ev) => {
+          const id = ev?.target?.id;
+          if (id) editedIds.add(id);
+        };
+        panel.addEventListener("input", markEdited, true);
+        panel.addEventListener("change", markEdited, true);
         void (async () => {
-          await initialDataPromise;
-          await ensureManifestsForTool(shared.slug);
-          if (seq !== routeSeq) return;
-          hydratePanelFields(panel, fields);
-          const targetForm = resolveFormForFields(panel, fields);
-          if (targetForm) {
-            navState.activeFormByPanel.set(panel.id, targetForm);
-            triggerAutoCalculate(panel, targetForm);
+          try {
+            await initialDataPromise;
+            await ensureManifestsForTool(shared.slug);
+            if (seq !== navState.routeSeq || navState.activeTool !== shared.slug) return;
+            // Re-hidrata apenas <select>s ainda não editados manualmente (ex.: PCDTs populados após params.json).
+            const pendingSelectFields = {};
+            for (const [id, val] of Object.entries(fields)) {
+              if (editedIds.has(id)) continue;
+              const ctrl = document.getElementById(id);
+              if (ctrl && panel.contains(ctrl) && ctrl.tagName === "SELECT") {
+                pendingSelectFields[id] = val;
+              }
+            }
+            if (Object.keys(pendingSelectFields).length > 0) {
+              hydratePanelFields(panel, pendingSelectFields);
+            }
+            if (
+              shared.slug === "prazos-rol-ans" &&
+              Object.hasOwn(pendingSelectFields, "ans-demanda") &&
+              !editedIds.has("ans-demanda")
+            ) {
+              panel.removeEventListener("change", markEdited, true);
+              document.getElementById("ans-demanda")?.dispatchEvent(new Event("change"));
+            }
+            if (!runtime.paramsBundle) return;
+            const targetForm = resolveFormForFields(panel, fields);
+            if (targetForm) {
+              navState.activeFormByPanel.set(panel.id, targetForm);
+              triggerAutoCalculate(panel, targetForm);
+            }
+          } catch {
+            // Falha ao carregar dados opcionais não deve gerar rejeição não tratada no boot.
+          } finally {
+            panel.removeEventListener("input", markEdited, true);
+            panel.removeEventListener("change", markEdited, true);
           }
         })();
       }
@@ -2759,7 +2866,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const hashMod = String(rawHash || "").replace(/^#/, "").trim();
     if (MODULE_IDS.includes(hashMod)) {
-      openTool(hashMod, { updateHash: false, scrollTop });
+      openTool(hashMod, { updateHash: false, scrollTop, preserveRouteSeq: true });
       return true;
     }
     return false;
@@ -2797,6 +2904,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.addEventListener("hashchange", () => {
     if (!window.location.hash) {
+      navState.routeSeq += 1;
       const bodyInitial = document.body.dataset.initialTool || "";
       if (MODULE_IDS.includes(bodyInitial)) {
         openTool(bodyInitial, { updateHash: false, scrollTop: false });
