@@ -8029,3 +8029,226 @@ process.stdout.write(JSON.stringify({
     assert js["doacoes"] == py_doacoes
     assert js["toctouSingleRead"] is True
     assert js["allRejected"] is True
+
+
+def test_wbs81_hardening_phone_decimal_urls_and_canais_single_read() -> None:
+    import re
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"function parseBrDecimal\(raw\) \{.*?\n\}", app_js, re.DOTALL)
+    assert m is not None, "parseBrDecimal não encontrada em web/js/app.js"
+    parse_br_decimal_src = m.group(0)
+
+    params_json = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+
+    script = f"""
+import {{ assertZeroPii, validateSafeDataBaseUrl }} from './web/js/core.js';
+import {{ consultarOpmSigtap, loadOpmSigtap, loadConitecPcdts }} from './web/js/sus.js';
+import {{ loadCnesUf }} from './web/js/cnes.js';
+import {{ avaliarFilaRegulacaoSus }} from './web/js/paciente.js';
+
+{parse_br_decimal_src}
+
+const params = {json.dumps(params_json, ensure_ascii=False)};
+
+const mustThrow = (fn, label) => {{
+  try {{
+    fn();
+    throw new Error(`Deveria falhar: ${{label}}`);
+  }} catch (err) {{
+    if (String(err.message).startsWith('Deveria falhar:')) throw err;
+    return true;
+  }}
+}};
+
+const mustReject = async (fn, label) => {{
+  try {{
+    await fn();
+    throw new Error(`Deveria rejeitar: ${{label}}`);
+  }} catch (err) {{
+    if (String(err.message).startsWith('Deveria rejeitar:')) throw err;
+    return true;
+  }}
+}};
+
+// 1. Phone regex parity + SIGTAP bare 10-digit exception
+const badPhones = [
+  '11-3456-7890',
+  '07-1234-5678',
+  '11-98765-4321',
+  '(11)-3456-7890',
+  '(11)-98765-4321',
+  '+55 11-98765-4321',
+];
+for (const p of badPhones) {{
+  mustThrow(() => assertZeroPii({{ consulta: p }}), `phone:${{p}}`);
+}}
+let opmHyphenErr = '';
+try {{
+  consultarOpmSigtap({{ consulta: '07-1234-5678' }}, null, params);
+}} catch (err) {{
+  opmHyphenErr = String(err.message);
+}}
+if (!opmHyphenErr.includes('Zero-PII')) {{
+  throw new Error(`Esperava rejeição Zero-PII para 07-1234-5678, obteve: ${{opmHyphenErr}}`);
+}}
+const okSigtap = consultarOpmSigtap({{ consulta: '0712345678' }}, null, params);
+if (okSigtap.consulta !== '0712345678') throw new Error('Exceção SIGTAP 0712345678 falhou');
+const safeVals = [
+  '2026-10-15',
+  '15/10/2026',
+  '2026-2027',
+  '2077485',
+  '1.234,56',
+  '1000000.00',
+];
+for (const safeVal of safeVals) {{
+  assertZeroPii({{ valor: safeVal }});
+}}
+
+// 2. Real parseBrDecimal extracted from web/js/app.js
+const validDecimals = [
+  ['', ''],
+  ['   ', ''],
+  [null, ''],
+  [undefined, ''],
+  ['1.234,56', '1234.56'],
+  ['10.000,00', '10000.00'],
+  ['1.000.000,00', '1000000.00'],
+  ['1234,56', '1234.56'],
+  ['1234.56', '1234.56'],
+  ['1234', '1234'],
+  ['-10,50', '-10.50'],
+  ['-1.234,56', '-1234.56'],
+  ['0,00', '0.00'],
+  ['0', '0'],
+];
+for (const [inp, exp] of validDecimals) {{
+  const got = parseBrDecimal(inp);
+  if (got !== exp) {{
+    const msg = `parseBrDecimal(${{inp}})=${{got}} != ${{exp}}`;
+    throw new Error(msg);
+  }}
+}}
+const badDecimals = [
+  '1.2.3,45',
+  '100.00,50',
+  '1..000,00',
+  '0.123,45',
+  '00.123,45',
+  '1.234.56',
+  '1,234.56',
+  '1,2,3',
+  '1e3',
+  '1E-5',
+  '10,50abc',
+  '10.50abc',
+  '10,',
+  ',50',
+  '10.',
+  '.50',
+  '\\ufeff10,50',
+  '10\\n,50',
+  '10,50\\x00',
+  'abc',
+];
+for (const bad of badDecimals) {{
+  mustThrow(() => parseBrDecimal(bad), `decimal:${{bad}}`);
+}}
+
+// 3. Unified iterative URL decoding across OPM, CONITEC and CNES loaders
+const sha = 'a'.repeat(64);
+const opmManifest = {{
+  schema_version: 1,
+  dataset: 'sigtap_opm',
+  snapshot_tag: 'test',
+  generated_at: '2026-10-01T00:00:00Z',
+  filename: 'sigtap-opm.json.gz',
+  sha256: sha,
+  byte_size: 10,
+  record_count: 1,
+  competencia: '2026-10',
+  stats: {{}},
+}};
+const conitecManifest = {{
+  ...opmManifest,
+  dataset: 'conitec_pcdts',
+  filename: 'conitec-pcdts.json.gz',
+}};
+const cnesManifest = {{ ufs: {{ PI: {{ filename: 'cnes-PI.json.gz', sha256: sha }} }} }};
+
+const badUrls = [
+  '%2f%2fevil.org/data',
+  '%252f%252fevil.org/data',
+  './data/%2e%2e/evil',
+  './data/%252e%252e/evil',
+  './data/%2e/x',
+  'javascript%3aalert(1)',
+  'data%3atext/html,x',
+  'vbscript%3amsgbox(1)',
+  'file%3a///etc/passwd',
+  '%68ttps://evil.org/data',
+  'https://user%3apass%40evil.org/data',
+  'https://user:pass@evil.org/data',
+  '\\\\evil.org/data',
+  'https://evil.org/a%5cb',
+  'https://evil.org/\\ufeffdata',
+  '  https://example.org/data',
+  '%20//evil.org/data',
+  '%ZZ',
+  '%2525252525252e',
+];
+for (const u of badUrls) {{
+  mustThrow(() => validateSafeDataBaseUrl(u), `core-url:${{u}}`);
+  await mustReject(() => loadOpmSigtap(opmManifest, {{ baseUrl: u }}), `opm-url:${{u}}`);
+  await mustReject(() => loadConitecPcdts(conitecManifest, {{ baseUrl: u }}), `conitec-url:${{u}}`);
+  await mustReject(() => loadCnesUf('PI', cnesManifest, {{ baseUrl: u }}), `cnes-url:${{u}}`);
+}}
+const safeUrls = [
+  ['https://example.org/data/cnes', 'https://example.org/data/cnes'],
+  ['./data/cnes', './data/cnes'],
+  ['data/sigtap', 'data/sigtap'],
+  ['/saude-br/data/cnes', '/saude-br/data/cnes'],
+];
+for (const [u, expNoSlash] of safeUrls) {{
+  if (validateSafeDataBaseUrl(u, {{ trailingSlash: false }}) !== expNoSlash) {{
+    throw new Error(`validateSafeDataBaseUrl falhou para ${{u}}`);
+  }}
+  if (validateSafeDataBaseUrl(u, {{ trailingSlash: true }}) !== `${{expNoSlash}}/`) {{
+    throw new Error(`validateSafeDataBaseUrl(trailingSlash) falhou para ${{u}}`);
+  }}
+}}
+
+// 4. Single-read canais_emergencia mutating getter check
+const badBundle = structuredClone(params);
+let reads = 0;
+const origCanal = badBundle.canais_emergencia[0];
+const getterCanal = {{
+  numero: origCanal.numero,
+  descricao: origCanal.descricao,
+  url_oficial: origCanal.url_oficial,
+}};
+Object.defineProperty(getterCanal, 'servico', {{
+  enumerable: true,
+  configurable: true,
+  get() {{
+    reads += 1;
+    return reads === 1 ? 'SAMU' : 12345;
+  }},
+}});
+badBundle.canais_emergencia[0] = getterCanal;
+const filaRes = avaliarFilaRegulacaoSus(
+  {{ tipo_demanda: 'consulta_especializada', data_referencia: '2026-10-15' }},
+  badBundle,
+);
+if (reads !== 1) {{
+  throw new Error(`Esperava leitura única em canais_emergencia[0].servico, obteve ${{reads}}`);
+}}
+if (filaRes.canais_emergencia[0].servico !== 'SAMU') {{
+  throw new Error(`Valor inesperado capturado: ${{String(filaRes.canais_emergencia[0].servico)}}`);
+}}
+
+process.stdout.write(JSON.stringify({{ ok: true, reads }}));
+"""
+    js = _run_node(script, {})
+    assert js == {"ok": True, "reads": 1}

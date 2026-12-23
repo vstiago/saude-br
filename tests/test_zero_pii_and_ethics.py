@@ -345,3 +345,29 @@ def test_wbs74_zero_pii_and_non_clinical_boundaries() -> None:
                     "data_referencia": pii_text,
                 }
             )
+
+
+def test_wbs81_phone_regex_post_ddd_hyphen_and_no_false_positives() -> None:
+    from saude_br.core.zero_pii import validate_no_pii_text
+
+    for phone in (
+        "11-3456-7890",
+        "07-1234-5678",
+        "11-98765-4321",
+        "(11)-3456-7890",
+        "(11)-98765-4321",
+        "+55 11-98765-4321",
+    ):
+        with pytest.raises(ValueError, match="Zero-PII"):
+            validate_no_pii_text(phone, field_name="teste")
+
+    for safe_value in (
+        "2026-10-15",
+        "15/10/2026",
+        "2026-2027",
+        "2077485",
+        "1.234,56",
+        "1000000.00",
+        "0701-01-0010",
+    ):
+        assert validate_no_pii_text(safe_value, field_name="teste") == safe_value

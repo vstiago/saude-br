@@ -287,6 +287,8 @@ def test_zero_pii_and_strict_input_validation() -> None:
         {"consulta": "cadeira", "cid": "M54.5"},
         {"consulta": "CPF 123.456.789-00"},
         {"consulta": "1134567890"},
+        {"consulta": "07-1234-5678"},
+        {"consulta": "11-3456-7890"},
         {"consulta": "CID-10: M54.5"},
         {"consulta": "a"},
         {"consulta": "cadeira\nrodas"},
@@ -298,6 +300,10 @@ def test_zero_pii_and_strict_input_validation() -> None:
     ):
         with pytest.raises((ValidationError, ValueError)):
             ConsultarOpmSigtapInput.model_validate(bad_input)
+
+    # Exceção estrita SIGTAP: exatamente 10 dígitos iniciados por "07" (sem hífen)
+    ok = ConsultarOpmSigtapInput.model_validate({"consulta": "0712345678"})
+    assert ok.consulta == "0712345678"
 
 
 def test_review_regressions_citations_regex_mixed_and_dup_modalidade() -> None:
