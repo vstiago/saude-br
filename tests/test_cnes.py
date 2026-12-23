@@ -445,3 +445,94 @@ def test_cnes_validation_and_zero_pii() -> None:
         CnesUnidadesInput.model_validate({"uf": True})
     with pytest.raises(ValidationError):
         CnesUnidadesInput.model_validate({"uf": "PI", "habilitacao": "invalida"})
+
+
+def test_cnes_warns_when_habilitacoes_layer_is_missing(tmp_path: Path) -> None:
+    shard_no_hab: dict[str, Any] = {
+        "uf": "PI",
+        "municipios": ["TERESINA"],
+        "bairros": ["CENTRO"],
+        "tipos": ["UBS"],
+        "rows": [
+            [
+                "1000001",
+                "UBS CENTRO",
+                1,
+                "02",
+                0,
+                "221100",
+                0,
+                0,
+                "RUA A, 10",
+                "64000000",
+                "8632220000",
+                -5.09,
+                -42.8,
+                0,
+            ]
+        ],
+    }
+    res_missing = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data=shard_no_hab,
+    )
+    assert res_missing.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações" in res_missing.resumo
+    assert "rlEstabSipac" in res_missing.resumo
+
+    # Shard com alguma habilitação presente não deve dar falso positivo
+    shard_with_hab: dict[str, Any] = {
+        **shard_no_hab,
+        "rows": [[*shard_no_hab["rows"][0][:13], 1]],
+    }
+    res_filtered_out = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="crie"),
+        shard_data=shard_with_hab,
+    )
+    assert res_filtered_out.total_encontradas == 0
+    assert "Nenhuma unidade SUS localizada para os filtros informados" in res_filtered_out.resumo
+
+    # Sem shard carregado mantém mensagem padrão
+    res_no_shard = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI", habilitacao="cer"))
+    assert res_no_shard.total_encontradas == 0
+    assert "verifique se o shard da UF" in res_no_shard.resumo
+
+    # SQLite legado sem coluna habilitacoes_mask
+    legacy_db = tmp_path / "legacy_hab.sqlite"
+    lconn = sqlite3.connect(legacy_db)
+    lconn.execute(
+        "CREATE TABLE cnes_estabelecimentos ("
+        "co_cnes TEXT PRIMARY KEY, nome_fantasia TEXT, nome_norm TEXT, tp_unidade TEXT, "
+        "categoria TEXT, descricao_tipo TEXT, uf TEXT, codigo_ibge TEXT, municipio TEXT, "
+        "bairro TEXT, logradouro TEXT, numero TEXT, cep_unidade TEXT, telefone_unidade TEXT, "
+        "atende_sus INTEGER, latitude REAL, longitude REAL)"
+    )
+    lconn.execute(
+        "INSERT INTO cnes_estabelecimentos VALUES ("
+        "'4000001','UBS LEGADA','UBS LEGADA','02','ubs','UBS','SP','355030','SAO PAULO',"
+        "'SE','RUA L','1','01001000','11',1,-23.55,-46.63)"
+    )
+    lconn.commit()
+    lconn.close()
+    res_legacy = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=legacy_db
+    )
+    assert res_legacy.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações" in res_legacy.resumo
+
+    # SQLite schema v2 com todas as máscaras = 0
+    zero_db = tmp_path / "zero_hab.sqlite"
+    zconn = sqlite3.connect(zero_db)
+    init_saude_sqlite_schema(zconn)
+    zconn.execute(
+        "INSERT INTO cnes_estabelecimentos VALUES ("
+        "'5000001','UBS ZERO','UBS ZERO','02','ubs','UBS','SP','355030','SAO PAULO',"
+        "'SE','RUA Z','1','01001000','11',1,-23.55,-46.63,0)"
+    )
+    zconn.commit()
+    zconn.close()
+    res_zero = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=zero_db
+    )
+    assert res_zero.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações" in res_zero.resumo

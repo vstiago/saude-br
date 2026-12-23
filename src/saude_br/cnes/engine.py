@@ -168,7 +168,9 @@ def _build_emergency_alert(categoria: str) -> str:
     )
 
 
-def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[CnesUnidadeItem]:
+def _query_shard(
+    shard_data: dict[str, Any], inp: CnesUnidadesInput
+) -> tuple[list[CnesUnidadeItem], bool, bool]:
     raw_uf = shard_data.get("uf")
     uf = raw_uf.strip().upper() if isinstance(raw_uf, str) and raw_uf.strip() else inp.uf or ""
     municipios: list[str] = list(shard_data.get("municipios", []))
@@ -181,6 +183,8 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
     ibge_prefix = inp.codigo_ibge[:6] if inp.codigo_ibge else ""
     req_bit = HABILITACAO_BIT_BY_NAME.get(inp.habilitacao)
     has_geo = inp.latitude is not None and inp.longitude is not None
+    has_rows = len(rows) > 0
+    has_any_habilitacoes = False
 
     out: list[CnesUnidadeItem] = []
     for r in rows:
@@ -189,6 +193,8 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
                 f"Linha de shard CNES inválida: esperado >= 13 elementos, recebido {len(r)}."
             )
         mask = _parse_habilitacoes_mask(r[13]) if len(r) >= 14 else 0
+        if mask != 0:
+            has_any_habilitacoes = True
         cat_code = _parse_strict_cat_code(r[2])
         mun_name = _safe_str_index(municipios, r[6], "municipio")
         bairro_name = _safe_str_index(bairros, r[7], "bairro")
@@ -240,10 +246,12 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
                 habilitacoes=_decode_habilitacoes(mask),
             )
         )
-    return out
+    return out, has_rows, has_any_habilitacoes
 
 
-def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidadeItem]:
+def _query_sqlite(
+    sqlite_path: Path, inp: CnesUnidadesInput
+) -> tuple[list[CnesUnidadeItem], bool, bool]:
     req_bit = HABILITACAO_BIT_BY_NAME.get(inp.habilitacao)
     clauses: list[str] = ["atende_sus = 1"]
     params: list[Any] = []
@@ -277,15 +285,23 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
         )
 
     conn = sqlite3.connect(str(sqlite_path))
+    has_rows = False
+    has_any_habilitacoes = False
     try:
         cols = {
             str(info[1])
             for info in conn.execute("PRAGMA table_info(cnes_estabelecimentos)").fetchall()
         }
         has_hab_col = "habilitacoes_mask" in cols
+        if req_bit is not None and not has_hab_col:
+            has_rows = (
+                conn.execute(
+                    "SELECT 1 FROM cnes_estabelecimentos WHERE atende_sus = 1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            return [], has_rows, False
         if req_bit is not None:
-            if not has_hab_col:
-                return []
             clauses.append("(habilitacoes_mask & ?) != 0")
             params.append(req_bit)
 
@@ -299,6 +315,20 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
             "ORDER BY municipio, nome_fantasia, co_cnes"
         )
         rows = conn.execute(sql, params).fetchall()
+        if req_bit is not None and not rows:
+            has_rows = (
+                conn.execute(
+                    "SELECT 1 FROM cnes_estabelecimentos WHERE atende_sus = 1 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            has_any_habilitacoes = (
+                conn.execute(
+                    "SELECT 1 FROM cnes_estabelecimentos "
+                    "WHERE atende_sus = 1 AND habilitacoes_mask != 0 LIMIT 1"
+                ).fetchone()
+                is not None
+            )
     finally:
         conn.close()
 
@@ -342,7 +372,10 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
                 habilitacoes=_decode_habilitacoes(mask),
             )
         )
-    return out
+    if out:
+        has_rows = True
+        has_any_habilitacoes = req_bit is not None
+    return out, has_rows, has_any_habilitacoes
 
 
 def buscar_unidades_sus_cnes(
@@ -353,11 +386,13 @@ def buscar_unidades_sus_cnes(
 ) -> CnesUnidadesResult:
     """Localiza unidades SUS ativas (incl. CACON/UNACON, CER, Hemocentro e CRIE) a 0,01°."""
     if shard_data is not None:
-        items = _query_shard(shard_data, inp)
+        items, has_rows, has_any_habilitacoes = _query_shard(shard_data, inp)
     elif sqlite_path is not None and sqlite_path.exists():
-        items = _query_sqlite(sqlite_path, inp)
+        items, has_rows, has_any_habilitacoes = _query_sqlite(sqlite_path, inp)
     else:
         items = []
+        has_rows = False
+        has_any_habilitacoes = False
 
     if inp.latitude is not None and inp.longitude is not None:
         items.sort(
@@ -385,6 +420,13 @@ def buscar_unidades_sus_cnes(
                 f"{total} unidade(s) SUS encontrada(s) (exibindo {len(limited)}, "
                 f"categoria '{inp.categoria}', habilitação '{inp.habilitacao}')."
             )
+    elif inp.habilitacao != "todas" and has_rows and not has_any_habilitacoes:
+        resumo = (
+            f"Nenhuma unidade SUS localizada com habilitação '{inp.habilitacao}': "
+            "este snapshot CNES não inclui a camada opcional de habilitações "
+            "(rlEstabSipac — CACON/UNACON, CER, Hemocentro e CRIE). "
+            "Tente buscar com habilitação 'todas' ou filtrar por categoria/nome."
+        )
     else:
         resumo = (
             "Nenhuma unidade SUS localizada para os filtros informados "

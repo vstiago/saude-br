@@ -9044,3 +9044,68 @@ console.log(JSON.stringify({ nodes }));
     assert "metoprolol<script>" in nodes[2]["textContent"]
     assert "Succinato de metoprolol" in nodes[2]["textContent"]
     assert "Tartarato de metoprolol" in nodes[2]["textContent"]
+
+
+def test_cnes_missing_habilitacoes_warning_parity() -> None:
+    shard_no_hab: dict[str, Any] = {
+        "uf": "PI",
+        "municipios": ["TERESINA"],
+        "bairros": ["CENTRO"],
+        "tipos": ["UBS"],
+        "rows": [
+            [
+                "1000001",
+                "UBS CENTRO",
+                1,
+                "02",
+                0,
+                "221100",
+                0,
+                0,
+                "RUA A, 10",
+                "64000000",
+                "8632220000",
+                -5.09,
+                -42.8,
+                0,
+            ]
+        ],
+    }
+    shard_with_hab: dict[str, Any] = {
+        **shard_no_hab,
+        "rows": [[*shard_no_hab["rows"][0][:13], 1]],
+    }
+    script = r"""
+import fs from "node:fs";
+import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const missing = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, input.shardNoHab, {});
+const filtered = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "crie" }, input.shardWithHab, {});
+const noShard = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, null, {});
+console.log(JSON.stringify({
+  missing: missing.resumo,
+  filtered: filtered.resumo,
+  noShard: noShard.resumo,
+}));
+"""
+    js = _run_node(
+        script,
+        {"shardNoHab": shard_no_hab, "shardWithHab": shard_with_hab},
+    )
+    py_missing = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data=shard_no_hab,
+    )
+    py_filtered = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="crie"),
+        shard_data=shard_with_hab,
+    )
+    py_no_shard = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data=None,
+    )
+    assert js["missing"] == py_missing.resumo
+    assert "rlEstabSipac" in js["missing"]
+    assert js["filtered"] == py_filtered.resumo
+    assert js["noShard"] == py_no_shard.resumo

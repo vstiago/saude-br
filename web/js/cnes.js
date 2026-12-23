@@ -569,6 +569,8 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
   const reqBit = Object.hasOwn(HABILITACAO_BIT_BY_NAME, habilitacao)
     ? HABILITACAO_BIT_BY_NAME[habilitacao]
     : 0;
+  const hasRows = rows.length > 0;
+  let hasAnyHabilitacoes = false;
   const out = [];
 
   for (const r of rows) {
@@ -578,6 +580,7 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       );
     }
     const mask = r.length >= 14 ? parseStrictHabilitacoesMask(r[13]) : 0;
+    if (mask !== 0) hasAnyHabilitacoes = true;
     const catCode = parseStrictSafeInt(r[2], "categoria_code", 1, Number.MAX_SAFE_INTEGER);
     const tipoIdx = parseStrictRowNonNegInt(r[4], "tipo");
     const munIdx = parseStrictRowNonNegInt(r[6], "municipio");
@@ -655,6 +658,8 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       habilitacao === "todas"
         ? `${out.length} unidade(s) SUS encontrada(s) (exibindo ${limited.length}, categoria '${categoria}').`
         : `${out.length} unidade(s) SUS encontrada(s) (exibindo ${limited.length}, categoria '${categoria}', habilitação '${habilitacao}').`;
+  } else if (habilitacao !== "todas" && hasRows && !hasAnyHabilitacoes) {
+    resumo = `Nenhuma unidade SUS localizada com habilitação '${habilitacao}': este snapshot CNES não inclui a camada opcional de habilitações (rlEstabSipac — CACON/UNACON, CER, Hemocentro e CRIE). Tente buscar com habilitação 'todas' ou filtrar por categoria/nome.`;
   } else {
     resumo =
       "Nenhuma unidade SUS localizada para os filtros informados (verifique se o shard da UF ou catálogo offline CNES está carregado).";
