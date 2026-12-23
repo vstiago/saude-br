@@ -39,9 +39,7 @@ AVISO_ETICO_IMPORTACAO_PF = (
 _URL_ANVISA_IMPORTACAO = (
     "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/importacao-de-medicamentos"
 )
-_URL_ANVISA_CANNABIS = (
-    "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/cannabis"
-)
+_URL_ANVISA_CANNABIS = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/cannabis"
 _URL_ANVISA_CONTROLADOS = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados"
 _URL_GOVBR_IMPORTAR_CANNABIS = (
     "https://www.gov.br/pt-br/servicos/solicitar-autorizacao-para-importacao-excepcional-"

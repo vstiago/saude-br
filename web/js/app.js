@@ -2301,7 +2301,7 @@ function wireOperadorasAns() {
 }
 
 function wireCestaMedicamentos() {
-  // Estado estritamente em memória da aba (ZERO localStorage / sessionStorage).
+  // Estado estritamente em memória da aba (sem persistência em armazenamento do navegador).
   const cestaItens = [];
   const formAdd = document.getElementById("form-cesta-add");
   const formCalc = document.getElementById("form-cesta-calcular");

@@ -1039,9 +1039,9 @@ process.stdout.write(JSON.stringify({
     assert js["rolVerifOut"]["ressalvas"]
     assert all(r in py_verif_out.ressalvas for r in js["rolVerifOut"]["ressalvas"])
 
-    # 14. WebMCP registra exatamente as 23 tools canônicas e rejeita PII variada
+    # 14. WebMCP registra exatamente as 26 tools canônicas e rejeita PII variada
     assert js["webmcpToolNames"] == list(TOOL_NAMES)
-    assert js["registeredCount"] == 23
+    assert js["registeredCount"] == 26
     assert js["registeredNames"] == list(TOOL_NAMES)
     assert js["badToCentsAllThrew"] is True
     assert js["brDateHelpersOk"] is True
@@ -5977,3 +5977,237 @@ process.stdout.write(JSON.stringify({
     ]
     for js_m, py_m in zip(js["meds"], py_meds, strict=True):
         assert js_m["resultados"] == py_m["resultados"]
+
+
+def test_python_js_parity_importacao_excepcional_pf() -> None:
+    from saude_br.medicamentos import (
+        AvaliarImportacaoPfInput,
+        avaliar_importacao_excepcional_pf,
+    )
+
+    cases: list[dict[str, Any]] = [
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "250.50",
+            "possui_prescricao_valida": True,
+        },
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "9999.99",
+        },
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "10000.00",
+        },
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "10000,01",
+        },
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "possui_prescricao_valida": False,
+        },
+        {
+            "categoria_produto": "medicamento_sem_registro",
+            "modalidade_transporte": "bagagem_acompanhada",
+            "valor_estimado_usd": "500.00",
+        },
+        {
+            "categoria_produto": "substancia_controlada_344",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "possui_autorizacao_anvisa": False,
+        },
+        {
+            "categoria_produto": "substancia_controlada_344",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "120.00",
+            "possui_autorizacao_anvisa": True,
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "300,00",
+            "possui_autorizacao_anvisa": True,
+            "data_emissao_autorizacao_cannabis": "29/02/2024",
+            "data_referencia": "28/02/2026",
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "valor_estimado_usd": "300.00",
+            "possui_autorizacao_anvisa": True,
+            "data_emissao_autorizacao_cannabis": "2024-02-29",
+            "data_referencia": "2026-03-01",
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "possui_autorizacao_anvisa": False,
+            "data_emissao_autorizacao_cannabis": "2025-06-01",
+            "data_referencia": "2026-12-01",
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "possui_autorizacao_anvisa": True,
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "possui_autorizacao_anvisa": False,
+        },
+        {
+            "categoria_produto": "derivado_cannabis_rdc660",
+            "modalidade_transporte": "remessa_expressa_ou_postal",
+            "destino_uso": "unidade_saude_pj",
+            "valor_estimado_usd": "500.00",
+            "possui_autorizacao_anvisa": True,
+            "data_emissao_autorizacao_cannabis": "01/06/2025",
+            "data_referencia": "20/12/2026",
+            "competencia": "2027-01",
+        },
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import {
+  avaliarImportacaoExcepcionalPf,
+  classificarReceitaMedicamento,
+} from "./web/js/medicamentos.js";
+
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf8"));
+const input = JSON.parse(readFileSync(0, "utf8"));
+const results = input.cases.map((c) => avaliarImportacaoExcepcionalPf(c, params));
+
+const mustThrow = (label, fn) => {
+  let threw = false;
+  try {
+    fn();
+  } catch (_e) {
+    threw = true;
+  }
+  if (!threw) {
+    throw new Error(`Esperava exceção em '${label}', mas não lançou.`);
+  }
+};
+
+const base = {
+  categoria_produto: "medicamento_sem_registro",
+  modalidade_transporte: "remessa_expressa_ou_postal",
+};
+
+// Rejeitar Object.create(null) e protótipo customizado
+const nullProto = Object.create(null);
+nullProto.categoria_produto = "medicamento_sem_registro";
+nullProto.modalidade_transporte = "remessa_expressa_ou_postal";
+mustThrow("Object.create(null) input", () => avaliarImportacaoExcepcionalPf(nullProto, params));
+
+class CustomInput {}
+const customInst = Object.assign(new CustomInput(), base);
+mustThrow("custom prototype input", () => avaliarImportacaoExcepcionalPf(customInst, params));
+
+// Rejeitar -0, bool-as-num, extra keys, Symbol keys, desconhecida competencia, PII
+mustThrow("-0 usd", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, valor_estimado_usd: -0 }, params),
+);
+mustThrow("float usd", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, valor_estimado_usd: 10.5 }, params),
+);
+mustThrow("bool usd", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, valor_estimado_usd: true }, params),
+);
+mustThrow("bool as int", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, possui_prescricao_valida: 1 }, params),
+);
+mustThrow("extra key", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, foo: "bar" }, params),
+);
+mustThrow("symbol key", () => {
+  const s = { ...base };
+  s[Symbol("x")] = 1;
+  avaliarImportacaoExcepcionalPf(s, params);
+});
+mustThrow("unknown competencia", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, competencia: "2099-99" }, params),
+);
+mustThrow("pii cpf", () =>
+  avaliarImportacaoExcepcionalPf({ ...base, cpf: "123.456.789-01" }, params),
+);
+mustThrow("missing data_referencia", () =>
+  avaliarImportacaoExcepcionalPf(
+    { ...base, data_emissao_autorizacao_cannabis: "2025-01-01" },
+    params,
+  ),
+);
+mustThrow("future emission date", () =>
+  avaliarImportacaoExcepcionalPf(
+    { ...base, data_emissao_autorizacao_cannabis: "2026-12-25", data_referencia: "2026-12-20" },
+    params,
+  ),
+);
+
+// Rejeitar sparse array em validateControladosTable (follow-up PR #84)
+const sparseParams = structuredClone(params);
+const sparseFontes = new Array(2);
+sparseFontes[0] = "Fonte A";
+// índice 1 deixado como buraco (sparse hole)
+sparseParams.controlados_antimicrobianos.meta.fontes_oficiais = sparseFontes;
+mustThrow("sparse array fontes_oficiais", () =>
+  classificarReceitaMedicamento("SEMAGLUTIDA", 0, sparseParams),
+);
+
+process.stdout.write(JSON.stringify({ results }));
+"""
+    js = _run_node(script, {"cases": cases})
+    py_results = [
+        avaliar_importacao_excepcional_pf(AvaliarImportacaoPfInput.model_validate(c)).model_dump(
+            mode="json"
+        )
+        for c in cases
+    ]
+    assert js["results"] == py_results
+
+
+def test_webmcp_26_tools_schema_parity() -> None:
+    from saude_br.ans import ConsultarOperadoraAnsInput
+    from saude_br.mcp_server import TOOL_NAMES
+    from saude_br.medicamentos import (
+        AvaliarImportacaoPfInput,
+        PlanejarCestaMedicamentosInput,
+    )
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf8"));
+const tools = buildWebMcpTools({ paramsBundle: params });
+const out = tools.map((t) => ({
+  name: t.name,
+  readOnlyHint: t.annotations?.readOnlyHint,
+  properties: Object.keys(t.inputSchema?.properties || {}).sort(),
+  required: [...(t.inputSchema?.required || [])].sort(),
+}));
+process.stdout.write(JSON.stringify(out));
+"""
+    js_tools = _run_node(script, {})
+    assert len(js_tools) == 26
+    assert len(TOOL_NAMES) == 26
+    assert {t["name"] for t in js_tools} == set(TOOL_NAMES)
+    assert all(t["readOnlyHint"] is True for t in js_tools)
+
+    by_name = {t["name"]: t for t in js_tools}
+    for name, model_cls in (
+        ("consultar_operadora_ans", ConsultarOperadoraAnsInput),
+        ("planejar_cesta_medicamentos", PlanejarCestaMedicamentosInput),
+        ("avaliar_importacao_excepcional_pf", AvaliarImportacaoPfInput),
+    ):
+        expected_props = sorted(model_cls.model_fields.keys())
+        assert by_name[name]["properties"] == expected_props, (
+            f"Schema mismatch em {name}: {by_name[name]['properties']} vs {expected_props}"
+        )

@@ -67,8 +67,8 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert root_types["WebApplication"].get("description")
     assert len(root_types["FAQPage"]["mainEntity"]) == 3
 
-    # Todas as 17 rotas
-    assert len(MODULE_SPECS) == 17
+    # Todas as 20 rotas
+    assert len(MODULE_SPECS) == 20
     for spec in MODULE_SPECS:
         page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
         expected_url = f"{BASE_URL}/{spec.slug}/"
@@ -91,3 +91,19 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         assert types["WebApplication"]["applicationCategory"] == "HealthApplication"
         assert types["WebApplication"]["url"] == expected_url
         assert types["BreadcrumbList"]["itemListElement"][1]["item"] == expected_url
+
+    sitemap = (out_dir / "sitemap.xml").read_text(encoding="utf-8")
+    llms = (out_dir / "llms.txt").read_text(encoding="utf-8")
+    llms_full = (out_dir / "llms-full.txt").read_text(encoding="utf-8")
+    for slug in ("operadoras-ans", "cesta-medicamentos", "importacao-pf"):
+        assert f"/{slug}/" in sitemap
+        assert f"/{slug}/" in llms
+    assert "26 tools" in llms
+    assert "26 tools" in llms_full
+    assert "`0.6.0`" in llms_full
+    for tool_name in (
+        "consultar_operadora_ans",
+        "planejar_cesta_medicamentos",
+        "avaliar_importacao_excepcional_pf",
+    ):
+        assert tool_name in llms_full

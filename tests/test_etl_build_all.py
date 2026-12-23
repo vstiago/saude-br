@@ -415,3 +415,32 @@ def test_download_file_edge_cases_and_validation(
     # Base delays: 1, 2, 4, 4, 4; with positive jitter <= 20%
     for wait, base in zip(sleeps, [1.0, 2.0, 4.0, 4.0, 4.0], strict=True):
         assert base <= wait <= base * 1.2 + 1e-9
+
+
+def test_build_all_with_operadoras_ans_and_controlados(tmp_path: Path) -> None:
+    anvisa, cmed, cnes = _write_fixtures(tmp_path)
+    cadop = tmp_path / "cadop_ativas.csv"
+    cadop.write_text(
+        "REGISTRO_OPERADORA;RAZAO_SOCIAL;NOME_FANTASIA;MODALIDADE;UF;CIDADE;DATA_REGISTRO_ANS\n"
+        "326305;UNIMED EXEMPLO;UNIMED TESTE;Cooperativa Médica;SP;SAO PAULO;2000-01-10\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "etl_out_ans"
+    manifest = build_all_snapshots(
+        output_dir=out,
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+        cadop_ativas_file=cadop,
+    )
+    assert manifest["counts"]["ans_operadoras"] == 1
+    assert manifest["counts"]["anvisa_controlados"] > 0
+    assert manifest["manifests"]["operadoras_ans"] == "ans/operadoras-ans-manifest.json"
+    assert (out / "ans" / "operadoras-ans.json.gz").exists()
+    assert (out / "ans" / "operadoras-ans-manifest.json").exists()
+
+    conn = sqlite3.connect(str(out / "saude.sqlite"))
+    assert conn.execute("SELECT COUNT(*) FROM ans_operadoras").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM anvisa_controlados").fetchone()[0] > 0
+    conn.close()

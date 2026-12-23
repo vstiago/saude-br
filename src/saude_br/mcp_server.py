@@ -485,9 +485,9 @@ def create_mcp_server() -> MCPServer:
     def consultar_operadora_ans_tool(entrada: ConsultarOperadoraAnsInput) -> dict[str, Any]:
         """Consulta offline indicadores públicos ANS mantendo competências IGR/NIP separadas."""
         try:
-            return consultar_operadora_ans(
-                entrada, sqlite_path=_active_sqlite_path()
-            ).model_dump(mode="json")
+            return consultar_operadora_ans(entrada, sqlite_path=_active_sqlite_path()).model_dump(
+                mode="json"
+            )
         except (ValueError, ValidationError) as exc:
             raise ToolError(str(exc)) from exc
 

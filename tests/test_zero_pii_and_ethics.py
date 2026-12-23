@@ -1,4 +1,4 @@
-"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 23 tools MCP."""
+"""Matriz negativa Zero-PII e auditoria ética/emergência em todas as 26 tools MCP."""
 
 from __future__ import annotations
 
@@ -61,6 +61,16 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
     "avaliar_acesso_prontuario": {"perfil_solicitante": "proprio_paciente"},
     "avaliar_gestante_e_raps": {"modo": "gestante_parto_neonatal"},
     "gerar_requerimento_administrativo": {"tipo_modelo": "negativa_escrita_rn623"},
+    "consultar_operadora_ans": {"consulta": "unimed", "uf": "SP"},
+    "planejar_cesta_medicamentos": {
+        "itens": [{"consulta": "losartana", "caixas_por_mes": 1}],
+        "uf": "SP",
+    },
+    "avaliar_importacao_excepcional_pf": {
+        "categoria_produto": "medicamento_sem_registro",
+        "modalidade_transporte": "remessa_expressa_ou_postal",
+        "valor_estimado_usd": "100.00",
+    },
 }
 
 FORBIDDEN_PII_FIELDS: tuple[tuple[str, str], ...] = (
@@ -202,3 +212,23 @@ def test_mcp_v05_tools_normative_guardrails() -> None:
             assert "None dias" not in blob
 
     asyncio.run(_run())
+
+
+def test_ui_has_no_date_input_no_storage_persistence_and_no_zero_pii_seo() -> None:
+    from pathlib import Path
+
+    from scripts.build_web_pages import MODULE_SPECS
+
+    root = Path(__file__).resolve().parent.parent
+    index_html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'type="date"' not in index_html.lower()
+
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "localStorage" not in app_js
+    assert "sessionStorage" not in app_js
+
+    for spec in MODULE_SPECS:
+        assert "Zero-PII" not in spec.title
+        assert "Zero-PII" not in spec.description
+
+    assert "Zero-PII" not in index_html.split('type="application/ld+json"')[1].split("</script>")[0]
