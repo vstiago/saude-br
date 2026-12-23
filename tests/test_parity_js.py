@@ -9018,6 +9018,14 @@ appendNormativeNote(
   container,
   "[projeto_de_lei_em_tramitacao] PL 5.875/2013",
 );
+appendNormativeNote(
+  container,
+  "[projeto_de_lei_em_tramitacao] Projeto de lei em tramitação sobre guarda.",
+);
+appendNormativeNote(
+  container,
+  "[em_transicao] Portaria GM/MS nº 11.685/2026",
+);
 appendSaltAmbiguityWarning(container, "metoprolol<script>", [
   "Succinato de metoprolol",
   "Tartarato de metoprolol",
@@ -9028,23 +9036,30 @@ console.log(JSON.stringify({ nodes }));
     )
     out = _run_node(node_script, {})
     nodes = out["nodes"]
-    assert len(nodes) == 3
+    assert len(nodes) == 5
 
-    # CP não vigente preserva prefixo, role="note" e textContent literal
+    # CP não vigente humaniza prefixo, mantém role="note" e textContent literal
     assert nodes[0]["attrs"]["role"] == "note"
-    assert nodes[0]["textContent"].startswith("[consulta_publica_nao_vigente]")
+    assert nodes[0]["textContent"].startswith("Consulta pública (não vigente) · ")
+    assert "[consulta_publica_nao_vigente]" not in nodes[0]["textContent"]
     assert "<img src=x onerror=alert(1)>" in nodes[0]["textContent"]
 
-    # PL em tramitação preserva prefixo e role="note"
+    # PL em tramitação humaniza prefixo sem duplicar e mantém role="note"
     assert nodes[1]["attrs"]["role"] == "note"
-    assert nodes[1]["textContent"].startswith("[projeto_de_lei_em_tramitacao]")
+    assert nodes[1]["textContent"] == "Projeto de lei em tramitação · PL 5.875/2013"
+    assert nodes[2]["attrs"]["role"] == "note"
+    assert nodes[2]["textContent"] == "Projeto de lei em tramitação sobre guarda."
+    assert nodes[3]["attrs"]["role"] == "note"
+    assert nodes[3]["textContent"] == "Em transição · Portaria GM/MS nº 11.685/2026"
+    for n in nodes[:4]:
+        assert not re.search(r"\[[a-z0-9_]+\]", n["textContent"])
 
     # Alerta de sal usa role="status" e preserva texto literal sem HTML sink
-    assert nodes[2]["attrs"]["role"] == "status"
-    assert "confirme o sal exato" in nodes[2]["textContent"]
-    assert "metoprolol<script>" in nodes[2]["textContent"]
-    assert "Succinato de metoprolol" in nodes[2]["textContent"]
-    assert "Tartarato de metoprolol" in nodes[2]["textContent"]
+    assert nodes[4]["attrs"]["role"] == "status"
+    assert "confirme o sal exato" in nodes[4]["textContent"]
+    assert "metoprolol<script>" in nodes[4]["textContent"]
+    assert "Succinato de metoprolol" in nodes[4]["textContent"]
+    assert "Tartarato de metoprolol" in nodes[4]["textContent"]
 
 
 def test_cnes_missing_habilitacoes_warning_parity() -> None:
@@ -11547,7 +11562,7 @@ def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
 
     raps_block = html_src.split('id="panel-saude-mental-raps"')[1].split("</section>")[0]
     assert "CVV 188" in raps_block
-    assert 'class="alert-box" data-share-highlight="true" role="note"' in raps_block
+    assert 'class="alert-box" role="note"' in raps_block
     assert 'data-show-when="raps-modalidade=involuntaria"' in raps_block
     assert 'data-open-cnes-cat="caps"' in raps_block
     assert "CAPS AD porta aberta" in raps_block
@@ -11801,6 +11816,228 @@ console.log(
     assert js["invalidTriggerOk"] is False
     assert js["selValueAfter"] == "pre_natal"
     assert js["parsedLmeSlug"] == "calendario-lme"
+    assert js["emptyShare"].startswith("#saude-mental-raps&s=")
     # Redirect legado sem campos seguros gera "#<slug>" limpo (sem "&s=")
     assert "hasSafeRedirectFields" in app_js
     assert ": `#${resolvedSharedSlug}`" in app_js
+
+
+def test_wbs95_round2_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    report_js = (ROOT / "web" / "js" / "report.js").read_text(encoding="utf-8")
+    catalog_js = (ROOT / "web" / "js" / "catalog.js").read_text(encoding="utf-8")
+    build_py = (ROOT / "scripts" / "build_web_pages.py").read_text(encoding="utf-8")
+
+    # 1. [BLOCKING] Controles clínicos marcados com data-no-persist e scrubbed em redirect
+    for cid in ("raps-horas", "raps-mp-comunicado", "pac-sedacao"):
+        tag = re.search(rf'<input[^>]*id="{cid}"[^>]*>', html_src)
+        assert tag is not None, cid
+        assert 'data-no-persist="true"' in tag.group(0), cid
+    for tok in (
+        'k === "raps-horas"',
+        'k === "raps-mp-comunicado"',
+        'k === "pac-sedacao"',
+        "if (!ctrl || (targetPanel && !targetPanel.contains(ctrl)))",
+    ):
+        assert tok in app_js, tok
+
+    # 2. [MAJOR] Deep-link estático de requerimentos, fila-data-prot, base legal e polimento
+    assert 'hash: buildStaticHandoffHash("requerimentos", { tipo_modelo: reqDeepModelo })' in app_js
+    assert 'dateDaysSyncBySlug.set("oncologia-prazos"' in app_js
+    assert "oncoSync.syncFromDate()" in app_js
+    assert "oncoSync.syncFromDays()" in app_js
+    assert "obrigatória para calcular o prazo" in html_src
+    assert "nem no arquivo <code>.ics</code>" in html_src
+    assert (
+        'data-share-highlight="true"'
+        not in (
+            html_src.split('id="panel-saude-mental-raps"')[1].split('<div class="split-grid">')[0]
+        )
+    )
+    assert "Excedido (>${mpLimit}h)" in app_js
+    assert 'resetHooks.set("requerimentos-card"' not in app_js
+    assert 'catTarget.closest("section.panel")' in app_js
+    assert "Lei nº 13.460/2017, art. 16" in html_src
+    assert "Lei 13.460/2017, art. 16" in catalog_js
+    assert "Lei 13.460/2017" in build_py
+    assert (
+        "Recomendação CFM nº 3/2014"
+        in (html_src.split('id="panel-acesso-prontuario"')[1].split("</section>")[0])
+    )
+    assert "Recomendação CFM nº 3/2014" in build_py
+    assert "Parecer CFM nº 3/2014" not in build_py
+    assert "Parecer CFM nº 3/2014" not in html_src
+    assert "Pre-existência" not in report_js
+
+    # 3. Verificações comportamentais em Node
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+    citizen_src = app_js[
+        app_js.index("const FIELD_DISPLAY_NAMES =") : app_js.index("function formatUserError(")
+    ]
+    script = r"""
+import { readFileSync } from "node:fs";
+import { formatIsoToBrDate } from "./web/js/core.js";
+import { bindDateDaysSync } from "./web/js/shell.js";
+import { collectActiveResultLines, collectPanelFieldValues } from "./web/js/report.js";
+import { avaliarDireitosPaciente } from "./web/js/paciente.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const { formatCitizenText } = new Function(
+  "formatIsoToBrDate",
+  `${input.fmtPctSrc}\n${input.citizenSrc}\nreturn { formatCitizenText };`,
+)(formatIsoToBrDate);
+
+// 3a. collectPanelFieldValues exclui raps-publico, raps-modalidade, raps-horas, raps-mp-comunicado
+const makeCtrl = (id, tagName, type, value, extra = {}) => ({
+  id,
+  tagName,
+  type,
+  value,
+  checked: Boolean(extra.checked),
+  disabled: false,
+  hidden: false,
+  style: {},
+  parentElement: extra.parent || null,
+  getAttribute: (k) => (k === "data-no-persist" && extra.noPersist ? "true" : null),
+  closest: () => null,
+});
+const rapsForm = {
+  hidden: false,
+  isConnected: true,
+  closest: () => null,
+  querySelectorAll: () => rapsCtrls,
+};
+const rapsCtrls = [
+  makeCtrl("raps-publico", "SELECT", "select-one", "adulto_geral", {
+    noPersist: true,
+    parent: rapsForm,
+  }),
+  makeCtrl("raps-modalidade", "SELECT", "select-one", "involuntaria", {
+    noPersist: true,
+    parent: rapsForm,
+  }),
+  makeCtrl("raps-horas", "INPUT", "number", "80", { noPersist: true, parent: rapsForm }),
+  makeCtrl("raps-mp-comunicado", "INPUT", "checkbox", "on", {
+    checked: true,
+    noPersist: true,
+    parent: rapsForm,
+  }),
+  makeCtrl("raps-exigiu-encam", "INPUT", "checkbox", "on", {
+    checked: false,
+    parent: rapsForm,
+  }),
+];
+const rapsPanel = {
+  id: "panel-saude-mental-raps",
+  contains: (el) => el === rapsForm || rapsCtrls.includes(el),
+  querySelectorAll: (sel) => (sel === "form" ? [rapsForm] : []),
+};
+const collectedRaps = collectPanelFieldValues(rapsPanel, { activeForm: rapsForm });
+
+// 3b. bindDateDaysSync.syncFromDate sincroniza pac-dias com pac-data (evita contradição)
+const pacDataEl = {
+  value: "01/10/2026",
+  setAttribute() {},
+  getAttribute: () => "dd/mm/aaaa",
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const pacDiasEl = {
+  value: "15",
+  validity: { badInput: false },
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() {},
+};
+const oncoSync = bindDateDaysSync({
+  dateInputEl: pacDataEl,
+  daysInputEl: pacDiasEl,
+  mode: "elapsed",
+  getTodayIso: () => "2026-12-23",
+});
+oncoSync.syncFromDate();
+const syncedDias = Number(pacDiasEl.value);
+const paramsBundle = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+const oncoRes = avaliarDireitosPaciente(
+  {
+    modo: "oncologia_30_60",
+    etapa_oncologia: "pos_laudo_tratamento_60d",
+    dias_corridos_espera: syncedDias,
+    data_solicitacao_ou_laudo: "2026-10-01",
+    rede_atendimento: "sus",
+  },
+  paramsBundle,
+);
+
+// 3c. collectActiveResultLines preserva <pre.req-template-text> com quebras de linha
+const draftMultiline = "Linha 1\n\nLinha 2\nLinha 3";
+const reqPre = { textContent: draftMultiline };
+const reqResultBox = {
+  hidden: false,
+  classList: { contains: (c) => c === "result-box" },
+  parentElement: null,
+  querySelector: (sel) => (sel === "pre.req-template-text" ? reqPre : null),
+  querySelectorAll: () => [],
+  textContent: "Título do Modelo\n" + draftMultiline,
+};
+const reqPanel = {
+  id: "panel-requerimentos",
+  contains: () => true,
+  querySelectorAll: (sel) => (sel.includes(".result-box") ? [reqResultBox] : []),
+  querySelector: () => null,
+};
+const reqLines = collectActiveResultLines(reqPanel);
+
+// 3d. collectActiveResultLines inclui CVV 188 em saude-mental-raps
+const rapsBox = {
+  hidden: false,
+  classList: { contains: (c) => c === "result-box" },
+  parentElement: null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  textContent: "Porta aberta CAPS AD",
+};
+const rapsResPanel = {
+  id: "panel-saude-mental-raps",
+  contains: () => true,
+  querySelectorAll: (sel) => (sel.includes(".result-box") ? [rapsBox] : []),
+  querySelector: () => null,
+};
+const rapsLines = collectActiveResultLines(rapsResPanel);
+
+// 3e. formatCitizenText traduz 'lai_esic' e 'ouvsus_136'
+const filaErr = formatCitizenText("Use canal_pedido 'lai_esic' ou 'ouvsus_136'.");
+
+console.log(
+  JSON.stringify({
+    collectedRaps,
+    syncedDias,
+    oncoStatus: oncoRes.status,
+    reqLines,
+    rapsLines,
+    filaErr,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {"fmtPctSrc": fmt_pct_src, "citizenSrc": citizen_src},
+    )
+
+    for forbidden in ("raps-publico", "raps-modalidade", "raps-horas", "raps-mp-comunicado"):
+        assert forbidden not in js["collectedRaps"], forbidden
+    assert js["syncedDias"] == 83
+    assert js["oncoStatus"] == "prazo_excedido"
+    assert any(line == "Linha 1\n\nLinha 2\nLinha 3" for line in js["reqLines"])
+    assert any("CVV 188" in line for line in js["rapsLines"])
+    assert "'lai_esic'" not in js["filaErr"]
+    assert "'ouvsus_136'" not in js["filaErr"]
+    assert "LAI / e-SIC / Fala.BR" in js["filaErr"]
+    assert "OuvSUS 136" in js["filaErr"]
