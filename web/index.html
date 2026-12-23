@@ -635,58 +635,99 @@
     <!-- 2. Unidades SUS / CNES -->
     <section id="panel-unidades-sus" class="panel" hidden aria-label="Unidades SUS (CNES)">
       <h2>Rede Pública SUS (CNES offline)</h2>
-      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia — tipo 40) e Farmácia SUS por UF, município ou coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO e Farmácia SUS por UF ou município, com coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Escopo dos códigos CNES (2201–2211) e fundamentação</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>CNES / DataSUS (Ministério da Saúde) — coordenadas quantizadas em 0,01° (~1,1 km).</li>
+            <li>Filtro <strong>CER II–IV e Oficina Ortopédica</strong> abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</li>
+            <li>Oncologia habilitada: códigos <code>1706–1713</code> (CACON / UNACON — Leis nº 12.732/2012 e nº 13.896/2019).</li>
+            <li>Hemocentros / Hemoterapia (tipo <code>69</code>) seguem disponíveis mesmo sem a camada opcional de habilitações especializadas.</li>
+          </ul>
+        </div>
+      </details>
       <p id="cnes-catalog-status" class="status-note">Verificando base local CNES…</p>
 
-      <form id="form-cnes">
-        <div class="form-grid">
-          <div class="field">
-            <label for="cnes-uf">UF</label>
-            <select id="cnes-uf" name="uf"></select>
-          </div>
-          <div class="field">
-            <label for="cnes-categoria">Tipo de unidade</label>
-            <select id="cnes-categoria" name="categoria">
-              <option value="todas">Todas as categorias</option>
-              <option value="ubs">UBS / Posto / Centro de Saúde</option>
-              <option value="upa">UPA 24h / Pronto Atendimento</option>
-              <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
-              <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
-              <option value="farmacia_sus">Farmácia Pública SUS</option>
-              <option value="hospital">Hospital</option>
-              <option value="pronto_socorro">Pronto-Socorro</option>
-              <option value="unidade_mista">Unidade Mista</option>
-              <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
-              <option value="policlinica">Policlínica</option>
-              <option value="clinica_especializada">Clínica especializada</option>
-              <option value="servico_habilitado">Serviço habilitado</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="cnes-habilitacao">Habilitação especializada SUS</label>
-            <select id="cnes-habilitacao" name="habilitacao">
-              <option value="todas">Todas as habilitações</option>
-              <option value="cacon_unacon">CACON / UNACON (Oncologia — 1706–1713)</option>
-              <option value="cer">CER II–IV e Oficina Ortopédica (2208–2211)</option>
-              <option value="hemocentro">Hemocentro / Hemorrede</option>
-              <option value="crie">CRIE (Imunobiológicos Especiais)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="cnes-municipio">Município ou IBGE (opcional)</label>
-            <input id="cnes-municipio" name="municipio" type="text" placeholder="Ex.: Recife, Manaus, 3550308">
-          </div>
-          <div class="field">
-            <label for="cnes-busca">Parte do nome (opcional)</label>
-            <input id="cnes-busca" name="busca_nome" type="text" placeholder="Ex.: Centro, Vila Nova">
+      <div class="split-grid split-grid-wide-form">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Filtrar unidades SUS</h3>
+            <div id="cnes-quick-chips" class="quick-chip-row" role="group" aria-label="Atalhos de tipo de unidade SUS">
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="ubs">UBS</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="upa">UPA 24h</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="caps">CAPS</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="ceo">CEO</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-cnes-cat="hemocentro">Hemocentro</button>
+            </div>
+            <form id="form-cnes" data-result-target="result-cnes">
+              <div class="cnes-filter-row-1">
+                <div class="field">
+                  <label for="cnes-uf">UF</label>
+                  <select id="cnes-uf" name="uf"></select>
+                </div>
+                <div class="field">
+                  <label for="cnes-categoria">Tipo de unidade</label>
+                  <select id="cnes-categoria" name="categoria">
+                    <option value="todas">Todas as categorias</option>
+                    <option value="ubs">UBS / Posto / Centro de Saúde</option>
+                    <option value="upa">UPA 24h / Pronto Atendimento</option>
+                    <option value="caps">CAPS (Saúde Mental — CVV 188)</option>
+                    <option value="ceo">CEO (Centro de Especialidades Odontológicas)</option>
+                    <option value="farmacia_sus">Farmácia Pública SUS</option>
+                    <option value="hospital">Hospital</option>
+                    <option value="pronto_socorro">Pronto-Socorro</option>
+                    <option value="unidade_mista">Unidade Mista</option>
+                    <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
+                    <option value="policlinica">Policlínica</option>
+                    <option value="clinica_especializada">Clínica especializada</option>
+                    <option value="servico_habilitado">Serviço habilitado</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cnes-habilitacao">Habilitação SUS</label>
+                  <select id="cnes-habilitacao" name="habilitacao">
+                    <option value="todas">Todas as habilitações</option>
+                    <option value="cacon_unacon">CACON / UNACON (Oncologia)</option>
+                    <option value="cer">CER II–IV e Oficina Ortopédica</option>
+                    <option value="hemocentro">Hemocentro / Hemorrede</option>
+                    <option value="crie">CRIE (Imunobiológicos Especiais)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="cnes-filter-row-2">
+                <div class="field">
+                  <label for="cnes-municipio">Município ou IBGE (opcional)</label>
+                  <input id="cnes-municipio" name="municipio" type="text" list="cnes-municipios-list" autocomplete="off" placeholder="Ex.: Recife, Manaus, 35">
+                  <datalist id="cnes-municipios-list"></datalist>
+                </div>
+                <div class="field">
+                  <label for="cnes-busca">Parte do nome (opcional)</label>
+                  <input id="cnes-busca" name="busca_nome" type="text" data-no-persist="true" autocomplete="off" placeholder="Ex.: Centro, Vila Nova">
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Buscar unidades SUS</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">A lista de municípios da UF é carregada localmente somente quando você seleciona a UF ou executa a busca.</p>
           </div>
         </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Buscar unidades SUS</button>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Unidades localizadas</h3>
+            <p class="result-sheet-sub">Coordenadas em grade de 0,01° (~1,1 km)</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Escolha um atalho acima, selecione a UF ou digite município/nome para carregar a rede da região.</p>
+            </div>
+            <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
+          </div>
         </div>
-      </form>
-      <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
-      <p class="status-note">Nota de escopo: o filtro de habilitação CER II–IV e Oficina Ortopédica abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</p>
+      </div>
     </section>
 
     <!-- 3. Farmácia Popular -->
@@ -2751,49 +2792,91 @@
     <!-- 22. CONITEC e PCDTs -->
     <section id="panel-conitec-pcdts" class="panel" hidden aria-label="Índice CONITEC e PCDTs">
       <h2>Índice CONITEC e PCDTs (Ministério da Saúde)</h2>
-      <p class="panel-lead">Consulta metadados regulatórios, portarias vigentes e status de recomendação/incorporação de tecnologias e protocolos oficiais (PCDT, DDT, diretrizes) publicados pela CONITEC. Conteúdo estritamente informativo, sem orientação terapêutica.</p>
+      <p class="panel-lead">Consulta metadados regulatórios, portarias vigentes e status de protocolos oficiais (PCDT, DDT, diretrizes) da CONITEC. Conteúdo estritamente informativo.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Lei nº 8.080/1990 (incorporação tecnológica no SUS e atuação da CONITEC).</li>
+            <li>Decreto nº 7.646/2011 (procedimentos administrativos e prazos de oferta no SUS).</li>
+            <li>Não constitui orientação terapêutica nem substitui avaliação médica presencial.</li>
+          </ul>
+        </div>
+      </details>
       <p id="conitec-pcdts-status" class="status-note">Verificando índice local CONITEC/PCDTs…</p>
-      <div class="card-subtle">
-        <form id="form-conitec-pcdts">
-          <div class="form-grid">
-            <div class="field">
-              <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
-              <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Pesquisar protocolos e recomendações</h3>
+            <div id="conitec-quick-chips" class="quick-chip-row" role="group" aria-label="Filtros rápidos de status e tipo CONITEC">
+              <button type="button" class="preset-chip" aria-pressed="true" data-conitec-chip="todos">Todos</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="tipo:pcdt">PCDT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="tipo:ddt">DDT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:vigente">Vigentes</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:incorporado">Incorporados</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-conitec-chip="status:em_analise">Em análise</button>
             </div>
-            <div class="field">
-              <label for="conitec-status">Status de recomendação</label>
-              <select id="conitec-status" name="status">
-                <option value="todos">Todos os status</option>
-                <option value="vigente">Vigente</option>
-                <option value="incorporado">Incorporado</option>
-                <option value="nao_incorporado">Não incorporado</option>
-                <option value="em_analise">Em análise / Consulta pública</option>
-                <option value="excluido">Excluído</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="conitec-tipo">Tipo de documento</label>
-              <select id="conitec-tipo" name="tipo_documento">
-                <option value="todos">Todos os tipos</option>
-                <option value="pcdt">PCDT</option>
-                <option value="ddt">DDT</option>
-                <option value="protocolo_uso">Protocolo de uso</option>
-                <option value="diretriz">Diretriz</option>
-                <option value="recomendacao_tecnologia">Recomendação de tecnologia</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="conitec-limite">Limite de resultados</label>
-              <input id="conitec-limite" name="limite" type="number" min="1" max="50" value="15">
-            </div>
+            <form id="form-conitec-pcdts" data-result-target="result-conitec-pcdts">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
+                  <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+                </div>
+                <div class="field">
+                  <label for="conitec-status">Status de recomendação</label>
+                  <select id="conitec-status" name="status">
+                    <option value="todos">Todos os status</option>
+                    <option value="vigente">Vigente</option>
+                    <option value="incorporado">Incorporado</option>
+                    <option value="nao_incorporado">Não incorporado</option>
+                    <option value="em_analise">Em análise / Consulta pública</option>
+                    <option value="excluido">Excluído</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="conitec-tipo">Tipo de documento</label>
+                  <select id="conitec-tipo" name="tipo_documento">
+                    <option value="todos">Todos os tipos</option>
+                    <option value="pcdt">PCDT</option>
+                    <option value="ddt">DDT</option>
+                    <option value="protocolo_uso">Protocolo de uso</option>
+                    <option value="diretriz">Diretriz</option>
+                    <option value="recomendacao_tecnologia">Recomendação de tecnologia</option>
+                  </select>
+                </div>
+              </div>
+              <details class="advanced-details" data-report-ignore="true">
+                <summary>Opções avançadas</summary>
+                <div class="advanced-details-body">
+                  <div class="field" style="margin-top:0.45rem;">
+                    <label for="conitec-limite">Limite de resultados</label>
+                    <input id="conitec-limite" name="limite" type="number" min="1" max="50" value="15">
+                  </div>
+                </div>
+              </details>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Consultar CONITEC / PCDTs</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Dificuldade de retirada ou falta no SUS? <a href="./falta-sus/" data-tool="falta-sus">Abrir RENAME, Falta SUS e checklist LME →</a></p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Consultar CONITEC / PCDTs</button>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Protocolos e atalhos LME</h3>
+            <p class="result-sheet-sub">Índice CONITEC · 12 checklists LME disponíveis offline</p>
           </div>
-        </form>
-        <div id="result-conitec-pcdts" class="result-box" hidden aria-live="polite"></div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Digite ao menos 2 caracteres ao lado ou use um atalho LME abaixo.</p>
+            </div>
+            <div id="result-conitec-pcdts" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <p class="status-note">Dificuldade de retirada ou falta de medicamento no SUS? <a href="./falta-sus/" data-tool="falta-sus">Abrir RENAME, Falta SUS e checklist LME →</a></p>
     </section>
 
     <!-- 23. Filas de Regulação SUS -->

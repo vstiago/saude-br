@@ -181,29 +181,20 @@ function openCnesWithFilter({ categoria = "todas", habilitacao = "todas", uf = "
     "cnes-habilitacao": safeHab,
   };
   if (safeUf) shareFields["cnes-uf"] = safeUf;
-  const hash =
-    isOnStaticSubpage() && (document.body.dataset.initialTool || "") !== "unidades-sus"
-      ? buildToolShareHash(ROOT_URL.toString(), "unidades-sus", shareFields)
-      : "";
+  const shouldRedirect =
+    isOnStaticSubpage() && (document.body.dataset.initialTool || "") !== "unidades-sus";
+  const hash = shouldRedirect
+    ? buildToolShareHash(ROOT_URL.toString(), "unidades-sus", shareFields)
+    : "";
+  if (!shouldRedirect) {
+    setPendingHandoff("unidades-sus", {
+      categoria: safeCat,
+      habilitacao: safeHab,
+      uf: safeUf,
+      autoSearch: true,
+    });
+  }
   if (openTool("unidades-sus", { hash })) return;
-  const catSel = document.getElementById("cnes-categoria");
-  if (catSel) {
-    if (safeCat === "todas") {
-      catSel.value = "todas";
-    } else if (Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
-      catSel.value = safeCat;
-    }
-  }
-  const sel = document.getElementById("cnes-habilitacao");
-  if (sel && Array.from(sel.options || []).some((opt) => opt.value === safeHab)) {
-    sel.value = safeHab;
-  }
-  if (safeUf) {
-    const ufSel = document.getElementById("cnes-uf");
-    if (ufSel && Array.from(ufSel.options || []).some((opt) => opt.value === safeUf)) {
-      ufSel.value = safeUf;
-    }
-  }
 }
 
 function openCnesWithHabilitacao(hab, uf = "") {
@@ -1629,7 +1620,10 @@ function setupNavigationBindings() {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
       const hab = target.getAttribute("data-open-cnes-hab") || "todas";
       ev.preventDefault();
-      openCnesWithHabilitacao(hab);
+      const ownerPanel = target.closest("section.panel");
+      const ufCtrl = ownerPanel?.querySelector?.('select[name="uf"]') || null;
+      const ufVal = String(ufCtrl?.value || "").trim();
+      openCnesWithHabilitacao(hab, ufVal);
       return;
     }
     const catTarget =
@@ -2331,41 +2325,128 @@ function wireMedicamentos() {
 function wireCnes() {
   const form = document.getElementById("form-cnes");
   const out = document.getElementById("result-cnes");
-  form?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const ufSel = document.getElementById("cnes-uf");
+  const catSel = document.getElementById("cnes-categoria");
+  const habSel = document.getElementById("cnes-habilitacao");
+  const munEl = document.getElementById("cnes-municipio");
+  const buscaEl = document.getElementById("cnes-busca");
+  const datalistEl = document.getElementById("cnes-municipios-list");
+  const chipsEl = document.getElementById("cnes-quick-chips");
+  let lastDatalistUf = "";
+
+  const populateMunicipiosDatalist = (uf, shard) => {
+    if (!datalistEl || !shard || !Array.isArray(shard.municipios)) return;
+    if (lastDatalistUf === uf) return;
+    datalistEl.textContent = "";
+    const uniqueSorted = [...new Set(shard.municipios.filter((m) => typeof m === "string" && m.trim()))].sort(
+      (a, b) => a.localeCompare(b, "pt-BR"),
+    );
+    for (const mun of uniqueSorted) {
+      datalistEl.appendChild(el("option", { value: mun }));
+    }
+    lastDatalistUf = uf;
+  };
+
+  const chipGroup = bindFilterChipGroup(chipsEl, {
+    attr: "data-cnes-cat",
+    getValue: () => catSel?.value || "todas",
+    onSelect: (val) => {
+      if (!catSel) return;
+      const next = catSel.value === val ? "todas" : val;
+      if (Array.from(catSel.options || []).some((opt) => opt.value === next)) {
+        catSel.value = next;
+        chipGroup.sync(next);
+        cnesReactive.runNow("chip", { force: true });
+      }
+    },
+  });
+
+  catSel?.addEventListener("change", () => chipGroup.sync(catSel.value));
+
+  const runCnesSearch = async ({ isStale = () => false, reason = "submit" } = {}) => {
     if (!out) return;
+    const notifyJump = shouldNotifyReasonGlobal(reason);
     try {
-      const uf = document.getElementById("cnes-uf")?.value || "SP";
-      const categoria = document.getElementById("cnes-categoria")?.value || "todas";
-      const habilitacao = document.getElementById("cnes-habilitacao")?.value || "todas";
-      const munRaw = (document.getElementById("cnes-municipio")?.value || "").trim();
-      const busca_nome = (document.getElementById("cnes-busca")?.value || "").trim();
+      const uf = ufSel?.value || "SP";
+      const categoria = catSel?.value || "todas";
+      const habilitacao = habSel?.value || "todas";
+      const munRaw = (munEl?.value || "").trim();
+      const busca_nome = (buscaEl?.value || "").trim();
+      chipGroup.sync(categoria);
+
+      if (reason === "initial") {
+        const cachedShard = runtime.cnesShards[uf] || null;
+        if (cachedShard) populateMunicipiosDatalist(uf, cachedShard);
+        return;
+      }
+      if ((munRaw.length === 1 || busca_nome.length === 1) && reason !== "submit") {
+        clearAndShow(out, "warn", { notifyJump: false });
+        out.appendChild(
+          el("p", { class: "status-note" }, "Digite ao menos 2 caracteres para filtrar por município ou nome."),
+        );
+        return;
+      }
+
       const payload = { uf, categoria, habilitacao, limite: 20 };
       if (/^\d{6,7}$/.test(munRaw)) payload.codigo_ibge = munRaw;
       else if (munRaw) payload.municipio = munRaw;
       if (busca_nome) payload.busca_nome = busca_nome;
 
       await ensureManifestLoaded("cnes");
+      if (isStale()) return;
       let shard = runtime.cnesShards[uf] || null;
       if (!shard && runtime.cnesManifest?.ufs?.[uf]) {
         shard = await loadCnesUf(uf, runtime.cnesManifest, { baseUrl: runtime.cnesBaseUrl });
+        if (isStale()) return;
         runtime.cnesShards[uf] = shard;
       }
+      if (shard) populateMunicipiosDatalist(uf, shard);
+
       const res = buscarUnidadesSusCnes(payload, shard, runtime.paramsBundle || {});
-      clearAndShow(out, res.total_encontradas > 0 ? "ok" : "warn");
+      if (isStale()) return;
+
+      const missingHabs =
+        habilitacao !== "todas" &&
+        habilitacao !== "hemocentro" &&
+        (isCnesHabilitacoesMissing(runtime.cnesManifest, shard) ||
+          String(res.resumo || "").includes("rlEstab"));
+
+      clearAndShow(out, res.total_encontradas > 0 ? "ok" : "warn", { notifyJump });
+      if (missingHabs && res.total_encontradas === 0) {
+        appendAlertBanner(
+          out,
+          "A camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) não está disponível neste pacote local. Hemocentros e filtros por categoria/nome continuam funcionando normalmente.",
+          { warn: true },
+        );
+      }
       const cnesResumo = String(res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`);
       const cnesResumoUi = cnesResumo.includes("rlEstab")
-        ? `Nenhuma unidade SUS localizada com essa habilitação: a camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) ainda não está incluída neste pacote local; Hemocentros continuam disponíveis. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou categoria/nome.`
-        : cnesResumo
-            .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
-              formatEnumLabel("cnes_habilitacao", k),
-            )
-            .replace(/categoria '([^']+)'/g, (_m, k) =>
-              k === "todas"
-                ? "todas as categorias"
-                : `categoria ${formatEnumLabel("cnes_categoria", k)}`,
-            );
+        ? `Nenhuma unidade SUS localizada com essa habilitação neste pacote local. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou por categoria/nome.`
+        : formatPacienteText(
+            cnesResumo
+              .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
+                formatEnumLabel("cnes_habilitacao", k),
+              )
+              .replace(/categoria '([^']+)'/g, (_m, k) =>
+                k === "todas"
+                  ? "todas as categorias"
+                  : `categoria ${formatEnumLabel("cnes_categoria", k)}`,
+              ),
+          );
       out.appendChild(el("p", { class: "result-title" }, cnesResumoUi));
+      appendAnsKpiGrid(out, [
+        {
+          label: "UF",
+          value: uf,
+          sub: shard ? "Shard local carregado" : "Sem shard local",
+        },
+        {
+          label: "Encontradas",
+          value: String(res.total_encontradas),
+          sub: res.total_encontradas > 20 ? "Exibindo até 20" : "Coordenadas 0,01°",
+          tone: res.total_encontradas > 0 ? "ok" : "warn",
+        },
+      ]);
       if (habilitacao === "cer") {
         out.appendChild(
           el(
@@ -2376,7 +2457,7 @@ function wireCnes() {
         );
       }
       if (res.alerta_emergencia) {
-        out.appendChild(el("p", { class: "status-note" }, res.alerta_emergencia));
+        out.appendChild(el("p", { class: "status-note", role: "note" }, res.alerta_emergencia));
       }
       if (res.unidades?.length) {
         const wrap = el("div", { class: "table-wrap" });
@@ -2413,8 +2494,64 @@ function wireCnes() {
         out.appendChild(wrap);
       }
     } catch (err) {
-      renderError(out, err);
+      if (!isStale()) renderError(out, err);
     }
+  };
+
+  const cnesReactive = registerReactiveTool({
+    slug: "unidades-sus",
+    mode: "hybrid",
+    formEl: form,
+    debounceMs: 300,
+    hybridInstantIds: ["cnes-uf", "cnes-categoria", "cnes-habilitacao"],
+    hybridDebouncedIds: ["cnes-municipio", "cnes-busca"],
+    startActive: false,
+    onRun: ({ isStale, reason }) => {
+      void runCnesSearch({ isStale, reason });
+    },
+  });
+
+  navState.reactiveTools.set("unidades-sus", {
+    activate: ({ runInitial = true } = {}) => {
+      chipGroup.sync(catSel?.value || "todas");
+      cnesReactive.activate({ runInitial });
+    },
+    deactivate: () => cnesReactive.deactivate(),
+    runNow: (reason, opts) => cnesReactive.runNow(reason, opts),
+    cancel: () => cnesReactive.cancel(),
+  });
+
+  navState.resetHooks.set("unidades-sus", () => {
+    cnesReactive.cancel();
+    chipGroup.sync(catSel?.value || "todas");
+    if (datalistEl) datalistEl.textContent = "";
+    lastDatalistUf = "";
+    clearResultBox(out);
+  });
+
+  navState.handoffHandlers.set("unidades-sus", (handoff) => {
+    const safeCat = VALID_CNES_CATEGORIAS.has(handoff?.categoria) ? handoff.categoria : "todas";
+    const safeHab = VALID_CNES_HABILITACOES.has(handoff?.habilitacao)
+      ? handoff.habilitacao
+      : "todas";
+    const safeUf = String(handoff?.uf || "")
+      .trim()
+      .toUpperCase();
+    if (catSel && Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
+      catSel.value = safeCat;
+    }
+    if (habSel && Array.from(habSel.options || []).some((opt) => opt.value === safeHab)) {
+      habSel.value = safeHab;
+    }
+    if (safeUf && ufSel && Array.from(ufSel.options || []).some((opt) => opt.value === safeUf)) {
+      ufSel.value = safeUf;
+    }
+    chipGroup.sync(catSel?.value || "todas");
+    if (handoff?.autoSearch !== false) {
+      cnesReactive.runNow("handoff", { force: true });
+      return { skipInitialRun: true };
+    }
+    return undefined;
   });
 }
 
@@ -6803,6 +6940,7 @@ document.addEventListener("DOMContentLoaded", () => {
     "tfd-sus",
     "doacao-sangue-medula",
     "carencias-portabilidade-ans",
+    "conitec-pcdts",
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
@@ -7955,14 +8093,142 @@ function wireOpmSigtap() {
 function wireConitecPcdts() {
   const form = document.getElementById("form-conitec-pcdts");
   const out = document.getElementById("result-conitec-pcdts");
-  form?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const consultaEl = document.getElementById("conitec-consulta");
+  const statusSel = document.getElementById("conitec-status");
+  const tipoSel = document.getElementById("conitec-tipo");
+  const limiteEl = document.getElementById("conitec-limite");
+  const chipsEl = document.getElementById("conitec-quick-chips");
+
+  navState.handoffHandlers.set("falta-sus", (handoff) => {
+    const slug = String(handoff?.pcdt_slug || "").trim();
+    const compSel = document.getElementById("sus-componente");
+    const pcdtSel = document.getElementById("sus-pcdt-slug");
+    if (slug && pcdtSel && Array.from(pcdtSel.options || []).some((opt) => opt.value === slug)) {
+      if (compSel) compSel.value = "ceaf_especializado";
+      pcdtSel.value = slug;
+      navState.reactiveTools.get("falta-sus")?.runNow?.("handoff", { force: false });
+      return { skipInitialRun: true };
+    }
+    return undefined;
+  });
+
+  const getChipKeyFromSelects = () => {
+    const st = statusSel?.value || "todos";
+    const tp = tipoSel?.value || "todos";
+    if (tp !== "todos" && st === "todos") return `tipo:${tp}`;
+    if (st !== "todos" && tp === "todos") return `status:${st}`;
+    if (st === "todos" && tp === "todos") return "todos";
+    return "";
+  };
+
+  const chipGroup = bindFilterChipGroup(chipsEl, {
+    attr: "data-conitec-chip",
+    getValue: getChipKeyFromSelects,
+    onSelect: (chipKey) => {
+      if (chipKey === "todos") {
+        if (statusSel) statusSel.value = "todos";
+        if (tipoSel) tipoSel.value = "todos";
+      } else if (chipKey.startsWith("tipo:")) {
+        const val = chipKey.slice(5);
+        if (tipoSel && Array.from(tipoSel.options || []).some((o) => o.value === val)) {
+          tipoSel.value = val;
+        }
+        if (statusSel) statusSel.value = "todos";
+      } else if (chipKey.startsWith("status:")) {
+        const val = chipKey.slice(7);
+        if (statusSel && Array.from(statusSel.options || []).some((o) => o.value === val)) {
+          statusSel.value = val;
+        }
+        if (tipoSel) tipoSel.value = "todos";
+      }
+      chipGroup.sync(getChipKeyFromSelects());
+      conitecReactive.runNow("chip", { force: false });
+    },
+  });
+
+  statusSel?.addEventListener("change", () => chipGroup.sync(getChipKeyFromSelects()));
+  tipoSel?.addEventListener("change", () => chipGroup.sync(getChipKeyFromSelects()));
+
+  const findMatchingLmeSlug = (registro) => {
+    const pcdts = runtime.paramsBundle?.pcdt_lme_checklists?.pcdts;
+    if (!Array.isArray(pcdts) || !registro) return "";
+    const hay = normalizeCatalogText(
+      `${registro.titulo || ""} ${registro.tecnologia_ou_condicao || ""}`,
+    );
+    if (!hay) return "";
+    for (const p of pcdts) {
+      const titleNorm = normalizeCatalogText(p.titulo || "");
+      if (titleNorm && hay.includes(titleNorm)) return p.slug;
+    }
+    return "";
+  };
+
+  const renderLmeShortcutsFallback = (container, { showHeader = true } = {}) => {
+    if (showHeader) {
+      const officialUrl = "https://www.gov.br/conitec/pt-br";
+      const intro = el(
+        "p",
+        { class: "status-note", role: "note" },
+        "Sem busca ativa ou índice local ainda não publicado: acesse diretamente os 12 checklists LME/PCDT offline ou o portal oficial da CONITEC.",
+      );
+      if (isSafeGovBrHttpsUrl(officialUrl)) {
+        intro.appendChild(document.createTextNode(" "));
+        intro.appendChild(
+          el(
+            "a",
+            {
+              href: officialUrl,
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            "Abrir gov.br/conitec ↗",
+          ),
+        );
+      }
+      container.appendChild(intro);
+    }
+    const pcdts = runtime.paramsBundle?.pcdt_lme_checklists?.pcdts;
+    if (Array.isArray(pcdts) && pcdts.length > 0) {
+      container.appendChild(
+        el("h4", { style: "margin:0.65rem 0 0.35rem;font-size:0.88rem;" }, "Checklists LME / PCDT disponíveis offline (12)"),
+      );
+      const grid = el("div", { class: "lme-shortcut-grid no-print" });
+      for (const p of [...pcdts].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"))) {
+        const btn = el(
+          "button",
+          { type: "button", class: "preset-chip" },
+          p.titulo,
+        );
+        btn.addEventListener("click", () => {
+          navigateWithHandoff("falta-sus", { pcdt_slug: p.slug });
+        });
+        grid.appendChild(btn);
+      }
+      container.appendChild(grid);
+    }
+  };
+
+  const runConitec = async ({ isStale = () => false, reason = "submit" } = {}) => {
     if (!out) return;
+    const notifyJump = shouldNotifyReasonGlobal(reason);
     try {
-      const consulta = (document.getElementById("conitec-consulta")?.value || "").trim();
-      const status = document.getElementById("conitec-status")?.value || "todos";
-      const tipo_documento = document.getElementById("conitec-tipo")?.value || "todos";
-      const limiteEl = document.getElementById("conitec-limite");
+      const consulta = (consultaEl?.value || "").trim();
+      const status = statusSel?.value || "todos";
+      const tipo_documento = tipoSel?.value || "todos";
+      chipGroup.sync(getChipKeyFromSelects());
+
+      if (consulta.length < 2) {
+        if (reason === "submit") {
+          throw new Error("Digite ao menos 2 caracteres para consultar o índice CONITEC/PCDTs.");
+        }
+        clearAndShow(out, "ok", { notifyJump: false });
+        out.appendChild(
+          el("p", { class: "result-title" }, "Atalhos rápidos CONITEC e checklists LME"),
+        );
+        renderLmeShortcutsFallback(out, { showHeader: true });
+        return;
+      }
+
       if (limiteEl?.validity?.badInput) {
         throw new Error("Limite de resultados deve ser inteiro entre 1 e 50.");
       }
@@ -7972,45 +8238,64 @@ function wireConitecPcdts() {
         max: 50,
       });
       await ensureManifestLoaded("conitec-pcdts");
+      if (isStale()) return;
       if (!runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
           baseUrl: runtime.conitecPcdtsBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = consultarConitecPcdts(
         { consulta, status, tipo_documento, limite },
         runtime.conitecPcdtsData || null,
         runtime.paramsBundle || null,
       );
-      clearAndShow(out, res.total_encontrados > 0 ? "ok" : "warn");
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      if (isStale()) return;
+
+      clearAndShow(out, res.total_encontrados > 0 ? "ok" : "warn", { notifyJump });
+      if (res.fonte_dados === "catalogo_nao_baixado") {
+        appendAlertBanner(
+          out,
+          "Índice offline CONITEC/PCDTs ainda não publicado neste ambiente. Consulte os 12 checklists LME abaixo ou o portal oficial gov.br/conitec.",
+          { warn: true },
+        );
+      }
+      out.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
       if (res.registros?.length) {
-        const wrap = el("div", { class: "table-wrap" });
-        const table = el("table");
-        const thead = el("thead");
-        const hr = el("tr");
-        for (const h of ["Título", "Tipo", "Status", "Portaria", "Publicação", "Link"]) {
-          hr.appendChild(el("th", {}, h));
-        }
-        thead.appendChild(hr);
-        table.appendChild(thead);
-        const tbody = el("tbody");
+        const list = el("ul", { class: "catalog-card-list" });
         for (const r of res.registros) {
-          const tr = el("tr");
-          tr.appendChild(el("td", {}, r.titulo));
-          tr.appendChild(el("td", {}, formatEnumLabel("conitec_tipo", r.tipo_documento)));
-          tr.appendChild(el("td", {}, formatEnumLabel("conitec_status", r.status_recomendacao)));
-          tr.appendChild(el("td", {}, r.portaria_vigente || "-"));
-          tr.appendChild(
-            el("td", {}, r.data_publicacao ? formatIsoToBrDate(r.data_publicacao) : "-"),
+          const card = el("li", { class: "catalog-item-card" });
+          const head = el("div", { class: "catalog-item-head" });
+          head.appendChild(el("p", { class: "catalog-item-title" }, r.titulo));
+          card.appendChild(head);
+          const badges = el("div", { class: "catalog-item-badges" });
+          badges.appendChild(
+            el("span", { class: "op-ans-comp-badge" }, formatEnumLabel("conitec_tipo", r.tipo_documento)),
           );
-          const tdLink = el("td");
+          badges.appendChild(
+            el(
+              "span",
+              { class: "op-ans-comp-badge" },
+              formatEnumLabel("conitec_status", r.status_recomendacao),
+            ),
+          );
+          if (r.portaria_vigente) {
+            badges.appendChild(el("span", { class: "op-ans-comp-badge" }, r.portaria_vigente));
+          }
+          if (r.data_publicacao) {
+            badges.appendChild(
+              el("span", { class: "op-ans-comp-badge" }, formatIsoToBrDate(r.data_publicacao)),
+            );
+          }
+          card.appendChild(badges);
+          const actions = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.35rem;" });
           if (isSafeGovBrHttpsUrl(r.url_oficial)) {
-            tdLink.appendChild(
+            actions.appendChild(
               el(
                 "a",
                 {
                   href: r.url_oficial,
+                  class: "handoff-link-btn",
                   target: "_blank",
                   rel: "noopener noreferrer",
                   "aria-label": `Abrir ${r.titulo} em gov.br (abre em nova aba)`,
@@ -8018,32 +8303,68 @@ function wireConitecPcdts() {
                 "gov.br ↗",
               ),
             );
-          } else {
-            tdLink.textContent = "-";
           }
-          tr.appendChild(tdLink);
-          tbody.appendChild(tr);
+          const matchedSlug = findMatchingLmeSlug(r);
+          const lmeBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Ver checklist LME →",
+          );
+          lmeBtn.addEventListener("click", () => {
+            navigateWithHandoff("falta-sus", matchedSlug ? { pcdt_slug: matchedSlug } : {});
+          });
+          actions.appendChild(lmeBtn);
+          card.appendChild(actions);
+          list.appendChild(card);
         }
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        out.appendChild(wrap);
+        out.appendChild(list);
+      } else {
+        renderLmeShortcutsFallback(out, { showHeader: true });
       }
       appendConsolidatedResultFooter(out, [res.aviso_nao_clinico, res.aviso_legal]);
     } catch (err) {
-      renderError(out, err);
+      if (!isStale()) renderError(out, err);
     }
+  };
+
+  const conitecReactive = registerReactiveTool({
+    slug: "conitec-pcdts",
+    mode: "hybrid",
+    formEl: form,
+    debounceMs: 300,
+    guard: () => true,
+    hybridInstantIds: ["conitec-status", "conitec-tipo"],
+    hybridDebouncedIds: ["conitec-consulta"],
+    startActive: false,
+    onRun: ({ isStale, reason }) => {
+      void runConitec({ isStale, reason });
+    },
+  });
+
+  navState.reactiveTools.set("conitec-pcdts", {
+    activate: ({ runInitial = true } = {}) => {
+      chipGroup.sync(getChipKeyFromSelects());
+      conitecReactive.activate({ runInitial });
+    },
+    deactivate: () => conitecReactive.deactivate(),
+    runNow: (reason, opts) => conitecReactive.runNow(reason, opts),
+    cancel: () => conitecReactive.cancel(),
+  });
+
+  navState.resetHooks.set("conitec-pcdts", () => {
+    conitecReactive.cancel();
+    chipGroup.sync("todos");
+    clearResultBox(out);
   });
 
   navState.handoffHandlers.set("conitec-pcdts", (handoff) => {
     const consulta = String(handoff?.consulta || "").trim();
-    const input = document.getElementById("conitec-consulta");
-    if (consulta && input) {
-      input.value = consulta;
-      if (runtime.paramsBundle && form) {
-        if (typeof form.requestSubmit === "function") form.requestSubmit();
-        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-      }
+    if (consulta && consultaEl) {
+      consultaEl.value = consulta;
+      conitecReactive.runNow("handoff", { force: true });
+      return { skipInitialRun: true };
     }
+    return undefined;
   });
 }
 
