@@ -952,6 +952,12 @@ th {
   margin-top: 0.3rem;
 }
 
+.salt-ambiguity-warning {
+  margin: 0.25rem 0;
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
 /* Diálogo QR Code */
 .eco-qr-dialog {
   max-width: 390px;
@@ -1116,6 +1122,17 @@ th {
 }
 
 @media print {
+  :root,
+  :root[data-theme="dark"],
+  :root:not([data-theme="light"]) {
+    --accent: #b4233d;
+    --accent-hover: #8f1a30;
+    --accent-soft: #fdecef;
+    --accent-ink: #6e1022;
+    --accent-border: #efc1ca;
+    --accent-on: #ffffff;
+  }
+
   .no-print,
   .emergency-bar,
   .active-calc-bar,
@@ -1168,6 +1185,12 @@ th {
     border-color: #cbd5e1;
     background: #ffffff !important;
     box-shadow: none;
+  }
+
+  pre.req-template-text {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #cbd5e1 !important;
   }
 
   .disclaimer-banner {

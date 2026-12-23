@@ -194,10 +194,37 @@ function appendList(container, heading, items) {
   container.appendChild(ul);
 }
 
+const FIELD_DISPLAY_NAMES = Object.freeze({
+  data_emissao_lme: "data de emissão do LME",
+  data_inicio_vigencia: "início da vigência CEAF",
+  possui_autorizacao_anvisa: "autorização/cadastro ANVISA",
+  data_emissao_autorizacao_cannabis: "data de emissão da autorização Cannabis",
+  data_referencia: "data de referência",
+  derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
+});
+
+function formatUserError(err) {
+  let msg = err instanceof Error ? err.message : String(err ?? "");
+  if (
+    /\.json\.gz\b/i.test(msg) ||
+    /\bsha-?256\b/i.test(msg) ||
+    /integridade/i.test(msg) ||
+    /tamanho inválido/i.test(msg) ||
+    /manifesto/i.test(msg)
+  ) {
+    return "Não foi possível validar ou carregar os dados locais deste catálogo agora. Tente novamente mais tarde ou consulte os portais oficiais em gov.br.";
+  }
+  for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
+    msg = msg.replaceAll(rawKey, humanLabel);
+  }
+  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) => formatIsoToBrDate(iso));
+  return msg;
+}
+
 function renderError(container, err) {
   clearAndShow(container, "alert");
   container.appendChild(el("p", { class: "result-title" }, "Não foi possível concluir a consulta"));
-  container.appendChild(el("p", {}, err instanceof Error ? err.message : String(err)));
+  container.appendChild(el("p", {}, formatUserError(err)));
 }
 
 const ENUM_LABELS = Object.freeze({
@@ -209,9 +236,10 @@ const ENUM_LABELS = Object.freeze({
     lista_c2: "Lista C2 — Retinoides (notificação especial)",
     lista_c5: "Lista C5 — Anabolizantes (2 vias, guarda 5 anos)",
     lista_c1: "Lista C1 — Controle especial (2 vias)",
-    retencao_glp1: "Agonista GLP-1 (retenção 90 dias)",
-    antimicrobiano: "Antimicrobiano (retenção 10 dias)",
-    isento_ou_simples: "Isento ou receita simples",
+    retencao_glp1: "Agonista GLP-1 (retenção de receita)",
+    antimicrobiano: "Antimicrobiano (retenção de receita)",
+    isento_ou_simples:
+      "Não listado em controlados/antimicrobianos/GLP-1 (receita simples ou verificar bula)",
   },
   status_lai: {
     nao_aplicavel: "Não informado / não aplicável",
@@ -252,6 +280,57 @@ const ENUM_LABELS = Object.freeze({
     oncologia_cacon_unacon: "Assistência Oncológica (CACON / UNACON)",
     hospitalar_aih: "Assistência Hospitalar (AIH)",
     nao_incorporado_conitec: "Não incorporado na RENAME / CONITEC",
+  },
+  cnes_categoria: {
+    ubs: "UBS / Posto de Saúde",
+    upa: "UPA 24h / Pronto Atendimento",
+    caps: "CAPS (Saúde Mental)",
+    ceo: "CEO (Especialidades Odontológicas)",
+    farmacia_sus: "Farmácia Pública SUS",
+    policlinica: "Policlínica",
+    hospital: "Hospital",
+    pronto_socorro: "Pronto-Socorro",
+    unidade_mista: "Unidade Mista",
+    hemocentro: "Hemocentro / Hemoterapia",
+    clinica_especializada: "Clínica especializada",
+    servico_habilitado: "Serviço habilitado",
+  },
+  cnes_habilitacao: {
+    cacon_unacon: "CACON/UNACON (Oncologia)",
+    cer: "CER II–IV / Oficina Ortopédica (2208–2211)",
+    hemocentro: "Hemocentro / Hemorrede",
+    crie: "CRIE (Imunobiológicos Especiais)",
+  },
+  conitec_tipo: {
+    pcdt: "PCDT",
+    ddt: "DDT",
+    protocolo_uso: "Protocolo de uso",
+    diretriz: "Diretriz",
+    recomendacao_tecnologia: "Recomendação de tecnologia",
+  },
+  conitec_status: {
+    vigente: "Vigente",
+    incorporado: "Incorporado",
+    nao_incorporado: "Não incorporado",
+    em_analise: "Em análise / consulta pública",
+    excluido: "Excluído",
+  },
+  base_calculo_economia: {
+    teto_cmed_pmc: "Teto CMED (PMC)",
+    preco_pago: "Preço pago informado",
+    misto: "Mista (preço pago e teto CMED)",
+    indisponivel: "Indisponível neste ambiente",
+  },
+  tipo_solicitacao_pcdt: {
+    abertura: "Abertura",
+    renovacao: "Renovação",
+  },
+  unidade_prazo: {
+    dias_corridos: "dias corridos",
+    dias_uteis: "dias úteis",
+    horas: "horas",
+    meses: "meses",
+    anos: "anos",
   },
 });
 
@@ -705,7 +784,7 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
         );
       }
       return missingHabs
-        ? `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"} — camada opcional de habilitações especializadas ainda não está disponível neste snapshot; Hemocentros continuam disponíveis).`
+        ? `Base CNES local pronta (referência ${m.snapshot_tag || "atual"} — camada opcional de habilitações especializadas ainda não está incluída neste pacote local; Hemocentros continuam disponíveis).`
         : `Base CNES local pronta (referência ${m.snapshot_tag || "atual"}).`;
     },
     missingText:
@@ -1005,15 +1084,17 @@ function wireCnes() {
       clearAndShow(out, res.total_encontradas > 0 ? "ok" : "warn");
       const cnesResumo = String(res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`);
       const cnesResumoUi = cnesResumo.includes("rlEstab")
-        ? `Nenhuma unidade SUS localizada com essa habilitação: a camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) ainda não está disponível neste snapshot; Hemocentros continuam disponíveis. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou categoria/nome.`
-        : cnesResumo;
+        ? `Nenhuma unidade SUS localizada com essa habilitação: a camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) ainda não está incluída neste pacote local; Hemocentros continuam disponíveis. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou categoria/nome.`
+        : cnesResumo.replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
+            formatEnumLabel("cnes_habilitacao", k),
+          );
       out.appendChild(el("p", { class: "result-title" }, cnesResumoUi));
       if (habilitacao === "cer") {
         out.appendChild(
           el(
             "p",
             { class: "status-note" },
-            "Escopo do filtro 'cer': inclui CER II–IV (2208–2210) e Oficina Ortopédica (2211).",
+            "Escopo do filtro CER II–IV e Oficina Ortopédica (2208–2211): inclui CER II–IV (2208–2210) e Oficina Ortopédica (2211).",
           ),
         );
       }
@@ -1034,9 +1115,17 @@ function wireCnes() {
         for (const u of res.unidades) {
           const tr = el("tr");
           tr.appendChild(el("td", {}, u.nome || u.nome_fantasia || "-"));
-          tr.appendChild(el("td", {}, u.categoria || "-"));
           tr.appendChild(
-            el("td", {}, u.habilitacoes?.length ? u.habilitacoes.join(", ") : "-"),
+            el("td", {}, u.categoria ? formatEnumLabel("cnes_categoria", u.categoria) : "-"),
+          );
+          tr.appendChild(
+            el(
+              "td",
+              {},
+              u.habilitacoes?.length
+                ? u.habilitacoes.map((h) => formatEnumLabel("cnes_habilitacao", h)).join(", ")
+                : "-",
+            ),
           );
           tr.appendChild(el("td", {}, u.municipio || "-"));
           tr.appendChild(el("td", {}, u.co_cnes || "-"));
@@ -1141,7 +1230,7 @@ function wireSus() {
           res.total_encontradas > 0
             ? `${res.total_encontradas} farmácia(s) credenciada(s) encontrada(s) em ${res.uf}`
             : res.fonte_dados === "catalogo_nao_baixado"
-              ? `Partição PFPB de ${res.uf} ainda não disponível neste ambiente.`
+              ? `Dados locais da Farmácia Popular para ${res.uf} ainda não disponíveis neste ambiente.`
               : `Nenhuma farmácia credenciada encontrada para os filtros em ${res.uf}.`,
         ),
       );
@@ -1244,7 +1333,11 @@ function wireSus() {
         );
       }
       if (res.nota_conitec) {
-        appendNormativeNote(outFalta, res.nota_conitec);
+        const notaConitecUi = String(res.nota_conitec).replace(
+          /\b(vigente|incorporado|nao_incorporado|em_analise|excluido)\b/g,
+          (tok) => formatEnumLabel("conitec_status", tok),
+        );
+        appendNormativeNote(outFalta, notaConitecUi);
       }
       if (Array.isArray(res.conitec_matches) && res.conitec_matches.length > 0) {
         const ulCon = el("ul", { class: "result-list" });
@@ -1252,7 +1345,7 @@ function wireSus() {
           const li = el("li");
           li.appendChild(
             document.createTextNode(
-              `${m.titulo} — ${m.status_recomendacao}${m.portaria_vigente ? ` (${m.portaria_vigente})` : ""}`,
+              `${m.titulo} — ${formatEnumLabel("conitec_status", m.status_recomendacao)}${m.portaria_vigente ? ` (${m.portaria_vigente})` : ""}`,
             ),
           );
           if (isSafeGovBrHttpsUrl(m.url_oficial)) {
@@ -1260,7 +1353,12 @@ function wireSus() {
             li.appendChild(
               el(
                 "a",
-                { href: m.url_oficial, target: "_blank", rel: "noopener noreferrer" },
+                {
+                  href: m.url_oficial,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  "aria-label": `Abrir ${m.titulo} em gov.br (abre em nova aba)`,
+                },
                 "gov.br ↗",
               ),
             );
@@ -1299,7 +1397,13 @@ function wireSus() {
       outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
       for (const item of res.checklists) {
         const card = el("div", { class: "card-subtle" });
-        card.appendChild(el("h4", {}, `${item.titulo} (${item.tipo_solicitacao === "renovacao" ? "Renovação" : "Abertura"})`));
+        card.appendChild(
+          el(
+            "h4",
+            {},
+            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
+          ),
+        );
         card.appendChild(
           el(
             "p",
@@ -1725,7 +1829,7 @@ function wireAns() {
       "Prazos legais",
       (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
-        return `${p.descricao}: ${p.prazo_quantidade} ${p.unidade}${dt} (${p.base_legal})`;
+        return `${p.descricao}: ${p.prazo_quantidade} ${formatEnumLabel("unidade_prazo", p.unidade)}${dt} (${p.base_legal})`;
       }),
     );
   };
@@ -2329,9 +2433,8 @@ function appendSaltAmbiguityWarning(container, query, otherPrinciples) {
     el(
       "p",
       {
-        class: "status-note",
+        class: "status-note salt-ambiguity-warning",
         role: "status",
-        style: "margin:0.25rem 0;color:#8a1c2e;font-weight:700;",
       },
       `Atenção — confirme o sal exato na embalagem/receita! Outros princípios encontrados para "${qLabel}": ${lista}.`,
     ),
@@ -3171,7 +3274,7 @@ function wireCestaMedicamentos() {
         el(
           "p",
           { class: "status-note" },
-          `UF: ${res.uf} (ICMS modal ${res.icms_uf_pct}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${res.base_calculo_economia}.`,
+          `UF: ${res.uf} (ICMS modal ${res.icms_uf_pct}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${formatEnumLabel("base_calculo_economia", res.base_calculo_economia)}.`,
         ),
       );
       if (res.itens?.length) {
@@ -3444,8 +3547,8 @@ function wireConitecPcdts() {
         for (const r of res.registros) {
           const tr = el("tr");
           tr.appendChild(el("td", {}, r.titulo));
-          tr.appendChild(el("td", {}, r.tipo_documento));
-          tr.appendChild(el("td", {}, r.status_recomendacao));
+          tr.appendChild(el("td", {}, formatEnumLabel("conitec_tipo", r.tipo_documento)));
+          tr.appendChild(el("td", {}, formatEnumLabel("conitec_status", r.status_recomendacao)));
           tr.appendChild(el("td", {}, r.portaria_vigente || "-"));
           tr.appendChild(
             el("td", {}, r.data_publicacao ? formatIsoToBrDate(r.data_publicacao) : "-"),
@@ -3455,7 +3558,12 @@ function wireConitecPcdts() {
             tdLink.appendChild(
               el(
                 "a",
-                { href: r.url_oficial, target: "_blank", rel: "noopener noreferrer" },
+                {
+                  href: r.url_oficial,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  "aria-label": `Abrir ${r.titulo} em gov.br (abre em nova aba)`,
+                },
                 "gov.br ↗",
               ),
             );
