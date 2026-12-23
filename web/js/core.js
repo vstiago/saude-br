@@ -466,9 +466,9 @@ export function decodeUrlIteratively(raw, label = "baseUrl", maxPasses = 5) {
 }
 
 /**
- * Valida `baseUrl` para datasets offline (HTTPS estrito ou caminho relativo seguro).
- * Bloqueia protocol-relative (`//`), traversal (`.`/`..`), esquemas inseguros,
- * backslashes, credenciais embutidas, query/fragment, caracteres de controle e
+ * Valida `baseUrl` para datasets offline (HTTPS, HTTP de mesma origem ou caminho relativo seguro).
+ * Bloqueia HTTP cross-origin (ou sem origem), protocol-relative (`//`), traversal (`.`/`..`),
+ * esquemas inseguros, backslashes, credenciais embutidas, query/fragment, caracteres de controle e
  * variantes percent-encoded (inclusive duplamente codificadas).
  */
 export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) {
@@ -500,10 +500,16 @@ export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) 
   }
 
   if (DATA_URL_SCHEME_RE.test(trimmed) || DATA_URL_SCHEME_RE.test(decoded)) {
-    if (!trimmed.toLowerCase().startsWith("https://")) {
-      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
+    const lowerTrimmed = trimmed.toLowerCase();
+    const isHttps = lowerTrimmed.startsWith("https://");
+    const isHttp = lowerTrimmed.startsWith("http://");
+    if (!isHttps && !isHttp) {
+      throw new Error(
+        `'baseUrl' deve usar HTTPS, HTTP de mesma origem ou caminho relativo seguro (recebido: '${trimmed}').`,
+      );
     }
-    const rawAuthority = trimmed.slice("https://".length).split(/[/?#]/, 1)[0];
+    const schemeLen = isHttps ? "https://".length : "http://".length;
+    const rawAuthority = trimmed.slice(schemeLen).split(/[/?#]/, 1)[0];
     if (!rawAuthority || rawAuthority.includes("@")) {
       throw new Error("'baseUrl' não pode conter credenciais embutidas.");
     }
@@ -517,21 +523,37 @@ export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) 
       (rawPortMatch && rawPortMatch[1].startsWith("0")) ||
       (decodedPortMatch && decodedPortMatch[1].startsWith("0"))
     ) {
-      throw new Error("'baseUrl' HTTPS não pode conter porta com zero à esquerda.");
+      throw new Error("'baseUrl' absoluta não pode conter porta com zero à esquerda.");
     }
     let parsed;
     try {
       parsed = new URL(trimmed);
     } catch {
-      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
+      throw new Error(`'baseUrl' absoluta inválida: '${trimmed}'.`);
     }
-    if (parsed.protocol !== "https:" || !parsed.hostname) {
-      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
+    if (!parsed.hostname) {
+      throw new Error(`'baseUrl' absoluta inválida (host ausente): '${trimmed}'.`);
+    }
+    if (isHttp) {
+      const currentOrigin =
+        typeof globalThis.location?.origin === "string" ? globalThis.location.origin : "";
+      if (
+        !currentOrigin ||
+        currentOrigin === "null" ||
+        parsed.protocol !== "http:" ||
+        parsed.origin !== currentOrigin
+      ) {
+        throw new Error(
+          `'baseUrl' HTTP só é permitida na mesma origem (use HTTPS para origens externas; recebido: '${trimmed}').`,
+        );
+      }
+    } else if (parsed.protocol !== "https:") {
+      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
     }
     if (parsed.username || parsed.password) {
       throw new Error("'baseUrl' não pode conter credenciais embutidas.");
     }
-    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
+    const rawPathPart = trimmed.slice(schemeLen).split("/").slice(1).join("/");
     const decodedPathPart = decodeUrlIteratively(rawPathPart, "baseUrl");
     if (
       DATA_URL_DOT_SEG_RE.test(rawPathPart) ||

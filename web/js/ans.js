@@ -14,6 +14,7 @@ import {
   fromCents,
   resolveParams,
   toCents,
+  validateSafeDataBaseUrl,
 } from "./core.js";
 
 function divRatioToScale2(num, den) {
@@ -2769,21 +2770,7 @@ function validateAndDecodeOperadorasPayload(payload) {
 }
 
 function validateOperadorasBaseUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
-    throw new TypeError("'baseUrl' deve ser string não vazia.");
-  }
-  if (OPERADORA_CTRL_CHAR_RE.test(rawUrl)) {
-    throw new Error("'baseUrl' não pode conter caracteres de controle.");
-  }
-  const trimmed = rawUrl.trim();
-  if (OPERADORA_SCHEME_RE.test(trimmed)) {
-    if (!trimmed.toLowerCase().startsWith("https://")) {
-      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
-    }
-  } else if (trimmed.startsWith("//")) {
-    throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
-  }
-  return trimmed.replace(/\/?$/, "/");
+  return validateSafeDataBaseUrl(rawUrl, { trailingSlash: true });
 }
 
 export async function loadOperadorasAns(manifest, opts = {}) {

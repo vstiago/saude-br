@@ -6570,10 +6570,11 @@ def test_sw_v080_shard_caches_and_app_relative_data_urls() -> None:
         assert prefix in sw_src
 
     app_src = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'new URL("data/sigtap/", ROOT_URL).pathname' in app_src
-    assert 'new URL("data/conitec/", ROOT_URL).pathname' in app_src
-    assert 'rootAssetUrl("data/sigtap/opm-sigtap-manifest.json")' in app_src
-    assert 'rootAssetUrl("data/conitec/conitec-pcdts-manifest.json")' in app_src
+    assert 'opmSigtapBaseUrl: rootAssetUrl("data/sigtap/")' in app_src
+    assert 'conitecPcdtsBaseUrl: rootAssetUrl("data/conitec/")' in app_src
+    assert 'path: "data/sigtap/opm-sigtap-manifest.json"' in app_src
+    assert 'path: "data/conitec/conitec-pcdts-manifest.json"' in app_src
+    assert "fetchJsonOptional(rootAssetUrl(spec.path))" in app_src
     assert "localStorage" not in app_src
     assert "sessionStorage" not in app_src
     assert 'document.getElementById("cnes-categoria")' in app_src
@@ -6618,7 +6619,7 @@ process.stdout.write(JSON.stringify({ allOk: checks.every((c) => c.ok), checks }
 
 def test_pr85_review_regressions_ui_loader_and_dynamic_citations() -> None:
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'operadorasAnsBaseUrl: new URL("data/ans/", ROOT_URL).pathname' in app_js
+    assert 'operadorasAnsBaseUrl: rootAssetUrl("data/ans/")' in app_js
     assert 'precoRaw.replace(",", ".")' not in app_js
     assert "parseBrDecimal(precoRaw)" in app_js
     assert "parseBrDecimal(valorRaw)" in app_js
@@ -9174,3 +9175,357 @@ console.log(JSON.stringify({
             shard_data=None,
         ).resumo
     )
+
+
+def test_wbs91_same_origin_http_base_url_guard() -> None:
+    script = """
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { validateSafeDataBaseUrl } from "./web/js/core.js";
+import { loadOperadorasAns } from "./web/js/ans.js";
+
+const payloadObj = {
+  schema_version: 2,
+  snapshot_tag: "test",
+  ano_base_idss: "2024",
+  competencia_igr: "2026-09",
+  competencia_nip: "2026-08",
+  modalidades: ["Cooperativa Médica"],
+  ufs: ["SP"],
+  municipios: ["SAO PAULO"],
+  rows: [],
+};
+const gzBytes = gzipSync(Buffer.from(JSON.stringify(payloadObj)));
+const sha = createHash("sha256").update(gzBytes).digest("hex");
+const manifest = {
+  schema_version: 2,
+  filename: "operadoras-ans.json.gz",
+  sha256: sha,
+  byte_size: gzBytes.length,
+  record_count: 0,
+};
+
+const origFetch = globalThis.fetch;
+const origLocDesc = Object.getOwnPropertyDescriptor(globalThis, "location");
+const restoreLocation = () => {
+  if (origLocDesc) {
+    Object.defineProperty(globalThis, "location", origLocDesc);
+  } else {
+    delete globalThis.location;
+  }
+};
+const seenUrls = [];
+const mustFail = async (fn, label) => {
+  try {
+    await fn();
+  } catch {
+    return;
+  }
+  throw new Error(`Esperava rejeição para ${label}`);
+};
+
+globalThis.fetch = async (url) => {
+  seenUrls.push(String(url));
+  return {
+    ok: true,
+    status: 200,
+    async arrayBuffer() {
+      return gzBytes.buffer.slice(gzBytes.byteOffset, gzBytes.byteOffset + gzBytes.byteLength);
+    },
+  };
+};
+
+try {
+  // Sem location: http:// deve continuar bloqueado
+  delete globalThis.location;
+  await mustFail(() => validateSafeDataBaseUrl("http://localhost:8765/data/ans/"), "no-loc");
+  await mustFail(
+    () => loadOperadorasAns(manifest, { baseUrl: "http://localhost:8765/data/ans/" }),
+    "op-no-loc",
+  );
+
+  // Com location http://localhost:8765: apenas mesma origem passa
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: { origin: "http://localhost:8765" },
+  });
+  const okUrl = validateSafeDataBaseUrl("http://localhost:8765/data/ans/", { trailingSlash: true });
+  await loadOperadorasAns(manifest, { baseUrl: "http://localhost:8765/data/ans/" });
+  await mustFail(() => validateSafeDataBaseUrl("http://evil.example/data/ans/"), "cross-origin");
+  await mustFail(() => validateSafeDataBaseUrl("http://localhost:9999/data/ans/"), "diff-port");
+  await mustFail(
+    () => loadOperadorasAns(manifest, { baseUrl: "http://evil.example/data/ans/" }),
+    "op-cross-origin",
+  );
+  await mustFail(
+    () => validateSafeDataBaseUrl("http://user:pass@localhost:8765/data/ans/"),
+    "creds",
+  );
+  await mustFail(
+    () => validateSafeDataBaseUrl("http://localhost:8765/data/../secret/"),
+    "traversal",
+  );
+  console.log(JSON.stringify({ okUrl, fetched: seenUrls }));
+} finally {
+  globalThis.fetch = origFetch;
+  restoreLocation();
+}
+"""
+    js = _run_node(script, {})
+    assert js["okUrl"] == "http://localhost:8765/data/ans/"
+    assert js["fetched"] == ["http://localhost:8765/data/ans/operadoras-ans.json.gz"]
+
+
+def test_wbs91_webmcp_lazy_loads_manifests_and_report_share_guards() -> None:
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    script = """
+import { readFileSync } from "node:fs";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+import {
+  buildToolShareHash,
+  isShareableSlug,
+  parseIncomingShareHash,
+} from "./web/js/report.js";
+import { buildFragmentShareUrl } from "./web/vendor/ecobr/share-state-core.js";
+import { ALLOWED_NON_PII_KEYS } from "./web/js/core.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const called = [];
+const runtime = {
+  paramsBundle: input.paramsBundle,
+  medsManifest: null,
+  medsIndex: [],
+  medsShards: {},
+  cnesManifest: null,
+  cnesShards: {},
+  pfpbManifest: null,
+  pfpbShards: {},
+  rolAnsManifest: null,
+  rolAnsData: null,
+  operadorasAnsManifest: null,
+  operadorasAnsData: null,
+  opmSigtapManifest: null,
+  opmSigtapData: null,
+  conitecPcdtsManifest: null,
+  conitecPcdtsData: null,
+  ensureManifestLoaded: async (key) => {
+    called.push(key);
+    return null;
+  },
+};
+
+const tools = buildWebMcpTools(runtime);
+const byName = new Map(tools.map((t) => [t.name, t]));
+const calls = [
+  ["consultar_medicamento_unificado", { consulta: "losartana", uf: "SP" }],
+  ["auditar_preco_cmed", { consulta: "losartana", uf: "SP", preco_cobrado: "20.00" }],
+  ["buscar_unidades_sus_cnes", { uf: "SP" }],
+  ["buscar_farmacias_credenciadas_pfpb", { uf: "SP" }],
+  ["avaliar_acesso_rename_e_falta_sus", { pcdt_slug: "asma" }],
+  ["avaliar_prazos_e_cobertura_ans", { codigo_tuss_ou_procedimento: "ressonancia" }],
+  ["consultar_rol_ans_tuss", { consulta: "ressonancia" }],
+  ["consultar_operadora_ans", { consulta: "unimed", uf: "SP" }],
+  [
+    "planejar_cesta_medicamentos",
+    { itens: [{ consulta: "losartana", caixas_por_mes: 1 }], uf: "SP" },
+  ],
+  ["consultar_opm_sigtap", { consulta: "cadeira" }],
+  ["consultar_conitec_pcdts", { consulta: "asma" }],
+];
+
+for (const [name, args] of calls) {
+  const tool = byName.get(name);
+  if (!tool) throw new Error(`Tool ausente: ${name}`);
+  await tool.execute(args);
+}
+
+const piiOptions = { allowedKeys: ALLOWED_NON_PII_KEYS };
+const cestaUrl = buildFragmentShareUrl({
+  baseUrl: "https://vstiago.github.io/saude-br/",
+  slug: "cesta-medicamentos",
+  payload: { v: 1, fields: { "cesta-uf": "SP" } },
+  format: "slug_and_s",
+  piiOptions,
+});
+const cestaParsed = parseIncomingShareHash(cestaUrl.slice(cestaUrl.indexOf("#")));
+const cnesHash = buildToolShareHash("https://vstiago.github.io/saude-br/", "unidades-sus", {
+  "cnes-categoria": "todas",
+  "cnes-habilitacao": "cer",
+});
+const cnesParsed = parseIncomingShareHash(cnesHash);
+const blockedCestaHash = buildToolShareHash(
+  "https://vstiago.github.io/saude-br/",
+  "cesta-medicamentos",
+  { "cesta-uf": "SP" },
+);
+
+console.log(
+  JSON.stringify({
+    called,
+    cestaShareable: isShareableSlug("cesta-medicamentos"),
+    cnesShareable: isShareableSlug("unidades-sus"),
+    cestaParsedSlug: cestaParsed?.slug || null,
+    cestaParsedBlocked: !isShareableSlug(cestaParsed?.slug),
+    blockedCestaHash,
+    cnesParsedFields: cnesParsed?.payload?.fields || null,
+  }),
+);
+"""
+    js = _run_node(script, {"paramsBundle": params_bundle})
+    assert js["called"] == [
+        "meds",
+        "meds",
+        "cnes",
+        "pfpb",
+        "conitec-pcdts",
+        "rol-ans",
+        "rol-ans",
+        "operadoras-ans",
+        "meds",
+        "opm-sigtap",
+        "conitec-pcdts",
+    ]
+    assert js["cestaShareable"] is False
+    assert js["cnesShareable"] is True
+    assert js["cestaParsedSlug"] == "cesta-medicamentos"
+    assert js["cestaParsedBlocked"] is True
+    assert js["blockedCestaHash"] == ""
+    assert js["cnesParsedFields"] == {"cnes-categoria": "todas", "cnes-habilitacao": "cer"}
+
+
+def test_wbs91_round3_adi_hydration_and_citizen_text() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+
+    # Confirma ordem: sincronização de #ans-demanda ocorre antes de hydratePanelFields
+    sync_marker = 'if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda"))'
+    route_slice = app_js.split("const applyRouteFromHash =")[1]
+    assert route_slice.index(sync_marker) < route_slice.index("hydratePanelFields(panel, fields);")
+    assert 'hash: isShareableSlug(shared.slug) ? rawHash : "",' in route_slice
+    assert "formatCitizenText(res.resumo)" in app_js
+    assert "(res.pendencias || []).map((msg) => formatCitizenText(msg))" in app_js
+    assert "(res.alertas || []).map((msg) => formatCitizenText(msg))" in app_js
+
+    script = """
+import { readFileSync } from "node:fs";
+import { avaliarPrazosECoberturaAns } from "./web/js/ans.js";
+import {
+  buildToolShareHash,
+  hydratePanelFields,
+  parseIncomingShareHash,
+} from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const makeCtrl = (id, tagName, opts = {}) => {
+  const { type = "", value = "", checked = false, disabled = false, options = [] } = opts;
+  const listeners = new Map();
+  const ctrl = {
+    id,
+    tagName,
+    type,
+    value,
+    checked,
+    disabled,
+    options: options.map((v) => ({ value: v })),
+    getAttribute: () => null,
+    closest: () => null,
+    addEventListener: (evt, fn) => {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    dispatchEvent: (ev) => {
+      for (const fn of listeners.get(ev.type) || []) fn({ target: ctrl });
+      return true;
+    },
+  };
+  return ctrl;
+};
+
+const ctrls = new Map();
+const extraIds = [
+  "ans-adi-sem-negativa",
+  "ans-adi-sem-alt",
+  "ans-adi-evidencia",
+  "ans-adi-anvisa",
+];
+const allAdiIds = ["ans-adi-prescricao", ...extraIds];
+const demSel = makeCtrl("ans-demanda", "SELECT", {
+  value: "prazo_atendimento",
+  options: ["prazo_atendimento", "negativa_cobertura_rol", "negativa_fora_do_rol"],
+});
+ctrls.set("ans-demanda", demSel);
+for (const id of allAdiIds) {
+  ctrls.set(id, makeCtrl(id, "INPUT", {
+    type: "checkbox",
+    checked: id === "ans-adi-prescricao",
+    disabled: extraIds.includes(id),
+  }));
+}
+
+// Replica syncAdiFieldsetState do app.js
+demSel.addEventListener("change", () => {
+  const isExtraRol = demSel.value === "negativa_fora_do_rol";
+  for (const id of extraIds) ctrls.get(id).disabled = !isExtraRol;
+});
+
+const panel = { contains: (node) => Array.from(ctrls.values()).includes(node) };
+globalThis.document = { getElementById: (id) => ctrls.get(id) || null };
+
+const shareHash = buildToolShareHash("https://vstiago.github.io/saude-br/", "prazos-rol-ans", {
+  "ans-demanda": "negativa_fora_do_rol",
+  "ans-adi-prescricao": true,
+  "ans-adi-sem-negativa": true,
+  "ans-adi-sem-alt": true,
+  "ans-adi-evidencia": true,
+  "ans-adi-anvisa": true,
+});
+const parsed = parseIncomingShareHash(shareHash);
+const fields = parsed.payload.fields;
+
+// Primeiro sem sincronizar: confirma que antes da correção os 4 extra-rol seriam pulados
+hydratePanelFields(panel, fields);
+const beforeSync = allAdiIds.map((id) => ctrls.get(id).checked);
+
+// Reset para estado inicial do boot e aplica fluxo corrigido de applyRouteFromHash
+demSel.value = "prazo_atendimento";
+demSel.dispatchEvent(new Event("change"));
+for (const id of allAdiIds) ctrls.get(id).checked = id === "ans-adi-prescricao";
+
+const targetDem = String(fields["ans-demanda"] ?? "");
+if (demSel.options.some((opt) => opt.value === targetDem)) {
+  demSel.value = targetDem;
+  demSel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+hydratePanelFields(panel, fields);
+
+const afterSync = allAdiIds.map((id) => ({
+  id,
+  checked: ctrls.get(id).checked,
+  disabled: ctrls.get(id).disabled,
+}));
+const res = avaliarPrazosECoberturaAns(
+  {
+    tipo_demanda: demSel.value,
+    prescricao_profissional_habilitado: ctrls.get("ans-adi-prescricao").checked,
+    sem_negativa_expressa_ou_par_ans: ctrls.get("ans-adi-sem-negativa").checked,
+    sem_alternativa_adequada_no_rol: ctrls.get("ans-adi-sem-alt").checked,
+    evidencia_cientifica_alto_nivel: ctrls.get("ans-adi-evidencia").checked,
+    registro_anvisa: ctrls.get("ans-adi-anvisa").checked,
+  },
+  input.paramsBundle,
+);
+
+console.log(
+  JSON.stringify({
+    beforeSync,
+    afterSync,
+    atendidos: res.criterios_adi7265_atendidos,
+    status: res.status,
+  }),
+);
+"""
+    js = _run_node(script, {"paramsBundle": params_bundle})
+    assert js["beforeSync"] == [True, False, False, False, False]
+    assert all(item["checked"] is True and item["disabled"] is False for item in js["afterSync"])
+    assert js["atendidos"] == 5
+    assert js["status"] == "direito_configurado"

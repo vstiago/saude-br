@@ -104,7 +104,18 @@ const WEBMCP_VALID_UFS = [
   "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
 ];
 
-export function buildWebMcpTools(runtime) {
+async function ensureManifestForKey(runtime, loader, key) {
+  const fn = typeof loader === "function" ? loader : runtime?.ensureManifestLoaded;
+  if (typeof fn !== "function") return;
+  try {
+    await fn(key);
+  } catch {
+    // Segue com fallback quando o manifesto estiver indisponível offline.
+  }
+}
+
+export function buildWebMcpTools(runtime, options = {}) {
+  const manifestLoader = options?.ensureManifestLoaded;
   const getParams = () => {
     if (!runtime?.paramsBundle) {
       throw new Error("Parâmetros normativos ainda não carregados.");
@@ -139,6 +150,9 @@ export function buildWebMcpTools(runtime) {
       },
       execute: wrapToolExecute(async (input) => {
         const limite = Math.min(30, Math.max(1, Number(input.limite ?? 10)));
+        if (!runtime?.medsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "meds");
+        }
         await ensureMedsShardsForQuery(runtime, input.consulta, limite);
         return consultarMedicamentoUnificado(
           input,
@@ -170,6 +184,9 @@ export function buildWebMcpTools(runtime) {
           input.pmc_teto_override !== null &&
           String(input.pmc_teto_override).trim() !== "";
         if (!hasOverride) {
+          if (!runtime?.medsManifest) {
+            await ensureManifestForKey(runtime, manifestLoader, "meds");
+          }
           await ensureMedsShardsForQuery(runtime, input.consulta, 1);
         }
         return auditarPrecoCmed(
@@ -224,6 +241,9 @@ export function buildWebMcpTools(runtime) {
       },
       execute: wrapToolExecute(async (input) => {
         const uf = String(input.uf || "").trim().toUpperCase();
+        if (uf && !runtime?.cnesManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "cnes");
+        }
         let shard = runtime?.cnesShards?.[uf] || null;
         if (!shard && runtime?.cnesManifest?.ufs?.[uf]) {
           shard = await loadCnesUf(uf, runtime.cnesManifest, {
@@ -307,6 +327,9 @@ export function buildWebMcpTools(runtime) {
       },
       execute: wrapToolExecute(async (input) => {
         const uf = String(input.uf || "").trim().toUpperCase();
+        if (uf && !runtime?.pfpbManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "pfpb");
+        }
         if (uf && !runtime?.pfpbShards?.[uf] && runtime?.pfpbManifest?.ufs?.[uf]) {
           runtime.pfpbShards[uf] = await loadPfpbShard(uf, runtime.pfpbManifest, {
             baseUrl: runtime.pfpbBaseUrl,
@@ -364,7 +387,11 @@ export function buildWebMcpTools(runtime) {
           typeof input.medicamento_ou_tecnologia === "string"
             ? input.medicamento_ou_tecnologia.trim()
             : "";
-        if (med && !runtime?.conitecPcdtsData && runtime?.conitecPcdtsManifest) {
+        const pcdtSlug = typeof input.pcdt_slug === "string" ? input.pcdt_slug.trim() : "";
+        if ((med || pcdtSlug) && !runtime?.conitecPcdtsData && !runtime?.conitecPcdtsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "conitec-pcdts");
+        }
+        if ((med || pcdtSlug) && !runtime?.conitecPcdtsData && runtime?.conitecPcdtsManifest) {
           runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
             baseUrl: runtime.conitecPcdtsBaseUrl || "./data/conitec/",
           });
@@ -485,6 +512,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
+        if (input.codigo_tuss_ou_procedimento && !runtime?.rolAnsData && !runtime?.rolAnsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "rol-ans");
+        }
         if (input.codigo_tuss_ou_procedimento && !runtime?.rolAnsData && runtime?.rolAnsManifest) {
           runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
             baseUrl: runtime.rolAnsBaseUrl,
@@ -518,6 +548,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
+        if (!runtime?.rolAnsData && !runtime?.rolAnsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "rol-ans");
+        }
         if (!runtime?.rolAnsData && runtime?.rolAnsManifest) {
           runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
             baseUrl: runtime.rolAnsBaseUrl,
@@ -920,6 +953,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
+        if (!runtime?.operadorasAnsData && !runtime?.operadorasAnsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "operadoras-ans");
+        }
         if (!runtime?.operadorasAnsData && runtime?.operadorasAnsManifest) {
           runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
             baseUrl: runtime.operadorasAnsBaseUrl || "./data/ans/",
@@ -960,7 +996,10 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
-        if (Array.isArray(input.itens)) {
+        if (Array.isArray(input.itens) && input.itens.length > 0) {
+          if (!runtime?.medsManifest) {
+            await ensureManifestForKey(runtime, manifestLoader, "meds");
+          }
           for (const item of input.itens) {
             if (item && typeof item.consulta === "string") {
               await ensureMedsShardsForQuery(runtime, item.consulta, 10);
@@ -1024,6 +1063,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
+        if (!runtime?.opmSigtapData && !runtime?.opmSigtapManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "opm-sigtap");
+        }
         if (!runtime?.opmSigtapData && runtime?.opmSigtapManifest) {
           runtime.opmSigtapData = await loadOpmSigtap(runtime.opmSigtapManifest, {
             baseUrl: runtime.opmSigtapBaseUrl || "./data/sigtap/",
@@ -1068,6 +1110,9 @@ export function buildWebMcpTools(runtime) {
         },
       },
       execute: wrapToolExecute(async (input) => {
+        if (!runtime?.conitecPcdtsData && !runtime?.conitecPcdtsManifest) {
+          await ensureManifestForKey(runtime, manifestLoader, "conitec-pcdts");
+        }
         if (!runtime?.conitecPcdtsData && runtime?.conitecPcdtsManifest) {
           runtime.conitecPcdtsData = await loadConitecPcdts(runtime.conitecPcdtsManifest, {
             baseUrl: runtime.conitecPcdtsBaseUrl || "./data/conitec/",
@@ -1137,10 +1182,14 @@ export function buildWebMcpTools(runtime) {
   }));
 }
 
-export async function registerSaudeBrWebMcp(runtime, modelContextOverride = null) {
+export async function registerSaudeBrWebMcp(
+  runtime,
+  modelContextOverride = null,
+  options = {},
+) {
   const mc = modelContextOverride || getModelContext();
   if (!mc) return false;
-  const tools = buildWebMcpTools(runtime);
+  const tools = buildWebMcpTools(runtime, options);
   const res = await registerWebMcpToolsBatchAsync(tools, {
     modelContext: mc,
     wrapExecute: false,

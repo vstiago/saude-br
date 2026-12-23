@@ -769,7 +769,27 @@ a:focus-visible {
 .field-check input {
   width: 1rem;
   height: 1rem;
+  flex-shrink: 0;
   accent-color: var(--accent);
+}
+
+.ans-fieldset {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+}
+
+.ans-fieldset legend {
+  padding: 0 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.ans-fieldset.is-inactive .field-check.is-adi-extra-only {
+  opacity: 0.6;
 }
 
 .actions-row {
@@ -915,6 +935,29 @@ th {
   margin: 0.5rem 0 0;
 }
 
+.result-footer-notes {
+  margin-top: 0.85rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.result-footer-notes p {
+  margin: 0;
+}
+
+.result-footer-notes p + p {
+  margin-top: 0.3rem;
+}
+
+.salt-ambiguity-warning {
+  margin: 0.25rem 0;
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
 /* Diálogo QR Code */
 .eco-qr-dialog {
   max-width: 390px;
@@ -953,6 +996,16 @@ th {
 
 .qr-actions {
   justify-content: center;
+}
+
+.qr-url-wrap {
+  margin-top: 0.7rem;
+}
+
+.qr-url-input {
+  width: 100%;
+  font-size: 0.78rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* Rodapé padronizado do ecossistema */
@@ -1069,6 +1122,17 @@ th {
 }
 
 @media print {
+  :root,
+  :root[data-theme="dark"],
+  :root:not([data-theme="light"]) {
+    --accent: #b4233d;
+    --accent-hover: #8f1a30;
+    --accent-soft: #fdecef;
+    --accent-ink: #6e1022;
+    --accent-border: #efc1ca;
+    --accent-on: #ffffff;
+  }
+
   .no-print,
   .emergency-bar,
   .active-calc-bar,
@@ -1114,6 +1178,23 @@ th {
     border: none;
     box-shadow: none;
     padding: 0;
+  }
+
+  .card-subtle,
+  .result-box {
+    border-color: #cbd5e1;
+    background: #ffffff !important;
+    box-shadow: none;
+  }
+
+  pre.req-template-text {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .disclaimer-banner {
+    display: none !important;
   }
 
   .panel[hidden] {

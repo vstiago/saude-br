@@ -183,7 +183,7 @@
         <button type="button" id="btn-jump-result" class="btn-secondary btn-sm">Ver resultado ↓</button>
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
-          <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
+          <select id="quick-calc-select" class="quick-calc-select">
             <optgroup label="Medicamentos &amp; Acesso (7)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
@@ -580,7 +580,7 @@
         </div>
       </form>
       <div id="result-cnes" class="result-box" hidden aria-live="polite"></div>
-      <p class="status-note">Nota de escopo: o filtro de habilitação <code>cer</code> abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</p>
+      <p class="status-note">Nota de escopo: o filtro de habilitação CER II–IV e Oficina Ortopédica abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</p>
     </section>
 
     <!-- 3. Farmácia Popular -->
@@ -649,7 +649,7 @@
       <div class="card-subtle">
         <h3>Farmácias credenciadas (Aqui Tem Farmácia Popular)</h3>
         <p id="pfpb-catalog-status" class="status-note">
-          Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.
+          A lista de farmácias credenciadas por UF será carregada automaticamente quando estiver disponível neste ambiente.
         </p>
         <form id="form-pfpb-farmacias">
           <div class="form-grid">
@@ -907,18 +907,23 @@
               <div class="field">
                 <label for="ans-cat">Categoria de atendimento</label>
                 <select id="ans-cat" name="categoria_atendimento">
-                  <option value="consulta_basica">Consulta básica (7 dias úteis)</option>
-                  <option value="consulta_especialidade">Consulta especialidade (14 dias úteis)</option>
-                  <option value="exames_diagnostico_terapia_ambulatorial">Exame diagnóstico / lab (3–10 dias úteis)</option>
-                  <option value="terapias_multidisciplinares">Terapia / fisioterapia (10 dias úteis)</option>
-                  <option value="internacao_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
                   <option value="urgencia_emergencia">Urgência e emergência (imediato)</option>
+                  <option value="laboratorio_analises_clinicas">Laboratório de análises clínicas (3 dias úteis)</option>
+                  <option value="consulta_basica">Consulta básica — pediatria, clínica médica, cirurgia geral, ginecologia/obstetrícia (7 dias úteis)</option>
+                  <option value="consulta_odontologica">Consulta e procedimentos odontológicos (7 dias úteis)</option>
+                  <option value="terapias_multidisciplinares">Terapia / fisioterapia / fono / nutrição / psicologia (10 dias úteis)</option>
+                  <option value="exames_diagnostico_terapia_ambulatorial">Exames de diagnóstico e terapia ambulatorial (10 dias úteis)</option>
+                  <option value="hospital_dia">Hospital-dia (10 dias úteis)</option>
+                  <option value="consulta_especialidade" selected>Consulta em demais especialidades (14 dias úteis)</option>
+                  <option value="procedimento_alta_complexidade">Procedimento de alta complexidade (21 dias úteis)</option>
+                  <option value="internacao_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
                 </select>
               </div>
               <div class="field">
                 <label for="ans-demanda">Tipo de análise</label>
                 <select id="ans-demanda" name="tipo_demanda">
                   <option value="prazo_atendimento">Prazo de atendimento (RN 566)</option>
+                  <option value="negativa_cobertura_rol">Negativa de cobertura no Rol ANS (RN 465/2021)</option>
                   <option value="negativa_fora_do_rol">Negativa / procedimento fora do rol (ADI 7.265)</option>
                 </select>
               </div>
@@ -930,7 +935,38 @@
                 <label for="ans-sem-resp">Dias úteis sem resposta da operadora</label>
                 <input id="ans-sem-resp" name="dias_uteis_sem_resposta_operadora" type="number" min="0" max="180" value="0">
               </div>
+              <div class="field">
+                <label for="ans-prazos-tuss">Código TUSS ou procedimento (opcional — confere no Rol)</label>
+                <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
+              </div>
+              <div class="field">
+                <label for="ans-prazos-seg">Segmentação do plano (opcional)</label>
+                <select id="ans-prazos-seg" name="segmentacao_plano">
+                  <option value="nao_informada">Não informada</option>
+                  <option value="AMB">AMB (Ambulatorial)</option>
+                  <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
+                  <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
+                  <option value="OD">OD (Odontológica)</option>
+                  <option value="REF">REF (Referência)</option>
+                  <option value="PAC">PAC (Alta Complexidade)</option>
+                </select>
+              </div>
             </div>
+            <div class="form-grid" style="margin-top:0.65rem;">
+              <label class="field-check"><input id="ans-seg-ok" name="plano_segmentacao_compativel" type="checkbox" checked> Segmentação do plano compatível com o pedido</label>
+              <label class="field-check"><input id="ans-carencia-ok" name="carencia_cumprida" type="checkbox" checked> Carência contratual cumprida</label>
+            </div>
+            <fieldset id="ans-adi-fieldset" class="ans-fieldset">
+              <legend>Critérios cumulativos para cobertura fora do Rol ANS (STF ADI 7.265 / Lei nº 14.454/2022)</legend>
+              <p id="ans-adi-hint" class="status-note" style="margin:0 0 0.55rem;">Estes 5 requisitos aplicam-se a pedidos fora do Rol ANS. A prescrição por profissional habilitado também é considerada em negativa de item do Rol.</p>
+              <div class="form-grid">
+                <label class="field-check"><input id="ans-adi-prescricao" name="prescricao_profissional_habilitado" type="checkbox" checked> Prescrição por médico ou dentista habilitado</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-negativa" name="sem_negativa_expressa_ou_par_ans" type="checkbox"> Inexistência de negativa expressa da ANS ou PAR pendente</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-alt" name="sem_alternativa_adequada_no_rol" type="checkbox"> Ausência de alternativa terapêutica adequada no Rol ANS</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-evidencia" name="evidencia_cientifica_alto_nivel" type="checkbox"> Eficácia e segurança apoiadas em evidência científica de alto nível</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-anvisa" name="registro_anvisa" type="checkbox"> Registro válido do medicamento/tecnologia na ANVISA</label>
+              </div>
+            </fieldset>
             <div class="actions-row">
               <button type="submit" class="btn-primary">Avaliar prazos / cobertura</button>
             </div>
@@ -1619,12 +1655,12 @@
 
     <!-- 17. Gerador Local de Requerimentos -->
     <section id="panel-requerimentos" class="panel" hidden aria-label="Gerador Local de Requerimentos Administrativos">
-      <h2>Gerador Local de Requerimentos Administrativos (Placeholders Neutros)</h2>
-      <p class="panel-lead">Gera minutas prontas com campos entre colchetes (como <code>[SEU NOME COMPLETO]</code> e <code>[SEU CPF]</code>) para você preencher somente fora do navegador, copiar ou imprimir. Nenhum dado pessoal é solicitado ou enviado.</p>
+      <h2 class="no-print">Gerador Local de Requerimentos Administrativos (Placeholders Neutros)</h2>
+      <p class="panel-lead no-print">Gera minutas prontas com campos entre colchetes (como <code>[SEU NOME COMPLETO]</code> e <code>[SEU CPF]</code>) para você preencher somente fora do navegador, copiar ou imprimir. Nenhum dado pessoal é solicitado ou enviado.</p>
 
       <div class="card-subtle">
-        <h3>Escolher modelo de requerimento</h3>
-        <form id="form-requerimentos">
+        <h3 class="no-print">Escolher modelo de requerimento</h3>
+        <form id="form-requerimentos" class="no-print">
           <div class="form-grid">
             <div class="field">
               <label for="req-modelo">Tipo de modelo</label>
@@ -1820,7 +1856,7 @@
         </form>
         <div id="result-opm-sigtap" class="result-box" hidden aria-live="polite"></div>
       </div>
-      <p class="status-note">Rede de reabilitação habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a> (atenção: o filtro <code>cer</code> inclui tanto os códigos <code>2208–2210</code> — CER II–IV — quanto o código <code>2211</code> — Oficina Ortopédica; serviços autônomos de ostomia devem ser confirmados na UBS/regulação local).</p>
+      <p class="status-note">Rede de reabilitação habilitada: <a href="./unidades-sus/" data-open-cnes-hab="cer">Buscar unidades CER no CNES →</a> (atenção: o filtro CER II–IV e Oficina Ortopédica inclui tanto os códigos <code>2208–2210</code> — CER II–IV — quanto o código <code>2211</code> — Oficina Ortopédica; serviços autônomos de ostomia devem ser confirmados na UBS/regulação local).</p>
     </section>
 
     <!-- 22. CONITEC e PCDTs -->
