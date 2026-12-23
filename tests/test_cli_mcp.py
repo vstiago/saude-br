@@ -331,6 +331,19 @@ def test_cli_v05_new_commands_smoke() -> None:
     assert "None dias" not in rec_b_data["resumo"]
     assert "null dias" not in rec_b_data["resumo"]
 
+    for tipo_novo, exp_val, exp_guarda in (
+        ("lista_c3", 20, None),
+        ("lista_c5", 30, 5),
+        ("retencao_glp1", 90, None),
+    ):
+        rec_novo = runner.invoke(main, ["receitas", "--tipo", tipo_novo, "--json"])
+        assert rec_novo.exit_code == 0, rec_novo.output
+        data_novo = json.loads(rec_novo.output)
+        assert data_novo["tipo_receita"] == tipo_novo
+        assert data_novo["validade_dias"] == exp_val
+        assert data_novo["guarda_farmacia_anos"] == exp_guarda
+        assert data_novo["receita_valida"] is True
+
     lme_json = runner.invoke(
         main,
         [

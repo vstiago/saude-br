@@ -17,24 +17,28 @@ from saude_br.medicamentos import (
 
 
 def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
-    expected: dict[TipoReceita, tuple[int | None, bool, bool, int | None, str]] = {
-        "simples": (None, False, False, None, "valida"),
-        "antimicrobiano": (10, True, True, None, "valida"),
-        "controle_especial_c1": (30, True, True, 60, "valida"),
-        "notificacao_b1_b2_azul": (30, True, True, None, "regular_com_ressalvas"),
-        "notificacao_a_amarela": (30, True, True, 30, "valida"),
-        "retinoide_c2": (30, True, True, 30, "regular_com_ressalvas"),
-        "farmacia_popular_geral": (180, False, True, None, "valida"),
-        "farmacia_popular_anticoncepcional": (365, False, True, None, "valida"),
+    expected: dict[TipoReceita, tuple[int | None, bool, bool, int | None, int | None, str]] = {
+        "simples": (None, False, False, None, None, "valida"),
+        "antimicrobiano": (10, True, True, None, None, "valida"),
+        "controle_especial_c1": (30, True, True, 60, None, "valida"),
+        "notificacao_b1_b2_azul": (30, True, True, None, None, "regular_com_ressalvas"),
+        "notificacao_a_amarela": (30, True, True, 30, None, "valida"),
+        "retinoide_c2": (30, True, True, 30, None, "regular_com_ressalvas"),
+        "lista_c3": (20, True, True, None, None, "regular_com_ressalvas"),
+        "lista_c5": (30, True, True, None, 5, "regular_com_ressalvas"),
+        "retencao_glp1": (90, True, True, None, None, "valida"),
+        "farmacia_popular_geral": (180, False, True, None, None, "valida"),
+        "farmacia_popular_anticoncepcional": (365, False, True, None, None, "valida"),
     }
 
-    for tipo, (val_dias, retencao, icp, max_trat, status) in expected.items():
+    for tipo, (val_dias, retencao, icp, max_trat, guarda_anos, status) in expected.items():
         res = validar_receita_administrativa(ValidarReceitaInput(tipo_receita=tipo))
         assert res.tipo_receita == tipo
         assert res.validade_dias == val_dias
         assert res.retencao_via_obrigatoria is retencao
         assert res.exige_assinatura_icp_brasil is icp
         assert res.quantidade_maxima_tratamento_dias == max_trat
+        assert res.guarda_farmacia_anos == guarda_anos
         assert res.validade_nacional_outra_uf is True
         assert res.status == status
         assert res.receita_valida is True
@@ -87,6 +91,9 @@ def test_todos_os_8_tipos_de_receita_regras_principais() -> None:
         ("notificacao_b1_b2_azul", 30),
         ("notificacao_a_amarela", 30),
         ("retinoide_c2", 30),
+        ("lista_c3", 20),
+        ("lista_c5", 30),
+        ("retencao_glp1", 90),
         ("farmacia_popular_geral", 180),
         ("farmacia_popular_anticoncepcional", 365),
     ],
@@ -435,6 +442,11 @@ def test_capitalizacao_exata_resumo_todos_os_8_tipos() -> None:
         "retinoide_c2": (
             "Notificação de receita especial para retinoides (Lista C2) REGULAR COM RESSALVAS"
         ),
+        "lista_c3": "Notificação de receita de talidomida (Lista C3) REGULAR COM RESSALVAS",
+        "lista_c5": (
+            "Receita de controle especial para anabolizantes (Lista C5) REGULAR COM RESSALVAS"
+        ),
+        "retencao_glp1": "Receita de agonista GLP-1 com retenção VÁLIDA",
         "farmacia_popular_geral": "Receita para Farmácia Popular (geral) VÁLIDA",
         "farmacia_popular_anticoncepcional": (
             "Receita para Farmácia Popular (anticoncepcional) VÁLIDA"
@@ -502,6 +514,9 @@ def test_citacoes_artigos_especificos_por_lista() -> None:
         "notificacao_b1_b2_azul",
         "notificacao_a_amarela",
         "retinoide_c2",
+        "lista_c3",
+        "lista_c5",
+        "retencao_glp1",
         "farmacia_popular_geral",
         "farmacia_popular_anticoncepcional",
     ],
@@ -561,3 +576,67 @@ def test_passos_nao_contraditorios_para_receita_vencida_e_formato_invalido() -> 
 def test_strict_bool_strict_int_e_extra_forbid(bad_payload: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         ValidarReceitaInput.model_validate(bad_payload)
+
+
+def test_wbs83_c3_c5_glp1_detalhes_e_zero_hardcode(monkeypatch: pytest.MonkeyPatch) -> None:
+    c3 = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="lista_c3", dias_desde_emissao=0)
+    )
+    assert c3.validade_dias == 20
+    assert c3.guarda_farmacia_anos is None
+    assert any("RDC ANVISA nº 11/2011" in c.norma for c in c3.citacoes)
+    assert any("unidade pública credenciada" in a for a in c3.alertas)
+    assert any("Anexo VI" in c for c in c3.criterios_atendidos)
+
+    c5 = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="lista_c5", dias_desde_emissao=0)
+    )
+    assert c5.validade_dias == 30
+    assert c5.guarda_farmacia_anos == 5
+    assert any("9.965/2000" in c.norma for c in c5.citacoes)
+    assert any("CID" in a and "5 anos" in a for a in c5.alertas)
+
+    glp1 = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="retencao_glp1", dias_desde_emissao=0)
+    )
+    assert glp1.validade_dias == 90
+    assert glp1.guarda_farmacia_anos is None
+    assert any("973/2025" in c.norma and "360/2025" in c.norma for c in glp1.citacoes)
+    crit_glp1 = " ".join(glp1.criterios_atendidos)
+    assert "2 vias" in crit_glp1
+    assert "2ª via" in crit_glp1
+    assert "23/06/2025" in crit_glp1
+    assert "art. 2º, § 1º" in crit_glp1
+
+    # Monkeypatch garante que nenhum prazo/guarda está hardcoded no motor.
+    base = load_params("2026-10")
+    custom_receitas = base.receitas.model_copy(
+        update={
+            "validade_lista_c3_dias": 15,
+            "validade_lista_c5_dias": 25,
+            "guarda_farmacia_lista_c5_anos": 7,
+            "validade_retencao_glp1_dias": 60,
+        }
+    )
+    custom = base.model_copy(update={"receitas": custom_receitas})
+    monkeypatch.setattr("saude_br.medicamentos.receitas.load_params", lambda *a, **kw: custom)
+
+    assert (
+        validar_receita_administrativa(
+            ValidarReceitaInput(tipo_receita="lista_c3", dias_desde_emissao=16)
+        ).status
+        == "vencida"
+    )
+    c5_mod = validar_receita_administrativa(
+        ValidarReceitaInput(tipo_receita="lista_c5", dias_desde_emissao=25)
+    )
+    assert c5_mod.validade_dias == 25
+    assert c5_mod.guarda_farmacia_anos == 7
+    assert c5_mod.receita_valida is True
+    assert any("7 anos" in a for a in c5_mod.alertas)
+    assert (
+        validar_receita_administrativa(
+            ValidarReceitaInput(tipo_receita="retencao_glp1", dias_desde_emissao=61)
+        ).status
+        == "vencida"
+    )

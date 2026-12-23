@@ -292,3 +292,10 @@ def test_prontuario_reference_date_strict() -> None:
 def test_prontuario_rejects_forbidden_pii_keys(pii_key: str, pii_val: str) -> None:
     with pytest.raises(ValidationError, match="Zero-PII"):
         AcessoProntuarioInput.model_validate({pii_key: pii_val})
+
+
+def test_prontuario_nota_monitoramento_pl_5875() -> None:
+    res = avaliar_acesso_prontuario(AcessoProntuarioInput())
+    assert "[projeto_de_lei_em_tramitacao]" in res.nota_monitoramento_normativo
+    assert "PL nº 5.875/2013" in res.nota_monitoramento_normativo
+    assert "não vigente" in res.nota_monitoramento_normativo

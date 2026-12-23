@@ -198,6 +198,8 @@ def test_filters_uf_situacao_limite_and_metadata() -> None:
     assert res.competencia_igr == "2026-10"
     assert res.competencia_nip == "2026-11"
     assert res.aviso_nao_comercial == AVISO_NAO_COMERCIAL_OPERADORAS_ANS
+    assert "RN ANS nº 659/2025" in res.nota_fiscalizacao_ans
+    assert "489/2022" in res.nota_fiscalizacao_ans
     assert "NÃO é ferramenta médica" in res.aviso_legal
     assert len(res.citacoes) == 5
     normas = " | ".join(c.norma for c in res.citacoes)

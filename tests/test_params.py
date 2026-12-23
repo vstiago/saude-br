@@ -5,9 +5,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+from pydantic import ValidationError
 from scripts.export_web_params import DEFAULT_OUTPUT, render_web_params_json
 
 from saude_br.core.params import (
+    MonitoramentoNormativoParams,
     list_competencias,
     load_calendario_pni,
     load_farmacia_popular_elenco,
@@ -104,3 +107,36 @@ def test_calendario_pni_has_all_6_groups() -> None:
 def test_web_params_json_is_in_sync() -> None:
     assert DEFAULT_OUTPUT.exists(), "Execute scripts/export_web_params.py"
     assert DEFAULT_OUTPUT.read_text(encoding="utf-8") == render_web_params_json()
+
+
+def test_receitas_c3_c5_glp1_e_monitoramento_normativo() -> None:
+    for comp in ("2026-10", "2027-01"):
+        p = load_params(comp)
+        assert p.receitas.validade_lista_c3_dias == 20
+        assert p.receitas.validade_lista_c5_dias == 30
+        assert p.receitas.guarda_farmacia_lista_c5_anos == 5
+        assert p.receitas.validade_retencao_glp1_dias == 90
+
+        mn = p.monitoramento_normativo
+        assert mn.rn_ans_659_2025.status == "vigente"
+        assert mn.rn_ans_659_2025.vigencia_inicio == date(2026, 5, 1)
+        assert "489/2022" in mn.rn_ans_659_2025.resumo
+        assert mn.cp_anvisa_1439_2026.status == "consulta_publica_nao_vigente"
+        assert mn.cp_anvisa_1439_2026.publicacao_dou == "30/11/2026"
+        assert "07/12/2026\u201304/02/2027" in (mn.cp_anvisa_1439_2026.periodo_contribuicoes or "")
+        assert mn.portaria_gm_ms_11685_2026.status == "em_transicao"
+        assert mn.pl_5875_2013.status == "projeto_de_lei_em_tramitacao"
+        assert mn.pl_1936_2024.status == "projeto_de_lei_em_tramitacao"
+
+    # Garante falha fechada se CP/PL/transição forem marcados como norma vigente.
+    base_mn = load_params("2026-10").monitoramento_normativo.model_dump()
+    for field_name in (
+        "cp_anvisa_1439_2026",
+        "portaria_gm_ms_11685_2026",
+        "pl_5875_2013",
+        "pl_1936_2024",
+    ):
+        bad = {k: dict(v) for k, v in base_mn.items()}
+        bad[field_name]["status"] = "vigente"
+        with pytest.raises(ValidationError):
+            MonitoramentoNormativoParams.model_validate(bad)

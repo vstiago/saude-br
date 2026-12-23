@@ -2896,6 +2896,54 @@ def test_python_js_parity_validar_receita() -> None:
                 "uso_prolongado_ou_anticonvulsivante": True,
             }
         },
+        "c3_dia_0": {
+            "payload": {"tipo_receita": "lista_c3", "dias_desde_emissao": 0},
+        },
+        "c3_limite_20": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 20,
+            },
+            "reference_date": "2026-10-21",
+        },
+        "c3_vencida_21": {
+            "payload": {"tipo_receita": "lista_c3", "dias_desde_emissao": 21},
+        },
+        "c3_digital_icp": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_icp_brasil",
+            }
+        },
+        "c5_dia_0": {
+            "payload": {"tipo_receita": "lista_c5", "dias_desde_emissao": 0},
+        },
+        "c5_limite_30": {
+            "payload": {
+                "tipo_receita": "lista_c5",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 30,
+            },
+            "reference_date": "2026-10-31",
+        },
+        "c5_vencida_31": {
+            "payload": {"tipo_receita": "lista_c5", "dias_desde_emissao": 31},
+        },
+        "glp1_dia_0": {
+            "payload": {"tipo_receita": "retencao_glp1", "dias_desde_emissao": 0},
+        },
+        "glp1_limite_90": {
+            "payload": {
+                "tipo_receita": "retencao_glp1",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 90,
+            },
+            "reference_date": "2026-12-30",
+        },
+        "glp1_vencida_91": {
+            "payload": {"tipo_receita": "retencao_glp1", "dias_desde_emissao": 91},
+        },
     }
 
     script = r"""
@@ -3065,6 +3113,10 @@ const intFields = [
   "validade_notificacao_b_dias",
   "validade_notificacao_a_dias",
   "validade_retinoide_c2_dias",
+  "validade_lista_c3_dias",
+  "validade_lista_c5_dias",
+  "guarda_farmacia_lista_c5_anos",
+  "validade_retencao_glp1_dias",
   "validade_farmacia_popular_geral_dias",
   "validade_farmacia_popular_anticoncepcional_dias",
   "max_dias_tratamento_lista_a",
@@ -3259,6 +3311,7 @@ console.log(JSON.stringify({
         "dias_restantes_ou_vencidos",
         "data_limite_iso",
         "quantidade_maxima_tratamento_dias",
+        "guarda_farmacia_anos",
         "retencao_via_obrigatoria",
         "validade_nacional_outra_uf",
         "exige_assinatura_icp_brasil",
@@ -8610,3 +8663,110 @@ process.stdout.write(JSON.stringify({ ok: true }));
     for bad_tipo in ("invalido", "", None, 123):
         with pytest.raises(ValidationError):
             FarmaciaPopularInput.model_validate({"tipo_solicitacao": bad_tipo, "idade": 65})
+
+
+def test_python_js_parity_wbs83_normativo_notes() -> None:
+    from saude_br.ans import (
+        ConsultarOperadoraAnsInput,
+        PrazosCoberturaAnsInput,
+        ReajustePlanoSaudeInput,
+        auditar_reajuste_plano_saude,
+        avaliar_prazos_e_cobertura_ans,
+        consultar_operadora_ans,
+    )
+    from saude_br.medicamentos import (
+        AvaliarImportacaoPfInput,
+        avaliar_importacao_excepcional_pf,
+    )
+    from saude_br.paciente import (
+        AcessoProntuarioInput,
+        DoacaoSangueMedulaInput,
+        avaliar_acesso_prontuario,
+        avaliar_direitos_doacao_sangue_medula,
+    )
+    from saude_br.sus import ConsultarOpmSigtapInput, consultar_opm_sigtap
+
+    py_reaj = auditar_reajuste_plano_saude(
+        ReajustePlanoSaudeInput(percentual_aplicado=Decimal("5.11"))
+    )
+    py_prazos = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(categoria_atendimento="consulta_basica", dias_uteis_espera=5)
+    )
+    py_op = consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="unimed"))
+    py_imp = avaliar_importacao_excepcional_pf(
+        AvaliarImportacaoPfInput(
+            categoria_produto="medicamento_sem_registro",
+            modalidade_transporte="remessa_expressa_ou_postal",
+        )
+    )
+    py_pront = avaliar_acesso_prontuario(AcessoProntuarioInput())
+    py_opm = consultar_opm_sigtap(ConsultarOpmSigtapInput(consulta="ostomia"))
+    py_doacao = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=30,
+            data_referencia="2026-10-15",
+        )
+    )
+
+    script = r"""
+import fs from "node:fs";
+import {
+  auditarReajustePlanoSaude,
+  avaliarPrazosECoberturaAns,
+  consultarOperadoraAns,
+} from "./web/js/ans.js";
+import { avaliarImportacaoExcepcionalPf } from "./web/js/medicamentos.js";
+import {
+  avaliarAcessoProntuario,
+  avaliarDireitosDoacaoSangueMedula,
+} from "./web/js/paciente.js";
+import { consultarOpmSigtap } from "./web/js/sus.js";
+
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const out = {
+  reaj: auditarReajustePlanoSaude({ percentual_aplicado: "5.11" }, params).nota_fiscalizacao_ans,
+  prazos: avaliarPrazosECoberturaAns(
+    { categoria_atendimento: "consulta_basica", dias_uteis_espera: 5 },
+    params,
+  ).nota_fiscalizacao_ans,
+  op: consultarOperadoraAns({ consulta: "unimed" }, { paramsBundle: params }).nota_fiscalizacao_ans,
+  imp: avaliarImportacaoExcepcionalPf(
+    {
+      categoria_produto: "medicamento_sem_registro",
+      modalidade_transporte: "remessa_expressa_ou_postal",
+    },
+    params,
+  ).nota_monitoramento_normativo,
+  pront: avaliarAcessoProntuario({}, params).nota_monitoramento_normativo,
+  opm: consultarOpmSigtap({ consulta: "ostomia" }, null, params).nota_monitoramento_normativo,
+  doacao: avaliarDireitosDoacaoSangueMedula(
+    { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "2026-10-15" },
+    params,
+  ).nota_transicao_normativa_2026,
+};
+console.log(JSON.stringify(out));
+"""
+    js = _run_node(script, {})
+
+    assert js["reaj"] == py_reaj.nota_fiscalizacao_ans
+    assert js["prazos"] == py_prazos.nota_fiscalizacao_ans
+    assert js["op"] == py_op.nota_fiscalizacao_ans
+    assert "RN ANS nº 659/2025" in js["reaj"]
+    assert "01/05/2026" in js["reaj"]
+
+    assert js["imp"] == py_imp.nota_monitoramento_normativo
+    assert js["imp"].startswith("[consulta_publica_nao_vigente]")
+    assert "1.439/2026" in js["imp"]
+
+    assert js["pront"] == py_pront.nota_monitoramento_normativo
+    assert js["pront"].startswith("[projeto_de_lei_em_tramitacao]")
+    assert "PL nº 5.875/2013" in js["pront"]
+
+    assert js["opm"] == py_opm.nota_monitoramento_normativo
+    assert js["opm"].startswith("[projeto_de_lei_em_tramitacao]")
+    assert "PL nº 1.936/2024" in js["opm"]
+
+    assert js["doacao"] == py_doacao.nota_transicao_normativa_2026
+    assert js["doacao"].startswith("[em_transicao]")
+    assert "11.685" in js["doacao"]
