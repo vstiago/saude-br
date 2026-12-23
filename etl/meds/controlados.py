@@ -99,25 +99,37 @@ def _normalize_override_classe(raw: str) -> ClasseRegulatoriaControlado:
 def _parse_override_file(path: Path) -> list[tuple[str, ClasseRegulatoriaControlado, str]]:
     if not path.exists():
         raise FileNotFoundError(f"Arquivo de override de controlados não encontrado: {path}")
+    suffix = path.suffix.lower()
+    if suffix not in {".csv", ".json"}:
+        raise ValueError(
+            f"Extensão não suportada para override de controlados: {path.suffix!r}. "
+            "Use apenas '.csv' ou '.json'."
+        )
+
     entries: list[tuple[str, ClasseRegulatoriaControlado, str]] = []
     seen: dict[str, ClasseRegulatoriaControlado] = {}
 
-    suffix = path.suffix.lower()
     if suffix == ".json":
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
         if isinstance(payload, dict) and isinstance(payload.get("substancias"), dict):
             for raw_cls, raw_list in payload["substancias"].items():
-                cls_name = _normalize_override_classe(str(raw_cls))
+                if not isinstance(raw_cls, str):
+                    raise ValueError(f"Chave de classe inválida no JSON de override: {raw_cls!r}.")
+                cls_name = _normalize_override_classe(raw_cls)
                 if not isinstance(raw_list, list):
                     raise ValueError(f"Lista inválida para classe '{raw_cls}' no JSON de override.")
                 for raw_dcb in raw_list:
-                    dcb_norm = normalize_dcb_text(str(raw_dcb))
+                    if not isinstance(raw_dcb, str):
+                        raise ValueError(
+                            f"Substância inválida (não-string) no JSON de override: {raw_dcb!r}."
+                        )
+                    dcb_norm = normalize_dcb_text(raw_dcb)
                     if not dcb_norm:
                         raise ValueError(f"Substância vazia ou inválida no override: {raw_dcb!r}.")
-                    prev = seen.get(dcb_norm)
-                    if prev is not None and prev != cls_name:
+                    if dcb_norm in seen:
                         raise ValueError(
-                            f"Conflito no override para '{dcb_norm}': '{prev}' vs '{cls_name}'."
+                            f"Substância duplicada no JSON de override: '{dcb_norm}' "
+                            f"('{seen[dcb_norm]}' / '{cls_name}')."
                         )
                     seen[dcb_norm] = cls_name
                     entries.append((dcb_norm, cls_name, "override_externo"))
@@ -125,21 +137,41 @@ def _parse_override_file(path: Path) -> list[tuple[str, ClasseRegulatoriaControl
             for item in payload:
                 if not isinstance(item, dict):
                     raise ValueError("Cada item da lista JSON de override deve ser um objeto.")
-                raw_dcb = str(
-                    item.get("substancia") or item.get("dcb") or item.get("principio_ativo") or ""
-                )
-                raw_cls = str(
-                    item.get("classe_regulatoria") or item.get("classe") or item.get("lista") or ""
-                )
-                origem = str(item.get("origem") or "override_externo").strip() or "override_externo"
+                raw_dcb = None
+                for key in ("substancia", "dcb", "principio_ativo"):
+                    if key in item and item[key] is not None:
+                        raw_dcb = item[key]
+                        break
+                if not isinstance(raw_dcb, str):
+                    raise ValueError(
+                        f"Substância inválida (não-string) no JSON de override: {raw_dcb!r}."
+                    )
+                raw_cls = None
+                for key in ("classe_regulatoria", "classe", "lista"):
+                    if key in item and item[key] is not None:
+                        raw_cls = item[key]
+                        break
+                if not isinstance(raw_cls, str):
+                    raise ValueError(
+                        f"Classe regulatória inválida (não-string) no JSON: {raw_cls!r}."
+                    )
+                raw_origem = item.get("origem")
+                if raw_origem is None:
+                    origem = "override_externo"
+                elif isinstance(raw_origem, str):
+                    origem = raw_origem.strip() or "override_externo"
+                else:
+                    raise ValueError(
+                        f"Campo 'origem' inválido (não-string) no JSON: {raw_origem!r}."
+                    )
                 dcb_norm = normalize_dcb_text(raw_dcb)
                 if not dcb_norm:
                     raise ValueError(f"Substância vazia ou inválida no override: {raw_dcb!r}.")
                 cls_name = _normalize_override_classe(raw_cls)
-                prev = seen.get(dcb_norm)
-                if prev is not None and prev != cls_name:
+                if dcb_norm in seen:
                     raise ValueError(
-                        f"Conflito no override para '{dcb_norm}': '{prev}' vs '{cls_name}'."
+                        f"Substância duplicada no JSON de override: '{dcb_norm}' "
+                        f"('{seen[dcb_norm]}' / '{cls_name}')."
                     )
                 seen[dcb_norm] = cls_name
                 entries.append((dcb_norm, cls_name, origem))
@@ -164,23 +196,25 @@ def _parse_override_file(path: Path) -> list[tuple[str, ClasseRegulatoriaControl
                     " e 'classe_regulatoria' (ou 'classe'/'lista')."
                 )
             for row in reader:
-                raw_dcb = str(row.get(col_dcb) or "").strip()
-                raw_cls = str(row.get(col_cls) or "").strip()
-                if not raw_dcb and not raw_cls:
+                raw_dcb_csv = str(row.get(col_dcb) or "").strip()
+                raw_cls_csv = str(row.get(col_cls) or "").strip()
+                if not raw_dcb_csv and not raw_cls_csv:
                     continue
-                dcb_norm = normalize_dcb_text(raw_dcb)
+                dcb_norm = normalize_dcb_text(raw_dcb_csv)
                 if not dcb_norm:
-                    raise ValueError(f"Substância vazia ou inválida no CSV override: {raw_dcb!r}.")
-                cls_name = _normalize_override_classe(raw_cls)
+                    raise ValueError(
+                        f"Substância vazia ou inválida no CSV override: {raw_dcb_csv!r}."
+                    )
+                cls_name = _normalize_override_classe(raw_cls_csv)
                 origem = (
                     (str(row.get(col_orig) or "").strip() or "override_externo")
                     if col_orig is not None
                     else "override_externo"
                 )
-                prev = seen.get(dcb_norm)
-                if prev is not None and prev != cls_name:
+                if dcb_norm in seen:
                     raise ValueError(
-                        f"Conflito no CSV override para '{dcb_norm}': '{prev}' vs '{cls_name}'."
+                        f"Substância duplicada no CSV override: '{dcb_norm}' "
+                        f"('{seen[dcb_norm]}' / '{cls_name}')."
                     )
                 seen[dcb_norm] = cls_name
                 entries.append((dcb_norm, cls_name, origem))
