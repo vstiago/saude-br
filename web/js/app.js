@@ -11,6 +11,7 @@ import {
 } from "../vendor/ecobr/eco-shell.js";
 import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
 import { copyTextToClipboard } from "../vendor/ecobr/report-core.js";
+import { createSharedStateStore } from "../vendor/ecobr/shared-state-core.js";
 import {
   auditarFaixasEtariasAns,
   auditarReajustePlanoSaude,
@@ -26,7 +27,12 @@ import {
 } from "./ans.js";
 import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
-import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
+import {
+  ALLOWED_NON_PII_KEYS,
+  assertZeroPii,
+  formatIsoToBrDate,
+  parseBrDateToIso,
+} from "./core.js";
 import {
   auditarPrecoCmed,
   avaliarImportacaoExcepcionalPf,
@@ -51,6 +57,13 @@ import {
   parseIncomingShareHash,
   resolveFormForFields,
 } from "./report.js";
+import {
+  captureReportToolbarAnchor,
+  createJumpResultIndicator,
+  createMemoryStorageAdapter,
+  mountResultSheet,
+  restoreReportToolbar,
+} from "./shell.js";
 import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
@@ -174,6 +187,16 @@ function clearAndShow(container, tone = "neutral") {
   if (tone === "ok") container.classList.add("is-ok");
   if (tone === "warn") container.classList.add("is-warn");
   if (tone === "alert") container.classList.add("is-alert");
+  const sheet = container.closest?.(".result-sheet");
+  const emptyEl = sheet?.querySelector?.(".result-empty");
+  if (emptyEl) emptyEl.hidden = true;
+  if (navState.activeTool) {
+    const activePanel = document.getElementById(`panel-${navState.activeTool}`);
+    if (activePanel?.contains?.(container)) {
+      navState.jumpIndicator?.observePanel?.(activePanel);
+      navState.jumpIndicator?.markUpdated();
+    }
+  }
 }
 
 function appendList(container, heading, items) {
@@ -203,12 +226,31 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
 });
 
+function isValidIsoCalendarDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ""));
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (y < 1 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const check = new Date(0);
+  check.setUTCFullYear(y, m - 1, d);
+  check.setUTCHours(0, 0, 0, 0);
+  return (
+    check.getUTCFullYear() === y &&
+    check.getUTCMonth() + 1 === m &&
+    check.getUTCDate() === d
+  );
+}
+
 function formatCitizenText(raw) {
   let msg = String(raw ?? "");
   for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
     msg = msg.replaceAll(rawKey, humanLabel);
   }
-  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) => formatIsoToBrDate(iso));
+  msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) =>
+    isValidIsoCalendarDate(iso) ? formatIsoToBrDate(iso) : iso,
+  );
   return msg;
 }
 
@@ -406,18 +448,377 @@ function populateUfSelects() {
     sel.innerHTML = "";
     for (const uf of UFS) {
       const opt = el("option", { value: uf }, uf);
-      if (uf === "SP") opt.selected = true;
+      if (uf === "SP") {
+        opt.defaultSelected = true;
+        opt.selected = true;
+      }
       sel.appendChild(opt);
     }
   }
   const opUf = document.getElementById("op-ans-uf");
   if (opUf) {
     opUf.innerHTML = "";
-    opUf.appendChild(el("option", { value: "" }, "Todas as UFs"));
+    const allOpt = el("option", { value: "" }, "Todas as UFs");
+    allOpt.defaultSelected = true;
+    allOpt.selected = true;
+    opUf.appendChild(allOpt);
     for (const uf of UFS) {
       opUf.appendChild(el("option", { value: uf }, uf));
     }
   }
+}
+
+const SESSION_FIELD_LINKS = Object.freeze({
+  uf: {
+    type: "uf",
+    label: "UF",
+    controls: ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf", "cesta-uf", "op-ans-uf"],
+  },
+  idade: {
+    type: "int",
+    label: "Idade",
+    controls: ["pfpb-idade", "ans-idade", "ans-faixas-idade", "doacao-idade"],
+  },
+  renda_familiar: {
+    type: "money",
+    label: "Renda familiar",
+    controls: ["pfpb-renda"],
+  },
+  membros_familia: {
+    type: "int",
+    label: "Membros",
+    controls: ["pfpb-membros"],
+  },
+  tipo_plano: {
+    type: "enum",
+    label: "Tipo de plano",
+    controls: ["ans-tipo", "ans-inad-contrato"],
+  },
+});
+
+const SESSION_TIPO_PLANO_SET = new Set([
+  "individual_familiar",
+  "coletivo_empresarial",
+  "coletivo_adesao",
+]);
+
+const SESSION_TIPO_PLANO_LABELS = Object.freeze({
+  individual_familiar: "Individual / familiar",
+  coletivo_empresarial: "Coletivo empresarial",
+  coletivo_adesao: "Coletivo por adesão",
+});
+
+const SESSION_CONTROL_IDS = Object.freeze(
+  Object.values(SESSION_FIELD_LINKS).flatMap((spec) => spec.controls),
+);
+
+const sessionMemoryStorage = createMemoryStorageAdapter();
+const sessionStore = createSharedStateStore({
+  storageKey: "saude_br_session_v1",
+  fieldLinks: SESSION_FIELD_LINKS,
+  storage: sessionMemoryStorage,
+  piiOptions: {
+    allowedKeys: ALLOWED_NON_PII_KEYS,
+    extraForbiddenKeys: ["cro", "coren", "nome_paciente"],
+  },
+});
+
+const UF_SET = new Set(UFS);
+const SESSION_MAX_RENDA_FAMILIAR = 10000000;
+
+let isApplyingSessionPrefill = false;
+
+function normalizeSessionControlValue(key, rawValue) {
+  const rawStr = String(rawValue ?? "").trim();
+  if (rawStr === "") return null;
+  let normalized = null;
+  if (key === "uf") {
+    const cleanUf = rawStr.toUpperCase();
+    if (!UF_SET.has(cleanUf)) return null;
+    normalized = cleanUf;
+  } else if (key === "idade") {
+    if (!/^\d+$/.test(rawStr)) return null;
+    const n = Number.parseInt(rawStr, 10);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 120) return null;
+    normalized = String(n);
+  } else if (key === "membros_familia") {
+    if (!/^\d+$/.test(rawStr)) return null;
+    const n = Number.parseInt(rawStr, 10);
+    if (!Number.isSafeInteger(n) || n < 1 || n > 30) return null;
+    normalized = String(n);
+  } else if (key === "renda_familiar") {
+    try {
+      const parsed = parseBrDecimal(rawStr);
+      if (!parsed) return null;
+      const num = Number(parsed);
+      if (!Number.isFinite(num) || num < 0 || num > SESSION_MAX_RENDA_FAMILIAR) return null;
+      normalized = parsed;
+    } catch {
+      return null;
+    }
+  } else if (key === "tipo_plano") {
+    if (!SESSION_TIPO_PLANO_SET.has(rawStr)) return null;
+    normalized = rawStr;
+  } else {
+    return null;
+  }
+  try {
+    assertZeroPii({ [key]: normalized }, "sessao");
+  } catch {
+    return null;
+  }
+  return normalized;
+}
+
+function deleteSessionKey(key) {
+  if (!key) return;
+  const profile = sessionStore.load();
+  if (!Object.hasOwn(profile, key)) return;
+  delete profile[key];
+  sessionStore.save(profile);
+}
+
+function formatSessionChipDisplay(chip) {
+  if (chip.key === "tipo_plano") {
+    return SESSION_TIPO_PLANO_LABELS[chip.value] || chip.display;
+  }
+  return chip.display;
+}
+
+function renderSessionSyncBar() {
+  const bar = document.getElementById("session-sync-bar");
+  const titleEl = document.getElementById("session-sync-title");
+  const chipsEl = document.getElementById("session-sync-chips");
+  const chk = document.getElementById("chk-session-sync");
+  if (!bar) return;
+  if (!navState.activeTool) {
+    bar.hidden = true;
+    return;
+  }
+  const syncEnabled = sessionStore.isSyncEnabled();
+  const chips = sessionStore.getSummaryChips();
+  bar.hidden = false;
+  bar.classList.toggle("is-empty", chips.length === 0);
+  bar.classList.toggle("is-paused", !syncEnabled);
+  if (titleEl) {
+    titleEl.textContent = syncEnabled
+      ? "Só nesta aba (descartado ao recarregar):"
+      : "Dados só nesta aba (pausado):";
+  }
+  if (chk) chk.checked = syncEnabled;
+  if (chipsEl) {
+    chipsEl.textContent = "";
+    for (const chip of chips) {
+      const suffix = syncEnabled ? "" : " (pausado)";
+      chipsEl.appendChild(
+        el(
+          "span",
+          { class: "session-sync-chip" },
+          `${chip.label}: ${formatSessionChipDisplay(chip)}${suffix}`,
+        ),
+      );
+    }
+  }
+}
+
+function applySessionPrefillForPanel(panelEl) {
+  if (!panelEl || !sessionStore.isSyncEnabled()) return;
+  const controlIds = SESSION_CONTROL_IDS.filter((id) => {
+    const ctrl = document.getElementById(id);
+    return Boolean(ctrl && panelEl.contains(ctrl));
+  });
+  if (controlIds.length === 0) return;
+  const updates = sessionStore.computePanelPrefill(controlIds);
+  if (updates.length === 0) return;
+  isApplyingSessionPrefill = true;
+  try {
+    for (const upd of updates) {
+      const ctrl = document.getElementById(upd.controlId);
+      if (!ctrl) continue;
+      const strVal = String(upd.value);
+      if (ctrl.tagName === "SELECT") {
+        const hasOpt = Array.from(ctrl.options || []).some((opt) => opt.value === strVal);
+        if (hasOpt && ctrl.value !== strVal) ctrl.value = strVal;
+      } else if (ctrl.type === "number") {
+        const num = Number(strVal);
+        if (ctrl.min !== "" && Number.isFinite(num) && num < Number(ctrl.min)) continue;
+        if (ctrl.max !== "" && Number.isFinite(num) && num > Number(ctrl.max)) continue;
+        if (ctrl.value !== strVal) ctrl.value = strVal;
+      } else if (ctrl.value !== strVal) {
+        ctrl.value = strVal;
+      }
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function resetSessionLinkedControls() {
+  isApplyingSessionPrefill = true;
+  try {
+    for (const spec of Object.values(SESSION_FIELD_LINKS)) {
+      for (const id of spec.controls) {
+        const ctrl = document.getElementById(id);
+        if (!ctrl) continue;
+        if (ctrl.tagName === "SELECT") {
+          const opts = Array.from(ctrl.options || []);
+          const defOpt = opts.find((opt) => opt.defaultSelected) || opts[0];
+          if (defOpt) ctrl.value = defOpt.value;
+        } else if (ctrl.type === "checkbox" || ctrl.type === "radio") {
+          ctrl.checked = Boolean(ctrl.defaultChecked);
+        } else {
+          ctrl.value = ctrl.defaultValue || "";
+        }
+      }
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function resetAllPanelsForNewSession() {
+  isApplyingSessionPrefill = true;
+  try {
+    for (const form of document.querySelectorAll("section.panel form")) {
+      form.reset?.();
+    }
+    resetSessionLinkedControls();
+    for (const ctrl of document.querySelectorAll('section.panel [data-no-persist="true"]')) {
+      if (ctrl.tagName === "SELECT") {
+        const opts = Array.from(ctrl.options || []);
+        const defOpt = opts.find((opt) => opt.defaultSelected) || opts[0];
+        if (defOpt) ctrl.value = defOpt.value;
+      } else if (ctrl.type === "checkbox" || ctrl.type === "radio") {
+        ctrl.checked = Boolean(ctrl.defaultChecked);
+      } else {
+        ctrl.value = "";
+      }
+    }
+    for (const box of document.querySelectorAll("section.panel .result-box")) {
+      box.hidden = true;
+      box.innerHTML = "";
+    }
+    for (const emptyEl of document.querySelectorAll("section.panel .result-empty")) {
+      emptyEl.hidden = false;
+    }
+    for (const hook of navState.resetHooks.values()) {
+      hook?.();
+    }
+    for (const reactive of navState.reactiveTools.values()) {
+      reactive?.cancel?.();
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function flashNewSessionButton(btnEl) {
+  if (!btnEl) return;
+  const longSpan = btnEl.querySelector?.(".sync-btn-long");
+  const shortSpan = btnEl.querySelector?.(".sync-btn-short");
+  if (longSpan || shortSpan) {
+    const prevLong = btnEl.dataset.defaultLong || longSpan?.textContent || "";
+    const prevShort = btnEl.dataset.defaultShort || shortSpan?.textContent || "";
+    btnEl.dataset.defaultLong = prevLong;
+    btnEl.dataset.defaultShort = prevShort;
+    if (longSpan) longSpan.textContent = "Sessão limpa!";
+    if (shortSpan) shortSpan.textContent = "Limpo!";
+    window.clearTimeout(Number(btnEl.dataset.flashTimer || 0));
+    btnEl.dataset.flashTimer = String(
+      window.setTimeout(() => {
+        if (longSpan) longSpan.textContent = prevLong;
+        if (shortSpan) shortSpan.textContent = prevShort;
+      }, 2000),
+    );
+    return;
+  }
+  const prev = btnEl.dataset.defaultLabel || btnEl.textContent;
+  btnEl.dataset.defaultLabel = prev;
+  btnEl.textContent = "Sessão limpa!";
+  window.clearTimeout(Number(btnEl.dataset.flashTimer || 0));
+  btnEl.dataset.flashTimer = String(
+    window.setTimeout(() => {
+      btnEl.textContent = prev;
+    }, 2000),
+  );
+}
+
+function announceSessionFeedback(msg) {
+  const feedbackEl = document.getElementById("session-sync-feedback");
+  if (!feedbackEl) return;
+  feedbackEl.textContent = "";
+  window.setTimeout(() => {
+    feedbackEl.textContent = msg;
+  }, 15);
+}
+
+function setupSessionSyncBindings() {
+  const chk = document.getElementById("chk-session-sync");
+  const clearBtn = document.getElementById("btn-new-session");
+
+  chk?.addEventListener("change", () => {
+    sessionStore.setSyncEnabled(Boolean(chk.checked));
+    if (sessionStore.isSyncEnabled() && navState.activeTool) {
+      applySessionPrefillForPanel(document.getElementById(`panel-${navState.activeTool}`));
+    }
+    renderSessionSyncBar();
+    announceSessionFeedback(
+      sessionStore.isSyncEnabled()
+        ? "Reaproveitamento de dados anônimos reativado nesta aba."
+        : "Reaproveitamento pausado nesta aba.",
+    );
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    sessionStore.clear();
+    resetAllPanelsForNewSession();
+    navState.jumpIndicator?.disconnect?.();
+    navState.jumpIndicator?.clear?.();
+    renderSessionSyncBar();
+    flashNewSessionButton(clearBtn);
+    announceSessionFeedback(
+      "Atendimento reiniciado: campos, resultados e dados da sessão foram limpos.",
+    );
+  });
+
+  document.addEventListener(
+    "input",
+    (ev) => {
+      if (isApplyingSessionPrefill) return;
+      const target = ev.target;
+      if (!(target instanceof Element) || !target.id) return;
+      if (sessionStore.findKeyForControl(target.id)) {
+        sessionStore.markEdited(target.id);
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "change",
+    (ev) => {
+      if (isApplyingSessionPrefill) return;
+      const target = ev.target;
+      if (!(target instanceof Element) || !target.id) return;
+      const key = sessionStore.findKeyForControl(target.id);
+      if (!key) return;
+      sessionStore.markEdited(target.id);
+      if (!sessionStore.isSyncEnabled()) return;
+      const v = target.validity;
+      if (v?.badInput || v?.rangeOverflow || v?.rangeUnderflow || v?.stepMismatch) return;
+      const rawVal = target.type === "checkbox" ? Boolean(target.checked) : target.value;
+      if (typeof rawVal === "string" && rawVal.trim() === "") {
+        deleteSessionKey(key);
+        renderSessionSyncBar();
+        return;
+      }
+      const normalized = normalizeSessionControlValue(key, rawVal);
+      if (normalized === null) return;
+      sessionStore.capture(target.id, normalized);
+      renderSessionSyncBar();
+    },
+    true,
+  );
 }
 
 const navState = {
@@ -426,6 +827,10 @@ const navState = {
   reportCtrl: null,
   activeFormByPanel: new Map(),
   routeSeq: 0,
+  toolbarAnchor: null,
+  jumpIndicator: null,
+  reactiveTools: new Map(),
+  resetHooks: new Map(),
 };
 
 function getCompetenciaLabel() {
@@ -449,12 +854,19 @@ function isOnStaticSubpage() {
   return path !== rootPath && path !== `${rootPath}index.html`;
 }
 
+function deactivateAllReactiveTools() {
+  for (const ctrl of navState.reactiveTools.values()) {
+    ctrl?.deactivate?.();
+  }
+}
+
 function showHub({ updateHash = true, scrollTop = true } = {}) {
   navState.routeSeq += 1;
   if (updateHash && isOnStaticSubpage()) {
     window.location.assign(ROOT_URL.toString());
     return;
   }
+  deactivateAllReactiveTools();
   navState.activeTool = null;
   document.body.dataset.activeModule = "";
   document.body.classList.remove("is-tool-mode");
@@ -463,12 +875,18 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
   const reportToolbar = document.getElementById("active-report-toolbar");
   if (hubView) hubView.hidden = false;
   if (activeBar) activeBar.hidden = true;
-  if (reportToolbar) reportToolbar.hidden = true;
+  if (reportToolbar) {
+    restoreReportToolbar(reportToolbar, navState.toolbarAnchor);
+    reportToolbar.hidden = true;
+  }
   for (const id of MODULE_IDS) {
     const panel = document.getElementById(`panel-${id}`);
     if (panel) panel.hidden = true;
   }
   navState.reportCtrl?.clearDossier();
+  navState.jumpIndicator?.disconnect?.();
+  navState.jumpIndicator?.clear();
+  renderSessionSyncBar();
   document.title = DEFAULT_PAGE_TITLE;
   if (updateHash && window.location.hash) {
     window.history.replaceState(null, "", window.location.pathname);
@@ -481,7 +899,14 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
 
 function openTool(
   moduleId,
-  { updateHash = true, scrollTop = true, hash = "", preserveRouteSeq = false } = {},
+  {
+    updateHash = true,
+    scrollTop = true,
+    hash = "",
+    preserveRouteSeq = false,
+    skipPrefill = false,
+    runInitial = true,
+  } = {},
 ) {
   if (!preserveRouteSeq) {
     navState.routeSeq += 1;
@@ -497,6 +922,7 @@ function openTool(
     window.location.assign(`${rootAssetUrl(`${moduleId}/`)}${suffix}`);
     return true;
   }
+  deactivateAllReactiveTools();
   const meta = TOOL_MAP[moduleId];
   navState.activeTool = moduleId;
   document.body.dataset.activeModule = moduleId;
@@ -510,10 +936,6 @@ function openTool(
 
   if (hubView) hubView.hidden = true;
   if (activeBar) activeBar.hidden = false;
-  if (reportToolbar) {
-    reportToolbar.hidden = false;
-    navState.reportCtrl?.renderToolbar();
-  }
   if (crumb && meta) {
     const shortCat = meta.categoryShortLabel || meta.categoryLabel;
     crumb.textContent = `${shortCat} › ${meta.shortTitle}`;
@@ -532,6 +954,22 @@ function openTool(
       if (isTarget) activePanel = panel;
     }
   }
+
+  if (reportToolbar) {
+    mountResultSheet(activePanel, {
+      toolbarEl: reportToolbar,
+      toolbarAnchor: navState.toolbarAnchor,
+    });
+    reportToolbar.hidden = false;
+    navState.reportCtrl?.renderToolbar();
+  }
+  if (!skipPrefill) {
+    applySessionPrefillForPanel(activePanel);
+  }
+  renderSessionSyncBar();
+  navState.jumpIndicator?.clear();
+  navState.jumpIndicator?.observePanel?.(activePanel);
+  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial });
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -666,7 +1104,12 @@ function setupNavigationBindings() {
   const cmdBtn = document.getElementById("btn-cmd-palette");
   if (cmdBtn) {
     const label = formatShortcutLabel();
-    cmdBtn.textContent = `Buscar (${label})`;
+    const longSpan = cmdBtn.querySelector(".cmd-label-long");
+    if (longSpan) {
+      longSpan.textContent = ` (${label})`;
+    } else {
+      cmdBtn.textContent = `Buscar (${label})`;
+    }
     cmdBtn.title = `Busca rápida (${label})`;
     cmdBtn.setAttribute("aria-label", `Buscar ferramenta (${label})`);
   }
@@ -698,17 +1141,25 @@ function setupNavigationBindings() {
     if (MODULE_IDS.includes(slug)) openTool(slug);
   });
 
-  document.getElementById("btn-jump-result")?.addEventListener("click", () => {
+  const jumpBtn = document.getElementById("btn-jump-result");
+  navState.jumpIndicator = createJumpResultIndicator(jumpBtn);
+  jumpBtn?.addEventListener("click", () => {
     const slug = navState.activeTool;
     if (!slug) return;
     const panel = document.getElementById(`panel-${slug}`);
     if (!panel) return;
+    navState.jumpIndicator?.clear();
     const visibleResult = panel.querySelector(".result-box:not([hidden])");
     if (visibleResult) {
       visibleResult.scrollIntoView({ behavior: "smooth", block: "center" });
     } else {
-      const submitBtn = panel.querySelector('button[type="submit"]');
-      submitBtn?.focus();
+      const sheet = panel.querySelector(".result-sheet");
+      if (sheet) {
+        sheet.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        const submitBtn = panel.querySelector('button[type="submit"]');
+        submitBtn?.focus();
+      }
     }
   });
 
@@ -1590,6 +2041,7 @@ function wireAns() {
     }
   };
   ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
+  navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
   formPrazos?.addEventListener("submit", async (e) => {
@@ -2784,6 +3236,12 @@ function wireGestanteRaps() {
 function wireRequerimentos() {
   const form = document.getElementById("form-requerimentos");
   const out = document.getElementById("result-requerimentos");
+  const card = out?.closest?.(".card-subtle") || null;
+  const syncCardPrintState = () => {
+    if (card) card.classList.toggle("no-print", Boolean(out?.hidden));
+  };
+  navState.resetHooks.set("requerimentos-card", syncCardPrintState);
+  syncCardPrintState();
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!out) return;
@@ -2796,6 +3254,7 @@ function wireRequerimentos() {
         runtime.paramsBundle,
       );
       clearAndShow(out, "ok");
+      syncCardPrintState();
       out.appendChild(el("p", { class: "result-title" }, res.titulo));
       out.appendChild(
         el(
@@ -2851,6 +3310,7 @@ function wireRequerimentos() {
       appendCitations(out, res.citacoes);
     } catch (err) {
       renderError(out, err);
+      syncCardPrintState();
     }
   });
 }
@@ -2895,6 +3355,9 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener(evtName, (ev) => recordActiveForm(ev.target), true);
   }
 
+  navState.toolbarAnchor = captureReportToolbarAnchor(
+    document.getElementById("active-report-toolbar"),
+  );
   navState.reportCtrl = createReportController({
     toolbarHost: document.getElementById("active-report-toolbar"),
     printHeaderEl: document.getElementById("print-dossier-header"),
@@ -2908,6 +3371,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   setupHubFiltering();
   setupNavigationBindings();
+  setupSessionSyncBindings();
 
   const triggerAutoCalculate = (panelEl, formEl) => {
     if (!panelEl || !formEl) return;
@@ -2931,6 +3395,8 @@ document.addEventListener("DOMContentLoaded", () => {
           scrollTop,
           hash: isShareableSlug(shared.slug) ? rawHash : "",
           preserveRouteSeq: true,
+          skipPrefill: true,
+          runInitial: false,
         })
       ) {
         return true;
@@ -2942,19 +3408,24 @@ document.addEventListener("DOMContentLoaded", () => {
       const fields = shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {
         // Sincroniza #ans-demanda antes de hidratar para desbloquear os 4 checkboxes ADI 7.265 extra-rol.
-        if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
-          const demSel = document.getElementById("ans-demanda");
-          const targetDem = String(fields["ans-demanda"] ?? "");
-          if (
-            demSel &&
-            panel.contains(demSel) &&
-            Array.from(demSel.options).some((opt) => opt.value === targetDem)
-          ) {
-            demSel.value = targetDem;
-            demSel.dispatchEvent(new Event("change", { bubbles: true }));
+        isApplyingSessionPrefill = true;
+        try {
+          if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
+            const demSel = document.getElementById("ans-demanda");
+            const targetDem = String(fields["ans-demanda"] ?? "");
+            if (
+              demSel &&
+              panel.contains(demSel) &&
+              Array.from(demSel.options).some((opt) => opt.value === targetDem)
+            ) {
+              demSel.value = targetDem;
+              demSel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
           }
+          hydratePanelFields(panel, fields);
+        } finally {
+          isApplyingSessionPrefill = false;
         }
-        hydratePanelFields(panel, fields);
         const initialForm = resolveFormForFields(panel, fields);
         if (initialForm) navState.activeFormByPanel.set(panel.id, initialForm);
         const editedIds = new Set();
@@ -3281,6 +3752,11 @@ function wireCestaMedicamentos() {
     } catch (err) {
       if (out) renderError(out, err);
     }
+  });
+
+  navState.resetHooks.set("cesta-medicamentos", () => {
+    cestaItens.length = 0;
+    renderLista();
   });
 
   btnLimpar?.addEventListener("click", () => {
@@ -3653,7 +4129,9 @@ function wireFilasRegulacao() {
   const refInput = document.getElementById("fila-data-ref");
   if (refInput && !refInput.value) {
     const now = new Date();
-    refInput.value = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    refInput.defaultValue = todayBr;
+    refInput.value = todayBr;
   }
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -3743,7 +4221,9 @@ function wireDoacaoSangueMedula() {
   const refInput = document.getElementById("doacao-data-ref");
   if (refInput && !refInput.value) {
     const now = new Date();
-    refInput.value = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    refInput.defaultValue = todayBr;
+    refInput.value = todayBr;
   }
   form?.addEventListener("submit", (e) => {
     e.preventDefault();

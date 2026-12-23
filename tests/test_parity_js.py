@@ -9529,3 +9529,844 @@ console.log(
     assert all(item["checked"] is True and item["disabled"] is False for item in js["afterSync"])
     assert js["atendidos"] == 5
     assert js["status"] == "direito_configurado"
+
+
+def test_wbs92_reactive_shell_session_and_citizen_date_guard() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    sw_js = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert '"./vendor/ecobr/shared-state-core.js"' in sw_js
+    assert '"./js/shell.js"' in sw_js
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "function isValidIsoCalendarDate(" in app_js
+    assert "function formatCitizenText(" in app_js
+
+    # Extrai isValidIsoCalendarDate + formatCitizenText reais do app.js para teste direto em Node
+    fn_start = app_js.index("const FIELD_DISPLAY_NAMES =")
+    fn_end = app_js.index("function formatUserError(")
+    citizen_snippet = app_js[fn_start:fn_end]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { formatIsoToBrDate } from "./web/js/core.js";
+import { createSharedStateStore } from "./web/vendor/ecobr/shared-state-core.js";
+import {
+  applyBrDateMask,
+  bindDateDaysSync,
+  bindPresetButtons,
+  bindProgressiveDisclosure,
+  createJumpResultIndicator,
+  createMemoryStorageAdapter,
+  formatBrDateMaskValue,
+  isControlConditionallyHidden,
+  registerReactiveTool,
+  validateNumericInput,
+} from "./web/js/shell.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+
+function makeEl(tag, opts = {}) {
+  const attrs = new Map(Object.entries(opts.attrs || {}));
+  const listeners = new Map();
+  const classes = new Set((opts.className || "").split(/\s+/).filter(Boolean));
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: opts.id || "",
+    type: opts.type || "",
+    value: opts.value ?? "",
+    checked: Boolean(opts.checked),
+    disabled: Boolean(opts.disabled),
+    hidden: Boolean(opts.hidden),
+    min: opts.min ?? "",
+    max: opts.max ?? "",
+    textContent: opts.textContent || "",
+    validity: opts.validity || { badInput: false },
+    dataset: {},
+    style: {},
+    options: (opts.options || []).map((v) => ({ value: v })),
+    children: [],
+    parentElement: null,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, force) => {
+        const next = force === undefined ? !classes.has(c) : Boolean(force);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+    },
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    removeAttribute: (k) => attrs.delete(k),
+    addEventListener: (evt, fn) => {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    removeEventListener: (evt, fn) => {
+      const arr = listeners.get(evt) || [];
+      const idx = arr.indexOf(fn);
+      if (idx >= 0) arr.splice(idx, 1);
+    },
+    dispatchEvent: (ev) => {
+      const eventObj = { type: ev.type, target: ev.target || el, preventDefault() {} };
+      for (const fn of [...(listeners.get(ev.type) || [])]) fn(eventObj);
+      return true;
+    },
+    appendChild: (child) => {
+      child.parentElement = el;
+      el.children.push(child);
+      return child;
+    },
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    closest: () => null,
+    contains: () => false,
+  };
+  return el;
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 1) registerReactiveTool: instant
+const instantRuns = [];
+const instantForm = makeEl("form");
+const instantCtrl = registerReactiveTool({
+  slug: "t-instant",
+  mode: "instant",
+  formEl: instantForm,
+  onRun: ({ reason }) => instantRuns.push(reason),
+});
+instantCtrl.activate({ runInitial: true });
+instantForm.dispatchEvent({ type: "input", target: makeEl("select") }); // ignorado
+instantForm.dispatchEvent({
+  type: "input",
+  target: makeEl("input", { type: "checkbox" }),
+}); // ignorado
+instantForm.dispatchEvent({
+  type: "input",
+  target: makeEl("input", { type: "text", validity: { badInput: true } }),
+}); // ignorado
+instantForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+instantForm.dispatchEvent({ type: "change", target: makeEl("select") });
+instantCtrl.destroy();
+
+// 2) registerReactiveTool: debounced (300ms) com guarda e cancelamento
+const debRuns = [];
+let debCleared = 0;
+let debQuery = "a";
+const debForm = makeEl("form");
+const debCtrl = registerReactiveTool({
+  slug: "t-deb",
+  mode: "debounced",
+  formEl: debForm,
+  debounceMs: 300,
+  guard: () => debQuery.trim().length >= 2,
+  onRun: ({ reason }) => debRuns.push(`${reason}:${debQuery}`),
+  onClear: () => {
+    debCleared += 1;
+  },
+});
+debCtrl.activate({ runInitial: true }); // guarda falha -> onClear
+debForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) }); // guarda falha
+debQuery = "lo";
+debForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+debQuery = "losartana";
+debForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+await wait(120);
+const debBefore300 = debRuns.length;
+await wait(240);
+const debAfter300 = [...debRuns];
+debQuery = "captopril";
+debForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+debCtrl.deactivate(); // cancela timer pendente
+await wait(350);
+const debAfterCancel = [...debRuns];
+debCtrl.destroy();
+
+// 3) registerReactiveTool: hybrid
+const hybRuns = [];
+const hybForm = makeEl("form");
+const hybCtrl = registerReactiveTool({
+  slug: "t-hyb",
+  mode: "hybrid",
+  formEl: hybForm,
+  debounceMs: 300,
+  hybridInstantIds: ["uf-sel"],
+  hybridDebouncedIds: ["q-inp"],
+  onRun: ({ reason, event }) => hybRuns.push(`${reason}:${event?.target?.id || "init"}`),
+});
+hybCtrl.activate({ runInitial: false });
+hybForm.dispatchEvent({ type: "change", target: makeEl("select", { id: "uf-sel" }) });
+const hybImmediate = hybRuns.length;
+hybForm.dispatchEvent({ type: "input", target: makeEl("input", { id: "q-inp", type: "text" }) });
+const hybBeforeWait = hybRuns.length;
+await wait(350);
+const hybAfterWait = [...hybRuns];
+hybCtrl.destroy();
+
+// 4) bindProgressiveDisclosure (data-show-when)
+const modeSel = makeEl("select", {
+  id: "pd-mode",
+  value: "a",
+  options: ["a", "b", "c"],
+});
+const chkExtra = makeEl("input", { id: "pd-chk", type: "checkbox", checked: false });
+const nestedInput = makeEl("input", { id: "pd-val", type: "text", value: "preservado" });
+const alreadyDisabled = makeEl("input", { id: "pd-orig-dis", type: "text", disabled: true });
+const groupA = makeEl("div", { attrs: { "data-show-when": "pd-mode=b|c && pd-chk:checked" } });
+groupA.appendChild(nestedInput);
+groupA.appendChild(alreadyDisabled);
+const pdMap = new Map([
+  ["pd-mode", modeSel],
+  ["pd-chk", chkExtra],
+  ["pd-val", nestedInput],
+  ["pd-orig-dis", alreadyDisabled],
+]);
+const pdRoot = makeEl("form");
+pdRoot.ownerDocument = { getElementById: (id) => pdMap.get(id) || null };
+pdRoot.querySelectorAll = (sel) => (sel === "[data-show-when]" ? [groupA] : []);
+groupA.querySelectorAll = (sel) =>
+  sel === "input, select, textarea" ? [nestedInput, alreadyDisabled] : [];
+const pdCtrl = bindProgressiveDisclosure(pdRoot);
+const pdHiddenState = {
+  hidden: groupA.hidden,
+  nestedDisabled: nestedInput.disabled,
+  nestedIgnore: nestedInput.getAttribute("data-report-ignore"),
+  conditionallyHidden: isControlConditionallyHidden(nestedInput, pdRoot),
+};
+modeSel.value = "b";
+chkExtra.checked = true;
+pdCtrl.update();
+const pdShownState = {
+  hidden: groupA.hidden,
+  nestedDisabled: nestedInput.disabled,
+  nestedIgnore: nestedInput.getAttribute("data-report-ignore"),
+  nestedValue: nestedInput.value,
+  origStillDisabled: alreadyDisabled.disabled,
+  conditionallyHidden: isControlConditionallyHidden(nestedInput, pdRoot),
+};
+pdCtrl.destroy();
+
+// 5) bindPresetButtons
+const presetTarget = makeEl("input", { id: "pr-age", type: "number", value: "20" });
+const presetRow = makeEl("div", { className: "preset-row" });
+const presetBtn1 = makeEl("button", {
+  attrs: { "data-preset": JSON.stringify({ "pr-age": "65" }), "data-preset-label": "Idoso" },
+});
+const presetBtn2 = makeEl("button", {
+  attrs: { "data-preset": JSON.stringify({ "pr-age": "30" }), "data-preset-label": "Adulto" },
+  className: "is-active",
+});
+presetRow.querySelectorAll = () => [presetBtn1, presetBtn2];
+presetBtn1.closest = (s) =>
+  s === "[data-preset]" ? presetBtn1 : s === ".preset-row" ? presetRow : null;
+const presetRoot = makeEl("div");
+presetRoot.ownerDocument = { getElementById: (id) => (id === "pr-age" ? presetTarget : null) };
+presetRoot.contains = () => true;
+let appliedPreset = null;
+const presetCtrl = bindPresetButtons(presetRoot, {
+  onApply: (info) => {
+    appliedPreset = info;
+  },
+});
+presetRoot.dispatchEvent({ type: "click", target: presetBtn1 });
+presetCtrl.destroy();
+
+// 6) Máscara dd/mm/aaaa + bindDateDaysSync bidirecional (elapsed & remaining) sem loop
+const maskedRaw = formatBrDateMaskValue("231220269999");
+const dateEl = makeEl("input", { id: "d-el", type: "text", value: "" });
+const daysEl = makeEl("input", { id: "n-el", type: "number", value: "" });
+const refEl = makeEl("input", { id: "r-el", type: "text", value: "23/12/2026" });
+applyBrDateMask(dateEl);
+dateEl.value = "13122026";
+dateEl.dispatchEvent({ type: "input", target: dateEl });
+const maskedAfterInput = dateEl.value;
+const syncElapsed = bindDateDaysSync({
+  dateInputEl: dateEl,
+  daysInputEl: daysEl,
+  refDateInputEl: refEl,
+  mode: "elapsed",
+});
+syncElapsed.syncFromDate();
+const elapsedDays = daysEl.value;
+daysEl.value = "30";
+syncElapsed.syncFromDays();
+const elapsedDate = dateEl.value;
+dateEl.value = "31/02/2026"; // inválida: não deve quebrar nem alterar dias
+syncElapsed.syncFromDate();
+const elapsedAfterInvalid = daysEl.value;
+syncElapsed.destroy();
+
+const remDateEl = makeEl("input", { type: "text", value: "" });
+const remDaysEl = makeEl("input", { type: "number", value: "15" });
+const syncRem = bindDateDaysSync({
+  dateInputEl: remDateEl,
+  daysInputEl: remDaysEl,
+  refDateInputEl: refEl,
+  mode: "remaining",
+});
+syncRem.syncFromDays();
+const remDate = remDateEl.value;
+remDateEl.value = "02/01/2027";
+syncRem.syncFromDate();
+const remDays = remDaysEl.value;
+syncRem.destroy();
+
+// 7) validateNumericInput
+let badInputErr = "";
+try {
+  validateNumericInput(makeEl("input", { validity: { badInput: true } }), "Idade");
+} catch (e) {
+  badInputErr = e.message;
+}
+const brDecOk = validateNumericInput(makeEl("input", { value: "1.234,56" }), "Renda", {
+  integer: false,
+});
+
+// 8) createMemoryStorageAdapter + createSharedStateStore (5 chaves anônimas, bloqueia PII)
+const mem = createMemoryStorageAdapter();
+const store = createSharedStateStore({
+  storageKey: "saude_br_session_v1",
+  storage: mem,
+  fieldLinks: {
+    uf: { type: "uf", label: "UF", controls: ["med-uf", "cnes-uf"] },
+    idade: { type: "int", label: "Idade", controls: ["pfpb-idade", "ans-idade"] },
+    renda_familiar: { type: "money", label: "Renda familiar", controls: ["pfpb-renda"] },
+    membros_familia: { type: "int", label: "Membros", controls: ["pfpb-membros"] },
+    tipo_plano: {
+      type: "enum",
+      label: "Tipo de plano",
+      controls: ["ans-tipo", "ans-inad-contrato"],
+    },
+  },
+  piiOptions: {
+    allowedKeys: ["cpf_regular"],
+    extraForbiddenKeys: ["cro", "coren", "nome_paciente"],
+  },
+});
+store.capture("med-uf", "rj");
+store.capture("pfpb-idade", "42");
+store.capture("pfpb-renda", "1500.50");
+store.capture("pfpb-membros", "3");
+store.capture("ans-tipo", "coletivo_adesao");
+const piiBlocked = store.capture("ans-tipo", "123.456.789-01");
+const clinicalIgnored = [
+  "pcdt_slug",
+  "indicacao_clinica",
+  "etapa_oncologia",
+  "publico_raps",
+  "modalidade_internacao",
+  "cestaItens",
+  "ans-prazos-tuss",
+].map((id) => store.capture(id, "asma"));
+const chipsBeforeClear = store.getSummaryChips().map((c) => `${c.key}:${c.value}`);
+const prefillCnes = store.computePanelPrefill(["cnes-uf", "ans-inad-contrato"]);
+store.clear();
+const chipsAfterClear = store.getSummaryChips();
+
+// 9) formatCitizenText extraído de web/js/app.js
+const evalCitizen = new Function(
+  "formatIsoToBrDate",
+  `${input.citizenSnippet}\nreturn formatCitizenText;`,
+);
+const formatCitizenText = evalCitizen(formatIsoToBrDate);
+const citizenCases = {
+  nonDate: formatCitizenText("Código 1234-99-45 mantido"),
+  invalidLeap: formatCitizenText("Inválida 2026-02-29 mantida"),
+  validDate: formatCitizenText("Válida em 2026-12-23"),
+  validLeap: formatCitizenText("Bissexto em 2024-02-29"),
+  lowYear: formatCitizenText("Registro 0099-01-01"),
+};
+
+// 10) createJumpResultIndicator
+const jumpLabel = makeEl("span", { className: "jump-label", textContent: "Ver resultado ↓" });
+const jumpBtn = makeEl("button");
+jumpBtn.querySelector = (s) => (s === ".jump-label" ? jumpLabel : null);
+const jumpInd = createJumpResultIndicator(jumpBtn);
+jumpInd.markUpdated();
+const jumpUpdated = {
+  hasClass: jumpBtn.classList.contains("has-update"),
+  text: jumpLabel.textContent,
+};
+jumpInd.clear();
+const jumpCleared = {
+  hasClass: jumpBtn.classList.contains("has-update"),
+  text: jumpLabel.textContent,
+};
+
+console.log(
+  JSON.stringify({
+    instantRuns,
+    debCleared,
+    debBefore300,
+    debAfter300,
+    debAfterCancel,
+    hybImmediate,
+    hybBeforeWait,
+    hybAfterWait,
+    pdHiddenState,
+    pdShownState,
+    presetAge: presetTarget.value,
+    presetActive1: presetBtn1.classList.contains("is-active"),
+    presetActive2: presetBtn2.classList.contains("is-active"),
+    appliedPresetName: appliedPreset?.presetName,
+    maskedRaw,
+    maskedAfterInput,
+    elapsedDays,
+    elapsedDate,
+    elapsedAfterInvalid,
+    remDate,
+    remDays,
+    badInputErr,
+    brDecOk,
+    piiBlocked,
+    clinicalIgnored,
+    chipsBeforeClear,
+    prefillCnes,
+    chipsAfterClear,
+    citizenCases,
+    jumpUpdated,
+    jumpCleared,
+  }),
+);
+"""
+    js = _run_node(script, {"citizenSnippet": citizen_snippet})
+    assert js["instantRuns"] == ["initial", "input", "change"]
+    # activate() não dispara onClear ao falhar guarda inicial; input com guarda falsa dispara 1x
+    assert js["debCleared"] == 1
+    assert js["debBefore300"] == 0
+    assert js["debAfter300"] == ["input:losartana"]
+    assert js["debAfterCancel"] == ["input:losartana"]
+    assert js["hybImmediate"] == 1
+    assert js["hybBeforeWait"] == 1
+    assert js["hybAfterWait"] == ["change:uf-sel", "input:q-inp"]
+    assert js["pdHiddenState"] == {
+        "hidden": True,
+        "nestedDisabled": True,
+        "nestedIgnore": "true",
+        "conditionallyHidden": True,
+    }
+    assert js["pdShownState"] == {
+        "hidden": False,
+        "nestedDisabled": False,
+        "nestedIgnore": None,
+        "nestedValue": "preservado",
+        "origStillDisabled": True,
+        "conditionallyHidden": False,
+    }
+    assert js["presetAge"] == "65"
+    assert js["presetActive1"] is True
+    assert js["presetActive2"] is False
+    assert js["appliedPresetName"] == "Idoso"
+    assert js["maskedRaw"] == "23/12/2026"
+    assert js["maskedAfterInput"] == "13/12/2026"
+    assert js["elapsedDays"] == "10"
+    assert js["elapsedDate"] == "23/11/2026"
+    assert js["elapsedAfterInvalid"] == "30"
+    assert js["remDate"] == "07/01/2027"
+    assert js["remDays"] == "10"
+    assert "número válido" in js["badInputErr"]
+    assert js["brDecOk"] == "1234.56"
+    assert js["piiBlocked"] is None
+    assert js["clinicalIgnored"] == [None] * 7
+    assert js["chipsBeforeClear"] == [
+        "uf:RJ",
+        "idade:42",
+        "renda_familiar:1500.50",
+        "membros_familia:3",
+        "tipo_plano:coletivo_adesao",
+    ]
+    assert {item["controlId"]: item["value"] for item in js["prefillCnes"]} == {
+        "cnes-uf": "RJ",
+        "ans-inad-contrato": "coletivo_adesao",
+    }
+    assert js["chipsAfterClear"] == []
+    assert js["citizenCases"] == {
+        "nonDate": "Código 1234-99-45 mantido",
+        "invalidLeap": "Inválida 2026-02-29 mantida",
+        "validDate": "Válida em 23/12/2026",
+        "validLeap": "Bissexto em 29/02/2024",
+        "lowYear": "Registro 01/01/0099",
+    }
+    assert js["jumpUpdated"] == {"hasClass": True, "text": "Ver resultado (atualizado) ↓"}
+    assert js["jumpCleared"] == {"hasClass": False, "text": "Ver resultado ↓"}
+
+
+def test_wbs92_round1_session_pii_bounds_mask_cursor_and_disclosure() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
+        encoding="utf-8"
+    )
+    assert "runInitial: false," in app_js.split("const applyRouteFromHash =")[1]
+
+    # Extrai helpers reais de app.js para validar em Node
+    date_guard_src = app_js[
+        app_js.index("function isValidIsoCalendarDate(") : app_js.index(
+            "function formatCitizenText("
+        )
+    ]
+    parse_dec_src = app_js[
+        app_js.index("function parseBrDecimal(") : app_js.index("function populateUfSelects(")
+    ]
+    norm_src = app_js[
+        app_js.index("const UF_SET =") : app_js.index("function formatSessionChipDisplay(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./web/js/core.js";
+import { createSharedStateStore } from "./web/vendor/ecobr/shared-state-core.js";
+import {
+  applyBrDateMask,
+  bindDateDaysSync,
+  bindPresetButtons,
+  bindProgressiveDisclosure,
+  createJumpResultIndicator,
+  createMemoryStorageAdapter,
+  evaluateShowWhen,
+  registerReactiveTool,
+} from "./web/js/shell.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const UFS = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
+  "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+];
+const SESSION_TIPO_PLANO_SET = new Set([
+  "individual_familiar",
+  "coletivo_empresarial",
+  "coletivo_adesao",
+]);
+const mem = createMemoryStorageAdapter();
+const sessionStore = createSharedStateStore({
+  storageKey: "saude_br_session_v1",
+  storage: mem,
+  fieldLinks: {
+    uf: { type: "uf", label: "UF", controls: ["med-uf", "op-ans-uf"] },
+    idade: { type: "int", label: "Idade", controls: ["pfpb-idade"] },
+    membros_familia: { type: "int", label: "Membros", controls: ["pfpb-membros"] },
+    renda_familiar: { type: "money", label: "Renda familiar", controls: ["pfpb-renda"] },
+    tipo_plano: { type: "enum", label: "Tipo de plano", controls: ["ans-tipo"] },
+  },
+  piiOptions: {
+    allowedKeys: ALLOWED_NON_PII_KEYS,
+    extraForbiddenKeys: ["cro", "coren", "nome_paciente"],
+  },
+});
+
+const buildHelpers = new Function(
+  "UFS",
+  "SESSION_TIPO_PLANO_SET",
+  "sessionStore",
+  "assertZeroPii",
+  `${input.dateGuardSrc}\n${input.parseDecSrc}\n${input.normSrc}\n` +
+    "return { isValidIsoCalendarDate, normalizeSessionControlValue, deleteSessionKey };",
+);
+const { isValidIsoCalendarDate, normalizeSessionControlValue, deleteSessionKey } =
+  buildHelpers(UFS, SESSION_TIPO_PLANO_SET, sessionStore, assertZeroPii);
+
+const yearZeroValid = isValidIsoCalendarDate("0000-01-01");
+const validDate = isValidIsoCalendarDate("2026-12-23");
+const normResults = {
+  ufBad: normalizeSessionControlValue("uf", "XX"),
+  ufOk: normalizeSessionControlValue("uf", "sp"),
+  idadeCpf: normalizeSessionControlValue("idade", "12345678901"),
+  idadeHigh: normalizeSessionControlValue("idade", "121"),
+  idadeOk: normalizeSessionControlValue("idade", "42"),
+  membrosZero: normalizeSessionControlValue("membros_familia", "0"),
+  membrosHigh: normalizeSessionControlValue("membros_familia", "31"),
+  membrosOk: normalizeSessionControlValue("membros_familia", "4"),
+  rendaCns: normalizeSessionControlValue("renda_familiar", "700123456789012"),
+  rendaHuge: normalizeSessionControlValue("renda_familiar", "10000001"),
+  rendaOk: normalizeSessionControlValue("renda_familiar", "1.500,50"),
+  planoBad: normalizeSessionControlValue("tipo_plano", "outro"),
+  planoOk: normalizeSessionControlValue("tipo_plano", "coletivo_adesao"),
+};
+
+sessionStore.capture("med-uf", normResults.ufOk);
+sessionStore.capture("pfpb-idade", normResults.idadeOk);
+deleteSessionKey("uf");
+const chipsAfterDelete = sessionStore.getSummaryChips().map((c) => `${c.key}:${c.value}`);
+
+function makeEl(tag, opts = {}) {
+  const attrs = new Map(Object.entries(opts.attrs || {}));
+  const listeners = new Map();
+  const classes = new Set((opts.className || "").split(/\s+/).filter(Boolean));
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: opts.id || "",
+    type: opts.type || "",
+    value: opts.value ?? "",
+    checked: Boolean(opts.checked),
+    disabled: Boolean(opts.disabled),
+    hidden: Boolean(opts.hidden),
+    textContent: opts.textContent || "",
+    validity: opts.validity || { badInput: false },
+    selectionStart: opts.selectionStart ?? null,
+    selectionEnd: opts.selectionEnd ?? null,
+    dataset: {},
+    style: {},
+    parentElement: null,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    removeAttribute: (k) => attrs.delete(k),
+    setSelectionRange: (s, e) => {
+      el.selectionStart = s;
+      el.selectionEnd = e;
+    },
+    addEventListener: (evt, fn) => {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    removeEventListener: (evt, fn) => {
+      const arr = listeners.get(evt) || [];
+      const idx = arr.indexOf(fn);
+      if (idx >= 0) arr.splice(idx, 1);
+    },
+    dispatchEvent: (ev) => {
+      const eventObj = { type: ev.type, target: ev.target || el, preventDefault() {} };
+      for (const fn of [...(listeners.get(ev.type) || [])]) fn(eventObj);
+      return true;
+    },
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    closest: () => null,
+    contains: () => false,
+  };
+  return el;
+}
+
+// applyBrDateMask preserva posição lógica de dígitos do cursor
+const maskEl = makeEl("input", { type: "text", value: "1234", selectionStart: 3 });
+applyBrDateMask(maskEl);
+maskEl.dispatchEvent({ type: "input", target: maskEl });
+const maskCursor1 = { value: maskEl.value, pos: maskEl.selectionStart };
+maskEl.value = "12032026";
+maskEl.selectionStart = 4;
+maskEl.dispatchEvent({ type: "input", target: maskEl });
+const maskCursor2 = { value: maskEl.value, pos: maskEl.selectionStart };
+
+// bindDateDaysSync limpa campo par quando esvaziado ou diff < 0
+const syncDate = makeEl("input", { type: "text", value: "13/12/2026" });
+const syncDays = makeEl("input", { type: "number", value: "10" });
+const syncRef = makeEl("input", { type: "text", value: "23/12/2026" });
+const syncCtrl = bindDateDaysSync({
+  dateInputEl: syncDate,
+  daysInputEl: syncDays,
+  refDateInputEl: syncRef,
+  mode: "elapsed",
+});
+syncDate.value = "";
+syncCtrl.syncFromDate();
+const daysAfterEmptyDate = syncDays.value;
+syncDays.value = "5";
+syncCtrl.syncFromDays();
+syncDays.value = "";
+syncCtrl.syncFromDays();
+const dateAfterEmptyDays = syncDate.value;
+syncDate.value = "30/12/2026"; // futura em modo elapsed -> diff < 0
+syncDays.value = "99";
+syncCtrl.syncFromDate();
+const daysAfterFuture = syncDays.value;
+syncCtrl.destroy();
+
+// evaluateShowWhen fail-closed
+const failRoot = makeEl("form");
+failRoot.ownerDocument = { getElementById: () => null };
+const failClosed = [
+  evaluateShowWhen("", failRoot),
+  evaluateShowWhen("inexistente=a", failRoot),
+  evaluateShowWhen("inexistente:checked", failRoot),
+  evaluateShowWhen("sem-operador", failRoot),
+];
+
+// bindProgressiveDisclosure aninhado
+const outerSel = makeEl("select", { id: "out-s", value: "off" });
+const innerChk = makeEl("input", { id: "in-c", type: "checkbox", checked: true });
+const innerField = makeEl("input", { id: "in-f", type: "text", value: "salvo" });
+const outerGroup = makeEl("div", { attrs: { "data-show-when": "out-s=on" } });
+const innerGroup = makeEl("div", { attrs: { "data-show-when": "in-c:checked" } });
+innerGroup.parentElement = outerGroup;
+innerField.parentElement = innerGroup;
+outerGroup.querySelectorAll = () => [innerField];
+innerGroup.querySelectorAll = () => [innerField];
+const nestedMap = new Map([
+  ["out-s", outerSel],
+  ["in-c", innerChk],
+]);
+const nestedRoot = makeEl("form");
+nestedRoot.ownerDocument = { getElementById: (id) => nestedMap.get(id) || null };
+nestedRoot.querySelectorAll = (s) => (s === "[data-show-when]" ? [outerGroup, innerGroup] : []);
+const nestedPd = bindProgressiveDisclosure(nestedRoot);
+const nestedWhenOuterHidden = {
+  disabled: innerField.disabled,
+  ignore: innerField.getAttribute("data-report-ignore"),
+};
+outerSel.value = "on";
+nestedPd.update();
+const nestedWhenOuterShown = {
+  disabled: innerField.disabled,
+  ignore: innerField.getAttribute("data-report-ignore"),
+  value: innerField.value,
+};
+nestedPd.destroy();
+
+// registerReactiveTool: startActive=false e badInput cancelando debounce
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const inactiveRuns = [];
+const inactiveForm = makeEl("form");
+const inactiveCtrl = registerReactiveTool({
+  slug: "t-inactive",
+  mode: "instant",
+  formEl: inactiveForm,
+  startActive: false,
+  onRun: () => inactiveRuns.push(1),
+});
+inactiveForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+const runsWhileInactive = inactiveRuns.length;
+inactiveCtrl.destroy();
+
+const badRuns = [];
+const badForm = makeEl("form");
+const badCtrl = registerReactiveTool({
+  slug: "t-bad",
+  mode: "debounced",
+  formEl: badForm,
+  debounceMs: 120,
+  onRun: () => badRuns.push(1),
+});
+badForm.dispatchEvent({ type: "input", target: makeEl("input", { type: "text" }) });
+badForm.dispatchEvent({
+  type: "input",
+  target: makeEl("input", { type: "text", validity: { badInput: true } }),
+});
+await wait(180);
+const runsAfterBadCancel = badRuns.length;
+badCtrl.destroy();
+
+// bindPresetButtons limpa .is-active ao editar manualmente
+const prInput = makeEl("input", { id: "pm-x", type: "text", value: "a" });
+const prBtn = makeEl("button", {
+  attrs: { "data-preset": JSON.stringify({ "pm-x": "b" }) },
+});
+prBtn.closest = (s) => (s === "[data-preset]" ? prBtn : null);
+const prRoot = makeEl("div");
+prRoot.ownerDocument = { getElementById: (id) => (id === "pm-x" ? prInput : null) };
+prRoot.contains = () => true;
+prRoot.querySelectorAll = (s) => (s === "[data-preset]" ? [prBtn] : []);
+const prCtrl = bindPresetButtons(prRoot);
+prRoot.dispatchEvent({ type: "click", target: prBtn });
+const presetActiveAfterClick = prBtn.classList.contains("is-active");
+prRoot.dispatchEvent({ type: "input", target: prInput });
+const presetActiveAfterEdit = prBtn.classList.contains("is-active");
+prCtrl.destroy();
+
+// createJumpResultIndicator com IntersectionObserver
+let ioCb = null;
+globalThis.IntersectionObserver = class {
+  constructor(cb) {
+    ioCb = cb;
+  }
+  observe() {}
+  disconnect() {}
+};
+const jLong = makeEl("span", { className: "jump-label-long", textContent: "Ver resultado ↓" });
+const jShort = makeEl("span", { className: "jump-label-short", textContent: "Resultado ↓" });
+const jBtn = makeEl("button", { hidden: true });
+jBtn.querySelector = (s) =>
+  s === ".jump-label-long" ? jLong : s === ".jump-label-short" ? jShort : null;
+const jInd = createJumpResultIndicator(jBtn);
+const emptyPanel = makeEl("section");
+emptyPanel.querySelectorAll = () => [];
+jInd.observePanel(emptyPanel);
+const hiddenWhenNoResult = jBtn.hidden;
+const resBox = makeEl("div", { hidden: false });
+const filledPanel = makeEl("section");
+filledPanel.querySelectorAll = () => [resBox];
+jInd.observePanel(filledPanel);
+ioCb([{ target: resBox, isIntersecting: false }]);
+const hiddenWhenOffscreen = jBtn.hidden;
+jInd.markUpdated();
+const updatedShortLabel = jShort.textContent;
+ioCb([{ target: resBox, isIntersecting: true }]);
+const hiddenWhenVisible = jBtn.hidden;
+
+console.log(
+  JSON.stringify({
+    yearZeroValid,
+    validDate,
+    normResults,
+    chipsAfterDelete,
+    maskCursor1,
+    maskCursor2,
+    daysAfterEmptyDate,
+    dateAfterEmptyDays,
+    daysAfterFuture,
+    failClosed,
+    nestedWhenOuterHidden,
+    nestedWhenOuterShown,
+    runsWhileInactive,
+    runsAfterBadCancel,
+    presetActiveAfterClick,
+    presetActiveAfterEdit,
+    hiddenWhenNoResult,
+    hiddenWhenOffscreen,
+    updatedShortLabel,
+    hiddenWhenVisible,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "dateGuardSrc": date_guard_src,
+            "parseDecSrc": parse_dec_src,
+            "normSrc": norm_src,
+        },
+    )
+    assert js["yearZeroValid"] is False
+    assert js["validDate"] is True
+    assert js["normResults"] == {
+        "ufBad": None,
+        "ufOk": "SP",
+        "idadeCpf": None,
+        "idadeHigh": None,
+        "idadeOk": "42",
+        "membrosZero": None,
+        "membrosHigh": None,
+        "membrosOk": "4",
+        "rendaCns": None,
+        "rendaHuge": None,
+        "rendaOk": "1500.50",
+        "planoBad": None,
+        "planoOk": "coletivo_adesao",
+    }
+    assert js["chipsAfterDelete"] == ["idade:42"]
+    assert js["maskCursor1"] == {"value": "12/34", "pos": 4}
+    assert js["maskCursor2"] == {"value": "12/03/2026", "pos": 5}
+    assert js["daysAfterEmptyDate"] == ""
+    assert js["dateAfterEmptyDays"] == ""
+    assert js["daysAfterFuture"] == ""
+    assert js["failClosed"] == [False, False, False, False]
+    assert js["nestedWhenOuterHidden"] == {"disabled": True, "ignore": "true"}
+    assert js["nestedWhenOuterShown"] == {"disabled": False, "ignore": None, "value": "salvo"}
+    assert js["runsWhileInactive"] == 0
+    assert js["runsAfterBadCancel"] == 0
+    assert js["presetActiveAfterClick"] is True
+    assert js["presetActiveAfterEdit"] is False
+    assert js["hiddenWhenNoResult"] is True
+    assert js["hiddenWhenOffscreen"] is False
+    assert js["updatedShortLabel"] == "Resultado atualizado ↓"
+    assert js["hiddenWhenVisible"] is True

@@ -19,6 +19,7 @@ import {
   sanitizeShareFields,
 } from "../vendor/ecobr/share-state-core.js";
 import { ALLOWED_NON_PII_KEYS, assertZeroPii } from "./core.js";
+import { isControlConditionallyHidden } from "./shell.js";
 
 export const LEGAL_NOTICE =
   "Esta ferramenta NÃO é serviço médico — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Use apenas informações públicas e evite inserir dados pessoais ou sensíveis de saúde.";
@@ -143,7 +144,7 @@ export function collectPanelFieldValues(panelEl, { activeForm = null } = {}) {
     ) {
       continue;
     }
-    if (isHiddenWithin(ctrl, scope)) continue;
+    if (isHiddenWithin(ctrl, scope) || isControlConditionallyHidden(ctrl, scope)) continue;
     if (ctrl.type === "checkbox") {
       fields[ctrl.id] = Boolean(ctrl.checked);
     } else {

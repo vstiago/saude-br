@@ -161,7 +161,7 @@
 
   <div class="emergency-bar no-print" role="region" aria-label="Canais oficiais de emergência e ouvidoria">
     <div class="emergency-bar-inner">
-      <span><strong>Emergência?</strong> Procure atendimento imediato:</span>
+      <span><strong>Emergência<span class="emergency-lead-short">:</span></strong><span class="emergency-lead-long">? Procure atendimento imediato:</span></span>
       <div class="emergency-channels">
         <span>SAMU 192</span>
         <span>Bombeiros 193</span>
@@ -174,13 +174,13 @@
 
   <div id="active-calc-bar" class="active-calc-bar no-print" hidden>
     <div class="container active-calc-inner">
-      <button type="button" id="btn-back-hub" class="btn-primary btn-sm">← Todas as ferramentas</button>
+      <button type="button" id="btn-back-hub" class="btn-primary btn-sm" aria-label="Voltar para todas as ferramentas" title="Todas as ferramentas">←<span class="back-label-long"> Todas as ferramentas</span></button>
       <div class="active-calc-meta">
         <span id="active-calc-breadcrumb" class="active-calc-breadcrumb"></span>
       </div>
       <div class="active-calc-actions">
-        <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)">Buscar (Ctrl+K)</button>
-        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm">Ver resultado ↓</button>
+        <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)"><span class="cmd-label-short">Buscar</span><span class="cmd-label-long"> (Ctrl+K)</span></button>
+        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm btn-jump-result" hidden><span class="badge-status-dot" aria-hidden="true"></span><span class="jump-label"><span class="jump-label-long">Ver resultado ↓</span><span class="jump-label-short">Resultado ↓</span></span></button>
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select">
@@ -223,8 +223,27 @@
   <main id="main-content" class="container">
     <div id="print-dossier-header" class="print-only print-dossier-header"></div>
 
-    <div class="disclaimer-banner" role="note">
-      <strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.
+    <details class="disclaimer-banner">
+      <summary class="disclaimer-summary">
+        <span class="disclaimer-summary-text"><strong>Não é serviço médico</strong><span class="disclaimer-extra"> · 100% no aparelho</span></span>
+        <span class="disclaimer-more"><span class="more-closed">Ler aviso completo</span><span class="more-open">Ocultar aviso</span></span>
+      </summary>
+      <p class="disclaimer-body" role="note"><strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.</p>
+    </details>
+
+    <div id="session-sync-bar" class="session-sync-bar no-print is-empty" hidden role="region" aria-label="Dados anônimos reaproveitados nesta sessão">
+      <div class="session-sync-main">
+        <span id="session-sync-title" class="session-sync-title">Só nesta aba (descartado ao recarregar):</span>
+        <div id="session-sync-chips" class="session-sync-chips" aria-live="polite"></div>
+      </div>
+      <div class="session-sync-actions">
+        <label class="session-sync-toggle">
+          <input id="chk-session-sync" type="checkbox" checked>
+          <span>Reaproveitar<span class="sync-toggle-long"> entre ferramentas</span><span class="sync-toggle-short"> dados</span></span>
+        </label>
+        <button type="button" id="btn-new-session" class="btn-secondary btn-sm"><span class="sync-btn-long">Novo atendimento (limpar tudo)</span><span class="sync-btn-short">Limpar tudo</span></button>
+      </div>
+      <span id="session-sync-feedback" class="sr-only" role="status" aria-live="polite"></span>
     </div>
 
     <div id="active-report-toolbar" class="no-print" hidden></div>
@@ -478,7 +497,7 @@
             <div class="form-grid">
               <div class="field">
                 <label for="med-consulta">Princípio ativo ou nome comercial</label>
-                <input id="med-consulta" name="consulta" type="text" required placeholder="Ex.: losartana, metformina, dipirona">
+                <input id="med-consulta" name="consulta" type="text" required data-no-persist="true" placeholder="Ex.: losartana, metformina, dipirona">
               </div>
               <div class="field">
                 <label for="med-uf">UF (ICMS modal)</label>
@@ -498,7 +517,7 @@
             <div class="form-grid">
               <div class="field">
                 <label for="cmed-consulta">Medicamento</label>
-                <input id="cmed-consulta" name="consulta" type="text" required placeholder="Ex.: losartana">
+                <input id="cmed-consulta" name="consulta" type="text" required data-no-persist="true" placeholder="Ex.: losartana">
               </div>
               <div class="field">
                 <label for="cmed-uf">UF</label>
@@ -592,7 +611,7 @@
         <div class="form-grid">
           <div class="field">
             <label for="pfpb-indicacao">Programa / indicação</label>
-            <select id="pfpb-indicacao" name="indicacao_clinica">
+            <select id="pfpb-indicacao" name="indicacao_clinica" data-no-persist="true">
               <option value="hipertensao">Hipertensão arterial (10 itens)</option>
               <option value="diabetes">Diabetes mellitus (6 itens)</option>
               <option value="diabetes_dcv">Diabetes + doença cardiovascular (1 item)</option>
@@ -714,13 +733,13 @@
           </div>
           <div class="field">
             <label for="sus-pcdt-slug">Protocolo PCDT (opcional)</label>
-            <select id="sus-pcdt-slug" name="pcdt_slug">
+            <select id="sus-pcdt-slug" name="pcdt_slug" data-no-persist="true">
               <option value="">Nenhum / geral</option>
             </select>
           </div>
           <div class="field">
             <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
-            <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" placeholder="Ex.: adalimumabe, asma, diabetes">
+            <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: adalimumabe, asma, diabetes">
           </div>
         </div>
         <div class="form-grid" style="margin-top:0.6rem;">
@@ -745,13 +764,13 @@
           <div class="form-grid">
             <div class="field">
               <label for="pcdt-slug">Protocolo oficial (PCDT)</label>
-              <select id="pcdt-slug" name="pcdt_slug">
+              <select id="pcdt-slug" name="pcdt_slug" data-no-persist="true">
                 <option value="">Todos os 12 protocolos</option>
               </select>
             </div>
             <div class="field">
               <label for="pcdt-consulta">Ou buscar por nome</label>
-              <input id="pcdt-consulta" name="consulta" type="text" maxlength="120" placeholder="Ex.: asma, psoríase, alzheimer">
+              <input id="pcdt-consulta" name="consulta" type="text" maxlength="120" data-no-persist="true" placeholder="Ex.: asma, psoríase, alzheimer">
             </div>
             <div class="field">
               <label for="pcdt-tipo">Tipo de solicitação</label>
@@ -980,7 +999,7 @@
           <div class="form-grid">
             <div class="field">
               <label for="ans-rol-consulta">Procedimento ou código TUSS</label>
-              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: ressonância, 41101014">
+              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
             </div>
             <div class="field">
               <label for="ans-rol-seg">Segmentação assistencial</label>
@@ -1337,7 +1356,7 @@
             <div class="form-grid">
               <div class="field">
                 <label for="pac-etapa">Etapa</label>
-                <select id="pac-etapa" name="etapa_oncologia">
+                <select id="pac-etapa" name="etapa_oncologia" data-no-persist="true">
                   <option value="suspeita_diagnostico_30d">Exames diagnósticos (30 dias)</option>
                   <option value="pos_laudo_tratamento_60d" selected>Primeiro tratamento pós-laudo (60 dias)</option>
                 </select>
@@ -1567,7 +1586,7 @@
               </div>
               <div class="field">
                 <label for="lme-pcdt-slug">Protocolo PCDT (opcional)</label>
-                <select id="lme-pcdt-slug" name="pcdt_slug">
+                <select id="lme-pcdt-slug" name="pcdt_slug" data-no-persist="true">
                   <option value="">— Não informar protocolo —</option>
                 </select>
               </div>
@@ -1619,7 +1638,7 @@
             <div class="form-grid">
               <div class="field">
                 <label for="raps-publico">Público / contexto administrativo</label>
-                <select id="raps-publico" name="publico_raps">
+                <select id="raps-publico" name="publico_raps" data-no-persist="true">
                   <option value="adulto_geral">Adulto geral (UBS / CAPS I, II, III)</option>
                   <option value="crianca_adolescente">Criança / adolescente (CAPS i)</option>
                   <option value="alcool_outras_drogas">Álcool e outras drogas (CAPS AD)</option>
@@ -1628,7 +1647,7 @@
               </div>
               <div class="field">
                 <label for="raps-modalidade">Modalidade de internação (Lei 10.216/2001)</label>
-                <select id="raps-modalidade" name="modalidade_internacao">
+                <select id="raps-modalidade" name="modalidade_internacao" data-no-persist="true">
                   <option value="nenhuma_ambulatorial">Nenhuma / atendimento ambulatorial</option>
                   <option value="voluntaria">Voluntária</option>
                   <option value="involuntaria">Involuntária (prazo de 72h ao MP)</option>
@@ -1658,7 +1677,7 @@
       <h2 class="no-print">Gerador Local de Requerimentos Administrativos (Placeholders Neutros)</h2>
       <p class="panel-lead no-print">Gera minutas prontas com campos entre colchetes (como <code>[SEU NOME COMPLETO]</code> e <code>[SEU CPF]</code>) para você preencher somente fora do navegador, copiar ou imprimir. Nenhum dado pessoal é solicitado ou enviado.</p>
 
-      <div class="card-subtle">
+      <div class="card-subtle no-print">
         <h3 class="no-print">Escolher modelo de requerimento</h3>
         <form id="form-requerimentos" class="no-print">
           <div class="form-grid">
@@ -1733,7 +1752,7 @@
           <div class="form-grid">
             <div class="field">
               <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
-              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" placeholder="Ex.: losartana potassica 50mg">
+              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
             </div>
             <div class="field">
               <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
@@ -1835,7 +1854,7 @@
           <div class="form-grid">
             <div class="field">
               <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
-              <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
+              <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
             </div>
             <div class="field">
               <label for="opm-subgrupo">Subgrupo</label>
@@ -1869,7 +1888,7 @@
           <div class="form-grid">
             <div class="field">
               <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
-              <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
+              <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
             </div>
             <div class="field">
               <label for="conitec-status">Status de recomendação</label>
