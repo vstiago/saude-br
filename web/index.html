@@ -1902,7 +1902,7 @@
                 </div>
               </div>
               <div class="form-grid" style="margin-top:0.55rem;">
-                <label class="field-check" data-show-when="pac-perfil=mulher_lei_14737"><input id="pac-sedacao" type="checkbox"> Envolve sedação / rebaixamento</label>
+                <label class="field-check" data-show-when="pac-perfil=mulher_lei_14737"><input id="pac-sedacao" type="checkbox" data-no-persist="true"> Envolve sedação / rebaixamento</label>
                 <label class="field-check"><input id="pac-restrito" type="checkbox"> Centro cirúrgico / UTI com restrição</label>
                 <label class="field-check"><input id="pac-recusa" type="checkbox"> Houve recusa da unidade</label>
               </div>
@@ -2125,7 +2125,7 @@
                 </div>
               </div>
               <div class="alert-box is-warn" data-show-when="lme-pcdt-slug!=" hidden role="note" style="margin-top:0.65rem;">
-                <strong>Aviso de privacidade clínica:</strong> o protocolo PCDT selecionado <strong>não</strong> é enviado em links compartilhados nem no QR Code, pois pode revelar condição de saúde. Revise antes de compartilhar o resumo ou imprimir PDF.
+                <strong>Aviso de privacidade clínica:</strong> o protocolo PCDT selecionado <strong>não</strong> é enviado em links compartilhados, no QR Code nem no arquivo <code>.ics</code>, pois pode revelar condição de saúde. Revise antes de compartilhar o resumo ou imprimir PDF.
               </div>
               <div class="actions-row">
                 <button type="submit" class="btn-primary">Calcular prazos LME</button>
@@ -2211,7 +2211,7 @@
     <section id="panel-saude-mental-raps" class="panel" hidden aria-label="Saúde Mental e Roteador RAPS">
       <h2>Saúde Mental e Roteador RAPS / CAPS</h2>
       <p class="panel-lead">Você não precisa enfrentar um momento difícil sem apoio. Este roteador administrativo orienta a porta de entrada gratuita da RAPS/CAPS (sem necessidade de encaminhamento prévio — PRC GM/MS nº 3/2017, Anexo V) e os prazos legais da Lei nº 10.216/2001. Não faz triagem clínica.</p>
-      <div class="alert-box" data-share-highlight="true" role="note">
+      <div class="alert-box" role="note">
         <strong>Apoio imediato e sigiloso 24h:</strong> se você ou alguém próximo estiver em crise emocional, ligue <strong>CVV 188</strong> (gratuito e confidencial, 24 horas por dia). Em emergência médica ou risco imediato, acione <strong>SAMU 192</strong> ou <strong>Bombeiros 193</strong>.
       </div>
 
@@ -2248,7 +2248,7 @@
                 </div>
                 <div class="field" data-show-when="raps-modalidade=involuntaria" hidden>
                   <label for="raps-horas">Horas desde internação involuntária</label>
-                  <input id="raps-horas" name="horas_desde_internacao_involuntaria" type="number" min="0" max="8760" value="0">
+                  <input id="raps-horas" name="horas_desde_internacao_involuntaria" type="number" min="0" max="8760" value="0" data-no-persist="true">
                 </div>
                 <div class="field">
                   <label for="raps-uf">UF para localizar CAPS (opcional)</label>
@@ -2256,7 +2256,7 @@
                 </div>
               </div>
               <div class="form-grid" style="margin-top:0.55rem;">
-                <label class="field-check" data-show-when="raps-modalidade=involuntaria" hidden><input id="raps-mp-comunicado" type="checkbox"> Comunicação ao Ministério Público já realizada</label>
+                <label class="field-check" data-show-when="raps-modalidade=involuntaria" hidden><input id="raps-mp-comunicado" type="checkbox" data-no-persist="true"> Comunicação ao Ministério Público já realizada</label>
                 <label class="field-check"><input id="raps-exigiu-encam" type="checkbox"> Unidade exigiu encaminhamento prévio para CAPS</label>
               </div>
               <div class="actions-row">

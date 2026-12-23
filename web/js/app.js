@@ -5440,7 +5440,7 @@ function wireProntuarioLme() {
       if (slugVal) {
         appendAlertBanner(
           outLme,
-          "Privacidade clínica: o protocolo PCDT selecionado não vai no link compartilhado nem no QR Code. Revise antes de compartilhar o resumo ou PDF.",
+          "Privacidade: o protocolo PCDT não vai no link, no QR Code nem no .ics.",
           { warn: true },
         );
       }
@@ -5882,9 +5882,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const pcdtSel = panelEl.querySelector?.("#lme-pcdt-slug");
         if (String(pcdtSel?.value || "").trim() !== "") {
           if (kind === "summary") {
-            return "Atenção (privacidade clínica): o protocolo PCDT selecionado pode aparecer no resumo copiado — revise antes de compartilhar.";
+            return "Atenção: o resumo pode refletir prazos específicos do PCDT selecionado — revise antes de compartilhar.";
           }
-          return "Atenção (privacidade clínica): o protocolo PCDT selecionado NÃO é incluído no link/QR Code, pois pode revelar condição de saúde.";
+          return "O protocolo PCDT selecionado não vai no link, no QR Code nem no arquivo .ics.";
         }
       }
       const hasClinicalNoPersist = Array.from(
@@ -6048,13 +6048,16 @@ document.addEventListener("DOMContentLoaded", () => {
             k === "ans-inad-internado" ||
             k === "ans-descred-internado" ||
             k === "pac-etapa" ||
+            k === "pac-sedacao" ||
             k === "raps-publico" ||
             k === "raps-modalidade" ||
+            k === "raps-horas" ||
+            k === "raps-mp-comunicado" ||
             k === "lme-pcdt-slug"
           ) {
             continue;
           }
-          if (targetPanel && ctrl && !targetPanel.contains(ctrl)) {
+          if (!ctrl || (targetPanel && !targetPanel.contains(ctrl))) {
             continue;
           }
           safeRedirectFields[k] = v;
