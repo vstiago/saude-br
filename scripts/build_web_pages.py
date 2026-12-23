@@ -114,8 +114,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Cesta de Medicamentos",
         category="Medicamentos & Farmácia",
         description=(
-            "Compare até 25 medicamentos por UF em memória local, com projeção de custo em "
-            "centavos e roteiro entre Farmácia Popular, SUS e genéricos registrados."
+            "Compare até 25 medicamentos por UF em memória local, estimando custo exato (R$) "
+            "e roteiro entre Farmácia Popular, SUS e genéricos registrados."
         ),
         pills=("Até 25 itens", "SUS & PFPB", "Somente em memória"),
     ),
