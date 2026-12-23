@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão alvo: `0.5.0`
+- Versão alvo: `0.6.0`
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
 - NÃO substitui atendimento médico, farmacêutico ou jurídico.
@@ -14,7 +14,7 @@
 - **Disque Saúde / OuvSUS:** 136
 - **Disque ANS:** 0800 701 9656 (planos de saúde e NIP)
 
-## Ferramentas MCP / WebMCP (23 tools `readOnlyHint=True`)
+## Ferramentas MCP / WebMCP (26 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
 3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com coordenadas quantizadas em 0,01°.
@@ -38,6 +38,9 @@
 21. `avaliar_acesso_prontuario`: avalia guarda mínima (20 anos — Lei nº 13.787/2018, art. 6º), prazo LGPD (15 dias — Lei nº 13.709/2018, art. 19, I e II), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), Código de Ética Médica — Resolução CFM nº 2.217/2018 (arts. 88 e 89), Recomendação CFM nº 3/2014, sigilo e vedação de retenção por inadimplência.
 22. `avaliar_gestante_e_raps`: reúne direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023), 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014) e roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V; zero triagem clínica).
 23. `gerar_requerimento_administrativo`: gera localmente 6 modelos de requerimento administrativo com placeholders neutros (sem coleta ou preenchimento de PII).
+24. `consultar_operadora_ans`: consulta offline indicadores públicos de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
+25. `planejar_cesta_medicamentos`: planeja cesta anônima de 1 a 25 medicamentos por UF com projeção financeira em centavos inteiros, roteiro gratuito SUS/PFPB/genéricos e aviso de não substituição.
+26. `avaliar_importacao_excepcional_pf`: avalia regras burocráticas e aduaneiras de importação excepcional (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, Decreto-Lei nº 1.804/1980, Portaria MF nº 156/1999, IN RFB nº 1.737/2017, IN RFB nº 1.059/2010 e Fala.BR).
 
 ## Resources MCP (5)
 - `saude-br://parametros/{competencia}`
