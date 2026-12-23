@@ -6808,6 +6808,7 @@ def test_parity_sigtap_opm_engine_and_validation() -> None:
         {"consulta": "amplificacao"},
         {"consulta": "colostomia"},
         {"consulta": "estomago"},
+        {"consulta": "0701"},
         {"consulta": "07", "subgrupo": "0702", "limite": 2},
         {"consulta": "€€"},
         {"consulta": "  cadeira  ", "subgrupo": "todos", "limite": 5},
@@ -6820,6 +6821,19 @@ import { consultarOpmSigtap } from './web/js/sus.js';
 const { payload, paramsBundle, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const results = cases.map((inp) => consultarOpmSigtap(inp, payload, paramsBundle));
 const missingRes = consultarOpmSigtap({ consulta: 'bolsa de ostomia' }, null, paramsBundle);
+const urinaRes = consultarOpmSigtap({ consulta: 'bolsa coletora de urina' }, null, paramsBundle);
+const estomaRes = consultarOpmSigtap({ consulta: 'estoma' }, null, paramsBundle);
+
+let getterReads = 0;
+const hostileInput = {};
+Object.defineProperty(hostileInput, 'consulta', {
+  enumerable: true,
+  get() {
+    getterReads += 1;
+    return getterReads === 1 ? 'cadeira' : 'CPF 123.456.789-00';
+  },
+});
+const getterRes = consultarOpmSigtap(hostileInput, payload, paramsBundle);
 
 const mustThrow = (fn) => {
   try {
@@ -6834,6 +6848,12 @@ const nullProto = Object.create(null);
 nullProto.consulta = 'cadeira';
 class CustomInput { constructor() { this.consulta = 'cadeira'; } }
 const symInput = { consulta: 'cadeira', [Symbol('x')]: 1 };
+const baseCh = {
+  servico: 'SAMU',
+  numero: '192',
+  descricao: 'Urgência',
+  url_oficial: 'https://www.gov.br/saude',
+};
 
 const badInputs = [
   () => consultarOpmSigtap(null, payload, paramsBundle),
@@ -6854,6 +6874,19 @@ const badInputs = [
   () => consultarOpmSigtap({ consulta: '1134567890' }, payload, paramsBundle),
   () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, {}),
   () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, { aviso_legal: 'ok' }),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' }, payload, { aviso_legal: 'ok', canais_emergencia: [] },
+  ),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' },
+    payload,
+    { aviso_legal: 'ok', canais_emergencia: [{ ...baseCh, extra: 'x' }] },
+  ),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' },
+    payload,
+    { aviso_legal: 'ok', canais_emergencia: [{ ...baseCh, [Symbol('s')]: 1 }] },
+  ),
   () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, { canais_emergencia: [] }),
 ];
 
@@ -6867,6 +6900,8 @@ const badCompPayload = structuredClone(payload);
 badCompPayload.competencia = '2026-13';
 const badSvPayload = structuredClone(payload);
 badSvPayload.schema_version = 2;
+const dupModPayload = structuredClone(payload);
+dupModPayload.rows[0][6] = [0, 0];
 
 const badPayloads = [
   dupPayload,
@@ -6874,11 +6909,16 @@ const badPayloads = [
   negCentsPayload,
   badCompPayload,
   badSvPayload,
+  dupModPayload,
 ].map((bad) => mustThrow(() => consultarOpmSigtap({ consulta: 'cadeira' }, bad, paramsBundle)));
 
 process.stdout.write(JSON.stringify({
   results,
   missingRes,
+  urinaRes,
+  estomaRes,
+  getterReads,
+  getterConsulta: getterRes.consulta,
   badInputsAllThrew: badInputs.every(mustThrow),
   badPayloadsAllThrew: badPayloads.every(Boolean),
 }));
@@ -6897,6 +6937,10 @@ process.stdout.write(JSON.stringify({
         payload=None,
     )
     assert js["missingRes"] == py_missing.model_dump(mode="json")
+    assert js["urinaRes"]["roteiro_acesso"]["via"] == "cer_oficina_ortopedica"
+    assert js["estomaRes"]["roteiro_acesso"]["via"] == "servico_ostomizados"
+    assert js["getterReads"] == 1
+    assert js["getterConsulta"] == "cadeira"
     assert js["badInputsAllThrew"] is True
     assert js["badPayloadsAllThrew"] is True
 
@@ -6927,12 +6971,13 @@ const { manifest, gzB64 } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const gzBytes = Uint8Array.from(Buffer.from(gzB64, 'base64'));
 
 const store = new Map();
+let deletions = 0;
 globalThis.caches = {
   async open() {
     return {
       async match(k) { return store.has(k) ? new Response(store.get(k)) : undefined; },
       async put(k, resp) { store.set(k, new Uint8Array(await resp.arrayBuffer())); },
-      async delete(k) { store.delete(k); },
+      async delete(k) { deletions += 1; store.delete(k); },
     };
   },
 };
@@ -6960,6 +7005,7 @@ const third = await loadOpmSigtap(manifest, {
   cacheName: 'test-opm-cache-rel',
 });
 const fetchCountAfterValid = fetchCount;
+const deletionsBeforeBad = deletions;
 
 const mustReject = async (fn) => {
   try {
@@ -6975,6 +7021,10 @@ const badBaseUrls = [
   '//example.org/data',
   'https://example.org/data\\\\evil',
   'https://example.org/data/%2e%2e/x',
+  'https://example.org/a/%252e%252e/b',
+  'data/sigtap/%252e%252e/evil',
+  'https://example.org/a/%2e/b',
+  './data/%2e/sigtap',
   '../data/sigtap',
   './data/%2E%2E/sigtap',
   'https://example.org/data?x=1',
@@ -7001,6 +7051,17 @@ const badManifests = [
   () => loadOpmSigtap({ ...manifest, record_count: 999 }),
 ];
 const badManifestResults = await Promise.all(badManifests.map(mustReject));
+const deletionsAfterWrongCount = deletions;
+const storeSizeAfterWrongCount = store.size;
+
+// Corrompe blob em cache e confirma evicção + re-fetch.
+const corruptKey = `https://example.org/corrupt/${manifest.filename}?sha256=${manifest.sha256}&bytes=${manifest.byte_size}&rows=${manifest.record_count}`;
+store.set(corruptKey, new Uint8Array([1, 2, 3]));
+await loadOpmSigtap(manifest, {
+  baseUrl: 'https://example.org/corrupt',
+  cacheName: 'test-opm-cache-corrupt',
+});
+const deletionsAfterCorrupt = deletions;
 
 process.stdout.write(JSON.stringify({
   fetchCount,
@@ -7008,6 +7069,10 @@ process.stdout.write(JSON.stringify({
   firstCount: first.rows.length,
   secondCount: second.rows.length,
   thirdCount: third.rows.length,
+  deletionsBeforeBad,
+  deletionsAfterWrongCount,
+  storeSizeAfterWrongCount,
+  deletionsAfterCorrupt,
   badUrlsAllRejected: badUrlResults.every(Boolean),
   badManifestsAllRejected: badManifestResults.every(Boolean),
 }));
@@ -7023,5 +7088,9 @@ process.stdout.write(JSON.stringify({
     assert js["firstCount"] == len(payload["rows"]) - 1
     assert js["secondCount"] == len(payload["rows"])
     assert js["thirdCount"] == len(payload["rows"])
+    assert js["deletionsBeforeBad"] == 0
+    assert js["deletionsAfterWrongCount"] == 0
+    assert js["storeSizeAfterWrongCount"] == 2
+    assert js["deletionsAfterCorrupt"] == 1
     assert js["badUrlsAllRejected"] is True
     assert js["badManifestsAllRejected"] is True

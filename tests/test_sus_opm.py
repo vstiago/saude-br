@@ -298,3 +298,56 @@ def test_zero_pii_and_strict_input_validation() -> None:
     ):
         with pytest.raises((ValidationError, ValueError)):
             ConsultarOpmSigtapInput.model_validate(bad_input)
+
+
+def test_review_regressions_citations_regex_mixed_and_dup_modalidade() -> None:
+    payload = _sample_payload()
+    payload["rows"].append(
+        [
+            "0701070019",
+            "BOLSA COLETORA DE URINA",
+            "0701",
+            0,
+            "070107",
+            0,
+            [0],
+            1000,
+            0,
+            0,
+            "2026-10",
+        ]
+    )
+    payload["rows"].append(
+        [
+            "0701070027",
+            "DISPOSITIVO PARA ESTOMA",
+            "0701",
+            0,
+            "070107",
+            0,
+            [0],
+            1200,
+            0,
+            0,
+            "2026-10",
+        ]
+    )
+
+    urina = consultar_opm_sigtap(
+        ConsultarOpmSigtapInput(consulta="coletora de urina"), payload=payload
+    )
+    assert urina.procedimentos[0].via_roteamento == "cer_oficina_ortopedica"
+
+    estoma = consultar_opm_sigtap(ConsultarOpmSigtapInput(consulta="estoma"), payload=payload)
+    assert estoma.procedimentos[0].via_roteamento == "servico_ostomizados"
+    assert "2208-2211" in estoma.roteiro_acesso.observacao_gratuidade
+    assert any("Anexo VI" in c.norma for c in estoma.citacoes)
+    assert any("400, de 16/11/2009" in c.norma for c in estoma.citacoes)
+
+    mista = consultar_opm_sigtap(ConsultarOpmSigtapInput(consulta="0701"), payload=payload)
+    assert "fluxos administrativos distintos" in mista.resumo
+
+    dup_mod = copy.deepcopy(_sample_payload())
+    dup_mod["rows"][0][6] = [0, 0]
+    with pytest.raises(ValueError, match="modalidade duplicado"):
+        validate_opm_sigtap_payload(dup_mod)

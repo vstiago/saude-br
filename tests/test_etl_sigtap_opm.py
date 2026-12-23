@@ -321,10 +321,60 @@ def test_csv_fixture_and_budget_enforcement(tmp_path: Path) -> None:
     assert rows[1].valor_sa_centavos == 2550
 
     out_dir = tmp_path / "out_budget"
-    with pytest.raises(ValueError, match="orçamento compacto"):
-        build_sigtap_opm_artifacts(
-            input_path=csv_path,
-            output_dir=out_dir,
-            snapshot_tag="budget-test",
-            max_gzip_bytes=16,
+    budget_db = tmp_path / "budget.sqlite"
+    budget_conn = sqlite3.connect(budget_db)
+    init_saude_sqlite_schema(budget_conn)
+    try:
+        with pytest.raises(ValueError, match="orçamento compacto"):
+            build_sigtap_opm_artifacts(
+                input_path=csv_path,
+                output_dir=out_dir,
+                snapshot_tag="budget-test",
+                max_gzip_bytes=16,
+                sqlite_conn=budget_conn,
+            )
+        count = budget_conn.execute("SELECT COUNT(*) FROM sigtap_opm").fetchone()[0]
+    finally:
+        budget_conn.close()
+    assert count == 0
+    assert not (out_dir / "sigtap" / SIGTAP_OPM_FILENAME).exists()
+
+
+def test_layout_rejects_overlap_and_non_strict_ascii_ints() -> None:
+    with pytest.raises(ValueError, match="Sobreposição"):
+        parse_sigtap_layout(
+            io.StringIO(
+                "Coluna,Tamanho,Inicio,Fim,Tipo\n"
+                "CO_PROCEDIMENTO,10,1,10,VARCHAR2\n"
+                "NO_PROCEDIMENTO,10,5,14,VARCHAR2\n"
+            ),
+            label="overlap.txt",
         )
+    for bad_coord in ("1_0", "+10", "\u0661\u0660"):
+        with pytest.raises(ValueError, match="dígitos ASCII estritos"):
+            parse_sigtap_layout(
+                io.StringIO(
+                    f"Coluna,Tamanho,Inicio,Fim,Tipo\nCO_PROCEDIMENTO,{bad_coord},1,10,VARCHAR2\n"
+                ),
+                label="non_ascii.txt",
+            )
+
+
+def test_csv_rejects_truncated_and_extra_column_rows(tmp_path: Path) -> None:
+    csv_path = tmp_path / "malformed.csv"
+    csv_path.write_text(
+        "CO_PROCEDIMENTO;NO_PROCEDIMENTO;VL_SA;VL_SH;VL_SP;DT_COMPETENCIA\n"
+        "0701010010;CADEIRA TRUNCADA\n"
+        "0701010020;EXTRA COLUNA;10,00;0,00;0,00;202610;SOBRANDO\n"
+        "0701010030;VALIDA;10,00;0,00;0,00;202610\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_malformed"
+    manifest = build_sigtap_opm_artifacts(
+        input_path=csv_path,
+        output_dir=out_dir,
+        snapshot_tag="malformed-test",
+        default_competencia="2026-10",
+    )
+    assert manifest["record_count"] == 1
+    assert manifest["stats"]["rejected_lines"] == 2
