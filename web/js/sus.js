@@ -20,14 +20,30 @@ function boolDef(val, def) {
   return val === undefined ? def : Boolean(val);
 }
 
+const PFPB_TIPOS_SOLICITACAO = new Set([
+  "medicamento_continuo",
+  "diabetes_dcv_dapagliflozina",
+  "anticoncepcional",
+  "fralda_geriatrica",
+  "dignidade_menstrual",
+]);
+
 export function avaliarFarmaciaPopular(rawInput, paramsBundle, competencia = null, refDateIso = null) {
   assertZeroPii(rawInput);
   const { params, refDate } = resolveParams(paramsBundle, competencia, refDateIso);
   const fp = params.farmacia_popular;
   const smCents = toCents(params.salario_minimo.valor);
 
+  const tipoSolicitacao =
+    rawInput.tipo_solicitacao === undefined ? "medicamento_continuo" : rawInput.tipo_solicitacao;
+  if (typeof tipoSolicitacao !== "string" || !PFPB_TIPOS_SOLICITACAO.has(tipoSolicitacao)) {
+    throw new Error(
+      `tipo_solicitacao inválido: '${tipoSolicitacao}'. Valores aceitos: ${[...PFPB_TIPOS_SOLICITACAO].join(", ")}.`,
+    );
+  }
+
   const inp = {
-    tipo_solicitacao: rawInput.tipo_solicitacao ?? "medicamento_continuo",
+    tipo_solicitacao: tipoSolicitacao,
     indicacao_clinica: rawInput.indicacao_clinica ?? "hipertensao",
     idade: Number(rawInput.idade ?? 40),
     cpf_regular: boolDef(rawInput.cpf_regular, true),

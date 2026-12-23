@@ -6176,21 +6176,21 @@ process.stdout.write(JSON.stringify({ results }));
 
 
 def test_webmcp_30_tools_schema_parity() -> None:
+    """Garante paridade estrutural MCP↔WebMCP nas 30/30 ferramentas.
+
+    Verifica: nomes/contagem (30), ``readOnlyHint``, ``additionalProperties``,
+    ``properties`` (incl. objetos aninhados), ``required``, tipos normalizados
+    (desempacotando ``anyOf`` nullable e ``Decimal``), ``enum`` (com checagem
+    de duplicidade em ``anyOf``), bounds numéricos/string/array, ``pattern``,
+    ``format``, ``const``, ``oneOf``, ``allOf``, ``uniqueItems``, ``multipleOf``
+    e ``items`` de arrays.
+
+    Nota: literais ``default`` (presentes em 220 propriedades do MCP) são
+    intencionalmente omitidos desta asserção estrita.
+    """
     import asyncio
 
-    from saude_br.ans import ConsultarOperadoraAnsInput
-    from saude_br.cnes import CnesUnidadesInput
     from saude_br.mcp_server import TOOL_NAMES, create_mcp_server
-    from saude_br.medicamentos import (
-        AvaliarImportacaoPfInput,
-        PlanejarCestaMedicamentosInput,
-    )
-    from saude_br.paciente import DoacaoSangueMedulaInput, FilaRegulacaoSusInput
-    from saude_br.sus import (
-        AcessoRenameFaltaSusInput,
-        ConsultarConitecPcdtsInput,
-        ConsultarOpmSigtapInput,
-    )
 
     script = r"""
 import { readFileSync } from "node:fs";
@@ -6201,13 +6201,11 @@ const tools = buildWebMcpTools({ paramsBundle: params });
 const out = tools.map((t) => ({
   name: t.name,
   readOnlyHint: t.annotations?.readOnlyHint,
-  properties: Object.keys(t.inputSchema?.properties || {}).sort(),
-  required: [...(t.inputSchema?.required || [])].sort(),
-  propSchemas: t.inputSchema?.properties || {},
+  inputSchema: t.inputSchema || {},
 }));
 process.stdout.write(JSON.stringify(out));
 """
-    js_tools = _run_node(script, {})
+    js_tools: list[dict[str, Any]] = _run_node(script, {})
     assert len(js_tools) == 30
     assert len(TOOL_NAMES) == 30
     assert {t["name"] for t in js_tools} == set(TOOL_NAMES)
@@ -6215,66 +6213,276 @@ process.stdout.write(JSON.stringify(out));
 
     server = create_mcp_server()
 
-    async def _list() -> dict[str, Any]:
+    async def _list() -> dict[str, tuple[bool | None, dict[str, Any]]]:
         mcp_tools = await server.list_tools()
-        return {t.name: t.input_schema for t in mcp_tools}
-
-    mcp_schemas = asyncio.run(_list())
-
-    def _extract_enum(prop_schema: dict[str, Any]) -> list[str] | None:
-        if "enum" in prop_schema:
-            return sorted(str(v) for v in prop_schema["enum"])
-        for branch in prop_schema.get("anyOf", []):
-            if isinstance(branch, dict) and "enum" in branch:
-                return sorted(str(v) for v in branch["enum"])
-        return None
-
-    by_name = {t["name"]: t for t in js_tools}
-    for name, model_cls in (
-        ("buscar_unidades_sus_cnes", CnesUnidadesInput),
-        ("avaliar_acesso_rename_e_falta_sus", AcessoRenameFaltaSusInput),
-        ("consultar_operadora_ans", ConsultarOperadoraAnsInput),
-        ("planejar_cesta_medicamentos", PlanejarCestaMedicamentosInput),
-        ("avaliar_importacao_excepcional_pf", AvaliarImportacaoPfInput),
-        ("consultar_opm_sigtap", ConsultarOpmSigtapInput),
-        ("consultar_conitec_pcdts", ConsultarConitecPcdtsInput),
-        ("avaliar_fila_regulacao_sus", FilaRegulacaoSusInput),
-        ("avaliar_direitos_doacao_sangue_medula", DoacaoSangueMedulaInput),
-    ):
-        expected_props = sorted(model_cls.model_fields.keys())
-        assert by_name[name]["properties"] == expected_props, (
-            f"Schema mismatch em {name}: {by_name[name]['properties']} vs {expected_props}"
-        )
-        # Paridade 1:1 de required (exceto CNES que aceita uf OU codigo_ibge OU lat/lon)
-        mcp_root = mcp_schemas[name]
-        mcp_defs = mcp_root.get("$defs", {})
-        mcp_ent: dict[str, Any] = mcp_root
-        mcp_props = mcp_root.get("properties", {})
-        if "entrada" in mcp_props and "$ref" in mcp_props["entrada"]:
-            ent_key = mcp_props["entrada"]["$ref"].split("/")[-1]
-            mcp_ent = mcp_defs.get(ent_key, {})
-            mcp_props = mcp_ent.get("properties", {})
-        if name != "buscar_unidades_sus_cnes":
-            expected_req = sorted(str(r) for r in mcp_ent.get("required", []))
-            assert by_name[name]["required"] == expected_req, (
-                f"Required mismatch em {name}: JS={by_name[name]['required']} vs MCP={expected_req}"
+        return {
+            t.name: (
+                t.annotations.read_only_hint if t.annotations is not None else None,
+                t.input_schema,
             )
-        # Paridade 1:1 de enums (incl. 27 UFs, CNES habilitação, OPM, CONITEC, Filas, Doação)
-        for prop_name, js_prop_schema in by_name[name]["propSchemas"].items():
-            prop_def = mcp_props.get(prop_name, {})
-            mcp_enum = _extract_enum(prop_def)
-            if mcp_enum is None and "$ref" in prop_def:
-                ref_key = prop_def["$ref"].split("/")[-1]
-                mcp_enum = _extract_enum(mcp_defs.get(ref_key, {}))
-            js_enum = _extract_enum(js_prop_schema)
-            assert js_enum == mcp_enum, (
-                f"Enum mismatch em {name}.{prop_name}: JS={js_enum} vs MCP={mcp_enum}"
+            for t in mcp_tools
+        }
+
+    mcp_by_name = asyncio.run(_list())
+    assert len(mcp_by_name) == 30
+    assert set(mcp_by_name.keys()) == set(TOOL_NAMES)
+    assert all(ro is True for ro, _ in mcp_by_name.values())
+
+    constraint_keys = (
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "pattern",
+        "format",
+        "const",
+        "oneOf",
+        "allOf",
+        "uniqueItems",
+        "multipleOf",
+    )
+
+    def _resolve_ref(schema: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
+        if "$ref" in schema:
+            ref_key = str(schema["$ref"]).split("/")[-1]
+            merged: dict[str, Any] = dict(defs.get(ref_key, {}))
+            for k, v in schema.items():
+                if k != "$ref":
+                    merged[k] = v
+            return merged
+        return schema
+
+    def _unwrap_mcp_root(
+        root: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[str], Any, dict[str, Any]]:
+        defs: dict[str, Any] = root.get("$defs", {})
+        props: dict[str, Any] = root.get("properties", {})
+        root_req: list[str] = [str(r) for r in root.get("required", [])]
+        if "entrada" in props:
+            ent = _resolve_ref(props["entrada"], defs)
+            merged_props: dict[str, Any] = dict(ent.get("properties", {}))
+            merged_req: list[str] = [str(r) for r in ent.get("required", [])]
+            additional_props: Any = ent.get("additionalProperties")
+            for k, v in props.items():
+                if k != "entrada":
+                    merged_props[k] = v
+                    if k in root_req:
+                        merged_req.append(k)
+            return merged_props, merged_req, additional_props, defs
+        return props, root_req, root.get("additionalProperties"), defs
+
+    def _normalize_mcp_prop(prop: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
+        resolved = _resolve_ref(prop, defs)
+        if "anyOf" in resolved:
+            # Desempacota uniões nullable (anyOf: [{type: X}, {type: "null"}]) e
+            # campos Decimal do Pydantic (anyOf: [{type: "number", ...}, {type: "string"}]).
+            non_null = [
+                _resolve_ref(b, defs)
+                for b in resolved["anyOf"]
+                if isinstance(b, dict) and b.get("type") != "null"
+            ]
+            types: list[str] = []
+            constraints: dict[str, Any] = {}
+            enum_vals: list[str] | None = None
+            items_norm: dict[str, Any] | None = None
+            nested_props: dict[str, Any] | None = None
+            nested_req: list[str] | None = None
+            nested_add_props: Any = None
+            has_nested_add_props = False
+            for branch in non_null:
+                raw_t = branch.get("type")
+                if isinstance(raw_t, list):
+                    types.extend(str(t) for t in raw_t)
+                elif raw_t is not None:
+                    types.append(str(raw_t))
+                if "enum" in branch:
+                    branch_enum = sorted(str(v) for v in branch["enum"])
+                    if enum_vals is not None and enum_vals != branch_enum:
+                        raise AssertionError(
+                            f"Conflito de enum entre ramos anyOf: {enum_vals!r} vs {branch_enum!r}"
+                        )
+                    enum_vals = branch_enum
+                if "items" in branch:
+                    items_norm = _normalize_mcp_prop(branch["items"], defs)
+                if "properties" in branch:
+                    if nested_props is not None:
+                        raise AssertionError("Múltiplos ramos objeto com 'properties' em anyOf.")
+                    nested_props = {
+                        k: _normalize_mcp_prop(v, defs) for k, v in branch["properties"].items()
+                    }
+                if "required" in branch:
+                    nested_req = sorted(str(r) for r in branch["required"])
+                if "additionalProperties" in branch:
+                    nested_add_props = branch["additionalProperties"]
+                    has_nested_add_props = True
+                for ck in constraint_keys:
+                    if ck in branch:
+                        if ck not in constraints:
+                            constraints[ck] = branch[ck]
+                        elif constraints[ck] != branch[ck]:
+                            raise AssertionError(
+                                f"Conflito de {ck} entre ramos anyOf: "
+                                f"{constraints[ck]!r} vs {branch[ck]!r}"
+                            )
+            out: dict[str, Any] = {"types": sorted(set(types))}
+            if enum_vals is not None:
+                out["enum"] = enum_vals
+            if items_norm is not None:
+                out["items"] = items_norm
+            if nested_props is not None:
+                out["properties"] = nested_props
+                out["required"] = nested_req if nested_req is not None else []
+            if has_nested_add_props:
+                out["additionalProperties"] = nested_add_props
+            out.update(constraints)
+            for ck in constraint_keys:
+                if ck in resolved:
+                    out[ck] = resolved[ck]
+            return out
+
+        raw_t = resolved.get("type")
+        if isinstance(raw_t, list):
+            norm_types = sorted(str(t) for t in raw_t if t != "null")
+        elif raw_t is not None:
+            norm_types = [str(raw_t)]
+        else:
+            norm_types = []
+        out = {"types": norm_types}
+        if "enum" in resolved:
+            out["enum"] = sorted(str(v) for v in resolved["enum"])
+        if "items" in resolved:
+            out["items"] = _normalize_mcp_prop(resolved["items"], defs)
+        for ck in constraint_keys:
+            if ck in resolved:
+                out[ck] = resolved[ck]
+        if resolved.get("type") == "object" or "properties" in resolved:
+            if "properties" in resolved:
+                out["properties"] = {
+                    k: _normalize_mcp_prop(v, defs) for k, v in resolved["properties"].items()
+                }
+                out["required"] = sorted(str(r) for r in resolved.get("required", []))
+            if "additionalProperties" in resolved:
+                out["additionalProperties"] = resolved["additionalProperties"]
+        return out
+
+    def _normalize_js_prop(prop: dict[str, Any]) -> dict[str, Any]:
+        raw_t = prop.get("type")
+        if isinstance(raw_t, list):
+            norm_types = sorted(str(t) for t in raw_t if t != "null")
+        elif raw_t is not None:
+            norm_types = [str(raw_t)]
+        else:
+            norm_types = []
+        out: dict[str, Any] = {"types": norm_types}
+        if "enum" in prop:
+            out["enum"] = sorted(str(v) for v in prop["enum"])
+        if "items" in prop:
+            out["items"] = _normalize_js_prop(prop["items"])
+        for ck in constraint_keys:
+            if ck in prop:
+                out[ck] = prop[ck]
+        if prop.get("type") == "object" or "properties" in prop:
+            if "properties" in prop:
+                out["properties"] = {
+                    k: _normalize_js_prop(v) for k, v in prop["properties"].items()
+                }
+                out["required"] = sorted(str(r) for r in prop.get("required", []))
+            if "additionalProperties" in prop:
+                out["additionalProperties"] = prop["additionalProperties"]
+        return out
+
+    def _compare_prop(
+        path: str,
+        mcp_prop: dict[str, Any],
+        js_prop: dict[str, Any],
+        diffs: list[str],
+    ) -> None:
+        if mcp_prop["types"] != js_prop["types"]:
+            diffs.append(f"[type] {path}: MCP={mcp_prop['types']} vs JS={js_prop['types']}")
+        if mcp_prop.get("enum") != js_prop.get("enum"):
+            diffs.append(f"[enum] {path}: MCP={mcp_prop.get('enum')} vs JS={js_prop.get('enum')}")
+        for ck in constraint_keys:
+            if mcp_prop.get(ck) != js_prop.get(ck):
+                diffs.append(f"[{ck}] {path}: MCP={mcp_prop.get(ck)!r} vs JS={js_prop.get(ck)!r}")
+        if (
+            "additionalProperties" in mcp_prop or "additionalProperties" in js_prop
+        ) and mcp_prop.get("additionalProperties") != js_prop.get("additionalProperties"):
+            diffs.append(
+                f"[additionalProperties] {path}: "
+                f"MCP={mcp_prop.get('additionalProperties')!r} "
+                f"vs JS={js_prop.get('additionalProperties')!r}"
             )
+        if "items" in mcp_prop or "items" in js_prop:
+            if "items" in mcp_prop and "items" in js_prop:
+                _compare_prop(f"{path}[]", mcp_prop["items"], js_prop["items"], diffs)
+            else:
+                diffs.append(
+                    f"[items] {path}: MCP={'items' in mcp_prop} vs JS={'items' in js_prop}"
+                )
+        if "properties" in mcp_prop or "properties" in js_prop:
+            mk = set(mcp_prop.get("properties", {}).keys())
+            jk = set(js_prop.get("properties", {}).keys())
+            if mk != jk:
+                diffs.append(
+                    f"[properties] {path}: missing_in_js={sorted(mk - jk)} "
+                    f"extra_in_js={sorted(jk - mk)}"
+                )
+            if mcp_prop.get("required") != js_prop.get("required"):
+                diffs.append(
+                    f"[required] {path}: MCP={mcp_prop.get('required')} "
+                    f"vs JS={js_prop.get('required')}"
+                )
+            for key in sorted(mk & jk):
+                _compare_prop(
+                    f"{path}.{key}",
+                    mcp_prop["properties"][key],
+                    js_prop["properties"][key],
+                    diffs,
+                )
+
+    js_by_name = {t["name"]: t for t in js_tools}
+    diffs: list[str] = []
+
+    for name in TOOL_NAMES:
+        mcp_ro, mcp_root = mcp_by_name[name]
+        js_tool = js_by_name[name]
+        if mcp_ro is not True or js_tool["readOnlyHint"] is not True:
+            diffs.append(f"[readOnlyHint] {name}: MCP={mcp_ro!r} vs JS={js_tool['readOnlyHint']!r}")
+        mcp_props, mcp_req, mcp_add_props, mcp_defs = _unwrap_mcp_root(mcp_root)
+        js_schema: dict[str, Any] = js_tool["inputSchema"]
+        js_props: dict[str, Any] = js_schema.get("properties", {})
+        js_req = sorted(str(r) for r in js_schema.get("required", []))
+        js_add_props: Any = js_schema.get("additionalProperties")
+        sorted_mcp_req = sorted(mcp_req)
+
+        if mcp_add_props != js_add_props:
+            diffs.append(
+                f"[additionalProperties] {name}: MCP={mcp_add_props!r} vs JS={js_add_props!r}"
+            )
+        mk, jk = set(mcp_props.keys()), set(js_props.keys())
+        if mk != jk:
+            diffs.append(
+                f"[properties] {name}: missing_in_js={sorted(mk - jk)} "
+                f"extra_in_js={sorted(jk - mk)}"
+            )
+        if sorted_mcp_req != js_req:
+            diffs.append(f"[required] {name}: MCP={sorted_mcp_req} vs JS={js_req}")
+
+        for prop_name in sorted(mk & jk):
+            mcp_norm = _normalize_mcp_prop(mcp_props[prop_name], mcp_defs)
+            js_norm = _normalize_js_prop(js_props[prop_name])
+            _compare_prop(f"{name}.{prop_name}", mcp_norm, js_norm, diffs)
             if prop_name == "uf" and name in {
                 "consultar_operadora_ans",
                 "planejar_cesta_medicamentos",
             }:
-                assert js_enum is not None and len(js_enum) == 27
+                assert js_norm.get("enum") is not None and len(js_norm["enum"]) == 27
+
+    assert not diffs, "Divergências de schema MCP↔WebMCP detectadas:\n" + "\n".join(diffs)
 
 
 def test_sw_v070_shard_caches_and_app_relative_data_urls() -> None:
@@ -8268,3 +8476,137 @@ process.stdout.write(JSON.stringify({{ ok: true, reads }}));
 """
     js = _run_node(script, {})
     assert js == {"ok": True, "reads": 1}
+
+
+def test_wbs82_round1_review_regressions() -> None:
+    """Regressões Round-1 PR #97: anos_no_plano_origem estrito e PFPB tipo_solicitacao."""
+    from pydantic import ValidationError
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { avaliarCarenciasEPortabilidadeAns } from "./web/js/ans.js";
+import { avaliarFarmaciaPopular } from "./web/js/sus.js";
+
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf8"));
+
+const mustThrow = (fn, label) => {
+  try {
+    fn();
+  } catch {
+    return;
+  }
+  throw new Error(`Esperava erro em ${label}, mas não lançou.`);
+};
+
+// 1. anos_no_plano_origem válidos (incl. string decimal e extremos 0 e 80)
+const validPort = [
+  ["2.5", true],
+  ["0", false],
+  [0, false],
+  ["-0", false],
+  ["80", true],
+  [80, true],
+  ["1.999999999999999999", false],
+];
+for (const [val, expectedElegivel] of validPort) {
+  const res = avaliarCarenciasEPortabilidadeAns(
+    { modo: "portabilidade", anos_no_plano_origem: val },
+    params,
+  );
+  if (res.elegivel !== expectedElegivel) {
+    throw new Error(`anos=${val}: esperado elegivel=${expectedElegivel}, obtido ${res.elegivel}`);
+  }
+}
+
+// 2. anos_no_plano_origem inválidos (incl. notação científica "1e1" e ponto final "2."
+// que o parser JS estrito rejeita alinhado a parseBrDecimal/STRICT_US_DEC_RE)
+const invalidAnos = [
+  "2,5",
+  "abc",
+  "50abc",
+  "",
+  "   ",
+  "80.1",
+  "80.00000000000000001",
+  "-0.00000000000000001",
+  "-1",
+  -1,
+  "1e1",
+  "2.",
+  "Infinity",
+  "NaN",
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  true,
+  false,
+  null,
+  [],
+  {},
+];
+for (const bad of invalidAnos) {
+  mustThrow(
+    () =>
+      avaliarCarenciasEPortabilidadeAns(
+        { modo: "portabilidade", anos_no_plano_origem: bad },
+        params,
+      ),
+    `portabilidade:${String(bad)}`,
+  );
+}
+// Também rejeita quando modo='carencia' (paridade com validação Pydantic)
+mustThrow(
+  () =>
+    avaliarCarenciasEPortabilidadeAns(
+      { modo: "carencia", anos_no_plano_origem: "abc" },
+      params,
+    ),
+  "carencia:abc",
+);
+
+// 3. PFPB tipo_solicitacao: 5 válidos aceitos, inválidos rejeitados
+const validTipos = [
+  "medicamento_continuo",
+  "diabetes_dcv_dapagliflozina",
+  "anticoncepcional",
+  "fralda_geriatrica",
+  "dignidade_menstrual",
+];
+for (const tipo of validTipos) {
+  avaliarFarmaciaPopular({ tipo_solicitacao: tipo, idade: 65 }, params);
+}
+for (const bad of ["invalido", "", null, 123, {}]) {
+  mustThrow(
+    () => avaliarFarmaciaPopular({ tipo_solicitacao: bad, idade: 65 }, params),
+    `pfpb:${String(bad)}`,
+  );
+}
+
+process.stdout.write(JSON.stringify({ ok: true }));
+"""
+    js = _run_node(script, {})
+    assert js == {"ok": True}
+
+    # Confirma paridade Python nos casos inválidos equivalentes do Pydantic
+    for val_str, expected in [
+        ("2.5", True),
+        ("0", False),
+        ("80", True),
+        ("1.999999999999999999", False),
+    ]:
+        py_res = avaliar_carencias_e_portabilidade_ans(
+            CarenciasPortabilidadeAnsInput(
+                modo="portabilidade",
+                anos_no_plano_origem=Decimal(val_str),
+            )
+        )
+        assert py_res.elegivel is expected
+
+    for bad in ("2,5", "abc", "50abc", "", "   ", "80.1", "-1", -1, True, None):
+        with pytest.raises(ValidationError):
+            CarenciasPortabilidadeAnsInput.model_validate(
+                {"modo": "portabilidade", "anos_no_plano_origem": bad}
+            )
+
+    for bad_tipo in ("invalido", "", None, 123):
+        with pytest.raises(ValidationError):
+            FarmaciaPopularInput.model_validate({"tipo_solicitacao": bad_tipo, "idade": 65})
