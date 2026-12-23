@@ -36,6 +36,7 @@ _TIPOS_NOTIFICACAO_NUMERADA: frozenset[TipoReceita] = frozenset(
         "notificacao_a_amarela",
         "notificacao_b1_b2_azul",
         "retinoide_c2",
+        "lista_c3",
     }
 )
 
@@ -53,6 +54,9 @@ _LABELS_TIPO: dict[TipoReceita, str] = {
     "notificacao_b1_b2_azul": "notificação de receita B1/B2 (azul)",
     "notificacao_a_amarela": "notificação de receita A (amarela)",
     "retinoide_c2": "notificação de receita especial para retinoides (Lista C2)",
+    "lista_c3": "notificação de receita de talidomida (Lista C3)",
+    "lista_c5": "receita de controle especial para anabolizantes (Lista C5)",
+    "retencao_glp1": "receita de agonista GLP-1 com retenção",
     "farmacia_popular_geral": "receita para Farmácia Popular (geral)",
     "farmacia_popular_anticoncepcional": "receita para Farmácia Popular (anticoncepcional)",
 }
@@ -165,6 +169,7 @@ def validar_receita_administrativa(
 
     validade_dias: int | None
     quantidade_maxima_tratamento_dias: int | None = None
+    guarda_farmacia_anos: int | None = None
     retencao_via_obrigatoria: bool
     exige_assinatura_icp_brasil: bool
     validade_nacional_outra_uf = True
@@ -281,6 +286,81 @@ def validar_receita_administrativa(
             "Documento administrativo adicional: retinoides da Lista C2 exigem termo de "
             "consentimento pós-informação previsto na Portaria SVS/MS nº 344/1998 (art. 50)."
         )
+    elif inp.tipo_receita == "lista_c3":
+        validade_dias = rp.validade_lista_c3_dias
+        retencao_via_obrigatoria = True
+        exige_assinatura_icp_brasil = True
+        criterios.append(
+            f"Notificação de Receita de Talidomida (Lista C3, Anexo VI) com retenção obrigatória "
+            f"e validade de {validade_dias} dias a contar da emissão; dispensação exclusiva em "
+            "unidade pública credenciada (SUS) "
+            "(Portaria SVS/MS nº 344/1998 e RDC ANVISA nº 11/2011)."
+        )
+        alertas.append(
+            "Dispensação exclusiva em unidade pública credenciada pelo SUS com Notificação de "
+            "Receita de Talidomida (Anexo VI da RDC ANVISA nº 11/2011) e termo obrigatório."
+        )
+        citacoes.append(
+            LegalCitation(
+                norma="RDC ANVISA nº 11/2011",
+                dispositivo="Anexo VI (Notificação de Receita de Talidomida — Lista C3)",
+                url_oficial=_URL_RDC_471,
+                resumo=(
+                    f"Disciplina controle especial de talidomida (Lista C3), com validade de "
+                    f"{validade_dias} dias a contar da emissão e dispensação exclusiva em unidade "
+                    "pública credenciada (SUS)."
+                ),
+            )
+        )
+    elif inp.tipo_receita == "lista_c5":
+        validade_dias = rp.validade_lista_c5_dias
+        guarda_farmacia_anos = rp.guarda_farmacia_lista_c5_anos
+        retencao_via_obrigatoria = True
+        exige_assinatura_icp_brasil = True
+        criterios.append(
+            f"Receita de controle especial (Lista C5 — anabolizantes) com retenção e validade de "
+            f"{validade_dias} dias, e guarda na farmácia por {guarda_farmacia_anos} anos "
+            "(Portaria SVS/MS nº 344/1998 e Lei nº 9.965/2000)."
+        )
+        alertas.append(
+            "Exigência documental (Lei nº 9.965/2000, art. 1º, parágrafo único): exige CID e "
+            "identificação completa do prescritor e do paciente, com retenção e guarda na "
+            f"farmácia por {guarda_farmacia_anos} anos."
+        )
+        citacoes.append(
+            LegalCitation(
+                norma="Lei nº 9.965/2000",
+                dispositivo="Art. 1º, parágrafo único (anabolizantes — Lista C5)",
+                url_oficial=_URL_PORTARIA_344,
+                resumo=(
+                    "Restringe a dispensação de esteroides/peptídeos anabolizantes (Lista C5) com "
+                    f"retenção de receita (validade de {validade_dias} dias), guarda na farmácia "
+                    f"por {guarda_farmacia_anos} anos, exigência de CID e identificação."
+                ),
+            )
+        )
+    elif inp.tipo_receita == "retencao_glp1":
+        validade_dias = rp.validade_retencao_glp1_dias
+        retencao_via_obrigatoria = True
+        exige_assinatura_icp_brasil = True
+        criterios.append(
+            "Agonistas GLP-1 (semaglutida, liraglutida, dulaglutida, exenatida, tirzepatida, "
+            f"lixisenatida): receita em 2 vias com retenção da 2ª via e validade de {validade_dias} "
+            "dias a contar da emissão (RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025, "
+            "art. 2º, § 1º — em vigor desde 23/06/2025)."
+        )
+        citacoes.append(
+            LegalCitation(
+                norma="RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025",
+                dispositivo="Art. 2º, § 1º (em vigor desde 23/06/2025 — agonistas GLP-1)",
+                url_oficial=_URL_RDC_471,
+                resumo=(
+                    "Estabelece receita em 2 vias com retenção da 2ª via e validade de "
+                    f"{validade_dias} dias para agonistas GLP-1 (semaglutida, liraglutida, "
+                    "dulaglutida, exenatida, tirzepatida, lixisenatida)."
+                ),
+            )
+        )
     elif inp.tipo_receita == "farmacia_popular_geral":
         validade_dias = rp.validade_farmacia_popular_geral_dias
         retencao_via_obrigatoria = False
@@ -374,9 +454,10 @@ def validar_receita_administrativa(
             )
             if inp.tipo_receita in _TIPOS_NOTIFICACAO_NUMERADA:
                 pendencia_fmt += (
-                    " Ressalva para notificações numeradas (listas A, B1/B2 e retinoide C2): "
-                    "há exigências específicas de talonário físico/numeração SNCR conforme normas "
-                    "vigentes da ANVISA; confirme previamente a aceitação da via digital."
+                    " Ressalva para notificações numeradas (listas A, B1/B2, retinoide C2 e "
+                    "talidomida C3): há exigências específicas de talonário físico/numeração SNCR "
+                    "conforme normas vigentes da ANVISA; confirme previamente a aceitação da via "
+                    "digital."
                 )
             pendencias.append(pendencia_fmt)
         else:
@@ -392,8 +473,8 @@ def validar_receita_administrativa(
         )
         if inp.tipo_receita in _TIPOS_NOTIFICACAO_NUMERADA:
             alertas.append(
-                "Atenção: notificações numeradas (listas A, B1/B2 e retinoide C2) possuem "
-                "exigências específicas de talonário físico/numeração SNCR conforme normas "
+                "Atenção: notificações numeradas (listas A, B1/B2, retinoide C2 e talidomida C3) "
+                "possuem exigências específicas de talonário físico/numeração SNCR conforme normas "
                 "vigentes da ANVISA. Confirme previamente a aceitação da via digital na "
                 "farmácia antes da compra ou viagem."
             )
@@ -640,6 +721,7 @@ def validar_receita_administrativa(
         dias_restantes_ou_vencidos=dias_restantes_ou_vencidos,
         data_limite_iso=data_limite_iso,
         quantidade_maxima_tratamento_dias=quantidade_maxima_tratamento_dias,
+        guarda_farmacia_anos=guarda_farmacia_anos,
         retencao_via_obrigatoria=retencao_via_obrigatoria,
         validade_nacional_outra_uf=validade_nacional_outra_uf,
         exige_assinatura_icp_brasil=exige_assinatura_icp_brasil,

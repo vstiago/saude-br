@@ -68,6 +68,9 @@ const VALID_TIPO_RECEITA_WBS52 = new Set([
   "notificacao_b1_b2_azul",
   "notificacao_a_amarela",
   "retinoide_c2",
+  "lista_c3",
+  "lista_c5",
+  "retencao_glp1",
   "farmacia_popular_geral",
   "farmacia_popular_anticoncepcional",
 ]);
@@ -1002,6 +1005,9 @@ const RECEITA_TIPOS = new Set([
   "notificacao_b1_b2_azul",
   "notificacao_a_amarela",
   "retinoide_c2",
+  "lista_c3",
+  "lista_c5",
+  "retencao_glp1",
   "farmacia_popular_geral",
   "farmacia_popular_anticoncepcional",
 ]);
@@ -1012,6 +1018,7 @@ const RECEITA_NOTIFICACOES_NUMERADAS = new Set([
   "notificacao_a_amarela",
   "notificacao_b1_b2_azul",
   "retinoide_c2",
+  "lista_c3",
 ]);
 
 const RECEITA_TIPOS_COM_USO_PROLONGADO = new Set(["antimicrobiano", "controle_especial_c1"]);
@@ -1031,6 +1038,10 @@ const RECEITA_REQUIRED_INT_PARAMS = [
   "validade_notificacao_b_dias",
   "validade_notificacao_a_dias",
   "validade_retinoide_c2_dias",
+  "validade_lista_c3_dias",
+  "validade_lista_c5_dias",
+  "guarda_farmacia_lista_c5_anos",
+  "validade_retencao_glp1_dias",
   "validade_farmacia_popular_geral_dias",
   "validade_farmacia_popular_anticoncepcional_dias",
   "max_dias_tratamento_lista_a",
@@ -1054,6 +1065,9 @@ const RECEITA_LABELS = {
   notificacao_b1_b2_azul: "notificação de receita B1/B2 (azul)",
   notificacao_a_amarela: "notificação de receita A (amarela)",
   retinoide_c2: "notificação de receita especial para retinoides (Lista C2)",
+  lista_c3: "notificação de receita de talidomida (Lista C3)",
+  lista_c5: "receita de controle especial para anabolizantes (Lista C5)",
+  retencao_glp1: "receita de agonista GLP-1 com retenção",
   farmacia_popular_geral: "receita para Farmácia Popular (geral)",
   farmacia_popular_anticoncepcional: "receita para Farmácia Popular (anticoncepcional)",
 };
@@ -1437,6 +1451,7 @@ export function validarReceitaAdministrativa(
 
   let validadeDias = null;
   let quantidadeMaxTratamentoDias = null;
+  let guardaFarmaciaAnos = null;
   let retencaoViaObrigatoria = false;
   let exigeAssinaturaIcpBrasil = false;
   const validadeNacionalOutraUf = true;
@@ -1521,6 +1536,52 @@ export function validarReceitaAdministrativa(
     alertas.push(
       "Documento administrativo adicional: retinoides da Lista C2 exigem termo de consentimento pós-informação previsto na Portaria SVS/MS nº 344/1998 (art. 50).",
     );
+  } else if (tipoReceita === "lista_c3") {
+    validadeDias = rp.validade_lista_c3_dias;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Notificação de Receita de Talidomida (Lista C3, Anexo VI) com retenção obrigatória e validade de ${validadeDias} dias a contar da emissão; dispensação exclusiva em unidade pública credenciada (SUS) (Portaria SVS/MS nº 344/1998 e RDC ANVISA nº 11/2011).`,
+    );
+    alertas.push(
+      "Dispensação exclusiva em unidade pública credenciada pelo SUS com Notificação de Receita de Talidomida (Anexo VI da RDC ANVISA nº 11/2011) e termo obrigatório.",
+    );
+    citacoes.push({
+      norma: "RDC ANVISA nº 11/2011",
+      dispositivo: "Anexo VI (Notificação de Receita de Talidomida — Lista C3)",
+      url_oficial: RECEITA_URL_RDC_471,
+      resumo: `Disciplina controle especial de talidomida (Lista C3), com validade de ${validadeDias} dias a contar da emissão e dispensação exclusiva em unidade pública credenciada (SUS).`,
+    });
+  } else if (tipoReceita === "lista_c5") {
+    validadeDias = rp.validade_lista_c5_dias;
+    guardaFarmaciaAnos = rp.guarda_farmacia_lista_c5_anos;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Receita de controle especial (Lista C5 — anabolizantes) com retenção e validade de ${validadeDias} dias, e guarda na farmácia por ${guardaFarmaciaAnos} anos (Portaria SVS/MS nº 344/1998 e Lei nº 9.965/2000).`,
+    );
+    alertas.push(
+      `Exigência documental (Lei nº 9.965/2000, art. 1º, parágrafo único): exige CID e identificação completa do prescritor e do paciente, com retenção e guarda na farmácia por ${guardaFarmaciaAnos} anos.`,
+    );
+    citacoes.push({
+      norma: "Lei nº 9.965/2000",
+      dispositivo: "Art. 1º, parágrafo único (anabolizantes — Lista C5)",
+      url_oficial: RECEITA_URL_PORTARIA_344,
+      resumo: `Restringe a dispensação de esteroides/peptídeos anabolizantes (Lista C5) com retenção de receita (validade de ${validadeDias} dias), guarda na farmácia por ${guardaFarmaciaAnos} anos, exigência de CID e identificação.`,
+    });
+  } else if (tipoReceita === "retencao_glp1") {
+    validadeDias = rp.validade_retencao_glp1_dias;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Agonistas GLP-1 (semaglutida, liraglutida, dulaglutida, exenatida, tirzepatida, lixisenatida): receita em 2 vias com retenção da 2ª via e validade de ${validadeDias} dias a contar da emissão (RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025, art. 2º, § 1º — em vigor desde 23/06/2025).`,
+    );
+    citacoes.push({
+      norma: "RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025",
+      dispositivo: "Art. 2º, § 1º (em vigor desde 23/06/2025 — agonistas GLP-1)",
+      url_oficial: RECEITA_URL_RDC_471,
+      resumo: `Estabelece receita em 2 vias com retenção da 2ª via e validade de ${validadeDias} dias para agonistas GLP-1 (semaglutida, liraglutida, dulaglutida, exenatida, tirzepatida, lixisenatida).`,
+    });
   } else if (tipoReceita === "farmacia_popular_geral") {
     validadeDias = rp.validade_farmacia_popular_geral_dias;
     retencaoViaObrigatoria = false;
@@ -1587,7 +1648,7 @@ export function validarReceitaAdministrativa(
         "Formato digital sem assinatura qualificada ICP-Brasil inválido para este tipo de receita (Lei nº 14.063/2020, arts. 13 e 14). Solicite nova via assinada com certificado ICP-Brasil (verificável em validar.iti.gov.br) ou receita física válida.";
       if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
         pendenciaFmt +=
-          " Ressalva para notificações numeradas (listas A, B1/B2 e retinoide C2): há exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA; confirme previamente a aceitação da via digital.";
+          " Ressalva para notificações numeradas (listas A, B1/B2, retinoide C2 e talidomida C3): há exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA; confirme previamente a aceitação da via digital.";
       }
       pendencias.push(pendenciaFmt);
     } else {
@@ -1601,7 +1662,7 @@ export function validarReceitaAdministrativa(
     );
     if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
       alertas.push(
-        "Atenção: notificações numeradas (listas A, B1/B2 e retinoide C2) possuem exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA. Confirme previamente a aceitação da via digital na farmácia antes da compra ou viagem.",
+        "Atenção: notificações numeradas (listas A, B1/B2, retinoide C2 e talidomida C3) possuem exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA. Confirme previamente a aceitação da via digital na farmácia antes da compra ou viagem.",
       );
     }
   } else {
@@ -1772,6 +1833,7 @@ export function validarReceitaAdministrativa(
     dias_restantes_ou_vencidos: diasRestantesOuVencidos,
     data_limite_iso: dataLimiteIso,
     quantidade_maxima_tratamento_dias: quantidadeMaxTratamentoDias,
+    guarda_farmacia_anos: guardaFarmaciaAnos,
     retencao_via_obrigatoria: retencaoViaObrigatoria,
     validade_nacional_outra_uf: validadeNacionalOutraUf,
     exige_assinatura_icp_brasil: exigeAssinaturaIcpBrasil,
