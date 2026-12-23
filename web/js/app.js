@@ -1388,9 +1388,38 @@ function wireAns() {
 
   const formPrazos = document.getElementById("form-ans-prazos");
   const outPrazos = document.getElementById("result-ans-prazos");
+  const ansDemandaSel = document.getElementById("ans-demanda");
+  const ansAdiFieldset = document.getElementById("ans-adi-fieldset");
+  const ansAdiHint = document.getElementById("ans-adi-hint");
+  const ADI_EXTRA_ONLY_IDS = [
+    "ans-adi-sem-negativa",
+    "ans-adi-sem-alt",
+    "ans-adi-evidencia",
+    "ans-adi-anvisa",
+  ];
+  const syncAdiFieldsetState = () => {
+    const tipo = ansDemandaSel?.value || "prazo_atendimento";
+    const isExtraRol = tipo === "negativa_fora_do_rol";
+    ansAdiFieldset?.classList.toggle("is-inactive", !isExtraRol);
+    for (const id of ADI_EXTRA_ONLY_IDS) {
+      const box = document.getElementById(id);
+      if (box) box.disabled = !isExtraRol;
+    }
+    if (ansAdiHint) {
+      ansAdiHint.textContent = isExtraRol
+        ? "Avalie os 5 critérios cumulativos exigidos pelo STF (ADI 7.265) para cobertura fora do Rol ANS."
+        : tipo === "negativa_cobertura_rol"
+          ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão desativados."
+          : "Estes 4 critérios exclusivamente extra-rol estão desativados para análise de prazo de atendimento (RN 566). Selecione 'Negativa / procedimento fora do rol (ADI 7.265)' para avaliá-los.";
+    }
+  };
+  ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
+  syncAdiFieldsetState();
+
   formPrazos?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!outPrazos) return;
+    syncAdiFieldsetState();
     try {
       const espera = readOptionalNonNegIntInput("ans-espera", "Dias úteis de espera", 0);
       const semResp = readOptionalNonNegIntInput(
@@ -1463,6 +1492,15 @@ function wireAns() {
       );
 
       const verif = res.rol_ans_verificacao;
+      const showAdi =
+        res.status !== "nao_aplicavel" &&
+        (tipoDemanda === "negativa_fora_do_rol" ||
+          Boolean(
+            verif &&
+              verif.fonte_dados !== "catalogo_nao_baixado" &&
+              !verif.encontrado_no_rol,
+          ));
+
       if (verif) {
         if (verif.encontrado_no_rol && verif.procedimento_principal) {
           const p = verif.procedimento_principal;
@@ -1481,11 +1519,14 @@ function wireAns() {
             ),
           );
         } else if (verif.fonte_dados === "catalogo_nao_baixado") {
+          const adiFallbackSuffix = showAdi
+            ? "os prazos RN 566/623 e critérios da ADI 7.265 foram avaliados normalmente."
+            : "os prazos RN 566/623 foram avaliados normalmente.";
           outPrazos.appendChild(
             el(
               "p",
               { class: "status-note" },
-              `Conferência no Rol ANS indisponível neste ambiente para "${verif.termo_consultado}"; os prazos RN 566/623 e critérios da ADI 7.265 foram avaliados normalmente.`,
+              `Conferência no Rol ANS indisponível neste ambiente para "${verif.termo_consultado}"; ${adiFallbackSuffix}`,
             ),
           );
         } else {
@@ -1502,17 +1543,23 @@ function wireAns() {
       appendList(outPrazos, "Enquadramento e direitos", res.direitos || []);
       appendList(outPrazos, "Ressalvas e encaminhamento", res.ressalvas || []);
 
-      if (typeof res.criterios_adi7265_atendidos === "number") {
-        outPrazos.appendChild(
-          el("p", { class: "status-note" }, `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`),
-        );
+      if (showAdi) {
+        if (typeof res.criterios_adi7265_atendidos === "number") {
+          outPrazos.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`,
+            ),
+          );
+        }
+        const pendentesSet = new Set(res.criterios_adi7265_pendentes || []);
+        const atendidosLabels = ADI_7265_LABELS.filter((label) => !pendentesSet.has(label));
+        if (atendidosLabels.length > 0 || tipoDemanda === "negativa_fora_do_rol") {
+          appendList(outPrazos, "Critérios ADI 7.265 atendidos", atendidosLabels);
+        }
+        appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
       }
-      const pendentesSet = new Set(res.criterios_adi7265_pendentes || []);
-      const atendidosLabels = ADI_7265_LABELS.filter((label) => !pendentesSet.has(label));
-      if (tipoDemanda === "negativa_fora_do_rol" || atendidosLabels.length > 0) {
-        appendList(outPrazos, "Critérios ADI 7.265 atendidos", atendidosLabels);
-      }
-      appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
       appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans);
     } catch (err) {
       renderError(outPrazos, err);

@@ -923,7 +923,7 @@
                 <label for="ans-demanda">Tipo de análise</label>
                 <select id="ans-demanda" name="tipo_demanda">
                   <option value="prazo_atendimento">Prazo de atendimento (RN 566)</option>
-                  <option value="negativa_cobertura_rol">Negativa de cobertura no Rol ANS (RN 465)</option>
+                  <option value="negativa_cobertura_rol">Negativa de cobertura no Rol ANS (RN 465/2021)</option>
                   <option value="negativa_fora_do_rol">Negativa / procedimento fora do rol (ADI 7.265)</option>
                 </select>
               </div>
@@ -937,7 +937,7 @@
               </div>
               <div class="field">
                 <label for="ans-prazos-tuss">Código TUSS ou procedimento (opcional — confere no Rol)</label>
-                <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" placeholder="Ex.: ressonância, 41101014">
+                <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
               </div>
               <div class="field">
                 <label for="ans-prazos-seg">Segmentação do plano (opcional)</label>
@@ -956,14 +956,15 @@
               <label class="field-check"><input id="ans-seg-ok" name="plano_segmentacao_compativel" type="checkbox" checked> Segmentação do plano compatível com o pedido</label>
               <label class="field-check"><input id="ans-carencia-ok" name="carencia_cumprida" type="checkbox" checked> Carência contratual cumprida</label>
             </div>
-            <fieldset class="ans-fieldset">
-              <legend>Critérios cumulativos extra-rol (STF ADI 7.265 / Lei nº 14.454/2022)</legend>
+            <fieldset id="ans-adi-fieldset" class="ans-fieldset">
+              <legend>Critérios cumulativos para cobertura fora do Rol ANS (STF ADI 7.265 / Lei nº 14.454/2022)</legend>
+              <p id="ans-adi-hint" class="status-note" style="margin:0 0 0.55rem;">Estes 5 requisitos aplicam-se a pedidos fora do Rol ANS. A prescrição por profissional habilitado também é considerada em negativa de item do Rol.</p>
               <div class="form-grid">
                 <label class="field-check"><input id="ans-adi-prescricao" name="prescricao_profissional_habilitado" type="checkbox" checked> Prescrição por médico ou dentista habilitado</label>
-                <label class="field-check"><input id="ans-adi-sem-negativa" name="sem_negativa_expressa_ou_par_ans" type="checkbox"> Inexistência de negativa expressa da ANS ou PAR pendente</label>
-                <label class="field-check"><input id="ans-adi-sem-alt" name="sem_alternativa_adequada_no_rol" type="checkbox"> Ausência de alternativa terapêutica adequada no Rol ANS</label>
-                <label class="field-check"><input id="ans-adi-evidencia" name="evidencia_cientifica_alto_nivel" type="checkbox"> Eficácia e segurança apoiadas em evidência científica de alto nível</label>
-                <label class="field-check"><input id="ans-adi-anvisa" name="registro_anvisa" type="checkbox"> Registro válido do medicamento/tecnologia na ANVISA</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-negativa" name="sem_negativa_expressa_ou_par_ans" type="checkbox"> Inexistência de negativa expressa da ANS ou PAR pendente</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-alt" name="sem_alternativa_adequada_no_rol" type="checkbox"> Ausência de alternativa terapêutica adequada no Rol ANS</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-evidencia" name="evidencia_cientifica_alto_nivel" type="checkbox"> Eficácia e segurança apoiadas em evidência científica de alto nível</label>
+                <label class="field-check is-adi-extra-only"><input id="ans-adi-anvisa" name="registro_anvisa" type="checkbox"> Registro válido do medicamento/tecnologia na ANVISA</label>
               </div>
             </fieldset>
             <div class="actions-row">
