@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO
 
@@ -48,7 +49,7 @@ HABILITACAO_FLAG_LABELS: dict[int, str] = {
 
 # Tabela oficial de habilitações CNES (tbHabilitacao / rlEstabSipac):
 #
-# 1) Atenção Oncológica — Grupo 17 (Portaria SAES/MS nº 1.399/2019; Leis 12.732/2012 e
+# 1) Atenção Oncológica - Grupo 17 (Portaria SAES/MS nº 1.399/2019; Leis 12.732/2012 e
 #    13.896/2019):
 #    - 1706: UNACON
 #    - 1707: UNACON com Serviço de Radioterapia
@@ -66,33 +67,33 @@ CACON_UNACON_HABILITACAO_CODES: frozenset[str] = frozenset(
     {"1706", "1707", "1708", "1709", "1710", "1711", "1712", "1713"}
 )
 
-# 2) Rede de Cuidados à Pessoa com Deficiência — Grupo 22 (PRC GM/MS nº 3/2017):
+# 2) Rede de Cuidados à Pessoa com Deficiência - Grupo 22 (PRC GM/MS nº 3/2017):
 #    - 2208: Centro Especializado em Reabilitação (CER) II
 #    - 2209: Centro Especializado em Reabilitação (CER) III
 #    - 2210: Centro Especializado em Reabilitação (CER) IV
-#    - 2211: Oficina Ortopédica
+#    - 2211: Oficina Ortopédica (componente da Rede CER; distinguir em rótulos/UI de WBS 7.5)
 #    Nota de escopo: 2201..2207 representam modalidades únicas de reabilitação fora da
 #    composição multiprofissional CER II-IV e permanecem escopadas separadamente (FORA
 #    de FLAG_CNES_CER).
 CER_HABILITACAO_CODES: frozenset[str] = frozenset({"2208", "2209", "2210", "2211"})
 
-# 3) Hemoterapia / Hemocentros (Hemorrede Nacional — PRC GM/MS nº 5/2017):
+# 3) Hemoterapia / Hemocentros (Hemorrede Nacional - PRC GM/MS nº 5/2017):
 #    Fonte primária autoritativa no CNES: TP_UNIDADE == "69" (Centro de Atenção Hemoterapia
 #    e/ou Hematológica). Códigos adicionais de habilitação/serviço (rlEstabSipac /
 #    rlEstabServClass) ficam vazios por padrão até conferência contra tbHabilitacao.csv e
 #    tbServicoEspecializado.csv da competência mensal oficial (WBS 7.5), evitando falsos
-#    positivos. Também aceitos via mapeamento explícito ou coluna textual oficial (DS_*).
+#    positivos. Também aceitos via mapeamento explícito ou descrição oficial canônica.
 HEMOCENTRO_TP_UNIDADE = "69"
 HEMOCENTRO_HABILITACAO_CODES: frozenset[str] = frozenset()
 HEMOCENTRO_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset()
 
-# 4) CRIE — Centros de Referência para Imunobiológicos Especiais (PNI/MS):
+# 4) CRIE - Centros de Referência para Imunobiológicos Especiais (PNI/MS):
 #    Não há TP_UNIDADE exclusivo para CRIE no CNES (os centros costumam operar em hospitais
 #    05/07, policlínicas 04, clínicas especializadas 36 ou UBS 02). Códigos numéricos
 #    específicos de rlEstabSipac / rlEstabServClass devem ser conferidos contra
 #    tbHabilitacao.csv e tbServicoEspecializado.csv da competência oficial (WBS 7.5) e
 #    injetados via `habilitacao_code_map` / `servico_class_map`, ou identificados via
-#    colunas textuais oficiais (DS_HABILITACAO / DS_SERVICO / DS_CLASSIFICACAO_SERVICO).
+#    descrições oficiais canônicas (DS_HABILITACAO / DS_SERVICO / DS_CLASSIFICACAO_SERVICO).
 CRIE_HABILITACAO_CODES: frozenset[str] = frozenset()
 CRIE_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset()
 
@@ -131,9 +132,48 @@ CNES_HABILITADO_EXTRA_TYPES: dict[str, tuple[str, str]] = {
     "36": ("clinica_especializada", "Clínica / Centro de Especialidade"),
 }
 
-_CER_TEXT_RE = re.compile(r"\bCER\s+(?:II|III|IV)\b")
-_CRIE_TEXT_RE = re.compile(r"\bCRIE\b")
-_INACTIVE_SENTINELS: frozenset[str] = frozenset({"", "0", "000000", "00000000"})
+# Regexes canônicas estritas para descrições oficiais de dicionários CNES (sem match de verbo/marca).
+_CACON_TEXT_RE = re.compile(
+    r"^(?:CACON|UNACON)\b|"
+    r"(?:CENTRO|UNIDADE) DE ASSISTENCIA DE ALTA COMPLEXIDADE EM ONCOLOGIA\b"
+)
+_CER_TEXT_RE = re.compile(
+    r"\bCER[\s-]*(?:II|III|IV|2|3|4)\b|"
+    r"\bCENTRO ESPECIALIZADO EM REABILITACAO\b|"
+    r"\bOFICINA ORTOPEDICA\b"
+)
+_HEMO_TEXT_RE = re.compile(
+    r"^(?:HEMOCENTRO|HEMONUCLEO|CENTRO DE HEMOTERAPIA|"
+    r"SERVICO DE HEMOTERAPIA|BANCO DE SANGUE|NUCLEO DE HEMOTERAPIA)\b"
+)
+_CRIE_TEXT_RE = re.compile(
+    r"CENTRO DE REFERENCIA (?:PARA|DE) IMUNOBIOLOGICOS ESPECIAIS\b|"
+    r"\bIMUNOBIOLOGICOS ESPECIAIS\b|"
+    r"^CRIE(?:\s|[-/]|$)"
+)
+
+_DASH_TRANSLATION = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2212": "-"})
+
+_INACTIVE_SENTINELS: frozenset[str] = frozenset(
+    {
+        "",
+        "0",
+        "00",
+        "0000",
+        "000000",
+        "00000000",
+        "00/00/0000",
+        "0000-00-00",
+        "NA",
+        "N/A",
+        "-",
+    }
+)
+_COMP_YYYYMM_RE = re.compile(r"^(\d{4})(\d{2})$")
+_COMP_YYYY_MM_RE = re.compile(r"^(\d{4})-(\d{2})$")
+_DATE_BR_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+_DATE_ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_DATE_COMPACT_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,41 +282,52 @@ def _open_binary_stream(
             yield raw_fh
 
 
-def _validate_stream_encoding(
-    path: Path,
-    encoding: str,
-    *,
-    preferred_hints: tuple[str, ...],
-) -> bool:
-    decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
-    try:
-        with _open_binary_stream(path, preferred_hints=preferred_hints) as bin_stream:
-            while True:
-                chunk = bin_stream.read(65_536)
-                if not chunk:
-                    decoder.decode(b"", final=True)
-                    return True
-                decoder.decode(chunk, final=False)
-    except UnicodeDecodeError:
-        return False
-
-
 def _detect_encoding_and_delimiter_strict(
     path: Path,
     *,
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
 ) -> tuple[str, str]:
-    """Detecta encoding validando o arquivo inteiro via streaming (evita ``\\ufffd``)."""
-    selected_encoding = "latin-1"
-    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
-        if _validate_stream_encoding(path, encoding, preferred_hints=preferred_hints):
-            selected_encoding = encoding
-            break
+    """Detecta encoding em passe único (utf-8-sig -> cp1252 -> latin-1) e delimitador."""
+    candidates: list[tuple[str, codecs.IncrementalDecoder]] = [
+        ("utf-8-sig", codecs.getincrementaldecoder("utf-8-sig")(errors="strict")),
+        ("cp1252", codecs.getincrementaldecoder("cp1252")(errors="strict")),
+    ]
+    header_bytes = bytearray()
+    header_done = False
+
     with _open_binary_stream(path, preferred_hints=preferred_hints) as bin_stream:
-        text_stream = io.TextIOWrapper(
-            bin_stream, encoding=selected_encoding, errors="strict", newline=""
-        )
-        header = text_stream.readline()
+        while True:
+            chunk = bin_stream.read(65_536)
+            if not chunk:
+                break
+            if not header_done:
+                nl_idx = chunk.find(b"\n")
+                if nl_idx >= 0:
+                    header_bytes.extend(chunk[: nl_idx + 1])
+                    header_done = True
+                elif len(header_bytes) < 65_536:
+                    header_bytes.extend(chunk[: 65_536 - len(header_bytes)])
+            alive: list[tuple[str, codecs.IncrementalDecoder]] = []
+            for enc, decoder in candidates:
+                try:
+                    decoder.decode(chunk, final=False)
+                    alive.append((enc, decoder))
+                except UnicodeDecodeError:
+                    continue
+            candidates = alive
+            if not candidates and header_done:
+                break
+
+    selected_encoding = "latin-1"
+    for enc, decoder in candidates:
+        try:
+            decoder.decode(b"", final=True)
+            selected_encoding = enc
+            break
+        except UnicodeDecodeError:
+            continue
+
+    header = bytes(header_bytes).decode(selected_encoding, errors="replace")
     delimiter = ";" if header.count(";") >= header.count(",") else ","
     return selected_encoding, delimiter
 
@@ -288,45 +339,115 @@ def normalize_cnes_key(raw: str, *, is_co_unidade: bool = False) -> str | None:
         return None
     if is_co_unidade:
         if len(cleaned) == 13:
-            return cleaned[-7:]
-        if 1 <= len(cleaned) <= 7:
-            return cleaned.zfill(7)
+            key = cleaned[-7:]
+        elif 1 <= len(cleaned) <= 7:
+            key = cleaned.zfill(7)
+        else:
+            return None
+    elif 1 <= len(cleaned) <= 7:
+        key = cleaned.zfill(7)
+    else:
         return None
-    if 1 <= len(cleaned) <= 7:
-        return cleaned.zfill(7)
-    return None
+    if int(key) == 0:
+        return None
+    return key
+
+
+def _normalize_for_hab_text(text: str) -> str:
+    return normalize_text(text.translate(_DASH_TRANSLATION))
 
 
 def _match_habilitacao_text(text: str) -> int:
     if not text:
         return 0
-    norm = normalize_text(text)
+    # Preserva separadores '-' para distinguir "CER-II" e "^CRIE-" antes de normalize_text.
+    cleaned = " ".join(text.translate(_DASH_TRANSLATION).upper().split())
+    norm = _normalize_for_hab_text(text)
     mask = 0
-    if "CACON" in norm or "UNACON" in norm:
+    if _CACON_TEXT_RE.search(norm):
         mask |= FLAG_CNES_CACON_UNACON
-    if (
-        "CENTRO ESPECIALIZADO EM REABILITACAO" in norm
-        or "OFICINA ORTOPEDICA" in norm
-        or _CER_TEXT_RE.search(norm)
-    ):
+    if _CER_TEXT_RE.search(cleaned) or _CER_TEXT_RE.search(norm):
         mask |= FLAG_CNES_CER
-    if "HEMOCENTRO" in norm or "HEMOTERAPIA" in norm:
+    if _HEMO_TEXT_RE.search(norm):
         mask |= FLAG_CNES_HEMOCENTRO
-    if "IMUNOBIOLOGICOS ESPECIAIS" in norm or _CRIE_TEXT_RE.search(norm):
+    if _CRIE_TEXT_RE.search(cleaned) or _CRIE_TEXT_RE.search(norm):
         mask |= FLAG_CNES_CRIE
     return mask
 
 
-def _is_disabled_row(
+def _is_disabled_value(raw: str) -> bool:
+    return raw.strip().upper() not in _INACTIVE_SENTINELS
+
+
+def _resolve_reference_competencia(reference_competencia: str | None) -> str:
+    if reference_competencia is None:
+        return datetime.now(tz=UTC).strftime("%Y%m")
+    norm = _parse_competencia_yyyymm(reference_competencia)
+    if norm is None:
+        raise ValueError(
+            f"reference_competencia inválida: {reference_competencia!r}. Use YYYYMM ou YYYY-MM."
+        )
+    return norm
+
+
+def _parse_competencia_yyyymm(raw: str) -> str | None:
+    cleaned = raw.strip()
+    m6 = _COMP_YYYYMM_RE.match(cleaned)
+    if m6:
+        year, month = m6.groups()
+        return f"{year}{month}" if 1 <= int(month) <= 12 else None
+    m_dash = _COMP_YYYY_MM_RE.match(cleaned)
+    if m_dash:
+        year, month = m_dash.groups()
+        return f"{year}{month}" if 1 <= int(month) <= 12 else None
+    return None
+
+
+def _parse_date_yyyymm(raw: str) -> str | None:
+    cleaned = raw.strip()
+    m_br = _DATE_BR_RE.match(cleaned)
+    if m_br:
+        day, month, year = m_br.groups()
+        if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
+            return f"{year}{month}"
+        return None
+    m_iso = _DATE_ISO_RE.match(cleaned)
+    if m_iso:
+        year, month, day = m_iso.groups()
+        if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
+            return f"{year}{month}"
+        return None
+    m_cmp = _DATE_COMPACT_RE.match(cleaned)
+    if m_cmp:
+        year, month, day = m_cmp.groups()
+        if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
+            return f"{year}{month}"
+        return None
+    return _parse_competencia_yyyymm(cleaned)
+
+
+def _is_disabled_habilitacao_row(
     row: dict[str, str],
-    desab_cols: tuple[str | None, ...],
+    *,
+    col_desab: str | None,
+    col_dt_desab: str | None,
+    col_comp_fin: str | None,
+    ref_comp: str,
 ) -> bool:
-    for col in desab_cols:
-        if col is None:
-            continue
-        val = _get(row, col)
-        if val not in _INACTIVE_SENTINELS:
-            return True
+    if col_desab is not None and _is_disabled_value(_get(row, col_desab)):
+        return True
+    if col_dt_desab is not None:
+        raw_dt = _get(row, col_dt_desab)
+        if _is_disabled_value(raw_dt):
+            dt_comp = _parse_date_yyyymm(raw_dt)
+            if dt_comp is None or dt_comp <= ref_comp:
+                return True
+    if col_comp_fin is not None:
+        raw_cf = _get(row, col_comp_fin)
+        if _is_disabled_value(raw_cf):
+            cf_comp = _parse_competencia_yyyymm(raw_cf)
+            if cf_comp is None or cf_comp < ref_comp:
+                return True
     return False
 
 
@@ -344,8 +465,10 @@ def parse_cnes_habilitacoes_input(
     *,
     habilitacao_code_map: Mapping[str, int] | None = None,
     servico_class_map: Mapping[tuple[str, str], int] | None = None,
+    reference_competencia: str | None = None,
 ) -> dict[str, int]:
     """Lê CSV ou ZIP de habilitações/serviços CNES e retorna ``{cnes_7d: mask_4bit}``."""
+    ref_comp = _resolve_reference_competencia(reference_competencia)
     hab_map = HABILITACAO_CODE_TO_FLAG if habilitacao_code_map is None else habilitacao_code_map
     svc_map = SERVICO_CLASS_TO_FLAG if servico_class_map is None else servico_class_map
 
@@ -384,10 +507,15 @@ def parse_cnes_habilitacoes_input(
         col_ds_class = resolve_column(
             fieldmap, "DS_CLASSIFICACAO_SERVICO", "NO_CLASSIFICACAO_SERVICO"
         )
-        desab_cols = (col_desab, col_dt_desab, col_comp_fin)
 
         for row in reader:
-            if _is_disabled_row(row, desab_cols):
+            if _is_disabled_habilitacao_row(
+                row,
+                col_desab=col_desab,
+                col_dt_desab=col_dt_desab,
+                col_comp_fin=col_comp_fin,
+                ref_comp=ref_comp,
+            ):
                 continue
 
             cnes_key: str | None = None
@@ -401,11 +529,13 @@ def parse_cnes_habilitacoes_input(
 
             row_mask = 0
             raw_hab = _get(row, col_hab)
+            raw_serv = _get(row, col_serv)
+            raw_class = _get(row, col_class)
+            has_numeric_code = bool(raw_hab or raw_serv or raw_class)
+
             if raw_hab and raw_hab.isascii() and raw_hab.isdigit() and len(raw_hab) <= 4:
                 row_mask |= norm_hab_map.get(raw_hab.zfill(4), 0)
 
-            raw_serv = _get(row, col_serv)
-            raw_class = _get(row, col_class)
             if (
                 raw_serv
                 and raw_class
@@ -418,7 +548,9 @@ def parse_cnes_habilitacoes_input(
             ):
                 row_mask |= norm_svc_map.get((raw_serv.zfill(3), raw_class.zfill(3)), 0)
 
-            if row_mask == 0:
+            # Fallback textual SOMENTE quando nenhum código numérico foi informado na linha,
+            # evitando burlar exclusões de escopo explícitas (ex.: 1714..1716 ou 2201..2207).
+            if not has_numeric_code:
                 for ds_col in (col_ds_hab, col_ds_serv, col_ds_class):
                     if ds_col is not None:
                         row_mask |= _match_habilitacao_text(_get(row, ds_col))
@@ -456,10 +588,8 @@ def parse_cnes_input(
             return
 
         fieldmap = {normalize_text(name).replace(" ", "_"): name for name in reader.fieldnames}
-        col_cnes = resolve_column(fieldmap, "CO_CNES", "CNES", "CO_UNIDADE")
-        is_unidade_fallback = col_cnes is not None and (
-            normalize_text(col_cnes).replace(" ", "_") == "CO_UNIDADE"
-        )
+        col_cnes = resolve_column(fieldmap, "CO_CNES", "CNES")
+        col_unidade = resolve_column(fieldmap, "CO_UNIDADE")
         col_nome = resolve_column(
             fieldmap, "NO_FANTASIA", "NOME_FANTASIA", "NOME", "NO_RAZAO_SOCIAL"
         )
@@ -484,7 +614,7 @@ def parse_cnes_input(
         is_ubs_dataset = col_tipo is None and "UBS" in path.name.upper()
 
         for row in reader:
-            if _get(row, col_desab):
+            if col_desab is not None and _is_disabled_value(_get(row, col_desab)):
                 continue
 
             raw_tipo = _get(row, col_tipo)
@@ -492,12 +622,16 @@ def parse_cnes_input(
                 raw_tipo = "02"
             tp_unidade = raw_tipo.zfill(2) if raw_tipo.isdigit() else raw_tipo
 
-            co_cnes = _get(row, col_cnes)
-            if not co_cnes or co_cnes in seen_cnes:
+            co_cnes: str | None = None
+            raw_cnes = _get(row, col_cnes)
+            if raw_cnes:
+                co_cnes = normalize_cnes_key(raw_cnes, is_co_unidade=False)
+            elif col_unidade is not None:
+                co_cnes = normalize_cnes_key(_get(row, col_unidade), is_co_unidade=True)
+            if co_cnes is None or co_cnes in seen_cnes:
                 continue
 
-            join_key = normalize_cnes_key(co_cnes, is_co_unidade=is_unidade_fallback)
-            habilitacoes_mask = norm_hab_lookup.get(join_key, 0) if join_key is not None else 0
+            habilitacoes_mask = norm_hab_lookup.get(co_cnes, 0)
             if tp_unidade == HEMOCENTRO_TP_UNIDADE:
                 habilitacoes_mask |= FLAG_CNES_HEMOCENTRO
             habilitacoes_mask = _validate_mask_value(habilitacoes_mask)
@@ -508,7 +642,7 @@ def parse_cnes_input(
                 if tp_unidade in CNES_HABILITADO_EXTRA_TYPES:
                     categoria, descricao_tipo = CNES_HABILITADO_EXTRA_TYPES[tp_unidade]
                 else:
-                    categoria = "policlinica"
+                    categoria = "servico_habilitado"
                     descricao_tipo = f"Estabelecimento SUS Habilitado (Tipo {tp_unidade})"
             else:
                 continue

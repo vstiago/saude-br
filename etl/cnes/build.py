@@ -29,6 +29,7 @@ CATEGORY_CODES: dict[str, int] = {
     "unidade_mista": 9,
     "hemocentro": 10,
     "clinica_especializada": 11,
+    "servico_habilitado": 12,
 }
 
 CODE_TO_CATEGORY: dict[int, str] = {v: k for k, v in CATEGORY_CODES.items()}
@@ -86,6 +87,7 @@ def build_cnes_artifacts(
     habilitacoes_input: Path | None = None,
     habilitacao_code_map: Mapping[str, int] | None = None,
     servico_class_map: Mapping[tuple[str, str], int] | None = None,
+    reference_competencia: str | None = None,
 ) -> dict[str, Any]:
     """Compila 27 shards `cnes-{UF}.json.gz`, `cnes-manifest.json` e insere no SQLite."""
     cnes_dir = output_dir / "cnes"
@@ -98,6 +100,7 @@ def build_cnes_artifacts(
             habilitacoes_input,
             habilitacao_code_map=habilitacao_code_map,
             servico_class_map=servico_class_map,
+            reference_competencia=reference_competencia,
         )
 
     per_uf_rows: dict[str, list[list[Any]]] = {uf: [] for uf in SORTED_UFS}
