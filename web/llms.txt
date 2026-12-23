@@ -8,7 +8,7 @@
 - Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
 - Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
 
-## Módulos disponíveis (24)
+## Módulos disponíveis (29)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
@@ -18,9 +18,14 @@
 - `/plano-saude/` — Reajuste anual ANS (teto 5,11% 2026/2027) e auditoria completa de faixas etárias (RN 563 / CONSU 6 / Tema 1.016 STJ / 60+).
 - `/prazos-rol-ans/` — Prazos máximos de atendimento (RN 566/623), critérios extra-rol (ADI 7.265) e consulta offline ao Rol ANS (TUSS/DUT).
 - `/carencias-portabilidade-ans/` — Tetos legais de carência (Lei 9.656/98) e portabilidade sem nova carência (RN 438 / RN 585).
-- `/manutencao-rescisao-ans/` — Manutenção de demitidos e aposentados (arts. 30–31 / RN 488), inadimplência (RN 593 / Tema 1.082 STJ) e cancelamento (RN 561).
-- `/dependentes-urgencia-ans/` — Inclusão de recém-nascido e filho adotivo (30 dias) e urgência/emergência em carência ou CPT (CONSU 13 / Súmula 597 STJ).
-- `/reembolso-rede-ans/` — Reembolso (30 dias / integral), coparticipação/franquia (CONSU 8) e descredenciamento hospitalar (art. 17 / RN 585).
+- `/manutencao-demitido-aposentado-ans/` — Manutenção de demitidos e aposentados no plano empresarial (Lei 9.656/98 arts. 30–31 / RN 488 / STJ Tema 989).
+- `/inadimplencia-rescisao-ans/` — Auditoria de rescisão por inadimplência (> 60 dias em 12 meses, notificação até o 50º dia — RN 593) e vedação durante internação ou doença grave (STJ Tema 1.082).
+- `/cancelamento-plano-ans/` — Cancelamento imediato a pedido (RN 561/2022), proibição de quitação prévia e comprovante em até 10 dias úteis.
+- `/inclusao-dependente-ans/` — Inclusão de recém-nascido e filho adotivo menor de 12 anos no prazo de 30 dias aproveitando carências do titular (art. 12, III e VII).
+- `/urgencia-carencia-ans/` — Urgência e emergência em carência ou CPT (teto 24h, estabilização 12h, remoção segura ao SUS — CONSU 13 / Súmula 597 STJ).
+- `/reembolso-ans/` — Reembolso integral por falta de rede/urgência (RN 566) ou tabela contratual US e prazo de 30 dias corridos.
+- `/coparticipacao-ans/` — Auditoria de coparticipação e franquia (CONSU nº 8/1998: percentual efetivo, teto claro e vedação de percentual em internação).
+- `/descredenciamento-hospitalar-ans/` — Descredenciamento hospitalar (art. 17 / RN 585: aviso prévio de 30 dias, substituto equivalente, manutenção até alta médica e portabilidade especial de 180 dias).
 - `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
 - `/direitos-paciente/` — Prazos da Oncologia (30/60 dias) e Direito a Acompanhante (Lei 14.737/2023, parto, ECA, Idoso e LBI).
 - `/prontuario-lme/` — Acesso ao prontuário médico (Lei nº 13.787/2018, art. 6º — 20 anos; LGPD art. 19, I e II — 15 dias; Resolução CFM nº 1.821/2007, arts. 7º e 8º; Código de Ética Médica — Resolução CFM nº 2.217/2018, arts. 88 e 89; Recomendação CFM nº 3/2014) e calendário LME/CEAF com exportação `.ics` anônima.
