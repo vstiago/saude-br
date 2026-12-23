@@ -87,7 +87,7 @@ _STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
-class _DecimalParamType(click.ParamType):
+class _DecimalParamType(click.ParamType[Decimal]):
     name = "decimal"
 
     def convert(
