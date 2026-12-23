@@ -170,10 +170,7 @@ def _build_emergency_alert(categoria: str) -> str:
 
 def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[CnesUnidadeItem]:
     raw_uf = shard_data.get("uf")
-    if isinstance(raw_uf, str) and raw_uf.strip():
-        uf = raw_uf.strip().upper()
-    else:
-        uf = inp.uf or ""
+    uf = raw_uf.strip().upper() if isinstance(raw_uf, str) and raw_uf.strip() else inp.uf or ""
     municipios: list[str] = list(shard_data.get("municipios", []))
     bairros: list[str] = list(shard_data.get("bairros", []))
     tipos: list[str] = list(shard_data.get("tipos", []))

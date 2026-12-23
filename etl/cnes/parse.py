@@ -132,7 +132,7 @@ CNES_HABILITADO_EXTRA_TYPES: dict[str, tuple[str, str]] = {
     "36": ("clinica_especializada", "Clínica / Centro de Especialidade"),
 }
 
-# Regexes canônicas estritas para descrições oficiais de dicionários CNES (sem match de verbo/marca).
+# Regexes canônicas estritas para descrições oficiais CNES (sem match de verbo/marca).
 _CACON_TEXT_RE = re.compile(
     r"^(?:CACON|UNACON)\b|"
     r"(?:CENTRO|UNIDADE) DE ASSISTENCIA DE ALTA COMPLEXIDADE EM ONCOLOGIA\b"
@@ -149,7 +149,7 @@ _HEMO_TEXT_RE = re.compile(
 _CRIE_TEXT_RE = re.compile(
     r"CENTRO DE REFERENCIA (?:PARA|DE) IMUNOBIOLOGICOS ESPECIAIS\b|"
     r"\bIMUNOBIOLOGICOS ESPECIAIS\b|"
-    r"^CRIE(?:\s|[-/]|$)"
+    r"^CRIE(?:\s*[-/]|$)"
 )
 
 _DASH_TRANSLATION = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2212": "-"})
