@@ -285,8 +285,22 @@ export function buildWebMcpTools(runtime) {
       inputSchema: {
         type: "object",
         properties: {
-          componente_suspeito: { type: "string" },
-          grupo_ceaf: { type: "string" },
+          componente_suspeito: {
+            type: "string",
+            enum: [
+              "nao_sei",
+              "cbaf_basico",
+              "cesaf_estrategico",
+              "ceaf_especializado",
+              "oncologia_cacon_unacon",
+              "hospitalar",
+              "nao_incorporado",
+            ],
+          },
+          grupo_ceaf: {
+            type: "string",
+            enum: ["nao_informado", "grupo_1a", "grupo_1b", "grupo_2", "grupo_3"],
+          },
           consta_na_rename: { type: "boolean" },
           possui_registro_anvisa: { type: "boolean" },
           possui_prescricao_dcb: { type: "boolean" },
