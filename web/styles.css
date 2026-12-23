@@ -1414,7 +1414,7 @@ pre.req-template-text {
 
 .triage-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.7rem;
   padding: 0 0.95rem 0.95rem;
 }
@@ -1424,7 +1424,8 @@ pre.req-template-text {
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3rem;
+  min-width: 0;
   padding: 0.82rem 0.92rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
@@ -1432,6 +1433,7 @@ pre.req-template-text {
   color: var(--ink-primary);
   font-family: inherit;
   cursor: pointer;
+  overflow-wrap: anywhere;
   transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
@@ -1444,12 +1446,49 @@ pre.req-template-text {
 .triage-btn-title {
   font-weight: 700;
   font-size: 0.92rem;
+  line-height: 1.3;
   color: var(--ink-primary);
 }
 
 .triage-sub {
   font-size: 0.82rem;
+  line-height: 1.38;
   color: var(--ink-secondary);
+}
+
+.triage-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+
+.triage-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--accent);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 0.1rem 0.46rem;
+}
+
+.triage-btn.is-active .triage-tag {
+  border-color: var(--accent);
+}
+
+@media (max-width: 959px) {
+  .triage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .triage-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Chips de filtro por categoria */
@@ -1502,6 +1541,7 @@ pre.req-template-text {
 /* Grupos e cards do Hub */
 .hub-group {
   margin-bottom: 1.6rem;
+  scroll-margin-top: 1rem;
 }
 
 .hub-group-head {

@@ -1258,6 +1258,7 @@ function setupSessionSyncBindings() {
 const navState = {
   activeTool: null,
   activeCategory: "all",
+  activeTriageGroup: null,
   reportCtrl: null,
   activeFormByPanel: new Map(),
   routeSeq: 0,
@@ -1476,23 +1477,27 @@ function setupHubFiltering() {
   const totalTools = cards.length;
 
   const toolSearchHaystack = new Map();
+  const toolTriageGroups = new Map();
   for (const tool of TOOLS_CATALOG) {
     toolSearchHaystack.set(
       tool.slug,
       normalizeSearchText(`${tool.title} ${tool.shortTitle} ${tool.kicker} ${tool.categoryLabel} ${tool.description} ${tool.keywords.join(" ")}`),
     );
+    toolTriageGroups.set(tool.slug, new Set(Array.isArray(tool.triageGroups) ? tool.triageGroups : []));
   }
 
   const syncChipState = () => {
     for (const chip of filterChips) {
       const cat = chip.getAttribute("data-filter-category") || "all";
-      const active = cat === navState.activeCategory;
+      const active = navState.activeTriageGroup === null && cat === navState.activeCategory;
       chip.classList.toggle("is-active", active);
       chip.setAttribute("aria-pressed", active ? "true" : "false");
     }
     for (const btn of triageBtns) {
-      const cat = btn.getAttribute("data-triage-category") || "";
-      btn.classList.toggle("is-active", cat === navState.activeCategory);
+      const grp = btn.getAttribute("data-triage-group") || "";
+      const active = Boolean(grp) && grp === navState.activeTriageGroup;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
     }
   };
 
@@ -1505,9 +1510,12 @@ function setupHubFiltering() {
       const slug = card.getAttribute("data-tool") || "";
       const cat = card.getAttribute("data-category") || "";
       const matchesCat = navState.activeCategory === "all" || cat === navState.activeCategory;
+      const matchesTriage =
+        navState.activeTriageGroup === null ||
+        Boolean(toolTriageGroups.get(slug)?.has(navState.activeTriageGroup));
       const hay = toolSearchHaystack.get(slug) || "";
       const matchesQuery = tokens.every((tok) => hay.includes(tok));
-      const show = matchesCat && matchesQuery;
+      const show = matchesCat && matchesTriage && matchesQuery;
       card.hidden = !show;
       if (show) visibleCount += 1;
     }
@@ -1528,6 +1536,7 @@ function setupHubFiltering() {
 
   const resetAllFilters = () => {
     navState.activeCategory = "all";
+    navState.activeTriageGroup = null;
     if (searchInput) searchInput.value = "";
     shortcuts.syncClear();
     applyFilters();
@@ -1543,6 +1552,7 @@ function setupHubFiltering() {
 
   for (const chip of filterChips) {
     chip.addEventListener("click", () => {
+      navState.activeTriageGroup = null;
       navState.activeCategory = chip.getAttribute("data-filter-category") || "all";
       applyFilters();
     });
@@ -1550,13 +1560,20 @@ function setupHubFiltering() {
 
   for (const btn of triageBtns) {
     btn.addEventListener("click", () => {
-      const cat = btn.getAttribute("data-triage-category") || "all";
-      navState.activeCategory = cat;
+      const grp = btn.getAttribute("data-triage-group") || "";
+      if (!grp || navState.activeTriageGroup === grp) {
+        navState.activeTriageGroup = null;
+        navState.activeCategory = "all";
+        applyFilters();
+        return;
+      }
+      navState.activeTriageGroup = grp;
+      navState.activeCategory = "all";
       if (searchInput) searchInput.value = "";
       shortcuts.syncClear();
       applyFilters();
-      const targetGroup = document.querySelector(`.hub-group[data-category="${cat}"]`);
-      targetGroup?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      const firstVisibleGroup = document.querySelector(".hub-group:not([hidden])");
+      firstVisibleGroup?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     });
   }
 
