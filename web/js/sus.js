@@ -237,8 +237,8 @@ export function avaliarAcessoRenameEFaltaSus(
   refDateIso = null,
   conitecPayload = null,
 ) {
-  // Snapshot de leitura única para evitar TOCTOU com getters hostis.
-  const snap = {};
+  // Snapshot de leitura única com protótipo nulo para evitar TOCTOU e bypass via __proto__.
+  const snap = Object.create(null);
   if (rawInput && typeof rawInput === "object") {
     for (const key of Reflect.ownKeys(rawInput)) {
       snap[key] = rawInput[key];

@@ -112,7 +112,7 @@ class FarmaciaPopularResult(BaseModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
-_CONITEC_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CONITEC_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
