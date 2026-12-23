@@ -92,6 +92,12 @@ function todayIsoLocal() {
   return `${y}-${m}-${d}`;
 }
 
+const WEBMCP_VALID_UFS = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
+  "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+  "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+];
+
 export function buildWebMcpTools(runtime) {
   const getParams = () => {
     if (!runtime?.paramsBundle) {
@@ -739,7 +745,11 @@ export function buildWebMcpTools(runtime) {
         required: ["consulta"],
         properties: {
           consulta: { type: "string", description: "Nome fantasia, razão social ou registro ANS." },
-          uf: { type: "string", description: "Sigla oficial da UF (maiúsculas)." },
+          uf: {
+            type: "string",
+            enum: [...WEBMCP_VALID_UFS],
+            description: "Sigla oficial da UF (maiúsculas).",
+          },
           situacao: { type: "string", enum: ["todas", "ativa", "cancelada"] },
           limite: { type: "integer", minimum: 1, maximum: 50 },
         },
@@ -747,7 +757,7 @@ export function buildWebMcpTools(runtime) {
       execute: wrapToolExecute(async (input) => {
         if (!runtime?.operadorasAnsData && runtime?.operadorasAnsManifest) {
           runtime.operadorasAnsData = await loadOperadorasAns(runtime.operadorasAnsManifest, {
-            baseUrl: runtime.operadorasAnsBaseUrl || runtime.rolAnsBaseUrl,
+            baseUrl: runtime.operadorasAnsBaseUrl || "./data/ans/",
           });
         }
         return consultarOperadoraAns(input, {
@@ -778,7 +788,7 @@ export function buildWebMcpTools(runtime) {
               },
             },
           },
-          uf: { type: "string" },
+          uf: { type: "string", enum: [...WEBMCP_VALID_UFS] },
           meses_projecao: { type: "integer", minimum: 1, maximum: 24 },
         },
       },

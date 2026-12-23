@@ -83,7 +83,7 @@ const runtime = {
   rolAnsBaseUrl: rootAssetUrl("data/ans"),
   operadorasAnsManifest: null,
   operadorasAnsData: null,
-  operadorasAnsBaseUrl: rootAssetUrl("data/ans"),
+  operadorasAnsBaseUrl: new URL("data/ans/", ROOT_URL).pathname,
   lastVacinasResult: null,
 };
 
@@ -2343,10 +2343,14 @@ function wireCestaMedicamentos() {
       const caixasEl = document.getElementById("cesta-item-caixas");
       const precoEl = document.getElementById("cesta-item-preco");
       const consulta = (consultaEl?.value || "").trim();
-      if (caixasEl?.validity?.badInput) {
+      const caixasRaw = (caixasEl?.value ?? "").trim();
+      if (caixasEl?.validity?.badInput || !/^[0-9]+$/.test(caixasRaw)) {
         throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
       }
-      const caixas = Number(caixasEl?.value || 1);
+      const caixas = Number(caixasRaw);
+      if (!Number.isSafeInteger(caixas) || caixas < 1 || caixas > 30) {
+        throw new Error("Caixas por mês deve ser um inteiro entre 1 e 30.");
+      }
       const precoRaw = (precoEl?.value || "").trim();
       if (cestaItens.length >= 25) {
         throw new Error("Limite máximo de 25 medicamentos por cesta atingido.");
@@ -2356,11 +2360,26 @@ function wireCestaMedicamentos() {
       }
       const item = { consulta, caixas_por_mes: caixas };
       if (precoRaw) {
-        item.preco_referencia_pago_brl = precoRaw.replace(",", ".");
+        const precoNorm = parseBrDecimal(precoRaw);
+        if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(precoNorm)) {
+          throw new Error(
+            "Preço pago unitário inválido. Use formato BRL válido com até 2 casas (ex.: 19,90 ou 1.234,56).",
+          );
+        }
+        const [intPart, fracPart = ""] = precoNorm.split(".");
+        const precoCents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+        if (precoCents > 100000000n) {
+          throw new Error("Preço pago unitário não pode exceder R$ 1.000.000,00.");
+        }
+        item.preco_referencia_pago_brl = precoNorm;
       }
       cestaItens.push(item);
       if (consultaEl) consultaEl.value = "";
       if (precoEl) precoEl.value = "";
+      if (out && out.classList.contains("is-alert")) {
+        out.hidden = true;
+        out.innerHTML = "";
+      }
       renderLista();
     } catch (err) {
       if (out) renderError(out, err);
@@ -2497,7 +2516,13 @@ function wireImportacaoPf() {
         possui_prescricao_valida: prescricao,
         possui_autorizacao_anvisa: autorizacao,
       };
-      if (valorRaw) payload.valor_estimado_usd = valorRaw;
+      if (valorRaw) {
+        const valorNorm = parseBrDecimal(valorRaw);
+        if (!valorNorm) {
+          throw new Error("Valor estimado em USD inválido (ex.: 250,00 ou 10.000,00).");
+        }
+        payload.valor_estimado_usd = valorNorm;
+      }
       if (emissaoRaw) payload.data_emissao_autorizacao_cannabis = emissaoRaw;
       if (refRaw) payload.data_referencia = refRaw;
 
@@ -2514,11 +2539,16 @@ function wireImportacaoPf() {
       out.appendChild(el("p", {}, `Regime aduaneiro: ${res.regime_aduaneiro}`));
       if (res.data_validade_autorizacao_cannabis_iso) {
         const brVal = formatIsoToBrDate(res.data_validade_autorizacao_cannabis_iso);
+        const dias = res.dias_restantes_ou_vencidos_cannabis;
+        const prazoTexto =
+          dias < 0
+            ? `vencida há ${Math.abs(dias)} dia(s)`
+            : `vence em ${dias} dia(s)`;
         out.appendChild(
           el(
             "p",
             { class: "status-note" },
-            `Autorização RDC 660/2022 (${res.status_autorizacao_cannabis}): validade até ${brVal} (${res.dias_restantes_ou_vencidos_cannabis} dia(s) em relação à referência).`,
+            `Autorização RDC 660/2022 (${res.status_autorizacao_cannabis}): validade até ${brVal} (${prazoTexto}).`,
           ),
         );
       }
