@@ -3,7 +3,7 @@
  * Paridade com src/saude_br/paciente/engine.py.
  */
 
-import { addDaysIso, assertZeroPii, resolveParams } from "./core.js";
+import { addDaysIso, assertZeroPii, formatNotaMonitoramento, resolveParams } from "./core.js";
 
 const CIT_LEI_13896 = {
   norma: "Lei nº 13.896/2019",
@@ -560,6 +560,7 @@ function validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso
     guardaAnos,
     lgpdDias,
     ouvidoriaTel: fsRaw.ouvidoria_sus_telefone.trim(),
+    notaMonitoramentoNormativo: formatNotaMonitoramento(params, "pl_5875_2013"),
     canaisEmergencia,
     avisoLegal: paramsBundle.aviso_legal,
   };
@@ -586,8 +587,15 @@ export function avaliarAcessoProntuario(
     }
   }
 
-  const { meta, guardaAnos, lgpdDias, ouvidoriaTel, canaisEmergencia, avisoLegal } =
-    validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso);
+  const {
+    meta,
+    guardaAnos,
+    lgpdDias,
+    ouvidoriaTel,
+    notaMonitoramentoNormativo,
+    canaisEmergencia,
+    avisoLegal,
+  } = validateProntuarioBundleAndParams(paramsBundle, competencia, refDateIso);
 
   const perfil = parseStrictEnumProntuario(
     rawInput.perfil_solicitante,
@@ -775,6 +783,7 @@ export function avaliarAcessoProntuario(
     alertas,
     passos_praticos: passos,
     resumo,
+    nota_monitoramento_normativo: notaMonitoramentoNormativo,
     citacoes,
     versao_parametros: meta.version,
     provisional: Boolean(meta.provisional),
@@ -2167,8 +2176,6 @@ const WBS74_AVISO_NAO_MEDICO_DOACAO =
   "ZERO triagem clínica: este módulo exibe apenas parâmetros administrativos objetivos (faixa etária, intervalos mínimos, limites anuais e direitos trabalhistas/REDOME). Ele NÃO avalia aptidão médica para doação; confirme sempre elegibilidade clínica e critérios vigentes na triagem presencial do hemocentro.";
 const WBS74_NOTA_ADI_5543 =
   "STF ADI 5.543 (maio/2020): a triagem em hemocentros deve basear-se exclusivamente em condutas de risco individuais, sendo vedada qualquer discriminação por orientação sexual ou identidade de gênero.";
-const WBS74_NOTA_TRANSICAO_2026 =
-  "Portaria GM/MS nº 11.685, de 02/07/2026 (DOU 03/07/2026, Ed. 123-D), atualizou o Anexo IV-B da Portaria de Consolidação GM/MS nº 5/2017. Os parâmetros aqui exibidos são administrativos e devem ser confirmados junto ao hemocentro antes da doação.";
 
 const WBS74_URL_LAI = "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12527.htm";
 const WBS74_URL_FALABR = "https://falabr.cgu.gov.br/";
@@ -3059,7 +3066,7 @@ export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = 
     direitos_trabalhistas: direitosTrab,
     filtro_cnes_recomendado: "hemocentro",
     nota_nao_discriminacao_adi_5543: WBS74_NOTA_ADI_5543,
-    nota_transicao_normativa_2026: WBS74_NOTA_TRANSICAO_2026,
+    nota_transicao_normativa_2026: formatNotaMonitoramento(params, "portaria_gm_ms_11685_2026"),
     base_legal: legalBasis,
     citacoes,
     aviso_nao_medico: WBS74_AVISO_NAO_MEDICO_DOACAO,

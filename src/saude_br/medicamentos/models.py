@@ -146,6 +146,9 @@ TipoReceita = Literal[
     "notificacao_b1_b2_azul",
     "notificacao_a_amarela",
     "retinoide_c2",
+    "lista_c3",
+    "lista_c5",
+    "retencao_glp1",
     "farmacia_popular_geral",
     "farmacia_popular_anticoncepcional",
 ]
@@ -213,6 +216,7 @@ class ValidarReceitaResult(_OutModel):
     dias_restantes_ou_vencidos: int | None = None
     data_limite_iso: str | None = None
     quantidade_maxima_tratamento_dias: int | None = None
+    guarda_farmacia_anos: int | None = None
     retencao_via_obrigatoria: bool
     validade_nacional_outra_uf: bool
     exige_assinatura_icp_brasil: bool
@@ -720,6 +724,7 @@ class AvaliarImportacaoPfResult(_OutModel):
     alertas: list[str]
     pendencias: list[str]
     resumo: str
+    nota_monitoramento_normativo: str = ""
     aviso_etico: str
     citacoes: list[LegalCitation]
     versao_parametros: str

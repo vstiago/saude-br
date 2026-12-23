@@ -42,6 +42,10 @@ def test_importacao_medicamento_sem_registro_remessa_com_cp_1439_e_falabr() -> N
     assert "veterinário" in blob
     assert "suplementos" in blob
     assert "cosméticos" in blob
+    assert "[consulta_publica_nao_vigente]" in res.nota_monitoramento_normativo
+    assert "1.439/2026" in res.nota_monitoramento_normativo
+    assert "07/12/2026\u201304/02/2027" in res.nota_monitoramento_normativo
+    assert "RDC ANVISA nº 81/2008 continua vigente" in res.nota_monitoramento_normativo
 
 
 def test_importacao_controlada_344_exige_autorizacao_previa() -> None:

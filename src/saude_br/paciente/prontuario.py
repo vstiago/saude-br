@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from saude_br.core.citations import LegalCitation
-from saude_br.core.params import load_params
+from saude_br.core.params import format_nota_monitoramento, load_params
 from saude_br.paciente.models import (
     AcessoProntuarioInput,
     AcessoProntuarioResult,
@@ -327,6 +327,9 @@ def avaliar_acesso_prontuario(
         alertas=alertas,
         passos_praticos=passos,
         resumo=resumo,
+        nota_monitoramento_normativo=format_nota_monitoramento(
+            params.monitoramento_normativo.pl_5875_2013
+        ),
         citacoes=citacoes,
         versao_parametros=params.meta.version,
         provisional=params.meta.provisional,

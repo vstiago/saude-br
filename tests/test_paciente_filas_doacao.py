@@ -400,7 +400,9 @@ def test_doacao_caps_vinculos_and_notes() -> None:
     assert "473, IV" in res_clt.direitos_trabalhistas.base_legal_folga
     assert res_clt.filtro_cnes_recomendado == "hemocentro"
     assert "ADI 5.543" in res_clt.nota_nao_discriminacao_adi_5543
+    assert "[em_transicao]" in res_clt.nota_transicao_normativa_2026
     assert "11.685" in res_clt.nota_transicao_normativa_2026
+    assert "em período de transição" in res_clt.nota_transicao_normativa_2026
     assert "ZERO triagem clínica" in res_clt.aviso_nao_medico
 
     res_fed = avaliar_direitos_doacao_sangue_medula(

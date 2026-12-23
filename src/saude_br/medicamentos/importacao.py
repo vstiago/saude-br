@@ -22,7 +22,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from saude_br.core.citations import ActionStep, LegalCitation
-from saude_br.core.params import load_params
+from saude_br.core.params import format_nota_monitoramento, load_params
 from saude_br.medicamentos.models import (
     AvaliarImportacaoPfInput,
     AvaliarImportacaoPfResult,
@@ -583,6 +583,9 @@ def avaliar_importacao_excepcional_pf(
         alertas=alertas,
         pendencias=pendencias,
         resumo=resumo,
+        nota_monitoramento_normativo=format_nota_monitoramento(
+            params.monitoramento_normativo.cp_anvisa_1439_2026
+        ),
         aviso_etico=AVISO_ETICO_IMPORTACAO_PF,
         citacoes=citacoes,
         versao_parametros=params.meta.version,

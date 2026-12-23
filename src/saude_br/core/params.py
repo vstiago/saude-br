@@ -182,6 +182,10 @@ class ReceitasParams(_FrozenStrictModel):
     validade_notificacao_b_dias: int
     validade_notificacao_a_dias: int
     validade_retinoide_c2_dias: int
+    validade_lista_c3_dias: StrictInt = Field(gt=0)
+    validade_lista_c5_dias: StrictInt = Field(gt=0)
+    guarda_farmacia_lista_c5_anos: StrictInt = Field(gt=0)
+    validade_retencao_glp1_dias: StrictInt = Field(gt=0)
     validade_farmacia_popular_geral_dias: int
     validade_farmacia_popular_anticoncepcional_dias: int
     max_dias_tratamento_lista_a: int
@@ -280,6 +284,82 @@ class DoacaoSangueMedulaParams(_FrozenStrictModel):
         return self
 
 
+StatusMonitoramentoNormativo = Literal[
+    "vigente",
+    "em_transicao",
+    "consulta_publica_nao_vigente",
+    "projeto_de_lei_em_tramitacao",
+]
+
+
+class NotaNormativaVigenteParams(_FrozenStrictModel):
+    norma: str
+    status: Literal["vigente"]
+    vigencia_inicio: date
+    resumo: str
+
+    @field_validator("norma", "resumo")
+    @classmethod
+    def _validate_non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Campo de nota normativa não pode ser vazio.")
+        return value
+
+
+class ItemMonitoramentoNaoVigenteParams(_FrozenStrictModel):
+    norma: str
+    status: Literal["em_transicao", "consulta_publica_nao_vigente", "projeto_de_lei_em_tramitacao"]
+    resumo: str
+    data_ato: str | None = None
+    publicacao_dou: str | None = None
+    periodo_contribuicoes: str | None = None
+
+    @field_validator("norma", "resumo")
+    @classmethod
+    def _validate_non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Campo de monitoramento normativo não pode ser vazio.")
+        return value
+
+    @field_validator("data_ato", "publicacao_dou", "periodo_contribuicoes")
+    @classmethod
+    def _validate_optional_non_empty(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Campo opcional de monitoramento normativo não pode ser vazio.")
+        return value
+
+
+class MonitoramentoNormativoParams(_FrozenStrictModel):
+    rn_ans_659_2025: NotaNormativaVigenteParams
+    cp_anvisa_1439_2026: ItemMonitoramentoNaoVigenteParams
+    portaria_gm_ms_11685_2026: ItemMonitoramentoNaoVigenteParams
+    pl_5875_2013: ItemMonitoramentoNaoVigenteParams
+    pl_1936_2024: ItemMonitoramentoNaoVigenteParams
+
+    @model_validator(mode="after")
+    def _validate_expected_statuses(self) -> MonitoramentoNormativoParams:
+        if self.cp_anvisa_1439_2026.status != "consulta_publica_nao_vigente":
+            raise ValueError("cp_anvisa_1439_2026 deve ter status 'consulta_publica_nao_vigente'.")
+        if self.portaria_gm_ms_11685_2026.status != "em_transicao":
+            raise ValueError("portaria_gm_ms_11685_2026 deve ter status 'em_transicao'.")
+        if self.pl_5875_2013.status != "projeto_de_lei_em_tramitacao":
+            raise ValueError("pl_5875_2013 deve ter status 'projeto_de_lei_em_tramitacao'.")
+        if self.pl_1936_2024.status != "projeto_de_lei_em_tramitacao":
+            raise ValueError("pl_1936_2024 deve ter status 'projeto_de_lei_em_tramitacao'.")
+        return self
+
+
+def format_nota_fiscalizacao_ans(monitoramento: MonitoramentoNormativoParams) -> str:
+    """Formata a nota vigente da RN ANS nº 659/2025 a partir dos parâmetros versionados."""
+    rn = monitoramento.rn_ans_659_2025
+    return f"{rn.norma}: {rn.resumo}"
+
+
+def format_nota_monitoramento(item: ItemMonitoramentoNaoVigenteParams) -> str:
+    """Formata nota de monitoramento normativo com rótulo explícito de status não vinculante."""
+    return f"[{item.status}] {item.norma} — {item.resumo}"
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -294,6 +374,7 @@ class SaudeParams(_FrozenStrictModel):
     importacao_pf: ImportacaoPfParams
     filas_regulacao: FilasRegulacaoParams
     doacao_sangue_medula: DoacaoSangueMedulaParams
+    monitoramento_normativo: MonitoramentoNormativoParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -505,6 +586,9 @@ TipoReceitaWbs52 = Literal[
     "notificacao_b1_b2_azul",
     "notificacao_a_amarela",
     "retinoide_c2",
+    "lista_c3",
+    "lista_c5",
+    "retencao_glp1",
     "farmacia_popular_geral",
     "farmacia_popular_anticoncepcional",
 ]
@@ -660,7 +744,10 @@ __all__ = [
     "IcmsUfEntry",
     "IcmsUfTable",
     "ImportacaoPfParams",
+    "ItemMonitoramentoNaoVigenteParams",
     "MetaParams",
+    "MonitoramentoNormativoParams",
+    "NotaNormativaVigenteParams",
     "PcdtChecklistEntry",
     "PcdtLmeCatalog",
     "PcdtMeta",
@@ -674,8 +761,11 @@ __all__ = [
     "RenameParams",
     "SalarioMinimoParams",
     "SaudeParams",
+    "StatusMonitoramentoNormativo",
     "TfdParams",
     "TipoReceitaWbs52",
+    "format_nota_fiscalizacao_ans",
+    "format_nota_monitoramento",
     "list_competencias",
     "load_calendario_pni",
     "load_controlados_antimicrobianos",

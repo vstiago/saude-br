@@ -238,6 +238,184 @@ export function resolveParams(paramsBundle, competencia = null, referenceDateIso
   return { params: map[def], refDate: map[def].meta.effective_from };
 }
 
+const MONITORAMENTO_EXPECTED_STATUS = Object.freeze({
+  rn_ans_659_2025: "vigente",
+  cp_anvisa_1439_2026: "consulta_publica_nao_vigente",
+  portaria_gm_ms_11685_2026: "em_transicao",
+  pl_5875_2013: "projeto_de_lei_em_tramitacao",
+  pl_1936_2024: "projeto_de_lei_em_tramitacao",
+});
+const MONITORAMENTO_SECTION_KEYS = new Set(Object.keys(MONITORAMENTO_EXPECTED_STATUS));
+const MONITORAMENTO_VIGENTE_KEYS = new Set(["norma", "status", "vigencia_inicio", "resumo"]);
+const MONITORAMENTO_ITEM_REQUIRED_KEYS = Object.freeze(["norma", "status", "resumo"]);
+const MONITORAMENTO_ITEM_OPTIONAL_KEYS = Object.freeze([
+  "data_ato",
+  "publicacao_dou",
+  "periodo_contribuicoes",
+]);
+const MONITORAMENTO_ITEM_ALLOWED_KEYS = new Set([
+  ...MONITORAMENTO_ITEM_REQUIRED_KEYS,
+  ...MONITORAMENTO_ITEM_OPTIONAL_KEYS,
+]);
+const MONITORAMENTO_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isStrictPlainObjMon(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function assertNoSymbolsMon(obj, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Chave Symbol não permitida em '${label}'.`);
+    }
+  }
+}
+
+function assertExactKeysMon(obj, allowedSet, requiredKeys, label) {
+  assertNoSymbolsMon(obj, label);
+  const ownKeys = Object.keys(obj);
+  for (const k of ownKeys) {
+    if (!allowedSet.has(k)) {
+      throw new TypeError(`Chave desconhecida '${k}' em '${label}'.`);
+    }
+  }
+  for (const req of requiredKeys) {
+    if (!Object.hasOwn(obj, req)) {
+      throw new TypeError(`Chave obrigatória '${req}' ausente em '${label}'.`);
+    }
+  }
+}
+
+function parseNonBlankStrMon(obj, key, label) {
+  if (!Object.hasOwn(obj, key) || typeof obj[key] !== "string" || !obj[key].trim()) {
+    throw new TypeError(`Campo '${label}.${key}' deve ser string não vazia.`);
+  }
+  return obj[key];
+}
+
+function parseOptionalNonBlankStrMon(obj, key, label) {
+  if (!Object.hasOwn(obj, key) || obj[key] === null) return null;
+  if (typeof obj[key] !== "string" || !obj[key].trim()) {
+    throw new TypeError(`Campo opcional '${label}.${key}' deve ser null ou string não vazia.`);
+  }
+  return obj[key];
+}
+
+function parseStrictIsoDateMon(value, label) {
+  if (typeof value !== "string") {
+    throw new TypeError(`Campo '${label}' deve ser string ISO AAAA-MM-DD.`);
+  }
+  const match = MONITORAMENTO_STRICT_ISO_DATE_RE.exec(value);
+  if (!match) {
+    throw new RangeError(`Campo '${label}' deve seguir formato ISO estrito AAAA-MM-DD.`);
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${label}': '${value}'.`);
+  }
+  return value;
+}
+
+export function validateMonitoramentoNormativo(params) {
+  if (!isStrictPlainObjMon(params)) {
+    throw new TypeError("Parâmetros inválidos: esperado objeto simples.");
+  }
+  if (!Object.hasOwn(params, "monitoramento_normativo")) {
+    throw new TypeError("Seção 'monitoramento_normativo' ausente.");
+  }
+  const mn = params.monitoramento_normativo;
+  if (!isStrictPlainObjMon(mn)) {
+    throw new TypeError("Seção 'monitoramento_normativo' deve ser objeto simples.");
+  }
+  assertExactKeysMon(
+    mn,
+    MONITORAMENTO_SECTION_KEYS,
+    Object.keys(MONITORAMENTO_EXPECTED_STATUS),
+    "monitoramento_normativo",
+  );
+
+  // rn_ans_659_2025 (norma vigente com vigencia_inicio ISO real)
+  const rn = mn.rn_ans_659_2025;
+  if (!isStrictPlainObjMon(rn)) {
+    throw new TypeError("'monitoramento_normativo.rn_ans_659_2025' deve ser objeto simples.");
+  }
+  assertExactKeysMon(
+    rn,
+    MONITORAMENTO_VIGENTE_KEYS,
+    Array.from(MONITORAMENTO_VIGENTE_KEYS),
+    "monitoramento_normativo.rn_ans_659_2025",
+  );
+  const rnNorma = parseNonBlankStrMon(rn, "norma", "monitoramento_normativo.rn_ans_659_2025");
+  const rnStatus = parseNonBlankStrMon(rn, "status", "monitoramento_normativo.rn_ans_659_2025");
+  if (rnStatus !== MONITORAMENTO_EXPECTED_STATUS.rn_ans_659_2025) {
+    throw new RangeError(
+      `Status inválido para 'rn_ans_659_2025': esperado '${MONITORAMENTO_EXPECTED_STATUS.rn_ans_659_2025}', recebido '${rnStatus}'.`,
+    );
+  }
+  parseStrictIsoDateMon(rn.vigencia_inicio, "monitoramento_normativo.rn_ans_659_2025.vigencia_inicio");
+  const rnResumo = parseNonBlankStrMon(rn, "resumo", "monitoramento_normativo.rn_ans_659_2025");
+
+  const out = {
+    rn_ans_659_2025: {
+      norma: rnNorma,
+      status: rnStatus,
+      vigencia_inicio: rn.vigencia_inicio,
+      resumo: rnResumo,
+    },
+  };
+
+  for (const key of Object.keys(MONITORAMENTO_EXPECTED_STATUS)) {
+    if (key === "rn_ans_659_2025") continue;
+    const lbl = `monitoramento_normativo.${key}`;
+    const item = mn[key];
+    if (!isStrictPlainObjMon(item)) {
+      throw new TypeError(`'${lbl}' deve ser objeto simples.`);
+    }
+    assertExactKeysMon(item, MONITORAMENTO_ITEM_ALLOWED_KEYS, MONITORAMENTO_ITEM_REQUIRED_KEYS, lbl);
+    const norma = parseNonBlankStrMon(item, "norma", lbl);
+    const status = parseNonBlankStrMon(item, "status", lbl);
+    const expectedStatus = MONITORAMENTO_EXPECTED_STATUS[key];
+    if (status !== expectedStatus) {
+      throw new RangeError(
+        `Status inválido para '${key}': esperado '${expectedStatus}', recebido '${status}'.`,
+      );
+    }
+    const resumo = parseNonBlankStrMon(item, "resumo", lbl);
+    const dataAto = parseOptionalNonBlankStrMon(item, "data_ato", lbl);
+    const pubDou = parseOptionalNonBlankStrMon(item, "publicacao_dou", lbl);
+    const periodo = parseOptionalNonBlankStrMon(item, "periodo_contribuicoes", lbl);
+    out[key] = {
+      norma,
+      status,
+      resumo,
+      data_ato: dataAto,
+      publicacao_dou: pubDou,
+      periodo_contribuicoes: periodo,
+    };
+  }
+  return out;
+}
+
+export function formatNotaFiscalizacaoAns(params) {
+  const mn = validateMonitoramentoNormativo(params);
+  const rn = mn.rn_ans_659_2025;
+  return `${rn.norma}: ${rn.resumo}`;
+}
+
+export function formatNotaMonitoramento(params, key) {
+  if (typeof key !== "string" || key === "rn_ans_659_2025" || !Object.hasOwn(MONITORAMENTO_EXPECTED_STATUS, key)) {
+    throw new TypeError(`Chave de monitoramento não vigente inválida: '${String(key)}'.`);
+  }
+  const mn = validateMonitoramentoNormativo(params);
+  const item = mn[key];
+  return `[${item.status}] ${item.norma} — ${item.resumo}`;
+}
+
 export async function computeSha256Hex(uint8Bytes) {
   if (globalThis.crypto?.subtle) {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", uint8Bytes);

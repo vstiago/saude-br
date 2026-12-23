@@ -357,3 +357,10 @@ def test_review_regressions_citations_regex_mixed_and_dup_modalidade() -> None:
     dup_mod["rows"][0][6] = [0, 0]
     with pytest.raises(ValueError, match="modalidade duplicado"):
         validate_opm_sigtap_payload(dup_mod)
+
+
+def test_opm_nota_monitoramento_pl_1936() -> None:
+    res = consultar_opm_sigtap(ConsultarOpmSigtapInput(consulta="ostomia"))
+    assert "[projeto_de_lei_em_tramitacao]" in res.nota_monitoramento_normativo
+    assert "PL nº 1.936/2024" in res.nota_monitoramento_normativo
+    assert "não vigente" in res.nota_monitoramento_normativo

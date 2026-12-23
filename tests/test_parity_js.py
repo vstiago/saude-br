@@ -2896,6 +2896,69 @@ def test_python_js_parity_validar_receita() -> None:
                 "uso_prolongado_ou_anticonvulsivante": True,
             }
         },
+        "c3_dia_0": {
+            "payload": {"tipo_receita": "lista_c3", "dias_desde_emissao": 0},
+        },
+        "c3_limite_20": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 20,
+            },
+            "reference_date": "2026-10-21",
+        },
+        "c3_vencida_21": {
+            "payload": {"tipo_receita": "lista_c3", "dias_desde_emissao": 21},
+        },
+        "c3_digital_icp": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_icp_brasil",
+            }
+        },
+        "c3_sem_icp_outra_uf": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_sem_icp_brasil",
+                "uso_em_outra_uf": True,
+            }
+        },
+        "c3_vencida_digital_outra_uf": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_icp_brasil",
+                "uso_em_outra_uf": True,
+                "dias_desde_emissao": 21,
+            }
+        },
+        "c5_dia_0": {
+            "payload": {"tipo_receita": "lista_c5", "dias_desde_emissao": 0},
+        },
+        "c5_limite_30": {
+            "payload": {
+                "tipo_receita": "lista_c5",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 30,
+            },
+            "reference_date": "2026-10-31",
+        },
+        "c5_vencida_31": {
+            "payload": {"tipo_receita": "lista_c5", "dias_desde_emissao": 31},
+        },
+        "glp1_dia_0": {
+            "payload": {"tipo_receita": "retencao_glp1", "dias_desde_emissao": 0},
+        },
+        "glp1_limite_90": {
+            "payload": {
+                "tipo_receita": "retencao_glp1",
+                "data_emissao": "2026-10-01",
+                "dias_desde_emissao": 90,
+            },
+            "reference_date": "2026-12-30",
+        },
+        "glp1_vencida_91": {
+            "payload": {"tipo_receita": "retencao_glp1", "dias_desde_emissao": 91},
+        },
     }
 
     script = r"""
@@ -3065,6 +3128,10 @@ const intFields = [
   "validade_notificacao_b_dias",
   "validade_notificacao_a_dias",
   "validade_retinoide_c2_dias",
+  "validade_lista_c3_dias",
+  "validade_lista_c5_dias",
+  "guarda_farmacia_lista_c5_anos",
+  "validade_retencao_glp1_dias",
   "validade_farmacia_popular_geral_dias",
   "validade_farmacia_popular_anticoncepcional_dias",
   "max_dias_tratamento_lista_a",
@@ -3259,6 +3326,7 @@ console.log(JSON.stringify({
         "dias_restantes_ou_vencidos",
         "data_limite_iso",
         "quantidade_maxima_tratamento_dias",
+        "guarda_farmacia_anos",
         "retencao_via_obrigatoria",
         "validade_nacional_outra_uf",
         "exige_assinatura_icp_brasil",
@@ -8610,3 +8678,261 @@ process.stdout.write(JSON.stringify({ ok: true }));
     for bad_tipo in ("invalido", "", None, 123):
         with pytest.raises(ValidationError):
             FarmaciaPopularInput.model_validate({"tipo_solicitacao": bad_tipo, "idade": 65})
+
+
+def test_python_js_parity_wbs83_normativo_notes() -> None:
+    from saude_br.ans import (
+        ConsultarOperadoraAnsInput,
+        PrazosCoberturaAnsInput,
+        ReajustePlanoSaudeInput,
+        auditar_reajuste_plano_saude,
+        avaliar_prazos_e_cobertura_ans,
+        consultar_operadora_ans,
+    )
+    from saude_br.medicamentos import (
+        AvaliarImportacaoPfInput,
+        avaliar_importacao_excepcional_pf,
+    )
+    from saude_br.paciente import (
+        AcessoProntuarioInput,
+        DoacaoSangueMedulaInput,
+        avaliar_acesso_prontuario,
+        avaliar_direitos_doacao_sangue_medula,
+    )
+    from saude_br.sus import ConsultarOpmSigtapInput, consultar_opm_sigtap
+
+    py_reaj = auditar_reajuste_plano_saude(
+        ReajustePlanoSaudeInput(percentual_aplicado=Decimal("5.11"))
+    )
+    py_prazos = avaliar_prazos_e_cobertura_ans(
+        PrazosCoberturaAnsInput(categoria_atendimento="consulta_basica", dias_uteis_espera=5)
+    )
+    py_op = consultar_operadora_ans(ConsultarOperadoraAnsInput(consulta="unimed"))
+    py_imp = avaliar_importacao_excepcional_pf(
+        AvaliarImportacaoPfInput(
+            categoria_produto="medicamento_sem_registro",
+            modalidade_transporte="remessa_expressa_ou_postal",
+        )
+    )
+    py_pront = avaliar_acesso_prontuario(AcessoProntuarioInput())
+    py_opm = consultar_opm_sigtap(ConsultarOpmSigtapInput(consulta="ostomia"))
+    py_doacao = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=30,
+            data_referencia="2026-10-15",
+        )
+    )
+
+    script = r"""
+import fs from "node:fs";
+import {
+  auditarReajustePlanoSaude,
+  avaliarPrazosECoberturaAns,
+  consultarOperadoraAns,
+} from "./web/js/ans.js";
+import { avaliarImportacaoExcepcionalPf } from "./web/js/medicamentos.js";
+import {
+  avaliarAcessoProntuario,
+  avaliarDireitosDoacaoSangueMedula,
+} from "./web/js/paciente.js";
+import { consultarOpmSigtap } from "./web/js/sus.js";
+
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const out = {
+  reaj: auditarReajustePlanoSaude({ percentual_aplicado: "5.11" }, params).nota_fiscalizacao_ans,
+  prazos: avaliarPrazosECoberturaAns(
+    { categoria_atendimento: "consulta_basica", dias_uteis_espera: 5 },
+    params,
+  ).nota_fiscalizacao_ans,
+  op: consultarOperadoraAns({ consulta: "unimed" }, { paramsBundle: params }).nota_fiscalizacao_ans,
+  imp: avaliarImportacaoExcepcionalPf(
+    {
+      categoria_produto: "medicamento_sem_registro",
+      modalidade_transporte: "remessa_expressa_ou_postal",
+    },
+    params,
+  ).nota_monitoramento_normativo,
+  pront: avaliarAcessoProntuario({}, params).nota_monitoramento_normativo,
+  opm: consultarOpmSigtap({ consulta: "ostomia" }, null, params).nota_monitoramento_normativo,
+  doacao: avaliarDireitosDoacaoSangueMedula(
+    { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "2026-10-15" },
+    params,
+  ).nota_transicao_normativa_2026,
+};
+console.log(JSON.stringify(out));
+"""
+    js = _run_node(script, {})
+
+    assert js["reaj"] == py_reaj.nota_fiscalizacao_ans
+    assert js["prazos"] == py_prazos.nota_fiscalizacao_ans
+    assert js["op"] == py_op.nota_fiscalizacao_ans
+    assert "RN ANS nº 659/2025" in js["reaj"]
+    assert "01/05/2026" in js["reaj"]
+
+    assert js["imp"] == py_imp.nota_monitoramento_normativo
+    assert js["imp"].startswith("[consulta_publica_nao_vigente]")
+    assert "1.439/2026" in js["imp"]
+
+    assert js["pront"] == py_pront.nota_monitoramento_normativo
+    assert js["pront"].startswith("[projeto_de_lei_em_tramitacao]")
+    assert "PL nº 5.875/2013" in js["pront"]
+
+    assert js["opm"] == py_opm.nota_monitoramento_normativo
+    assert js["opm"].startswith("[projeto_de_lei_em_tramitacao]")
+    assert "PL nº 1.936/2024" in js["opm"]
+
+    assert js["doacao"] == py_doacao.nota_transicao_normativa_2026
+    assert js["doacao"].startswith("[em_transicao]")
+    assert "11.685" in js["doacao"]
+
+
+def test_js_monitoramento_normativo_strict_and_fail_closed() -> None:
+    script = r"""
+import fs from "node:fs";
+import {
+  formatNotaFiscalizacaoAns,
+  formatNotaMonitoramento,
+  validateMonitoramentoNormativo,
+} from "./web/js/core.js";
+import { consultarOperadoraAns } from "./web/js/ans.js";
+import { consultarOpmSigtap } from "./web/js/sus.js";
+
+const paramsBundle = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const base = paramsBundle.parametros["2026-10"];
+
+const mustThrow = (label, fn) => {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error("Expected throw for: " + label);
+};
+
+// Null-prototype valid objects are accepted.
+const nullProtoBase = Object.create(null);
+nullProtoBase.monitoramento_normativo = structuredClone(base.monitoramento_normativo);
+if (!formatNotaFiscalizacaoAns(nullProtoBase).includes("RN ANS nº 659/2025")) {
+  throw new Error("Null-prototype valid params rejected");
+}
+
+// 1. status: "vigente" em CP/PL/transição
+for (const key of [
+  "cp_anvisa_1439_2026",
+  "portaria_gm_ms_11685_2026",
+  "pl_5875_2013",
+  "pl_1936_2024",
+]) {
+  const c = structuredClone(base);
+  c.monitoramento_normativo[key].status = "vigente";
+  mustThrow(`vigente_spoof_${key}`, () => validateMonitoramentoNormativo(c));
+  mustThrow(`vigente_cross_ans_${key}`, () => formatNotaFiscalizacaoAns(c));
+  mustThrow(`vigente_cross_mon_${key}`, () => formatNotaMonitoramento(c, "pl_1936_2024"));
+}
+
+// 2. status trocado/arbitrário
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.cp_anvisa_1439_2026.status = "em_transicao";
+  mustThrow("swapped_status_cp", () => formatNotaMonitoramento(c, "cp_anvisa_1439_2026"));
+
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.rn_ans_659_2025.status = "em_transicao";
+  mustThrow("swapped_status_rn659", () => formatNotaFiscalizacaoAns(c2));
+
+  const c3 = structuredClone(base);
+  c3.monitoramento_normativo.pl_5875_2013.status = "arbitrario";
+  mustThrow("arbitrary_status", () => formatNotaMonitoramento(c3, "pl_5875_2013"));
+}
+
+// 3. chaves extras / ausentes / Symbol
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.extra_key = {};
+  mustThrow("extra_section_key", () => validateMonitoramentoNormativo(c));
+
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.pl_5875_2013.extra = "x";
+  mustThrow("extra_item_key", () => validateMonitoramentoNormativo(c2));
+
+  const c3 = structuredClone(base);
+  delete c3.monitoramento_normativo.pl_1936_2024;
+  mustThrow("missing_section_key", () => validateMonitoramentoNormativo(c3));
+
+  const c4 = structuredClone(base);
+  c4.monitoramento_normativo[Symbol("s")] = 1;
+  mustThrow("symbol_key_section", () => validateMonitoramentoNormativo(c4));
+}
+
+// 4. campos opcionais vazios / whitespace / tipo errado
+for (const optField of ["data_ato", "publicacao_dou", "periodo_contribuicoes"]) {
+  for (const badVal of ["", "   ", 123, true, []]) {
+    const c = structuredClone(base);
+    c.monitoramento_normativo.cp_anvisa_1439_2026[optField] = badVal;
+    mustThrow(`bad_opt_${optField}_${JSON.stringify(badVal)}`, () =>
+      validateMonitoramentoNormativo(c),
+    );
+  }
+}
+
+// 5. vigencia_inicio inválida (não-ISO, padding errado, data inexistente)
+for (const badDate of ["2026-02-30", "2026-5-1", " 2026-05-01 ", "01/05/2026", 20260501, null]) {
+  const c = structuredClone(base);
+  c.monitoramento_normativo.rn_ans_659_2025.vigencia_inicio = badDate;
+  mustThrow(`bad_vigencia_${String(badDate)}`, () => formatNotaFiscalizacaoAns(c));
+}
+
+// 6. propriedades herdadas do prototype / array / custom prototype
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.pl_5875_2013 = Object.assign(
+    Object.create({ norma: "X", resumo: "Y" }),
+    { status: "projeto_de_lei_em_tramitacao" },
+  );
+  mustThrow("inherited_props", () => formatNotaMonitoramento(c, "pl_5875_2013"));
+
+  class CustomObj {}
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.pl_5875_2013 = Object.assign(
+    new CustomObj(),
+    c.monitoramento_normativo.pl_5875_2013,
+  );
+  mustThrow("custom_proto", () => validateMonitoramentoNormativo(c2));
+
+  const c3 = structuredClone(base);
+  c3.monitoramento_normativo = [];
+  mustThrow("array_section", () => validateMonitoramentoNormativo(c3));
+
+  mustThrow("key_rn_on_mon", () => formatNotaMonitoramento(base, "rn_ans_659_2025"));
+}
+
+// 7. MINOR #5 fail-closed quando paramsBundle ou parametros está ausente/null
+mustThrow("op_no_bundle", () => consultarOperadoraAns({ consulta: "unimed" }, {}));
+mustThrow("op_null_bundle", () =>
+  consultarOperadoraAns({ consulta: "unimed" }, { paramsBundle: null }),
+);
+mustThrow("op_no_parametros", () =>
+  consultarOperadoraAns(
+    { consulta: "unimed" },
+    {
+      paramsBundle: {
+        aviso_legal: paramsBundle.aviso_legal,
+        canais_emergencia: paramsBundle.canais_emergencia,
+      },
+    },
+  ),
+);
+mustThrow("opm_no_parametros", () =>
+  consultarOpmSigtap(
+    { consulta: "ostomia" },
+    null,
+    { aviso_legal: paramsBundle.aviso_legal, canais_emergencia: paramsBundle.canais_emergencia },
+  ),
+);
+
+console.log(JSON.stringify({ ok: true }));
+"""
+    res = _run_node(script, {})
+    assert res == {"ok": True}

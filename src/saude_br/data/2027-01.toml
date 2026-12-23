@@ -10,9 +10,9 @@ legal_sources = [
   "Lei nº 14.214/2021, Decreto nº 11.432/2023 e Portaria Interministerial nº 729/2023 (Programa Dignidade Menstrual)",
   "Portarias de Consolidação GM/MS nº 2/2017 e nº 6/2017, Portaria GM/MS nº 13/2020 e Portaria GM/MS nº 6.212/2024 (RENAME 2024 — provisório para 2027)",
   "STF SVs nº 60 (Tema 1.234) e nº 61 (Tema 6) e Tema 500",
-  "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023",
+  "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018, nº 585/2023 e nº 659/2025 (atualiza RN nº 489/2022)",
   "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
-  "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
+  "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 11/2011, Lei nº 9.965/2000, RDC ANVISA nº 471/2021, RDC ANVISA nº 973/2025, IN ANVISA nº 360/2025, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas, controlados e GLP-1)",
   "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
   "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)",
   "Lei nº 12.527/2011 (LAI, art. 11 §§ 1º e 2º), Lei nº 13.460/2017 (OuvSUS 136, art. 16), Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024 (PMAE — transparência em filas de regulação e cirurgias eletivas)",
@@ -104,7 +104,7 @@ consu6_max_razao_7a_1a = "6.0"
 # Lei nº 9.656/1998, art. 15, p.u.: vedação para mais de 60 anos (>) e mais de 10 anos no plano
 consu6_idade_vedacao_apos_10_anos = 60
 reembolso_indisponibilidade_dias_corridos = 30
-legal_basis = "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018 e nº 585/2023; STJ Temas 952 e 1.016"
+legal_basis = "Lei nº 9.656/1998; Lei nº 14.454/2022; STF ADI 7.265; RN ANS nº 563/2022, nº 566/2022, nº 623/2024, nº 438/2018, nº 585/2023 e nº 659/2025 (atualiza RN nº 489/2022); STJ Temas 952 e 1.016"
 
 [ans.historico_tetos]
 "2022-2023" = "15.50"
@@ -184,6 +184,10 @@ validade_controle_especial_c1_dias = 30
 validade_notificacao_b_dias = 30
 validade_notificacao_a_dias = 30
 validade_retinoide_c2_dias = 30
+validade_lista_c3_dias = 20
+validade_lista_c5_dias = 30
+guarda_farmacia_lista_c5_anos = 5
+validade_retencao_glp1_dias = 90
 validade_farmacia_popular_geral_dias = 180
 validade_farmacia_popular_anticoncepcional_dias = 365
 max_dias_tratamento_lista_a = 30
@@ -193,7 +197,7 @@ max_dias_tratamento_lista_b2 = 30
 max_dias_tratamento_c1 = 60
 max_dias_tratamento_anticonvulsivante_c1 = 180
 max_dias_tratamento_antimicrobiano_continuo = 90
-legal_basis = "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022); RDC ANVISA nº 471/2021; Lei nº 13.732/2018; Lei nº 14.063/2020"
+legal_basis = "Portaria SVS/MS nº 344/1998; RDC ANVISA nº 11/2011; Lei nº 9.965/2000; RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022); RDC ANVISA nº 471/2021; RDC ANVISA nº 973/2025; IN ANVISA nº 360/2025 (em vigor desde 23/06/2025); Lei nº 13.732/2018; Lei nº 14.063/2020"
 
 [prontuario]
 guarda_minima_anos = 20
@@ -230,3 +234,33 @@ idade_permanencia_redome_anos = 60
 folga_clt_dias_por_12_meses = 1
 folga_servidor_federal_dias = 1
 legal_basis = "Portaria de Consolidação GM/MS nº 5/2017, Anexo IV-B (atualizada pela Portaria GM/MS nº 11.685 de 02/07/2026, DOU 03/07/2026 Ed. 123-D); RDC ANVISA nº 34/2014; STF ADI 5.543 (maio/2020); CLT (Decreto-Lei nº 5.452/1943), art. 473, IV; Lei nº 8.112/1990, art. 97, I; Portaria GM/MS nº 685 de 16/06/2021 (REDOME); Lei nº 13.656/2018, art. 1º, II"
+
+[monitoramento_normativo.rn_ans_659_2025]
+norma = "RN ANS nº 659/2025"
+status = "vigente"
+vigencia_inicio = 2026-05-01
+resumo = "Em vigor desde 01/05/2026 (com RNs nº 656–658/2025); atualiza a RN nº 489/2022 no Novo Modelo de Fiscalização ANS."
+
+[monitoramento_normativo.cp_anvisa_1439_2026]
+norma = "Consulta Pública ANVISA nº 1.439/2026"
+status = "consulta_publica_nao_vigente"
+publicacao_dou = "30/11/2026"
+periodo_contribuicoes = "07/12/2026–04/02/2027 (60 dias)"
+resumo = "DOU 30/11/2026 (contribuições 07/12/2026–04/02/2027, 60 dias): proposta de nova RDC para substituir o Cap. XII da RDC nº 81/2008 (importação PF). Não vigente — a RDC ANVISA nº 81/2008 continua vigente."
+
+[monitoramento_normativo.portaria_gm_ms_11685_2026]
+norma = "Portaria GM/MS nº 11.685/2026"
+status = "em_transicao"
+data_ato = "02/07/2026"
+publicacao_dou = "03/07/2026"
+resumo = "Portaria GM/MS nº 11.685, de 02/07/2026 (DOU 03/07/2026, Ed. 123-D), atualizou o Anexo IV-B da Portaria de Consolidação GM/MS nº 5/2017 (hemoterapia, em período de transição). Os parâmetros aqui exibidos são administrativos e devem ser confirmados junto ao hemocentro antes da doação."
+
+[monitoramento_normativo.pl_5875_2013]
+norma = "PL nº 5.875/2013"
+status = "projeto_de_lei_em_tramitacao"
+resumo = "Projeto de lei em tramitação sobre RNDS/prontuário (não vigente; não altera as regras atuais da Lei nº 13.787/2018 e da LGPD)."
+
+[monitoramento_normativo.pl_1936_2024]
+norma = "PL nº 1.936/2024"
+status = "projeto_de_lei_em_tramitacao"
+resumo = "Projeto de lei em tramitação sobre ostomia (não vigente; não altera as regras atuais da Portaria SAS/MS nº 400/2009 e da Tabela SIGTAP)."

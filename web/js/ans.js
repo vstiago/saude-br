@@ -10,6 +10,7 @@ import {
   decompressGzipJson,
   divHalfUpBigInt,
   formatBrlFromCents,
+  formatNotaFiscalizacaoAns,
   fromCents,
   resolveParams,
   toCents,
@@ -134,6 +135,7 @@ export function auditarReajustePlanoSaude(
         : tipoPlano === "individual_familiar"
           ? `Reajuste de ${pctAplicadoStr}% dentro do teto ANS de ${tetoStr}% (${periodo}).`
           : `Plano coletivo (${pctAplicadoStr}%): sem teto ANS; guarde memória de cálculo de sinistralidade e VCMH.`,
+    nota_fiscalizacao_ans: formatNotaFiscalizacaoAns(params),
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
     canais_emergencia: paramsBundle.canais_emergencia || [],
@@ -270,6 +272,7 @@ export function avaliarPrazosECoberturaAns(
     direitos,
     ressalvas,
     resumo,
+    nota_fiscalizacao_ans: formatNotaFiscalizacaoAns(params),
     versao_parametros: params.meta.version,
     provisional: Boolean(params.meta.provisional),
     canais_emergencia: paramsBundle.canais_emergencia || [],
@@ -2986,6 +2989,17 @@ export function consultarOperadoraAns(rawInput, options = {}) {
     typeof paramsBundle.aviso_legal === "string"
       ? paramsBundle.aviso_legal
       : "";
+  if (
+    paramsBundle === null ||
+    !Object.hasOwn(paramsBundle, "parametros") ||
+    paramsBundle.parametros === null ||
+    typeof paramsBundle.parametros !== "object"
+  ) {
+    throw new TypeError(
+      "'options.paramsBundle' com seção 'parametros' é obrigatório em consultarOperadoraAns.",
+    );
+  }
+  const notaFiscalizacaoAns = formatNotaFiscalizacaoAns(resolveParams(paramsBundle).params);
 
   if (!hasPayload) {
     return {
@@ -3002,6 +3016,7 @@ export function consultarOperadoraAns(rawInput, options = {}) {
       resumo:
         "Base offline de operadoras ANS (CADOP/IDSS/IGR/NIP) ainda não baixada neste ambiente. " +
         "Execute o sincronizador de catálogo ou forneça o arquivo operadoras-ans.json.gz.",
+      nota_fiscalizacao_ans: notaFiscalizacaoAns,
       aviso_nao_comercial: AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
       citacoes: OPERADORAS_ANS_CITATIONS,
       canais_emergencia: canaisEmergencia,
@@ -3067,6 +3082,7 @@ export function consultarOperadoraAns(rawInput, options = {}) {
     total_encontrado: total,
     resultados,
     resumo,
+    nota_fiscalizacao_ans: notaFiscalizacaoAns,
     aviso_nao_comercial: AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
     citacoes: OPERADORAS_ANS_CITATIONS,
     canais_emergencia: canaisEmergencia,

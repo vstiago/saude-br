@@ -11,6 +11,7 @@ import {
   divHalfUpBigInt,
   foldText,
   formatBrlFromCents,
+  formatNotaMonitoramento,
   resolveParams,
   toCents,
 } from "./core.js";
@@ -68,6 +69,9 @@ const VALID_TIPO_RECEITA_WBS52 = new Set([
   "notificacao_b1_b2_azul",
   "notificacao_a_amarela",
   "retinoide_c2",
+  "lista_c3",
+  "lista_c5",
+  "retencao_glp1",
   "farmacia_popular_geral",
   "farmacia_popular_anticoncepcional",
 ]);
@@ -1002,6 +1006,9 @@ const RECEITA_TIPOS = new Set([
   "notificacao_b1_b2_azul",
   "notificacao_a_amarela",
   "retinoide_c2",
+  "lista_c3",
+  "lista_c5",
+  "retencao_glp1",
   "farmacia_popular_geral",
   "farmacia_popular_anticoncepcional",
 ]);
@@ -1012,6 +1019,7 @@ const RECEITA_NOTIFICACOES_NUMERADAS = new Set([
   "notificacao_a_amarela",
   "notificacao_b1_b2_azul",
   "retinoide_c2",
+  "lista_c3",
 ]);
 
 const RECEITA_TIPOS_COM_USO_PROLONGADO = new Set(["antimicrobiano", "controle_especial_c1"]);
@@ -1031,6 +1039,10 @@ const RECEITA_REQUIRED_INT_PARAMS = [
   "validade_notificacao_b_dias",
   "validade_notificacao_a_dias",
   "validade_retinoide_c2_dias",
+  "validade_lista_c3_dias",
+  "validade_lista_c5_dias",
+  "guarda_farmacia_lista_c5_anos",
+  "validade_retencao_glp1_dias",
   "validade_farmacia_popular_geral_dias",
   "validade_farmacia_popular_anticoncepcional_dias",
   "max_dias_tratamento_lista_a",
@@ -1054,6 +1066,9 @@ const RECEITA_LABELS = {
   notificacao_b1_b2_azul: "notificação de receita B1/B2 (azul)",
   notificacao_a_amarela: "notificação de receita A (amarela)",
   retinoide_c2: "notificação de receita especial para retinoides (Lista C2)",
+  lista_c3: "notificação de receita de talidomida (Lista C3)",
+  lista_c5: "receita de controle especial para anabolizantes (Lista C5)",
+  retencao_glp1: "receita de agonista GLP-1 com retenção",
   farmacia_popular_geral: "receita para Farmácia Popular (geral)",
   farmacia_popular_anticoncepcional: "receita para Farmácia Popular (anticoncepcional)",
 };
@@ -1061,6 +1076,11 @@ const RECEITA_LABELS = {
 const RECEITA_URL_PORTARIA_344 =
   "https://bvsms.saude.gov.br/bvs/saudelegis/svs/1998/prt0344_12_05_1998_rep.html";
 const RECEITA_URL_RDC_471 = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados";
+const RECEITA_URL_RDC_11_TALIDOMIDA =
+  "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/h/hanseniase/talidomida";
+const RECEITA_URL_LEI_9965 = "https://portaldalegislacao.presidencia.gov.br/ccivil_03/leis/l9965.htm";
+const RECEITA_URL_IN_360_GLP1 =
+  "https://www.gov.br/anvisa/pt-br/assuntos/noticias-anvisa/2025/entra-em-vigor-norma-que-preve-retencao-de-receita-para-medicamentos-agonistas-glp-1";
 const RECEITA_URL_RDC_58_689 =
   "https://www.gov.br/anvisa/pt-br/assuntos/noticias-anvisa/2022/anvisa-regulamenta-validade-dos-receituarios-de-anorexigenos";
 const RECEITA_URL_PFPB_LEG =
@@ -1437,6 +1457,7 @@ export function validarReceitaAdministrativa(
 
   let validadeDias = null;
   let quantidadeMaxTratamentoDias = null;
+  let guardaFarmaciaAnos = null;
   let retencaoViaObrigatoria = false;
   let exigeAssinaturaIcpBrasil = false;
   const validadeNacionalOutraUf = true;
@@ -1521,6 +1542,62 @@ export function validarReceitaAdministrativa(
     alertas.push(
       "Documento administrativo adicional: retinoides da Lista C2 exigem termo de consentimento pós-informação previsto na Portaria SVS/MS nº 344/1998 (art. 50).",
     );
+  } else if (tipoReceita === "lista_c3") {
+    validadeDias = rp.validade_lista_c3_dias;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Notificação de Receita de Talidomida (Lista C3, Anexo VI) com retenção obrigatória e validade de ${validadeDias} dias a contar da emissão; dispensação exclusiva em unidade pública credenciada (SUS) (Portaria SVS/MS nº 344/1998 e RDC ANVISA nº 11/2011).`,
+    );
+    alertas.push(
+      "Dispensação exclusiva em unidade pública credenciada pelo SUS com Notificação de Receita de Talidomida (Anexo VI da RDC ANVISA nº 11/2011) e termo obrigatório.",
+    );
+    citacoes.push({
+      norma: "RDC ANVISA nº 11/2011",
+      dispositivo: "Anexo VI (Notificação de Receita de Talidomida — Lista C3)",
+      url_oficial: RECEITA_URL_RDC_11_TALIDOMIDA,
+      resumo: `Disciplina controle especial de talidomida (Lista C3), com validade de ${validadeDias} dias a contar da emissão e dispensação exclusiva em unidade pública credenciada (SUS).`,
+    });
+  } else if (tipoReceita === "lista_c5") {
+    validadeDias = rp.validade_lista_c5_dias;
+    guardaFarmaciaAnos = rp.guarda_farmacia_lista_c5_anos;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Receita de controle especial (Lista C5 — anabolizantes) com retenção e validade de ${validadeDias} dias, e guarda na farmácia por ${guardaFarmaciaAnos} anos (Portaria SVS/MS nº 344/1998 e Lei nº 9.965/2000).`,
+    );
+    alertas.push(
+      `Exigência documental (Lei nº 9.965/2000, art. 1º, parágrafo único): exige CID e identificação completa do prescritor e do paciente, com retenção e guarda na farmácia por ${guardaFarmaciaAnos} anos.`,
+    );
+    citacoes.push({
+      norma: "Lei nº 9.965/2000",
+      dispositivo: "Art. 1º, parágrafo único (anabolizantes — Lista C5)",
+      url_oficial: RECEITA_URL_LEI_9965,
+      resumo: `Restringe a dispensação de esteroides/peptídeos anabolizantes (Lista C5) com retenção de receita (validade de ${validadeDias} dias), guarda na farmácia por ${guardaFarmaciaAnos} anos, exigência de CID e identificação.`,
+    });
+  } else if (tipoReceita === "retencao_glp1") {
+    validadeDias = rp.validade_retencao_glp1_dias;
+    retencaoViaObrigatoria = true;
+    exigeAssinaturaIcpBrasil = true;
+    criterios.push(
+      `Agonistas GLP-1 previstos na IN ANVISA nº 360/2025 (semaglutida, liraglutida, dulaglutida, tirzepatida, lixisenatida): receita em 2 vias com retenção da 2ª via e validade de ${validadeDias} dias a contar da emissão (RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025, art. 2º, § 1º — em vigor desde 23/06/2025).`,
+    );
+    criterios.push(
+      "Nota regulatória: exenatida não integra a lista publicada de 5 substâncias da IN ANVISA nº 360/2025 (art. 2º) por ausência de registro sanitário válido no Brasil.",
+    );
+    citacoes.push({
+      norma: "IN ANVISA nº 360/2025",
+      dispositivo: "Art. 2º, § 1º (em vigor desde 23/06/2025 — agonistas GLP-1)",
+      url_oficial: RECEITA_URL_IN_360_GLP1,
+      resumo: `Estabelece receita em 2 vias com retenção da 2ª via e validade de ${validadeDias} dias para as 5 substâncias listadas (semaglutida, liraglutida, dulaglutida, tirzepatida, lixisenatida); exenatida não consta na lista publicada.`,
+    });
+    citacoes.push({
+      norma: "RDC ANVISA nº 973/2025",
+      dispositivo: "Altera a RDC ANVISA nº 471/2021 (retenção de agonistas GLP-1)",
+      url_oficial: RECEITA_URL_RDC_471,
+      resumo:
+        "Institui a retenção de receita em 2 vias para medicamentos agonistas GLP-1 regulamentada pela IN ANVISA nº 360/2025.",
+    });
   } else if (tipoReceita === "farmacia_popular_geral") {
     validadeDias = rp.validade_farmacia_popular_geral_dias;
     retencaoViaObrigatoria = false;
@@ -1587,7 +1664,7 @@ export function validarReceitaAdministrativa(
         "Formato digital sem assinatura qualificada ICP-Brasil inválido para este tipo de receita (Lei nº 14.063/2020, arts. 13 e 14). Solicite nova via assinada com certificado ICP-Brasil (verificável em validar.iti.gov.br) ou receita física válida.";
       if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
         pendenciaFmt +=
-          " Ressalva para notificações numeradas (listas A, B1/B2 e retinoide C2): há exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA; confirme previamente a aceitação da via digital.";
+          " Ressalva para notificações numeradas (listas A, B1/B2, retinoide C2 e talidomida C3): há exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA; confirme previamente a aceitação da via digital.";
       }
       pendencias.push(pendenciaFmt);
     } else {
@@ -1600,28 +1677,36 @@ export function validarReceitaAdministrativa(
       "Formato digital com assinatura qualificada ICP-Brasil informado (Lei nº 14.063/2020, arts. 13 e 14; validação em validar.iti.gov.br).",
     );
     if (RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)) {
-      alertas.push(
-        "Atenção: notificações numeradas (listas A, B1/B2 e retinoide C2) possuem exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA. Confirme previamente a aceitação da via digital na farmácia antes da compra ou viagem.",
-      );
+      if (tipoReceita === "lista_c3") {
+        alertas.push(
+          "Atenção: Notificação de Receita de Talidomida (Lista C3, Anexo VI da RDC ANVISA nº 11/2011) possui exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA. Confirme previamente a aceitação da via digital na unidade pública credenciada no SUS antes da retirada ou viagem.",
+        );
+      } else {
+        alertas.push(
+          "Atenção: notificações numeradas (listas A, B1/B2, retinoide C2 e talidomida C3) possuem exigências específicas de talonário físico/numeração SNCR conforme normas vigentes da ANVISA. Confirme previamente a aceitação da via digital na farmácia antes da compra ou viagem.",
+        );
+      }
     }
   } else {
     criterios.push("Formato físico informado.");
   }
 
   if (usoEmOutraUf) {
+    const localDisp =
+      tipoReceita === "lista_c3" ? "unidade pública credenciada no SUS" : "farmácia dispensadora";
     if (vencida || formatoInvalido) {
       criterios.push(
         "Uma vez regularizada com nova receita válida, aplica-se a abrangência nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
       );
       alertas.push(
-        "Uso em outra UF: somente após regularizar com nova receita válida, confirme previamente os procedimentos locais de escrituração na farmácia dispensadora (Lei nº 13.732/2018).",
+        `Uso em outra UF: somente após regularizar com nova receita válida, confirme previamente os procedimentos locais de escrituração na ${localDisp} (Lei nº 13.732/2018).`,
       );
     } else {
       criterios.push(
         "Validade nacional garantida pela Lei nº 13.732/2018 em todo o território nacional, inclusive para medicamentos sujeitos a controle sanitário especial e notificações de receita.",
       );
       alertas.push(
-        "Uso em outra UF: confirme previamente os procedimentos locais de escrituração e conferência na farmácia dispensadora (Lei nº 13.732/2018).",
+        `Uso em outra UF: confirme previamente os procedimentos locais de escrituração e conferência na ${localDisp} (Lei nº 13.732/2018).`,
       );
     }
     if (tipoReceita === "notificacao_a_amarela") {
@@ -1672,11 +1757,15 @@ export function validarReceitaAdministrativa(
     resumo = `${label} VÁLIDA (${prazoTxt}).`;
   }
 
+  const isC3 = tipoReceita === "lista_c3";
+  const destinoIti = isC3 ? "à unidade pública credenciada no SUS" : "à farmácia";
   const passosRaw = [];
   if (status === "formato_invalido") {
-    const extraP1Sncr = RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)
-      ? " Para notificações numeradas, confirme exigências de talonário físico/numeração SNCR na farmácia."
-      : "";
+    const extraP1Sncr = isC3
+      ? " Para talidomida (Lista C3), confirme exigências de talonário físico/numeração SNCR na unidade pública credenciada no SUS."
+      : RECEITA_NOTIFICACOES_NUMERADAS.has(tipoReceita)
+        ? " Para notificações numeradas, confirme exigências de talonário físico/numeração SNCR na farmácia."
+        : "";
     const acaoP1 = `Solicite nova receita ao profissional prescritor em formato físico válido ou digital com assinatura qualificada ICP-Brasil${vencida ? " (a via atual também está vencida)." : "."}${extraP1Sncr}`;
     passosRaw.push([
       "Profissional Prescritor / Unidade de Saúde",
@@ -1686,7 +1775,7 @@ export function validarReceitaAdministrativa(
     ]);
     passosRaw.push([
       "Validador de Assinaturas Digitais ITI",
-      "Ao receber uma nova receita digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+      `Ao receber uma nova receita digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar ${destinoIti}.`,
       ["Arquivo PDF original da prescrição digital"],
       RECEITA_URL_VALIDAR_ITI,
     ]);
@@ -1697,9 +1786,10 @@ export function validarReceitaAdministrativa(
       RECEITA_URL_OUVSUS,
     ]);
   } else if (status === "vencida") {
+    const destinoVenc = isC3 ? "à unidade pública credenciada no SUS" : "à farmácia ou unidade SUS";
     passosRaw.push([
       "Profissional Prescritor / Unidade de Saúde",
-      "A receita está vencida; solicite nova prescrição ou renovação administrativa antes de se deslocar à farmácia ou unidade SUS.",
+      `A receita está vencida; solicite nova prescrição ou renovação administrativa antes de se deslocar ${destinoVenc}.`,
       [
         "Documento oficial de identificação",
         "Receita anterior apenas para consulta presencial",
@@ -1709,7 +1799,7 @@ export function validarReceitaAdministrativa(
     if (formatoReceita !== "fisica") {
       passosRaw.push([
         "Validador de Assinaturas Digitais ITI",
-        "Se a nova receita for digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+        `Se a nova receita for digital, confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar ${destinoIti}.`,
         ["Arquivo PDF original da prescrição digital"],
         RECEITA_URL_VALIDAR_ITI,
       ]);
@@ -1721,19 +1811,31 @@ export function validarReceitaAdministrativa(
       RECEITA_URL_OUVSUS,
     ]);
   } else {
-    passosRaw.push([
-      "Farmácia / Drogaria ou Unidade Dispensadora SUS",
-      "Apresente a receita completa na farmácia ou unidade SUS para conferência administrativa de validade, retenção de via e regras locais de escrituração.",
-      [
-        "Receita médica (física ou arquivo digital original)",
-        "Documento oficial de identificação",
-      ],
-      null,
-    ]);
+    if (isC3) {
+      passosRaw.push([
+        "Unidade pública credenciada no SUS",
+        "Apresente a Notificação de Receita de Talidomida (Anexo VI) completa e o termo obrigatório na unidade pública credenciada no SUS para conferência administrativa de validade e retirada.",
+        [
+          "Notificação de Receita de Talidomida (física ou arquivo digital original)",
+          "Documento oficial de identificação",
+        ],
+        null,
+      ]);
+    } else {
+      passosRaw.push([
+        "Farmácia / Drogaria ou Unidade Dispensadora SUS",
+        "Apresente a receita completa na farmácia ou unidade SUS para conferência administrativa de validade, retenção de via e regras locais de escrituração.",
+        [
+          "Receita médica (física ou arquivo digital original)",
+          "Documento oficial de identificação",
+        ],
+        null,
+      ]);
+    }
     if (formatoReceita !== "fisica") {
       passosRaw.push([
         "Validador de Assinaturas Digitais ITI",
-        "Confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar à farmácia.",
+        `Confira a validade criptográfica da assinatura qualificada ICP-Brasil antes de se deslocar ${destinoIti}.`,
         ["Arquivo PDF original da prescrição digital"],
         RECEITA_URL_VALIDAR_ITI,
       ]);
@@ -1772,6 +1874,7 @@ export function validarReceitaAdministrativa(
     dias_restantes_ou_vencidos: diasRestantesOuVencidos,
     data_limite_iso: dataLimiteIso,
     quantidade_maxima_tratamento_dias: quantidadeMaxTratamentoDias,
+    guarda_farmacia_anos: guardaFarmaciaAnos,
     retencao_via_obrigatoria: retencaoViaObrigatoria,
     validade_nacional_outra_uf: validadeNacionalOutraUf,
     exige_assinatura_icp_brasil: exigeAssinaturaIcpBrasil,
@@ -3457,6 +3560,7 @@ function resolveImportacaoParamsStrict(paramsBundle, competenciaInput) {
     provisional: meta.provisional,
     validadeAnos,
     limiteUsd,
+    notaMonitoramentoNormativo: formatNotaMonitoramento(compObj, "cp_anvisa_1439_2026"),
     canaisEmergencia: paramsBundle.canais_emergencia,
     avisoLegal: paramsBundle.aviso_legal,
   };
@@ -3969,6 +4073,7 @@ export function avaliarImportacaoExcepcionalPf(rawInput, paramsBundle) {
     alertas,
     pendencias,
     resumo,
+    nota_monitoramento_normativo: p.notaMonitoramentoNormativo,
     aviso_etico: AVISO_ETICO_IMPORTACAO_PF,
     citacoes,
     versao_parametros: p.versaoParametros,

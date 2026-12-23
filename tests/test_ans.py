@@ -27,6 +27,9 @@ def test_reajuste_individual_ceiling_and_rn563_tema1016() -> None:
     )
     assert ok.status == "regular"
     assert ok.teto_ans_pct == "5.11"
+    assert "RN ANS nº 659/2025" in ok.nota_fiscalizacao_ans
+    assert "01/05/2026" in ok.nota_fiscalizacao_ans
+    assert "489/2022" in ok.nota_fiscalizacao_ans
 
     abusive = auditar_reajuste_plano_saude(
         ReajustePlanoSaudeInput(
@@ -60,6 +63,7 @@ def test_prazos_rn566_rn623_and_adi7265() -> None:
     assert atraso.status == "direito_configurado"
     assert atraso.prazo_rn566_excedido is True
     assert atraso.prazo_rn623_excedido is True
+    assert "RN ANS nº 659/2025" in atraso.nota_fiscalizacao_ans
 
     extra_rol = avaliar_prazos_e_cobertura_ans(
         PrazosCoberturaAnsInput(

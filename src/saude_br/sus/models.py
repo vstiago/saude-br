@@ -543,6 +543,7 @@ class ConsultarOpmSigtapResult(_OutModel):
     aviso_nao_clinico: str
     aviso_valores_sigtap: str
     resumo: str
+    nota_monitoramento_normativo: str = ""
     passos_praticos: list[ActionStep]
     citacoes: list[LegalCitation]
     canais_emergencia: list[EmergencyChannel] = Field(

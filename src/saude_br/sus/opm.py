@@ -7,6 +7,7 @@ import sqlite3
 import unicodedata
 import urllib.parse
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from saude_br.core.citations import (
     LegalCitation,
 )
 from saude_br.core.money import format_brl_from_cents
+from saude_br.core.params import format_nota_monitoramento, load_params
 from saude_br.sus.models import (
     ConsultarOpmSigtapInput,
     ConsultarOpmSigtapResult,
@@ -577,8 +579,12 @@ def consultar_opm_sigtap(
     *,
     sqlite_path: Path | None = None,
     payload: Mapping[str, Any] | None = None,
+    competencia_normativa: str | None = None,
+    reference_date: date | None = None,
 ) -> ConsultarOpmSigtapResult:
     """Consulta procedimentos do Grupo 07 SIGTAP (OPM) e orienta o roteamento no SUS."""
+    norm_params = load_params(competencia_normativa, reference_date=reference_date)
+    nota_monitoramento = format_nota_monitoramento(norm_params.monitoramento_normativo.pl_1936_2024)
     if payload is not None:
         total, items, competencia, has_mixed_vias = _query_opm_payload(payload, input_data)
         fonte_dados: str = "payload_local"
@@ -638,6 +644,7 @@ def consultar_opm_sigtap(
         aviso_nao_clinico=AVISO_NAO_CLINICO_OPM,
         aviso_valores_sigtap=AVISO_VALORES_SIGTAP_OPM,
         resumo=resumo,
+        nota_monitoramento_normativo=nota_monitoramento,
         passos_praticos=passos,
         citacoes=list(_OPM_CITATIONS),
         canais_emergencia=list(CANAIS_EMERGENCIA),
