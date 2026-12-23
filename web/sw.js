@@ -45,6 +45,7 @@ const SHARD_CACHES = [
   "saude-br-cnes-shards-v1",
   "saude-br-pfpb-shards-v1",
   "saude-br-ans-rol-v1",
+  "saude-br-ans-operadoras-v1",
 ];
 
 self.EcoBrSw.registerServiceWorker(self, {
