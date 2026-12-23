@@ -1,4 +1,4 @@
-"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (26/5/4)."""
+"""Testes da CLI Click, `sync_catalog` (SHA-256) e servidor MCP v2 (30/5/4)."""
 
 from __future__ import annotations
 
@@ -473,7 +473,63 @@ def test_cli_v06_new_commands_smoke() -> None:
     assert imp_bad.exit_code != 0
 
 
-def test_mcp_server_registers_26_tools_5_resources_4_prompts() -> None:
+def test_cli_wbs75_commands_and_cnes_habilitacao() -> None:
+    runner = CliRunner()
+
+    cnes_res = runner.invoke(main, ["cnes", "--uf", "SP", "--habilitacao", "cer", "--json"])
+    assert cnes_res.exit_code == 0
+    assert json.loads(cnes_res.output)["habilitacao_filtrada"] == "cer"
+
+    opm_res = runner.invoke(main, ["opm-sigtap", "--consulta", "cadeira", "--json"])
+    assert opm_res.exit_code == 0
+    assert json.loads(opm_res.output)["filtro_cnes_recomendado"] == "cer"
+
+    conitec_res = runner.invoke(main, ["conitec-pcdts", "--consulta", "asma", "--json"])
+    assert conitec_res.exit_code == 0
+    assert "registros" in json.loads(conitec_res.output)
+
+    fila_res = runner.invoke(
+        main,
+        [
+            "filas-regulacao",
+            "--tipo-demanda",
+            "oncologia_suspeita_ou_confirmada",
+            "--canal",
+            "lai_esic",
+            "--data-protocolo",
+            "2026-10-01",
+            "--data-referencia",
+            "2026-10-25",
+            "--json",
+        ],
+    )
+    assert fila_res.exit_code == 0
+    fila_data = json.loads(fila_res.output)
+    assert fila_data["status_lai"] == "vencido"
+    assert fila_data["alerta_oncologia_sus"]["filtro_cnes_recomendado"] == "cacon_unacon"
+
+    doacao_res = runner.invoke(
+        main,
+        [
+            "doacao-sangue-medula",
+            "--categoria",
+            "masculino",
+            "--idade",
+            "30",
+            "--vinculo",
+            "clt",
+            "--data-referencia",
+            "2026-10-15",
+            "--json",
+        ],
+    )
+    assert doacao_res.exit_code == 0
+    doacao_data = json.loads(doacao_res.output)
+    assert doacao_data["filtro_cnes_recomendado"] == "hemocentro"
+    assert doacao_data["sangue"]["intervalo_minimo_dias"] == 60
+
+
+def test_mcp_server_registers_30_tools_5_resources_4_prompts() -> None:
     from datetime import date as _date
 
     server = create_mcp_server()
@@ -482,7 +538,7 @@ def test_mcp_server_registers_26_tools_5_resources_4_prompts() -> None:
         tools = await server.list_tools()
         names = {t.name for t in tools}
         assert names == set(TOOL_NAMES)
-        assert len(tools) == 26
+        assert len(tools) == 30
         for tool in tools:
             assert tool.annotations is not None
             assert tool.annotations.read_only_hint is True
@@ -583,6 +639,50 @@ def test_mcp_server_registers_26_tools_5_resources_4_prompts() -> None:
                 "avaliar_farmacia_popular",
                 {"entrada": {"cpf": "123.456.789-01"}},
             )
+
+        # Novas tools WBS 7.5 via MCP
+        opm_res = await server.call_tool(
+            "consultar_opm_sigtap", {"entrada": {"consulta": "cadeira"}}
+        )
+        assert isinstance(opm_res, CallToolResult)
+        assert opm_res.structured_content is not None
+        assert opm_res.structured_content["filtro_cnes_recomendado"] == "cer"
+
+        conitec_res = await server.call_tool(
+            "consultar_conitec_pcdts", {"entrada": {"consulta": "asma"}}
+        )
+        assert isinstance(conitec_res, CallToolResult)
+        assert conitec_res.structured_content is not None
+        assert "registros" in conitec_res.structured_content
+
+        fila_res = await server.call_tool(
+            "avaliar_fila_regulacao_sus",
+            {
+                "entrada": {
+                    "tipo_demanda": "consulta_especializada",
+                    "canal_pedido": "ouvsus_136",
+                    "data_protocolo_pedido_info": "2026-10-01",
+                    "data_referencia": "2026-11-05",
+                }
+            },
+        )
+        assert isinstance(fila_res, CallToolResult)
+        assert fila_res.structured_content is not None
+        assert fila_res.structured_content["status_ouvsus"] == "vencido"
+
+        doacao_res = await server.call_tool(
+            "avaliar_direitos_doacao_sangue_medula",
+            {
+                "entrada": {
+                    "categoria_intervalo": "feminino",
+                    "idade_anos": 28,
+                    "data_referencia": "2026-10-15",
+                }
+            },
+        )
+        assert isinstance(doacao_res, CallToolResult)
+        assert doacao_res.structured_content is not None
+        assert doacao_res.structured_content["filtro_cnes_recomendado"] == "hemocentro"
 
         # Verificar leitura de resource e prompt
         resource_res = await server.read_resource("saude-br://canais-emergencia")

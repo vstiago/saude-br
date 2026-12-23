@@ -67,8 +67,8 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert root_types["WebApplication"].get("description")
     assert len(root_types["FAQPage"]["mainEntity"]) == 3
 
-    # Todas as 20 rotas
-    assert len(MODULE_SPECS) == 20
+    # Todas as 24 rotas
+    assert len(MODULE_SPECS) == 24
     for spec in MODULE_SPECS:
         page_html = (out_dir / spec.slug / "index.html").read_text(encoding="utf-8")
         expected_url = f"{BASE_URL}/{spec.slug}/"
@@ -95,15 +95,49 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     sitemap = (out_dir / "sitemap.xml").read_text(encoding="utf-8")
     llms = (out_dir / "llms.txt").read_text(encoding="utf-8")
     llms_full = (out_dir / "llms-full.txt").read_text(encoding="utf-8")
-    for slug in ("operadoras-ans", "cesta-medicamentos", "importacao-pf"):
+    for slug in (
+        "operadoras-ans",
+        "cesta-medicamentos",
+        "importacao-pf",
+        "opm-sigtap",
+        "conitec-pcdts",
+        "filas-regulacao",
+        "doacao-sangue-medula",
+    ):
         assert f"/{slug}/" in sitemap
         assert f"/{slug}/" in llms
-    assert "26 tools" in llms
-    assert "26 tools" in llms_full
-    assert "`0.6.0`" in llms_full
+    assert "30 tools" in llms
+    assert "30 tools" in llms_full
+    assert "`0.7.0`" in llms_full
     for tool_name in (
         "consultar_operadora_ans",
         "planejar_cesta_medicamentos",
         "avaliar_importacao_excepcional_pf",
+        "consultar_opm_sigtap",
+        "consultar_conitec_pcdts",
+        "avaliar_fila_regulacao_sus",
+        "avaliar_direitos_doacao_sangue_medula",
     ):
         assert tool_name in llms_full
+    assert 'type="date"' not in root_html.lower()
+    assert "2211" in root_html
+    assert "Oficina Ortopédica" in root_html
+
+
+def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None:
+    sigtap_dir = tmp_path / "sigtap"
+    conitec_dir = tmp_path / "conitec"
+    sigtap_dir.mkdir()
+    conitec_dir.mkdir()
+    (sigtap_dir / "opm-sigtap-manifest.json").write_text("{}", encoding="utf-8")
+    (conitec_dir / "conitec-pcdts-manifest.json").write_text("{}", encoding="utf-8")
+
+    out_with = tmp_path / "site_with"
+    build_site(out_with, sigtap_dir=sigtap_dir, conitec_dir=conitec_dir)
+    assert (out_with / "data" / "sigtap" / "opm-sigtap-manifest.json").exists()
+    assert (out_with / "data" / "conitec" / "conitec-pcdts-manifest.json").exists()
+
+    out_without = tmp_path / "site_without"
+    build_site(out_without, sigtap_dir=tmp_path / "missing_s", conitec_dir=tmp_path / "missing_c")
+    assert not (out_without / "data" / "sigtap").exists()
+    assert not (out_without / "data" / "conitec").exists()
