@@ -19,6 +19,7 @@ const PRECACHE_URLS = [
   "./vendor/ecobr/sw-runtime.js",
   "./vendor/ecobr/ecosystem.json",
   "./js/core.js",
+  "./js/shell.js",
   "./js/catalog.js",
   "./js/report.js",
   "./js/medicamentos.js",
