@@ -1565,7 +1565,6 @@ const MODULE_MANIFESTS = Object.freeze({
   "cesta-medicamentos": ["meds"],
   "unidades-sus": ["cnes"],
   "farmacia-popular": ["pfpb"],
-  "prazos-rol-ans": ["rol-ans"],
   "operadoras-ans": ["operadoras-ans"],
   "opm-sigtap": ["opm-sigtap"],
   "conitec-pcdts": ["conitec-pcdts"],
@@ -3305,6 +3304,7 @@ function wireAns() {
     "Registro válido do medicamento/tecnologia na ANVISA",
   ];
 
+  const panelPrazos = document.getElementById("panel-prazos-rol-ans");
   const formPrazos = document.getElementById("form-ans-prazos");
   const outPrazos = document.getElementById("result-ans-prazos");
   const ansDemandaSel = document.getElementById("ans-demanda");
@@ -3319,26 +3319,33 @@ function wireAns() {
   const syncAdiFieldsetState = () => {
     const tipo = ansDemandaSel?.value || "prazo_atendimento";
     const isExtraRol = tipo === "negativa_fora_do_rol";
-    ansAdiFieldset?.classList.toggle("is-inactive", !isExtraRol);
+    const isInRolNeg = tipo === "negativa_cobertura_rol";
+    if (ansAdiFieldset) {
+      ansAdiFieldset.hidden = !isExtraRol && !isInRolNeg;
+      ansAdiFieldset.classList.toggle("is-inactive", !isExtraRol);
+    }
     for (const id of ADI_EXTRA_ONLY_IDS) {
       const box = document.getElementById(id);
-      if (box) box.disabled = !isExtraRol;
+      if (box) {
+        box.disabled = !isExtraRol;
+        const lbl = box.closest?.(".is-adi-extra-only");
+        if (lbl) lbl.hidden = !isExtraRol;
+      }
     }
     if (ansAdiHint) {
       ansAdiHint.textContent = isExtraRol
         ? "Avalie os 5 critérios cumulativos exigidos pelo STF (ADI 7.265) para cobertura fora do Rol ANS."
-        : tipo === "negativa_cobertura_rol"
-          ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão desativados."
-          : "Estes 4 critérios exclusivamente extra-rol estão desativados para análise de prazo de atendimento (RN 566). Selecione 'Negativa / procedimento fora do rol (ADI 7.265)' para avaliá-los.";
+        : isInRolNeg
+          ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão ocultos."
+          : "Para análise de prazo de atendimento (RN 566), os critérios extra-rol não são necessários.";
     }
   };
   ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
   navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
-  formPrazos?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outPrazos) return;
+  const runAnsPrazos = async ({ isStale = () => false } = {}) => {
+    if (!outPrazos || !runtime.paramsBundle) return;
     syncAdiFieldsetState();
     try {
       const espera = readOptionalNonNegIntInput("ans-espera", "Dias úteis de espera", 0);
@@ -3353,6 +3360,7 @@ function wireAns() {
 
       if (codigoTuss.length >= 2) {
         await ensureManifestLoaded("rol-ans");
+        if (isStale()) return;
       }
       if (codigoTuss.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
         try {
@@ -3362,6 +3370,7 @@ function wireAns() {
         } catch {
           // Conferência no índice offline do Rol ANS é opcional; prazos e ADI 7.265 seguem disponíveis.
         }
+        if (isStale()) return;
       }
 
       const res = avaliarPrazosECoberturaAns(
@@ -3393,6 +3402,7 @@ function wireAns() {
         null,
         runtime.rolAnsData || null,
       );
+      if (isStale()) return;
       const tone =
         res.prazo_rn566_excedido || res.prazo_rn623_excedido
           ? "alert"
@@ -3401,15 +3411,6 @@ function wireAns() {
             : "ok";
       clearAndShow(outPrazos, tone);
       outPrazos.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      const rn566Flag = res.prazo_rn566_excedido ? " (excedido)" : "";
-      const rn623Flag = res.prazo_rn623_excedido ? " (excedido)" : "";
-      outPrazos.appendChild(
-        el(
-          "p",
-          {},
-          `Prazo RN 566: ${res.prazo_maximo_rn566_dias_uteis ?? "-"} dias úteis${rn566Flag} · Resposta RN 623: ${res.prazo_resposta_rn623_dias_uteis ?? "-"} dias úteis${rn623Flag}`,
-        ),
-      );
 
       const verif = res.rol_ans_verificacao;
       const showAdi =
@@ -3420,6 +3421,41 @@ function wireAns() {
               verif.fonte_dados !== "catalogo_nao_baixado" &&
               !verif.encontrado_no_rol,
           ));
+
+      const kpis = [
+        {
+          label: "Prazo RN 566",
+          value:
+            res.prazo_maximo_rn566_dias_uteis === 0
+              ? "Imediato"
+              : `${res.prazo_maximo_rn566_dias_uteis ?? "-"} d.u.`,
+          sub: res.prazo_rn566_excedido ? "Prazo excedido" : "Limite legal",
+          tone: res.prazo_rn566_excedido ? "alert" : "ok",
+        },
+        {
+          label: "Resposta RN 623",
+          value:
+            res.prazo_resposta_rn623_dias_uteis === 0
+              ? "Imediata"
+              : `${res.prazo_resposta_rn623_dias_uteis ?? "-"} d.u.`,
+          sub: res.prazo_rn623_excedido ? "Sem resposta no prazo" : "Prazo da operadora",
+          tone: res.prazo_rn623_excedido ? "alert" : "ok",
+        },
+        {
+          label: "Espera informada",
+          value: `${espera} d.u.`,
+          sub: semResp > 0 ? `${semResp} d.u. sem resposta` : "Sem atraso de resposta informado",
+        },
+      ];
+      if (showAdi && typeof res.criterios_adi7265_atendidos === "number") {
+        kpis.push({
+          label: "ADI 7.265 / STF",
+          value: `${res.criterios_adi7265_atendidos}/5`,
+          sub: res.criterios_adi7265_atendidos === 5 ? "Todos atendidos" : "Requisitos pendentes",
+          tone: res.criterios_adi7265_atendidos === 5 ? "ok" : "warn",
+        });
+      }
+      appendAnsKpiGrid(outPrazos, kpis);
 
       if (verif) {
         if (verif.encontrado_no_rol && verif.procedimento_principal) {
@@ -3469,16 +3505,7 @@ function wireAns() {
             el(
               "p",
               { class: "status-note" },
-              'Procedimento não localizado no Rol ANS: para marcar e avaliar os 5 critérios da ADI 7.265, altere "Tipo de análise" para "Negativa / procedimento fora do rol (ADI 7.265)".',
-            ),
-          );
-        }
-        if (typeof res.criterios_adi7265_atendidos === "number") {
-          outPrazos.appendChild(
-            el(
-              "p",
-              { class: "status-note" },
-              `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`,
+              'Procedimento não localizado no Rol ANS: para marcar e avaliar os 5 critérios da ADI 7.265, altere "Tipo de análise" para "Negativa fora do Rol — ADI 7.265".',
             ),
           );
         }
@@ -3489,10 +3516,85 @@ function wireAns() {
         }
         appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
       }
+
+      const ctas = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+      const negBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Pedir negativa por escrito (RN 623) →",
+      );
+      negBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "negativa_escrita_rn623" });
+      });
+      const nipBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Gerar roteiro de NIP na ANS →",
+      );
+      nipBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "nip_ans" });
+      });
+      ctas.appendChild(negBtn);
+      ctas.appendChild(nipBtn);
+      outPrazos.appendChild(ctas);
+
       appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans);
     } catch (err) {
-      renderError(outPrazos, err);
+      if (!isStale()) renderError(outPrazos, err);
     }
+  };
+
+  const prazosReactive = registerReactiveTool({
+    slug: "prazos-rol-ans",
+    mode: "hybrid",
+    formEl: formPrazos,
+    debounceMs: 300,
+    hybridInstantIds: [
+      "ans-demanda",
+      "ans-cat",
+      "ans-espera",
+      "ans-sem-resp",
+      "ans-prazos-seg",
+      "ans-seg-ok",
+      "ans-carencia-ok",
+      "ans-adi-prescricao",
+      "ans-adi-sem-negativa",
+      "ans-adi-sem-alt",
+      "ans-adi-evidencia",
+      "ans-adi-anvisa",
+    ],
+    hybridDebouncedIds: ["ans-prazos-tuss"],
+    startActive: false,
+    onRun: ({ isStale }) => {
+      void runAnsPrazos({ isStale });
+    },
+  });
+  navState.reactiveTools.set("prazos-rol-ans", {
+    activate: ({ runInitial = true } = {}) => {
+      syncAdiFieldsetState();
+      prazosReactive.activate({ runInitial });
+    },
+    deactivate: () => prazosReactive.deactivate(),
+    runNow: (reason, opts) => {
+      syncAdiFieldsetState();
+      prazosReactive.runNow(reason, opts);
+    },
+    cancel: () => prazosReactive.cancel(),
+  });
+  bindPresetButtons(panelPrazos, {
+    onApply: () => {
+      syncAdiFieldsetState();
+      prazosReactive.runNow("preset", { force: false });
+    },
+  });
+  navState.resetHooks.set("prazos-rol-ans", () => {
+    syncAdiFieldsetState();
+    for (const chip of panelPrazos?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
+    }
+    clearResultBox(outPrazos);
+    clearResultBox(document.getElementById("result-ans-rol"));
   });
 
   const formPort = document.getElementById("form-ans-portab");
@@ -3527,18 +3629,27 @@ function wireAns() {
 
   const formRol = document.getElementById("form-ans-rol");
   const outRol = document.getElementById("result-ans-rol");
-  formRol?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const runAnsRol = async ({ isStale = () => false, force = false } = {}) => {
     if (!outRol) return;
+    const consulta = (document.getElementById("ans-rol-consulta")?.value || "").trim();
+    if (consulta.length < 2) {
+      if (!force) {
+        clearResultBox(outRol);
+        return;
+      }
+    }
     try {
-      const consulta = document.getElementById("ans-rol-consulta")?.value || "";
       const segmentacao = document.getElementById("ans-rol-seg")?.value || "todas";
       const apenasDut = Boolean(document.getElementById("ans-rol-dut")?.checked);
-      await ensureManifestLoaded("rol-ans");
-      if (runtime.rolAnsManifest && !runtime.rolAnsData) {
+      if (consulta.length >= 2) {
+        await ensureManifestLoaded("rol-ans");
+        if (isStale()) return;
+      }
+      if (consulta.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
         runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
           baseUrl: runtime.rolAnsBaseUrl,
         });
+        if (isStale()) return;
       }
       const res = consultarRolAnsTuss(
         {
@@ -3550,6 +3661,7 @@ function wireAns() {
         runtime.rolAnsData || null,
         runtime.paramsBundle,
       );
+      if (isStale()) return;
       clearAndShow(outRol, res.total_encontrados > 0 ? "ok" : "warn");
       const rolResumoUi =
         res.fonte_dados === "catalogo_nao_baixado"
@@ -3582,8 +3694,20 @@ function wireAns() {
       }
       appendCitations(outRol, res.citacoes);
     } catch (err) {
-      renderError(outRol, err);
+      if (!isStale()) renderError(outRol, err);
     }
+  };
+  registerReactiveTool({
+    slug: "prazos-rol-ans-lookup",
+    mode: "debounced",
+    formEl: formRol,
+    debounceMs: 300,
+    startActive: true,
+    guard: () => (document.getElementById("ans-rol-consulta")?.value || "").trim().length >= 2,
+    onClear: () => clearResultBox(outRol),
+    onRun: ({ reason, isStale }) => {
+      void runAnsRol({ isStale, force: reason === "submit" });
+    },
   });
 
   const toneForAnsStatus = (status) => {

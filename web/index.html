@@ -1049,89 +1049,114 @@
     <!-- 7. Prazos, Extra-Rol e Rol ANS (TUSS/DUT) -->
     <section id="panel-prazos-rol-ans" class="panel" aria-label="Prazos, Extra-Rol e Rol ANS" hidden>
       <h2>Prazos (RN 566/623), Extra-Rol e Rol ANS (TUSS/DUT)</h2>
-      <p class="panel-lead">Avalia prazos máximos de atendimento da operadora, critérios para negativa fora do rol (ADI 7.265) e consulta procedimentos e Diretrizes de Utilização (DUT) do Rol ANS.</p>
-      <div class="subgrid">
-        <div class="card-subtle">
-          <h3>Prazos (RN 566/623) e extra-rol (ADI 7.265)</h3>
-          <form id="form-ans-prazos">
-            <div class="form-grid">
-              <div class="field">
-                <label for="ans-cat">Categoria de atendimento</label>
-                <select id="ans-cat" name="categoria_atendimento">
-                  <option value="urgencia_emergencia">Urgência e emergência (imediato)</option>
-                  <option value="laboratorio_analises_clinicas">Laboratório de análises clínicas (3 dias úteis)</option>
-                  <option value="consulta_basica">Consulta básica — pediatria, clínica médica, cirurgia geral, ginecologia/obstetrícia (7 dias úteis)</option>
-                  <option value="consulta_odontologica">Consulta e procedimentos odontológicos (7 dias úteis)</option>
-                  <option value="terapias_multidisciplinares">Terapia / fisioterapia / fono / nutrição / psicologia (10 dias úteis)</option>
-                  <option value="exames_diagnostico_terapia_ambulatorial">Exames de diagnóstico e terapia ambulatorial (10 dias úteis)</option>
-                  <option value="hospital_dia">Hospital-dia (10 dias úteis)</option>
-                  <option value="consulta_especialidade" selected>Consulta em demais especialidades (14 dias úteis)</option>
-                  <option value="procedimento_alta_complexidade">Procedimento de alta complexidade (21 dias úteis)</option>
-                  <option value="internacao_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="ans-demanda">Tipo de análise</label>
-                <select id="ans-demanda" name="tipo_demanda">
-                  <option value="prazo_atendimento">Prazo de atendimento (RN 566)</option>
-                  <option value="negativa_cobertura_rol">Negativa de cobertura no Rol ANS (RN 465/2021)</option>
-                  <option value="negativa_fora_do_rol">Negativa / procedimento fora do rol (ADI 7.265)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="ans-espera">Dias úteis de espera</label>
-                <input id="ans-espera" name="dias_uteis_espera" type="number" min="0" max="365" value="10">
-              </div>
-              <div class="field">
-                <label for="ans-sem-resp">Dias úteis sem resposta da operadora</label>
-                <input id="ans-sem-resp" name="dias_uteis_sem_resposta_operadora" type="number" min="0" max="180" value="0">
-              </div>
-              <div class="field">
-                <label for="ans-prazos-tuss">Código TUSS ou procedimento (opcional — confere no Rol)</label>
-                <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
-              </div>
-              <div class="field">
-                <label for="ans-prazos-seg">Segmentação do plano (opcional)</label>
-                <select id="ans-prazos-seg" name="segmentacao_plano">
-                  <option value="nao_informada">Não informada</option>
-                  <option value="AMB">AMB (Ambulatorial)</option>
-                  <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
-                  <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
-                  <option value="OD">OD (Odontológica)</option>
-                  <option value="REF">REF (Referência)</option>
-                  <option value="PAC">PAC (Alta Complexidade)</option>
-                </select>
-              </div>
+      <p class="panel-lead">Avalia prazos máximos de atendimento da operadora, critérios cumulativos para negativa fora do Rol (STF ADI 7.265 / Lei nº 14.454/2022) e confere procedimentos e Diretrizes de Utilização (DUT) no Rol ANS sob demanda.</p>
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Avaliar prazo ou negativa de cobertura</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de prazos e cobertura ANS">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-demanda":"prazo_atendimento","ans-cat":"consulta_especialidade","ans-espera":"20","ans-sem-resp":"3","ans-seg-ok":true,"ans-carencia-ok":true,"ans-adi-prescricao":true,"ans-adi-sem-negativa":false,"ans-adi-sem-alt":false,"ans-adi-evidencia":false,"ans-adi-anvisa":false}'>Consulta especialista 20 d.u.</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-demanda":"negativa_fora_do_rol","ans-cat":"terapias_multidisciplinares","ans-espera":"15","ans-sem-resp":"6","ans-seg-ok":true,"ans-carencia-ok":true,"ans-adi-prescricao":true,"ans-adi-sem-negativa":true,"ans-adi-sem-alt":true,"ans-adi-evidencia":true,"ans-adi-anvisa":true}'>Terapia fora do Rol 5/5 ADI 7.265</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-demanda":"negativa_cobertura_rol","ans-cat":"urgencia_emergencia","ans-espera":"1","ans-sem-resp":"1","ans-seg-ok":true,"ans-carencia-ok":false,"ans-adi-prescricao":true,"ans-adi-sem-negativa":false,"ans-adi-sem-alt":false,"ans-adi-evidencia":false,"ans-adi-anvisa":false}'>Urgência negada</button>
             </div>
-            <div class="form-grid" style="margin-top:0.65rem;">
-              <label class="field-check"><input id="ans-seg-ok" name="plano_segmentacao_compativel" type="checkbox" checked> Segmentação do plano compatível com o pedido</label>
-              <label class="field-check"><input id="ans-carencia-ok" name="carencia_cumprida" type="checkbox" checked> Carência contratual cumprida</label>
-            </div>
-            <fieldset id="ans-adi-fieldset" class="ans-fieldset">
-              <legend>Critérios cumulativos para cobertura fora do Rol ANS (STF ADI 7.265 / Lei nº 14.454/2022)</legend>
-              <p id="ans-adi-hint" class="status-note" style="margin:0 0 0.55rem;">Estes 5 requisitos aplicam-se a pedidos fora do Rol ANS. A prescrição por profissional habilitado também é considerada em negativa de item do Rol.</p>
+            <form id="form-ans-prazos" data-result-target="result-ans-prazos">
               <div class="form-grid">
-                <label class="field-check"><input id="ans-adi-prescricao" name="prescricao_profissional_habilitado" type="checkbox" checked> Prescrição por médico ou dentista habilitado</label>
-                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-negativa" name="sem_negativa_expressa_ou_par_ans" type="checkbox"> Inexistência de negativa expressa da ANS ou PAR pendente</label>
-                <label class="field-check is-adi-extra-only"><input id="ans-adi-sem-alt" name="sem_alternativa_adequada_no_rol" type="checkbox"> Ausência de alternativa terapêutica adequada no Rol ANS</label>
-                <label class="field-check is-adi-extra-only"><input id="ans-adi-evidencia" name="evidencia_cientifica_alto_nivel" type="checkbox"> Eficácia e segurança apoiadas em evidência científica de alto nível</label>
-                <label class="field-check is-adi-extra-only"><input id="ans-adi-anvisa" name="registro_anvisa" type="checkbox"> Registro válido do medicamento/tecnologia na ANVISA</label>
+                <div class="field">
+                  <label for="ans-demanda">Tipo de análise</label>
+                  <select id="ans-demanda" name="tipo_demanda">
+                    <option value="prazo_atendimento">Espera acima do prazo (RN 566)</option>
+                    <option value="negativa_cobertura_rol">Negativa de item no Rol ANS (RN 465/2021)</option>
+                    <option value="negativa_fora_do_rol">Negativa fora do Rol — ADI 7.265</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ans-cat">Categoria de atendimento</label>
+                  <select id="ans-cat" name="categoria_atendimento">
+                    <option value="urgencia_emergencia">Urgência e emergência (imediato)</option>
+                    <option value="laboratorio_analises_clinicas">Laboratório de análises clínicas (3 dias úteis)</option>
+                    <option value="consulta_basica">Consulta básica — pediatria, clínica médica, cirurgia geral, ginecologia/obstetrícia (7 dias úteis)</option>
+                    <option value="consulta_odontologica">Consulta e procedimentos odontológicos (7 dias úteis)</option>
+                    <option value="terapias_multidisciplinares">Terapia / fisioterapia / fono / nutrição / psicologia (10 dias úteis)</option>
+                    <option value="exames_diagnostico_terapia_ambulatorial">Exames de diagnóstico e terapia ambulatorial (10 dias úteis)</option>
+                    <option value="hospital_dia">Hospital-dia (10 dias úteis)</option>
+                    <option value="consulta_especialidade" selected>Consulta em demais especialidades (14 dias úteis)</option>
+                    <option value="procedimento_alta_complexidade">Procedimento de alta complexidade (21 dias úteis)</option>
+                    <option value="internacao_eletiva">Internação / cirurgia eletiva (21 dias úteis)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ans-espera">Dias úteis de espera</label>
+                  <input id="ans-espera" name="dias_uteis_espera" type="number" min="0" max="365" value="10">
+                </div>
+                <div class="field">
+                  <label for="ans-sem-resp">Dias úteis sem resposta da operadora</label>
+                  <input id="ans-sem-resp" name="dias_uteis_sem_resposta_operadora" type="number" min="0" max="180" value="0">
+                </div>
+                <div class="field">
+                  <label for="ans-prazos-tuss">Código TUSS ou procedimento (opcional — confere no Rol)</label>
+                  <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
+                </div>
+                <div class="field">
+                  <label for="ans-prazos-seg">Segmentação do plano (opcional)</label>
+                  <select id="ans-prazos-seg" name="segmentacao_plano">
+                    <option value="nao_informada">Não informada</option>
+                    <option value="AMB">AMB (Ambulatorial)</option>
+                    <option value="HCO">HCO (Hospitalar com Obstetrícia)</option>
+                    <option value="HSO">HSO (Hospitalar sem Obstetrícia)</option>
+                    <option value="OD">OD (Odontológica)</option>
+                    <option value="REF">REF (Referência)</option>
+                    <option value="PAC">PAC (Alta Complexidade)</option>
+                  </select>
+                </div>
               </div>
-            </fieldset>
-            <div class="actions-row">
-              <button type="submit" class="btn-primary">Avaliar prazos / cobertura</button>
-            </div>
-          </form>
-          <div id="result-ans-prazos" class="result-box" hidden aria-live="polite"></div>
+              <div class="form-grid" style="margin-top:0.65rem;">
+                <label class="field-check"><input id="ans-seg-ok" name="plano_segmentacao_compativel" type="checkbox" checked> Segmentação do plano compatível com o pedido</label>
+                <label class="field-check"><input id="ans-carencia-ok" name="carencia_cumprida" type="checkbox" checked> Carência contratual cumprida</label>
+              </div>
+              <fieldset id="ans-adi-fieldset" class="ans-fieldset" hidden>
+                <legend>Critérios cumulativos para cobertura fora do Rol ANS (STF ADI 7.265 / Lei nº 14.454/2022)</legend>
+                <p id="ans-adi-hint" class="status-note" style="margin:0 0 0.55rem;">Estes 5 requisitos aplicam-se a pedidos fora do Rol ANS. A prescrição por profissional habilitado também é considerada em negativa de item do Rol.</p>
+                <div class="form-grid">
+                  <label class="field-check"><input id="ans-adi-prescricao" name="prescricao_profissional_habilitado" type="checkbox" checked> Prescrição por médico ou dentista habilitado</label>
+                  <label class="field-check is-adi-extra-only" hidden><input id="ans-adi-sem-negativa" name="sem_negativa_expressa_ou_par_ans" type="checkbox" disabled> Inexistência de negativa expressa da ANS ou PAR pendente</label>
+                  <label class="field-check is-adi-extra-only" hidden><input id="ans-adi-sem-alt" name="sem_alternativa_adequada_no_rol" type="checkbox" disabled> Ausência de alternativa terapêutica adequada no Rol ANS</label>
+                  <label class="field-check is-adi-extra-only" hidden><input id="ans-adi-evidencia" name="evidencia_cientifica_alto_nivel" type="checkbox" disabled> Eficácia e segurança apoiadas em evidência científica de alto nível</label>
+                  <label class="field-check is-adi-extra-only" hidden><input id="ans-adi-anvisa" name="registro_anvisa" type="checkbox" disabled> Registro válido do medicamento/tecnologia na ANVISA</label>
+                </div>
+              </fieldset>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Avaliar prazos / cobertura</button>
+              </div>
+            </form>
+            <p class="ans-privacy-hint">Por privacidade, o termo ou código TUSS digitado não é incluído em links ou QR Codes compartilhados.</p>
+          </div>
         </div>
-        <div class="card-subtle">
-        <h3>Consulta ao Rol de Procedimentos ANS (TUSS / DUT)</h3>
-        <p id="ans-rol-status" class="status-note">Verificando disponibilidade do índice offline do Rol ANS…</p>
-        <form id="form-ans-rol">
+
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Análise de prazos e cobertura</h3>
+            <p class="result-sheet-sub">RN 566/2022, RN 623/2024 e critérios ADI 7.265/STF</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Pronto para analisar</p>
+              <p class="result-empty-text">Ajuste a categoria, o tipo de análise ou escolha um exemplo ao lado.</p>
+            </div>
+            <div id="result-ans-prazos" class="result-box" hidden aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <details id="ans-rol-details" class="pfpb-locator-disclosure card-subtle no-print" data-report-ignore="true">
+        <summary>Pesquisar tabela completa do Rol ANS / TUSS e DUT</summary>
+        <p id="ans-rol-status" class="status-note">Digite ao menos 2 caracteres para consultar o índice offline do Rol ANS/TUSS (carregamento sob demanda).</p>
+        <form id="form-ans-rol" data-result-target="result-ans-rol">
           <div class="form-grid">
             <div class="field">
               <label for="ans-rol-consulta">Procedimento ou código TUSS</label>
-              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
+              <input id="ans-rol-consulta" name="consulta" type="text" required minlength="2" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
             </div>
             <div class="field">
               <label for="ans-rol-seg">Segmentação assistencial</label>
@@ -1152,8 +1177,7 @@
           </div>
         </form>
         <div id="result-ans-rol" class="result-box" hidden aria-live="polite"></div>
-      </div>
-      </div>
+      </details>
     </section>
 
     <!-- 8. Carências e Portabilidade ANS -->
