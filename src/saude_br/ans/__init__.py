@@ -10,11 +10,15 @@ from saude_br.ans.engine import (
 from saude_br.ans.faixas import auditar_faixas_etarias_ans
 from saude_br.ans.manutencao import avaliar_manutencao_rescisao_ans
 from saude_br.ans.models import (
+    UF,
+    VALID_UF_SET,
     AnsCanalCancelamento,
     AnsDependentesUrgenciaModo,
     AnsManutencaoModo,
     AnsMotivoReembolso,
     AnsMotivoUrgencia,
+    AnsOperadoraSituacao,
+    AnsOperadoraSituacaoFiltro,
     AnsReembolsoRedeModo,
     AnsRegimeFaixas,
     AnsTipoContratoRescisao,
@@ -29,9 +33,12 @@ from saude_br.ans.models import (
     AvaliarRnUrgenciaCarenciaAnsResult,
     CarenciasPortabilidadeAnsInput,
     CarenciasPortabilidadeAnsResult,
+    ConsultarOperadoraAnsInput,
+    ConsultarOperadoraAnsResult,
     ConsultarRolAnsInput,
     ConsultarRolAnsResult,
     FaixaEtariaAuditoriaItem,
+    OperadoraAnsItem,
     PrazosCoberturaAnsInput,
     PrazosCoberturaAnsResult,
     ReajustePlanoSaudeInput,
@@ -39,14 +46,25 @@ from saude_br.ans.models import (
     RolAnsProcedimentoItem,
     RolAnsVerificacaoResult,
 )
+from saude_br.ans.operadoras import (
+    AVISO_NAO_COMERCIAL_OPERADORAS_ANS,
+    OPERADORAS_ANS_CITATIONS,
+    consultar_operadora_ans,
+)
 from saude_br.ans.reembolso_rede import avaliar_reembolso_descredenciamento_ans
 
 __all__ = [
+    "AVISO_NAO_COMERCIAL_OPERADORAS_ANS",
+    "OPERADORAS_ANS_CITATIONS",
+    "UF",
+    "VALID_UF_SET",
     "AnsCanalCancelamento",
     "AnsDependentesUrgenciaModo",
     "AnsManutencaoModo",
     "AnsMotivoReembolso",
     "AnsMotivoUrgencia",
+    "AnsOperadoraSituacao",
+    "AnsOperadoraSituacaoFiltro",
     "AnsReembolsoRedeModo",
     "AnsRegimeFaixas",
     "AnsTipoContratoRescisao",
@@ -61,9 +79,12 @@ __all__ = [
     "AvaliarRnUrgenciaCarenciaAnsResult",
     "CarenciasPortabilidadeAnsInput",
     "CarenciasPortabilidadeAnsResult",
+    "ConsultarOperadoraAnsInput",
+    "ConsultarOperadoraAnsResult",
     "ConsultarRolAnsInput",
     "ConsultarRolAnsResult",
     "FaixaEtariaAuditoriaItem",
+    "OperadoraAnsItem",
     "PrazosCoberturaAnsInput",
     "PrazosCoberturaAnsResult",
     "ReajustePlanoSaudeInput",
@@ -77,5 +98,6 @@ __all__ = [
     "avaliar_prazos_e_cobertura_ans",
     "avaliar_reembolso_descredenciamento_ans",
     "avaliar_rn_e_urgencia_carencia_ans",
+    "consultar_operadora_ans",
     "consultar_rol_ans_tuss",
 ]

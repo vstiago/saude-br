@@ -438,6 +438,31 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
 
         CREATE INDEX idx_rol_ans_tuss ON rol_ans(codigo_tuss);
         CREATE INDEX idx_rol_ans_proc_norm ON rol_ans(procedimento_norm);
+
+        DROP TABLE IF EXISTS ans_operadoras;
+        CREATE TABLE ans_operadoras (
+            registro_ans TEXT PRIMARY KEY,
+            razao_social TEXT NOT NULL,
+            razao_social_norm TEXT NOT NULL,
+            nome_fantasia TEXT NOT NULL,
+            nome_fantasia_norm TEXT NOT NULL,
+            modalidade TEXT NOT NULL,
+            uf TEXT NOT NULL,
+            municipio TEXT NOT NULL,
+            situacao TEXT NOT NULL,
+            nota_idss TEXT,
+            ano_base_idss TEXT,
+            igr TEXT,
+            competencia_igr TEXT,
+            resolutividade_nip_pct TEXT,
+            competencia_nip TEXT,
+            data_registro_ans TEXT,
+            data_cancelamento TEXT
+        );
+
+        CREATE INDEX idx_ans_op_uf_sit ON ans_operadoras(uf, situacao);
+        CREATE INDEX idx_ans_op_razao_norm ON ans_operadoras(razao_social_norm);
+        CREATE INDEX idx_ans_op_fantasia_norm ON ans_operadoras(nome_fantasia_norm);
         """
     )
     conn.commit()

@@ -23,6 +23,7 @@ from saude_br.ans import (
     AvaliarReembolsoDescredenciamentoAnsInput,
     AvaliarRnUrgenciaCarenciaAnsInput,
     CarenciasPortabilidadeAnsInput,
+    ConsultarOperadoraAnsInput,
     ConsultarRolAnsInput,
     PrazosCoberturaAnsInput,
     ReajustePlanoSaudeInput,
@@ -33,6 +34,7 @@ from saude_br.ans import (
     avaliar_prazos_e_cobertura_ans,
     avaliar_reembolso_descredenciamento_ans,
     avaliar_rn_e_urgencia_carencia_ans,
+    consultar_operadora_ans,
     consultar_rol_ans_tuss,
 )
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
@@ -4628,3 +4630,459 @@ console.log(JSON.stringify({
         assert "> 50 km" not in text, rel_path
         assert "&gt; 50 km" not in text, rel_path
         assert "supera 50 km" not in text, rel_path
+
+
+def test_parity_ans_operadoras_and_loader() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    op_payload: dict[str, Any] = {
+        "schema_version": 2,
+        "snapshot_tag": "parity-2026-12",
+        "ano_base_idss": "2024",
+        "competencia_igr": "2026-10",
+        "competencia_nip": "2026-11",
+        "modalidades": [
+            "Seguradora Especializada em Saúde",
+            "Medicina de Grupo",
+            "Odontologia de Grupo",
+        ],
+        "ufs": ["SP", "RJ", "MG"],
+        "municipios": ["São Paulo", "Rio de Janeiro", "Belo Horizonte"],
+        "rows": [
+            [
+                "000582",
+                "PORTO SEGURO - SEGURO SAÚDE S/A",
+                "Porto Saúde",
+                0,
+                0,
+                0,
+                1,
+                "0.7",
+                "2024",
+                "76.9",
+                "2026-10",
+                "88.5",
+                "2026-11",
+                "2000-01-15",
+                None,
+            ],
+            [
+                "005711",
+                "BRADESCO SAÚDE S.A.",
+                "Bradesco Saúde",
+                0,
+                1,
+                1,
+                1,
+                "0.99995",
+                "2024",
+                "86.97",
+                "2026-10",
+                "91.00",
+                "2026-11",
+                "0099-01-01",
+                None,
+            ],
+            [
+                "300730",
+                "SAÚDE VIDA ASSISTÊNCIA LTDA.",
+                "União Médica",
+                1,
+                0,
+                0,
+                1,
+                "0.6100",
+                "2024",
+                "12.50",
+                "2026-10",
+                "79.25",
+                "2026-11",
+                "2008-03-10",
+                None,
+            ],
+            [
+                "410942",
+                "PORTO SEGURO ANTIGO S/C LTDA",
+                "Porto Seguro Antigo",
+                1,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "2000-03-23",
+                "2003-12-19",
+            ],
+            [
+                "420001",
+                "OPERADORA NUMERICA 000582 LTDA",
+                "Vida 000582",
+                1,
+                2,
+                2,
+                1,
+                "0.7000",
+                "2024",
+                "20.00",
+                "2026-10",
+                "80.00",
+                "2026-11",
+                "2012-07-01",
+                None,
+            ],
+        ],
+    }
+
+    gz_bytes = gzip.compress(
+        json.dumps(op_payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode(
+            "utf-8"
+        ),
+        mtime=0,
+    )
+    gz_sha = hashlib.sha256(gz_bytes).hexdigest()
+    gz_b64 = base64.b64encode(gz_bytes).decode("ascii")
+    valid_manifest = {
+        "schema_version": 2,
+        "dataset": "operadoras_ans",
+        "filename": "operadoras-ans.json.gz",
+        "sha256": gz_sha,
+        "byte_size": len(gz_bytes),
+        "record_count": len(op_payload["rows"]),
+    }
+
+    scenarios: dict[str, tuple[dict[str, Any], bool]] = {
+        "exact_reg": ({"consulta": "000582"}, True),
+        "accent_case": ({"consulta": "Saúde"}, True),
+        "multi_token": ({"consulta": "porto seguro"}, True),
+        "filter_uf_sit": (
+            {"consulta": "porto", "uf": "SP", "situacao": "cancelada", "limite": 1},
+            True,
+        ),
+        "filter_active_limit": ({"consulta": "saude", "situacao": "ativa", "limite": 2}, True),
+        "low_year_date": ({"consulta": "005711"}, True),
+        "zero_hits": ({"consulta": "inexistente"}, True),
+        "symbols_only": ({"consulta": "§§"}, True),
+        "missing_payload": ({"consulta": "porto"}, False),
+    }
+
+    js_url = (ROOT / "web" / "js" / "ans.js").as_uri()
+    script = f"""
+import {{ consultarOperadoraAns, loadOperadorasAns }} from {json.dumps(js_url)};
+
+const paramsBundle = {json.dumps(params_bundle, ensure_ascii=False)};
+const payload = {json.dumps(op_payload, ensure_ascii=False)};
+const validManifest = {json.dumps(valid_manifest, ensure_ascii=False)};
+const gzBytes = Uint8Array.from(Buffer.from({json.dumps(gz_b64)}, "base64"));
+const scenarios = {json.dumps(scenarios, ensure_ascii=False)};
+
+const results = {{}};
+for (const [name, [inp, usePayload]] of Object.entries(scenarios)) {{
+  results[name] = consultarOperadoraAns(inp, {{
+    payload: usePayload ? payload : null,
+    paramsBundle,
+  }});
+}}
+
+const mustThrow = (label, fn) => {{
+  let threw = false;
+  try {{ fn(); }} catch {{ threw = true; }}
+  if (!threw) throw new Error("Expected throw for: " + label);
+}};
+const mustReject = async (label, fn) => {{
+  let threw = false;
+  try {{ await fn(); }} catch {{ threw = true; }}
+  if (!threw) throw new Error("Expected async reject for: " + label);
+}};
+
+// Strict input rejections
+mustThrow("null input", () => consultarOperadoraAns(null));
+mustThrow("array input", () => consultarOperadoraAns(["porto"]));
+mustThrow("string input", () => consultarOperadoraAns("porto"));
+mustThrow(
+  "null-proto input",
+  () => consultarOperadoraAns(Object.assign(Object.create(null), {{ consulta: "porto" }})),
+);
+class Custom {{ constructor() {{ this.consulta = "porto"; }} }}
+mustThrow("custom proto", () => consultarOperadoraAns(new Custom()));
+mustThrow(
+  "symbol key input",
+  () => consultarOperadoraAns({{ consulta: "porto", [Symbol("x")]: 1 }}),
+);
+mustThrow("extra key input", () => consultarOperadoraAns({{ consulta: "porto", extra: 1 }}));
+mustThrow(
+  "proto pollution constructor",
+  () => consultarOperadoraAns({{ consulta: "porto", constructor: 1 }}),
+);
+mustThrow(
+  "proto pollution toString",
+  () => consultarOperadoraAns({{ consulta: "porto", toString: "x" }}),
+);
+const protoPayload = JSON.parse('{{"consulta":"porto","__proto__":{{"a":1}}}}');
+mustThrow("proto pollution __proto__", () => consultarOperadoraAns(protoPayload));
+mustThrow("neg zero limite", () => consultarOperadoraAns({{ consulta: "porto", limite: -0 }}));
+mustThrow("bool limite", () => consultarOperadoraAns({{ consulta: "porto", limite: true }}));
+mustThrow("string limite", () => consultarOperadoraAns({{ consulta: "porto", limite: "10" }}));
+mustThrow("float limite", () => consultarOperadoraAns({{ consulta: "porto", limite: 10.5 }}));
+mustThrow("NaN limite", () => consultarOperadoraAns({{ consulta: "porto", limite: NaN }}));
+mustThrow(
+  "Infinity limite",
+  () => consultarOperadoraAns({{ consulta: "porto", limite: Infinity }}),
+);
+mustThrow("ctrl char", () => consultarOperadoraAns({{ consulta: "porto\\n" }}));
+mustThrow("nul char", () => consultarOperadoraAns({{ consulta: "po\\x00rto" }}));
+mustThrow("del char", () => consultarOperadoraAns({{ consulta: "porto\\x7f" }}));
+mustThrow("lowercase uf", () => consultarOperadoraAns({{ consulta: "porto", uf: "sp" }}));
+mustThrow("padded uf", () => consultarOperadoraAns({{ consulta: "porto", uf: " SP" }}));
+mustThrow(
+  "padded situacao",
+  () => consultarOperadoraAns({{ consulta: "porto", situacao: "ativa " }}),
+);
+mustThrow(
+  "pii key",
+  () => consultarOperadoraAns({{ consulta: "porto", cpf: "123.456.789-01" }}),
+);
+mustThrow("pii text", () => consultarOperadoraAns({{ consulta: "CID-10: E11.9" }}));
+mustThrow(
+  "options null proto",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, Object.create(null)),
+);
+mustThrow(
+  "options symbol key",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ [Symbol("o")]: 1 }}),
+);
+mustThrow(
+  "options extra key",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ bogus: true }}),
+);
+
+// Strict payload rejections
+mustThrow(
+  "payload extra key",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: {{ ...payload, extra: 1 }} }}),
+);
+mustThrow(
+  "payload symbol key",
+  () => consultarOperadoraAns(
+    {{ consulta: "porto" }},
+    {{ payload: {{ ...payload, [Symbol("p")]: 1 }} }},
+  ),
+);
+const badDup = structuredClone(payload);
+badDup.rows.push([...badDup.rows[0]]);
+mustThrow(
+  "payload duplicate registro_ans",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badDup }}),
+);
+const badHugeIgr = structuredClone(payload);
+badHugeIgr.rows[0][9] = "9".repeat(29);
+mustThrow(
+  "payload huge igr",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badHugeIgr }}),
+);
+const badIdss = structuredClone(payload);
+badIdss.rows[0][7] = "1.0001";
+mustThrow(
+  "payload idss > 1",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badIdss }}),
+);
+const badNip = structuredClone(payload);
+badNip.rows[0][11] = "100.01";
+mustThrow(
+  "payload nip > 100",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badNip }}),
+);
+const badIgr = structuredClone(payload);
+badIgr.rows[0][9] = "-1.00";
+mustThrow(
+  "payload negative igr",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badIgr }}),
+);
+const badDate = structuredClone(payload);
+badDate.rows[0][13] = "2025-02-29";
+mustThrow(
+  "payload invalid calendar date",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badDate }}),
+);
+const badZeroYear = structuredClone(payload);
+badZeroYear.rows[0][13] = "0000-01-01";
+mustThrow(
+  "payload year 0000",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badZeroYear }}),
+);
+const badIdxNegZero = structuredClone(payload);
+badIdxNegZero.rows[0][3] = -0;
+mustThrow(
+  "payload -0 index",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badIdxNegZero }}),
+);
+const badSparse = structuredClone(payload);
+delete badSparse.rows[0];
+mustThrow(
+  "payload sparse rows",
+  () => consultarOperadoraAns({{ consulta: "porto" }}, {{ payload: badSparse }}),
+);
+
+// Mock CacheStorage + fetch for loadOperadorasAns
+const cacheMap = new Map();
+let fetchCalls = 0;
+globalThis.caches = {{
+  async open() {{
+    return {{
+      async match(k) {{
+        return cacheMap.has(k) ? new Response(cacheMap.get(k)) : undefined;
+      }},
+      async put(k, resp) {{
+        cacheMap.set(k, new Uint8Array(await resp.arrayBuffer()));
+      }},
+      async delete(k) {{
+        cacheMap.delete(k);
+      }},
+    }};
+  }},
+}};
+globalThis.fetch = async () => {{
+  fetchCalls += 1;
+  return new Response(gzBytes, {{ status: 200 }});
+}};
+
+const loaded1 = await loadOperadorasAns(
+  validManifest,
+  {{ baseUrl: "https://local.test/ans/", cacheName: "t1" }},
+);
+const origName = loaded1.rows[0][1];
+loaded1.rows[0][1] = "MUTATED!";
+const loaded2 = await loadOperadorasAns(
+  validManifest,
+  {{ baseUrl: "https://local.test/ans/", cacheName: "t1" }},
+);
+const memCacheReused = fetchCalls === 1;
+const cacheImmutable = loaded2.rows[0][1] === origName;
+
+const loadedRel = await loadOperadorasAns(validManifest, {{ baseUrl: "./data/ans/" }});
+const relOk = loadedRel.rows.length === payload.rows.length;
+
+// Reject invalid manifests and insecure URLs
+await mustReject(
+  "null-proto manifest",
+  () => loadOperadorasAns(Object.assign(Object.create(null), validManifest)),
+);
+await mustReject(
+  "extra key manifest",
+  () => loadOperadorasAns({{ ...validManifest, extra: 1 }}),
+);
+await mustReject(
+  "symbol key manifest",
+  () => loadOperadorasAns({{ ...validManifest, [Symbol("m")]: 1 }}),
+);
+const mNoSchema = {{ ...validManifest }};
+delete mNoSchema.schema_version;
+await mustReject("missing schema_version", () => loadOperadorasAns(mNoSchema));
+const mNoSize = {{ ...validManifest }};
+delete mNoSize.byte_size;
+await mustReject("missing byte_size", () => loadOperadorasAns(mNoSize));
+const mNoCount = {{ ...validManifest }};
+delete mNoCount.record_count;
+await mustReject("missing record_count", () => loadOperadorasAns(mNoCount));
+await mustReject(
+  "insecure http baseUrl",
+  () => loadOperadorasAns(validManifest, {{ baseUrl: "http://insecure.test/ans/" }}),
+);
+await mustReject(
+  "protocol-relative baseUrl",
+  () => loadOperadorasAns(validManifest, {{ baseUrl: "//insecure.test/ans/" }}),
+);
+await mustReject(
+  "traversal filename",
+  () => loadOperadorasAns({{ ...validManifest, filename: "../operadoras-ans.json.gz" }}),
+);
+await mustReject(
+  "uppercase filename",
+  () => loadOperadorasAns({{ ...validManifest, filename: "BAD.json.gz" }}),
+);
+await mustReject(
+  "uppercase sha256",
+  () => loadOperadorasAns({{ ...validManifest, sha256: validManifest.sha256.toUpperCase() }}),
+);
+await mustReject(
+  "bad byte_size",
+  () => loadOperadorasAns(
+    {{ ...validManifest, byte_size: validManifest.byte_size + 1 }},
+    {{ baseUrl: "https://local.test/bad-size/" }},
+  ),
+);
+await mustReject(
+  "bad record_count",
+  () => loadOperadorasAns(
+    {{ ...validManifest, record_count: 999 }},
+    {{ baseUrl: "https://local.test/bad-count/" }},
+  ),
+);
+
+// Corrupt cache eviction check
+const corruptKey =
+  "https://local.test/corrupt/operadoras-ans.json.gz?sha256=" + validManifest.sha256;
+cacheMap.set(corruptKey, new Uint8Array([1, 2, 3, 4]));
+const beforeCorruptFetch = fetchCalls;
+await loadOperadorasAns(
+  validManifest,
+  {{ baseUrl: "https://local.test/corrupt/", cacheName: "t1" }},
+);
+const evictedAndRefetched = fetchCalls === beforeCorruptFetch + 1;
+
+console.log(JSON.stringify({{
+  results,
+  loadedRows: loaded1.rows.length,
+  loaded2Rows: loaded2.rows.length,
+  memCacheReused,
+  cacheImmutable,
+  relOk,
+  evictedAndRefetched,
+}}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    js = json.loads(proc.stdout)
+    assert js["loadedRows"] == len(op_payload["rows"])
+    assert js["loaded2Rows"] == len(op_payload["rows"])
+    assert js["memCacheReused"] is True
+    assert js["cacheImmutable"] is True
+    assert js["relOk"] is True
+    assert js["evictedAndRefetched"] is True
+
+    compare_keys = (
+        "consulta",
+        "uf_filtrada",
+        "situacao_filtrada",
+        "limite",
+        "fonte_dados",
+        "ano_base_idss",
+        "competencia_igr",
+        "competencia_nip",
+        "total_encontrado",
+        "resultados",
+        "resumo",
+        "aviso_nao_comercial",
+        "citacoes",
+        "canais_emergencia",
+        "aviso_legal",
+    )
+    for name, (inp, use_payload) in scenarios.items():
+        py_res = consultar_operadora_ans(
+            ConsultarOperadoraAnsInput.model_validate(inp),
+            payload=op_payload if use_payload else None,
+        ).model_dump(mode="json")
+        js_res = js["results"][name]
+        for key in compare_keys:
+            assert js_res[key] == py_res[key], (
+                f"{name}.{key}: js={js_res[key]!r} py={py_res[key]!r}"
+            )
