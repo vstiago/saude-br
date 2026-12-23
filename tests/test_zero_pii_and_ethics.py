@@ -355,6 +355,8 @@ def test_wbs81_phone_regex_post_ddd_hyphen_and_no_false_positives() -> None:
         "07-1234-5678",
         "11-98765-4321",
         "(11)-3456-7890",
+        "(11) - 3456-7890",
+        "11--3456-7890",
         "(11)-98765-4321",
         "+55 11-98765-4321",
     ):
@@ -369,5 +371,6 @@ def test_wbs81_phone_regex_post_ddd_hyphen_and_no_false_positives() -> None:
         "1.234,56",
         "1000000.00",
         "0701-01-0010",
+        "00123456-7",
     ):
         assert validate_no_pii_text(safe_value, field_name="teste") == safe_value

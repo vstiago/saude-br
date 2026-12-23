@@ -8077,6 +8077,8 @@ const badPhones = [
   '07-1234-5678',
   '11-98765-4321',
   '(11)-3456-7890',
+  '(11) - 3456-7890',
+  '11--3456-7890',
   '(11)-98765-4321',
   '+55 11-98765-4321',
 ];
@@ -8101,6 +8103,8 @@ const safeVals = [
   '2077485',
   '1.234,56',
   '1000000.00',
+  '0701-01-0010',
+  '00123456-7',
 ];
 for (const safeVal of safeVals) {{
   assertZeroPii({{ valor: safeVal }});
@@ -8151,6 +8155,11 @@ const badDecimals = [
   '10\\n,50',
   '10,50\\x00',
   'abc',
+  50n,
+  () => 1,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  true,
 ];
 for (const bad of badDecimals) {{
   mustThrow(() => parseBrDecimal(bad), `decimal:${{bad}}`);
@@ -8193,6 +8202,13 @@ const badUrls = [
   '\\\\evil.org/data',
   'https://evil.org/a%5cb',
   'https://evil.org/\\ufeffdata',
+  'https://evil.org/\\u200bdata',
+  'https://example.org:0443/data',
+  'https://example.org:%30443/data',
+  './',
+  '/',
+  '.',
+  './//',
   '  https://example.org/data',
   '%20//evil.org/data',
   '%ZZ',

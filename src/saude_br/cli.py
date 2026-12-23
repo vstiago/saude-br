@@ -196,13 +196,7 @@ def data_status_cmd(as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Saída JSON estruturada.")
 def data_sync_cmd(tag: str, base_url: str | None, as_json: bool) -> None:
     """Baixa e valida (SHA-256) o catálogo SQLite offline."""
-    if (
-        not tag.strip()
-        or ".." in tag
-        or "/" in tag
-        or "\\" in tag
-        or _CONTROL_CHAR_RE.search(tag)
-    ):
+    if not tag.strip() or ".." in tag or "/" in tag or "\\" in tag or _CONTROL_CHAR_RE.search(tag):
         raise click.ClickException(f"Tag de snapshot inválida/insegura: '{tag}'.")
     try:
         result = sync_catalog(tag=tag, base_url=base_url)
