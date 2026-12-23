@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import codecs
 import csv
-import html
 import io
 import itertools
 import json
@@ -49,6 +48,7 @@ from etl.common import (
     StrTable,
     download_file,
     download_url_resilient,
+    extract_html_hrefs,
     fetch_url_resilient,
     looks_like_html_payload,
     normalize_text,
@@ -77,9 +77,8 @@ SIGTAP_DISCOVERY_URLS: tuple[str, ...] = (
 SIGTAP_OPM_MIN_LIVE_ROWS = 50
 SIGTAP_MAX_LIVE_DOWNLOAD_BYTES = 128 * 1024 * 1024
 SIGTAP_MAX_DISCOVERY_HTML_BYTES = 2 * 1024 * 1024
-_HTML_HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))""", re.I)
 _SIGTAP_ZIP_NAME_RE = re.compile(
-    r"TabelaUnificada_([0-9]{4}(?:0[1-9]|1[0-2]))[^/?#]*\.zip$",
+    r"(?:^|/)TabelaUnificada_([0-9]{4}(?:0[1-9]|1[0-2]))(?:_v([0-9]+))?[^/?#]*\.zip$",
     re.I,
 )
 
@@ -1081,7 +1080,7 @@ def discover_latest_sigtap_url(
     Cada página de índice e cada link descoberto é validado contra a allowlist oficial.
     Nunca fabrica URLs ou registros quando o portal está indisponível ou alterado.
     """
-    candidates: list[tuple[str, str]] = []
+    candidates: list[tuple[str, int, str]] = []
     errors: list[str] = []
 
     for index_url in index_urls:
@@ -1105,11 +1104,7 @@ def discover_latest_sigtap_url(
             continue
 
         page_text = body.decode("utf-8", errors="replace")
-        for match in _HTML_HREF_RE.finditer(page_text):
-            raw_href = html.unescape(match.group(1) or match.group(2) or match.group(3) or "")
-            raw_href = raw_href.strip()
-            if not raw_href:
-                continue
+        for raw_href in extract_html_hrefs(page_text):
             resolved = urllib.parse.urljoin(index_url, raw_href)
             try:
                 safe_url = validate_safe_remote_url(
@@ -1122,7 +1117,8 @@ def discover_latest_sigtap_url(
             path_part = urllib.parse.urlsplit(safe_url).path
             zip_match = _SIGTAP_ZIP_NAME_RE.search(path_part)
             if zip_match:
-                candidates.append((zip_match.group(1), safe_url))
+                version_num = int(zip_match.group(2)) if zip_match.group(2) is not None else -1
+                candidates.append((zip_match.group(1), version_num, safe_url))
 
     if not candidates:
         detail = "; ".join(errors) if errors else "nenhum link TabelaUnificada_YYYYMM*.zip válido"
@@ -1130,8 +1126,8 @@ def discover_latest_sigtap_url(
             f"Não foi possível descobrir pacote SIGTAP oficial nos portais consultados ({detail})."
         )
 
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return candidates[0][1]
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return candidates[0][2]
 
 
 def fetch_sigtap_opm_live(

@@ -34,7 +34,6 @@ from __future__ import annotations
 import codecs
 import csv
 import hashlib
-import html
 import io
 import json
 import re
@@ -54,6 +53,7 @@ from etl.common import (
     LiveSourceError,
     StrTable,
     download_url_resilient,
+    extract_html_hrefs,
     fetch_url_resilient,
     looks_like_html_payload,
     normalize_text,
@@ -79,7 +79,6 @@ CONITEC_DISCOVERY_URLS: tuple[str, ...] = (
 CONITEC_PCDTS_MIN_LIVE_ROWS = 20
 CONITEC_MAX_LIVE_DOWNLOAD_BYTES = 16 * 1024 * 1024
 CONITEC_MAX_DISCOVERY_HTML_BYTES = 4 * 1024 * 1024
-_HTML_HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))""", re.I)
 _CONITEC_DATA_HINT_RE = re.compile(r"(?:pcdt|protocolo|conitec|diretriz|recomendac)", re.I)
 
 TIPO_DOCUMENTO_VALUES: tuple[str, ...] = (
@@ -1002,11 +1001,7 @@ def discover_conitec_pcdts_live(
             continue
 
         page_text = body.decode("utf-8", errors="replace")
-        for match in _HTML_HREF_RE.finditer(page_text):
-            raw_href = html.unescape(match.group(1) or match.group(2) or match.group(3) or "")
-            raw_href = raw_href.strip()
-            if not raw_href:
-                continue
+        for raw_href in extract_html_hrefs(page_text):
             resolved = urllib.parse.urljoin(index_url, raw_href)
             try:
                 safe_url = validate_safe_remote_url(
