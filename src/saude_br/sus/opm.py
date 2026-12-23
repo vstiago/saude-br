@@ -117,7 +117,7 @@ _OPM_CITATIONS: tuple[LegalCitation, ...] = (
         url_oficial=_URL_PCD_MS,
         resumo=(
             "Organiza o fluxo assistencial e os pontos de atenção habilitados "
-            "(CNES 2208–2211) para reabilitação e dispensação de OPM no SUS."
+            "(CNES 2208-2211) para reabilitação e dispensação de OPM no SUS."
         ),
     ),
     LegalCitation(
@@ -175,15 +175,15 @@ def _build_roteiro(via: OpmViaRoteamento) -> OpmRoteiroAcesso:
                 "3. Serviço de Atenção às Pessoas Ostomizadas (Portaria SAS/MS nº 400/2009): "
                 "efetivar cadastro presencial para recebimento periódico gratuito dos equipamentos "
                 "coletores e adjuvantes. Atenção: o filtro CNES 'cer' cobre apenas habilitações "
-                "2208–2211 (CER II–IV e Oficina Ortopédica) e não lista necessariamente serviços "
+                "2208-2211 (CER II-IV e Oficina Ortopédica) e não lista necessariamente serviços "
                 "autônomos de ostomia; confirme a unidade de referência na UBS ou na regulação "
                 "local.",
             ],
             filtro_cnes_recomendado="cer",
             observacao_gratuidade=(
                 "O fornecimento mensal de bolsas coletoras e adjuvantes de proteção e segurança "
-                "é gratuito pelo SUS. O filtro CNES 'cer' abrange apenas CER II–IV e Oficina "
-                "Ortopédica (2208–2211), não substituindo a confirmação do serviço autônomo "
+                "é gratuito pelo SUS. O filtro CNES 'cer' abrange apenas CER II-IV e Oficina "
+                "Ortopédica (2208-2211), não substituindo a confirmação do serviço autônomo "
                 "de ostomia na UBS/regulação local."
             ),
         )
@@ -216,7 +216,7 @@ def _build_passos(via: OpmViaRoteamento) -> list[ActionStep]:
     acao_passo_2 = (
         "Acompanhar protocolo na regulação municipal/estadual e confirmar a unidade de "
         "referência de atenção às pessoas estomizadas. O filtro 'cer' no localizador CNES "
-        "exibe apenas CER II–IV e Oficina Ortopédica (2208–2211) e não abrange todos os "
+        "exibe apenas CER II-IV e Oficina Ortopédica (2208-2211) e não abrange todos os "
         "serviços autônomos de ostomia."
         if via == "servico_ostomizados"
         else (

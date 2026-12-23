@@ -23,6 +23,7 @@ from __future__ import annotations
 import codecs
 import csv
 import io
+import itertools
 import json
 import re
 import sqlite3
@@ -397,7 +398,7 @@ def parse_sigtap_layout(
         raise ValueError(f"Layout SIGTAP '{label}' vazio ou sem campos válidos.")
 
     ordered = sorted(fields.values(), key=lambda f: (f.inicio, f.fim, f.coluna))
-    for prev, cur in zip(ordered, ordered[1:], strict=False):
+    for prev, cur in itertools.pairwise(ordered):
         if prev.fim >= cur.inicio:
             raise ValueError(
                 f"Sobreposição de colunas no layout SIGTAP '{label}': "

@@ -1956,7 +1956,7 @@ const OPM_CITATIONS = Object.freeze([
       "Rede de Cuidados à Pessoa com Deficiência (origem: Portaria GM/MS nº 793/2012 — CER e Oficina Ortopédica)",
     url_oficial: OPM_URL_PCD_MS,
     resumo:
-      "Organiza o fluxo assistencial e os pontos de atenção habilitados (CNES 2208–2211) para reabilitação e dispensação de OPM no SUS.",
+      "Organiza o fluxo assistencial e os pontos de atenção habilitados (CNES 2208-2211) para reabilitação e dispensação de OPM no SUS.",
   }),
   Object.freeze({
     norma: "Portaria SAS/MS nº 400, de 16/11/2009",
@@ -2049,11 +2049,11 @@ function buildRoteiroOpm(via) {
       fluxo_administrativo: [
         "1. Unidade Básica de Saúde (UBS): apresentar prescrição/laudo técnico e solicitar encaminhamento ao serviço especializado de referência.",
         "2. Regulação municipal ou estadual: registrar solicitação de cadastro e acompanhar protocolo junto à Secretaria de Saúde.",
-        "3. Serviço de Atenção às Pessoas Ostomizadas (Portaria SAS/MS nº 400/2009): efetivar cadastro presencial para recebimento periódico gratuito dos equipamentos coletores e adjuvantes. Atenção: o filtro CNES 'cer' cobre apenas habilitações 2208–2211 (CER II–IV e Oficina Ortopédica) e não lista necessariamente serviços autônomos de ostomia; confirme a unidade de referência na UBS ou na regulação local.",
+        "3. Serviço de Atenção às Pessoas Ostomizadas (Portaria SAS/MS nº 400/2009): efetivar cadastro presencial para recebimento periódico gratuito dos equipamentos coletores e adjuvantes. Atenção: o filtro CNES 'cer' cobre apenas habilitações 2208-2211 (CER II-IV e Oficina Ortopédica) e não lista necessariamente serviços autônomos de ostomia; confirme a unidade de referência na UBS ou na regulação local.",
       ],
       filtro_cnes_recomendado: "cer",
       observacao_gratuidade:
-        "O fornecimento mensal de bolsas coletoras e adjuvantes de proteção e segurança é gratuito pelo SUS. O filtro CNES 'cer' abrange apenas CER II–IV e Oficina Ortopédica (2208–2211), não substituindo a confirmação do serviço autônomo de ostomia na UBS/regulação local.",
+        "O fornecimento mensal de bolsas coletoras e adjuvantes de proteção e segurança é gratuito pelo SUS. O filtro CNES 'cer' abrange apenas CER II-IV e Oficina Ortopédica (2208-2211), não substituindo a confirmação do serviço autônomo de ostomia na UBS/regulação local.",
     };
   }
   return {
@@ -2077,7 +2077,7 @@ function buildPassosOpm(via) {
       : "CER (Centro Especializado em Reabilitação) ou Oficina Ortopédica";
   const acaoPasso2 =
     via === "servico_ostomizados"
-      ? "Acompanhar protocolo na regulação municipal/estadual e confirmar a unidade de referência de atenção às pessoas estomizadas. O filtro 'cer' no localizador CNES exibe apenas CER II–IV e Oficina Ortopédica (2208–2211) e não abrange todos os serviços autônomos de ostomia."
+      ? "Acompanhar protocolo na regulação municipal/estadual e confirmar a unidade de referência de atenção às pessoas estomizadas. O filtro 'cer' no localizador CNES exibe apenas CER II-IV e Oficina Ortopédica (2208-2211) e não abrange todos os serviços autônomos de ostomia."
       : "Acompanhar protocolo na regulação municipal/estadual e confirmar unidades habilitadas usando o filtro 'cer' no localizador CNES.";
   const urlPasso2 = via === "servico_ostomizados" ? OPM_URL_OSTOMIA_SAS400 : OPM_URL_SIGTAP;
   return [
