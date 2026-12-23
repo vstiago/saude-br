@@ -274,6 +274,50 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         ),
         pills=("6 modelos", "Campos neutros", "Copiar / Imprimir"),
     ),
+    ModulePageSpec(
+        slug="opm-sigtap",
+        title="OPM no SUS — Tabela SIGTAP Grupo 07 e CER/Oficina — saude-br",
+        short_title="OPM SIGTAP (Grupo 07)",
+        category="Rede SUS & Prevenção",
+        description=(
+            "Pesquise órteses, próteses e materiais especiais do Grupo 07 SIGTAP/DataSUS, "
+            "valores de referência federal SA/SH/SP, checklist e atalho para CER (2208-2211)."
+        ),
+        pills=("SIGTAP Grupo 07", "CER 2208-2211", "Gratuito no SUS"),
+    ),
+    ModulePageSpec(
+        slug="conitec-pcdts",
+        title="Índice CONITEC e PCDTs do Ministério da Saúde — saude-br",
+        short_title="CONITEC & PCDTs",
+        category="Medicamentos & Acesso",
+        description=(
+            "Consulte offline portarias vigentes, PCDTs, DDTs, diretrizes e status de "
+            "recomendação ou incorporação de tecnologias na CONITEC com links oficiais gov.br."
+        ),
+        pills=("PCDT / DDT", "Portarias vigentes", "Links gov.br"),
+    ),
+    ModulePageSpec(
+        slug="filas-regulacao",
+        title="Filas de Regulação SUS (LAI 20+10d, OuvSUS 136 e PMAE) — saude-br",
+        short_title="Filas de Regulação SUS",
+        category="Planos & Direitos",
+        description=(
+            "Calcule prazos legais de transparência em filas (Lei 12.527/2011 e Decreto "
+            "9.492/2018), referência PMAE e cruzamento com prazos oncológicos (30/60 dias)."
+        ),
+        pills=("LAI 20+10d", "OuvSUS 30+30d", "Oncologia 30/60d"),
+    ),
+    ModulePageSpec(
+        slug="doacao-sangue-medula",
+        title="Doação de Sangue e Medula Óssea (REDOME) — Direitos — saude-br",
+        short_title="Doação Sangue & Medula",
+        category="Rede SUS & Prevenção",
+        description=(
+            "Confira intervalos administrativos (PRC 5/2017), folga remunerada (CLT art. 473 "
+            "IV e Lei 8.112), cadastro REDOME e isenção em concursos (Lei 13.656/2018)."
+        ),
+        pills=("PRC 5/2017", "CLT 473 / 8.112", "REDOME / 13.656"),
+    ),
 )
 
 ALL_SLUGS: Final[tuple[str, ...]] = tuple(spec.slug for spec in MODULE_SPECS)
@@ -512,6 +556,8 @@ def build_site(
     meds_dir: Path | None = None,
     cnes_dir: Path | None = None,
     ans_dir: Path | None = None,
+    sigtap_dir: Path | None = None,
+    conitec_dir: Path | None = None,
 ) -> None:
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -560,6 +606,22 @@ def build_site(
             for src in ans_files:
                 shutil.copy2(src, dst / src.name)
 
+    if sigtap_dir and sigtap_dir.exists():
+        sigtap_files = [src for src in sigtap_dir.iterdir() if src.is_file()]
+        if sigtap_files:
+            dst = output_dir / "data" / "sigtap"
+            dst.mkdir(parents=True, exist_ok=True)
+            for src in sigtap_files:
+                shutil.copy2(src, dst / src.name)
+
+    if conitec_dir and conitec_dir.exists():
+        conitec_files = [src for src in conitec_dir.iterdir() if src.is_file()]
+        if conitec_files:
+            dst = output_dir / "data" / "conitec"
+            dst.mkdir(parents=True, exist_ok=True)
+            for src in conitec_files:
+                shutil.copy2(src, dst / src.name)
+
 
 def run_audit(target_dir: Path) -> list[str]:
     cfg = WebAuditConfig(
@@ -582,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--meds-dir", type=Path, default=None)
     parser.add_argument("--cnes-dir", type=Path, default=None)
     parser.add_argument("--ans-dir", type=Path, default=None)
+    parser.add_argument("--sigtap-dir", type=Path, default=None)
+    parser.add_argument("--conitec-dir", type=Path, default=None)
     parser.add_argument("--write-web-assets", action="store_true")
     parser.add_argument("--check-sitemap", action="store_true")
     parser.add_argument("--check-audit", action="store_true")
@@ -620,6 +684,8 @@ def main(argv: list[str] | None = None) -> int:
         meds_dir=args.meds_dir,
         cnes_dir=args.cnes_dir,
         ans_dir=args.ans_dir,
+        sigtap_dir=args.sigtap_dir,
+        conitec_dir=args.conitec_dir,
     )
     print(f"Site estático gerado em {args.output_dir} ({len(MODULE_SPECS)} rotas).")
 

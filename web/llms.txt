@@ -8,7 +8,7 @@
 - Nunca solicite CPF, CNS, nome, número de carteirinha, prontuário, CID ou data de nascimento.
 - Em emergência ou urgência, indique: SAMU **192**, Bombeiros **193**, CVV **188**, Disque Saúde **136**, Disque ANS **0800 701 9656**.
 
-## Módulos disponíveis (20)
+## Módulos disponíveis (24)
 - `/medicamentos/` — Busca unificada ANVISA + CMED (PMC/PMVG por UF/ICMS) + RENAME + Farmácia Popular e auditoria de preço teto.
 - `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
 - `/farmacia-popular/` — Elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita (180/365 dias) e procuração.
@@ -29,8 +29,12 @@
 - `/operadoras-ans/` — Consulta offline de operadoras ANS (CADOP, IDSS, IGR por 100 mil beneficiários e resolutividade NIP com competências separadas; aviso não comercial).
 - `/cesta-medicamentos/` — Planejador em memória de cesta de medicamentos (até 25 itens por UF, projeção em centavos e roteiro gratuito SUS/PFPB/genéricos).
 - `/importacao-pf/` — Avaliação documental e aduaneira de importação excepcional PF (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, remessa postal/expressa, bagagem IN RFB nº 1.059/2010 e Fala.BR).
+- `/opm-sigtap/` — Consulta offline ao Grupo 07 da Tabela SIGTAP/DataSUS (órteses, próteses e materiais especiais), valores de referência federal SA/SH/SP, checklist documental e roteiro CER/Oficina Ortopédica (filtro CNES `cer` cobre 2208–2211).
+- `/conitec-pcdts/` — Índice offline de portarias vigentes, PCDTs, DDTs, diretrizes e status de recomendação/incorporação na CONITEC com links oficiais `gov.br`.
+- `/filas-regulacao/` — Prazos legais de transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d), referência PMAE e cruzamento oncológico (30/60 dias).
+- `/doacao-sangue-medula/` — Parâmetros administrativos de doação de sangue (PRC GM/MS nº 5/2017 e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei 13.656/2018), sem triagem clínica.
 
 ## CLI e Servidor MCP
 - `uvx saude-br --help`
-- `uvx saude-br mcp` (26 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
+- `uvx saude-br mcp` (30 tools `readOnlyHint=True`, 5 resources `saude-br://...`, 4 prompts)
 - Documentação detalhada: `/llms-full.txt`
