@@ -361,9 +361,16 @@ function extractBrlInputValue(brlText) {
 }
 
 function formatPctPtBr(raw) {
-  return String(raw ?? "")
-    .replace(/(\d+)\.(\d+)/g, "$1,$2")
-    .trim();
+  const s = String(raw ?? "").trim();
+  if (/^-?\d+\.\d+$/.test(s)) {
+    return s.replace(".", ",");
+  }
+  return s.replace(/(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto))/gi, "$1,$2");
+}
+
+function formatDecimalPtBr(raw) {
+  const s = String(raw ?? "").trim();
+  return /^-?\d+\.\d+$/.test(s) ? s.replace(".", ",") : s;
 }
 
 function formatCmedAuditDisplay(res) {
@@ -461,6 +468,18 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   data_emissao_autorizacao_cannabis: "data de emissão da autorização Cannabis",
   data_referencia: "data de referência",
   derivado_cannabis_rdc660: "Derivado de Cannabis (RDC 660/2022)",
+  valor_unidade_servico_brl: "valor da US do contrato",
+  multiplo_reembolso: "múltiplo de reembolso",
+  quantidade_us: "quantidade de US",
+  valor_pago_brl: "valor pago",
+  valor_procedimento_brl: "valor do procedimento",
+  valor_coparticipacao_cobrado_brl: "coparticipação cobrada",
+  faixa_atual_indice: "faixa atual",
+  anos_no_plano_pre2004: "anos no plano pré-2004",
+  meses_contribuicao_titular: "meses de contribuição do titular",
+  dias_desde_comunicacao_empregador: "dias desde a comunicação do empregador",
+  dias_inadimplencia_ultimos_12m: "dias de inadimplência nos últimos 12 meses",
+  idade_filho_adotivo_anos: "idade do filho adotivo",
 });
 
 function isValidIsoCalendarDate(iso) {
@@ -482,8 +501,17 @@ function isValidIsoCalendarDate(iso) {
 
 function formatCitizenText(raw) {
   let msg = String(raw ?? "");
+  msg = msg.replaceAll(
+    "(consulte avaliar_carencias_e_portabilidade_ans)",
+    "(use o botão abaixo para conferir portabilidade especial)",
+  );
+  msg = msg.replaceAll(
+    "avaliar_carencias_e_portabilidade_ans",
+    "a ferramenta Carências e Portabilidade ANS",
+  );
   for (const [rawKey, humanLabel] of Object.entries(FIELD_DISPLAY_NAMES)) {
-    msg = msg.replaceAll(rawKey, humanLabel);
+    const keyRe = new RegExp(`'${rawKey}'|\\b${rawKey}\\b`, "g");
+    msg = msg.replace(keyRe, humanLabel);
   }
   msg = msg.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (iso) =>
     isValidIsoCalendarDate(iso) ? formatIsoToBrDate(iso) : iso,
@@ -3745,16 +3773,24 @@ function wireAns() {
     return "warn";
   };
 
+  const formatAnsLine = (raw) => formatPctPtBr(formatCitizenText(raw));
+
   const renderAnsLists = (container, res) => {
-    appendList(container, "Critérios atendidos", res.criterios_atendidos || []);
-    appendList(container, "Alertas", res.alertas || []);
-    appendList(container, "Pendências", res.pendencias || []);
+    appendList(
+      container,
+      "Critérios atendidos",
+      (res.criterios_atendidos || []).map(formatAnsLine),
+    );
+    appendList(container, "Alertas", (res.alertas || []).map(formatAnsLine));
+    appendList(container, "Pendências", (res.pendencias || []).map(formatAnsLine));
     appendList(
       container,
       "Prazos legais",
       (res.prazos_legais || []).map((p) => {
         const dt = p.data_limite ? ` — até ${formatIsoToBrDate(p.data_limite)}` : "";
-        return `${p.descricao}: ${p.prazo_quantidade} ${formatEnumLabel("unidade_prazo", p.unidade)}${dt} (${p.base_legal})`;
+        return formatAnsLine(
+          `${p.descricao}: ${p.prazo_quantidade} ${formatEnumLabel("unidade_prazo", p.unidade)}${dt} (${p.base_legal})`,
+        );
       }),
     );
   };
