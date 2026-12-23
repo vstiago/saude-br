@@ -140,3 +140,11 @@ def test_receitas_c3_c5_glp1_e_monitoramento_normativo() -> None:
         bad[field_name]["status"] = "vigente"
         with pytest.raises(ValidationError):
             MonitoramentoNormativoParams.model_validate(bad)
+
+    # Campos opcionais não aceitam strings vazias ou apenas espaços.
+    for opt_field in ("data_ato", "publicacao_dou", "periodo_contribuicoes"):
+        for blank in ("", "   "):
+            bad = {k: dict(v) for k, v in base_mn.items()}
+            bad["cp_anvisa_1439_2026"][opt_field] = blank
+            with pytest.raises(ValidationError):
+                MonitoramentoNormativoParams.model_validate(bad)

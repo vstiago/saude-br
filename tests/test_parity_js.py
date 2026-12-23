@@ -2916,6 +2916,21 @@ def test_python_js_parity_validar_receita() -> None:
                 "formato_receita": "digital_icp_brasil",
             }
         },
+        "c3_sem_icp_outra_uf": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_sem_icp_brasil",
+                "uso_em_outra_uf": True,
+            }
+        },
+        "c3_vencida_digital_outra_uf": {
+            "payload": {
+                "tipo_receita": "lista_c3",
+                "formato_receita": "digital_icp_brasil",
+                "uso_em_outra_uf": True,
+                "dias_desde_emissao": 21,
+            }
+        },
         "c5_dia_0": {
             "payload": {"tipo_receita": "lista_c5", "dias_desde_emissao": 0},
         },
@@ -8770,3 +8785,154 @@ console.log(JSON.stringify(out));
     assert js["doacao"] == py_doacao.nota_transicao_normativa_2026
     assert js["doacao"].startswith("[em_transicao]")
     assert "11.685" in js["doacao"]
+
+
+def test_js_monitoramento_normativo_strict_and_fail_closed() -> None:
+    script = r"""
+import fs from "node:fs";
+import {
+  formatNotaFiscalizacaoAns,
+  formatNotaMonitoramento,
+  validateMonitoramentoNormativo,
+} from "./web/js/core.js";
+import { consultarOperadoraAns } from "./web/js/ans.js";
+import { consultarOpmSigtap } from "./web/js/sus.js";
+
+const paramsBundle = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+const base = paramsBundle.parametros["2026-10"];
+
+const mustThrow = (label, fn) => {
+  let threw = false;
+  try {
+    fn();
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error("Expected throw for: " + label);
+};
+
+// Null-prototype valid objects are accepted.
+const nullProtoBase = Object.create(null);
+nullProtoBase.monitoramento_normativo = structuredClone(base.monitoramento_normativo);
+if (!formatNotaFiscalizacaoAns(nullProtoBase).includes("RN ANS nº 659/2025")) {
+  throw new Error("Null-prototype valid params rejected");
+}
+
+// 1. status: "vigente" em CP/PL/transição
+for (const key of [
+  "cp_anvisa_1439_2026",
+  "portaria_gm_ms_11685_2026",
+  "pl_5875_2013",
+  "pl_1936_2024",
+]) {
+  const c = structuredClone(base);
+  c.monitoramento_normativo[key].status = "vigente";
+  mustThrow(`vigente_spoof_${key}`, () => validateMonitoramentoNormativo(c));
+  mustThrow(`vigente_cross_ans_${key}`, () => formatNotaFiscalizacaoAns(c));
+  mustThrow(`vigente_cross_mon_${key}`, () => formatNotaMonitoramento(c, "pl_1936_2024"));
+}
+
+// 2. status trocado/arbitrário
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.cp_anvisa_1439_2026.status = "em_transicao";
+  mustThrow("swapped_status_cp", () => formatNotaMonitoramento(c, "cp_anvisa_1439_2026"));
+
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.rn_ans_659_2025.status = "em_transicao";
+  mustThrow("swapped_status_rn659", () => formatNotaFiscalizacaoAns(c2));
+
+  const c3 = structuredClone(base);
+  c3.monitoramento_normativo.pl_5875_2013.status = "arbitrario";
+  mustThrow("arbitrary_status", () => formatNotaMonitoramento(c3, "pl_5875_2013"));
+}
+
+// 3. chaves extras / ausentes / Symbol
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.extra_key = {};
+  mustThrow("extra_section_key", () => validateMonitoramentoNormativo(c));
+
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.pl_5875_2013.extra = "x";
+  mustThrow("extra_item_key", () => validateMonitoramentoNormativo(c2));
+
+  const c3 = structuredClone(base);
+  delete c3.monitoramento_normativo.pl_1936_2024;
+  mustThrow("missing_section_key", () => validateMonitoramentoNormativo(c3));
+
+  const c4 = structuredClone(base);
+  c4.monitoramento_normativo[Symbol("s")] = 1;
+  mustThrow("symbol_key_section", () => validateMonitoramentoNormativo(c4));
+}
+
+// 4. campos opcionais vazios / whitespace / tipo errado
+for (const optField of ["data_ato", "publicacao_dou", "periodo_contribuicoes"]) {
+  for (const badVal of ["", "   ", 123, true, []]) {
+    const c = structuredClone(base);
+    c.monitoramento_normativo.cp_anvisa_1439_2026[optField] = badVal;
+    mustThrow(`bad_opt_${optField}_${JSON.stringify(badVal)}`, () =>
+      validateMonitoramentoNormativo(c),
+    );
+  }
+}
+
+// 5. vigencia_inicio inválida (não-ISO, padding errado, data inexistente)
+for (const badDate of ["2026-02-30", "2026-5-1", " 2026-05-01 ", "01/05/2026", 20260501, null]) {
+  const c = structuredClone(base);
+  c.monitoramento_normativo.rn_ans_659_2025.vigencia_inicio = badDate;
+  mustThrow(`bad_vigencia_${String(badDate)}`, () => formatNotaFiscalizacaoAns(c));
+}
+
+// 6. propriedades herdadas do prototype / array / custom prototype
+{
+  const c = structuredClone(base);
+  c.monitoramento_normativo.pl_5875_2013 = Object.assign(
+    Object.create({ norma: "X", resumo: "Y" }),
+    { status: "projeto_de_lei_em_tramitacao" },
+  );
+  mustThrow("inherited_props", () => formatNotaMonitoramento(c, "pl_5875_2013"));
+
+  class CustomObj {}
+  const c2 = structuredClone(base);
+  c2.monitoramento_normativo.pl_5875_2013 = Object.assign(
+    new CustomObj(),
+    c.monitoramento_normativo.pl_5875_2013,
+  );
+  mustThrow("custom_proto", () => validateMonitoramentoNormativo(c2));
+
+  const c3 = structuredClone(base);
+  c3.monitoramento_normativo = [];
+  mustThrow("array_section", () => validateMonitoramentoNormativo(c3));
+
+  mustThrow("key_rn_on_mon", () => formatNotaMonitoramento(base, "rn_ans_659_2025"));
+}
+
+// 7. MINOR #5 fail-closed quando paramsBundle ou parametros está ausente/null
+mustThrow("op_no_bundle", () => consultarOperadoraAns({ consulta: "unimed" }, {}));
+mustThrow("op_null_bundle", () =>
+  consultarOperadoraAns({ consulta: "unimed" }, { paramsBundle: null }),
+);
+mustThrow("op_no_parametros", () =>
+  consultarOperadoraAns(
+    { consulta: "unimed" },
+    {
+      paramsBundle: {
+        aviso_legal: paramsBundle.aviso_legal,
+        canais_emergencia: paramsBundle.canais_emergencia,
+      },
+    },
+  ),
+);
+mustThrow("opm_no_parametros", () =>
+  consultarOpmSigtap(
+    { consulta: "ostomia" },
+    null,
+    { aviso_legal: paramsBundle.aviso_legal, canais_emergencia: paramsBundle.canais_emergencia },
+  ),
+);
+
+console.log(JSON.stringify({ ok: true }));
+"""
+    res = _run_node(script, {})
+    assert res == {"ok": True}

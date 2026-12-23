@@ -601,12 +601,72 @@ def test_wbs83_c3_c5_glp1_detalhes_e_zero_hardcode(monkeypatch: pytest.MonkeyPat
     )
     assert glp1.validade_dias == 90
     assert glp1.guarda_farmacia_anos is None
-    assert any("973/2025" in c.norma and "360/2025" in c.norma for c in glp1.citacoes)
+    assert any("973/2025" in c.norma for c in glp1.citacoes)
+    assert any("360/2025" in c.norma for c in glp1.citacoes)
     crit_glp1 = " ".join(glp1.criterios_atendidos)
     assert "2 vias" in crit_glp1
     assert "2ª via" in crit_glp1
     assert "23/06/2025" in crit_glp1
     assert "art. 2º, § 1º" in crit_glp1
+
+    # IN 360/2025 art. 2º: exatamente as 5 substâncias do catálogo (sem exenatida incluída).
+    from saude_br.core.params import load_controlados_antimicrobianos
+
+    tbl_glp1 = load_controlados_antimicrobianos().substancias["retencao_glp1"]
+    assert len(tbl_glp1) == 5
+    for subst in tbl_glp1:
+        assert subst.lower() in glp1.criterios_atendidos[0].lower()
+    assert "exenatida" not in glp1.criterios_atendidos[0].lower()
+    assert "não integra a lista publicada de 5 substâncias" in glp1.criterios_atendidos[1]
+    assert "exenatida não consta" in next(
+        c.resumo for c in glp1.citacoes if c.norma == "IN ANVISA nº 360/2025"
+    )
+
+    # URLs oficiais verificadas (MINOR #4).
+    cit_c3 = next(c for c in c3.citacoes if c.norma == "RDC ANVISA nº 11/2011")
+    assert cit_c3.url_oficial == (
+        "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/h/hanseniase/talidomida"
+    )
+    cit_c5 = next(c for c in c5.citacoes if c.norma == "Lei nº 9.965/2000")
+    assert cit_c5.url_oficial == (
+        "https://portaldalegislacao.presidencia.gov.br/ccivil_03/leis/l9965.htm"
+    )
+    cit_in360 = next(c for c in glp1.citacoes if c.norma == "IN ANVISA nº 360/2025")
+    assert cit_in360.url_oficial == (
+        "https://www.gov.br/anvisa/pt-br/assuntos/noticias-anvisa/2025/"
+        "entra-em-vigor-norma-que-preve-retencao-de-receita-para-medicamentos-agonistas-glp-1"
+    )
+    cit_rdc973 = next(c for c in glp1.citacoes if c.norma == "RDC ANVISA nº 973/2025")
+    assert cit_rdc973.url_oficial == (
+        "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados"
+    )
+
+    # Lista C3 não menciona farmácia privada ou compra em nenhum fluxo (MAJOR #3).
+    for fmt in ("fisica", "digital_icp_brasil", "digital_sem_icp_brasil"):
+        for outra_uf in (False, True):
+            for dias in (0, 25):
+                r_c3 = validar_receita_administrativa(
+                    ValidarReceitaInput(
+                        tipo_receita="lista_c3",
+                        formato_receita=fmt,
+                        uso_em_outra_uf=outra_uf,
+                        dias_desde_emissao=dias,
+                    )
+                )
+                blob_c3 = " ".join(
+                    [
+                        r_c3.resumo,
+                        *r_c3.criterios_atendidos,
+                        *r_c3.alertas,
+                        *r_c3.pendencias,
+                        *(p.canal + " " + p.acao for p in r_c3.passos_praticos),
+                    ]
+                ).lower()
+                assert "farmácia / drogaria" not in blob_c3
+                assert "antes da compra" not in blob_c3
+                assert "na farmácia" not in blob_c3
+                assert "à farmácia" not in blob_c3
+                assert "unidade pública credenciada no sus" in blob_c3
 
     # Monkeypatch garante que nenhum prazo/guarda está hardcoded no motor.
     base = load_params("2026-10")
