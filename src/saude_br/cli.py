@@ -139,7 +139,10 @@ def params_cmd(show_list: bool, competencia: str | None) -> None:
     if show_list or not competencia:
         click.echo("\n".join(list_competencias()))
         return
-    click.echo(json.dumps(load_params(competencia).model_dump(mode="json"), indent=2))
+    try:
+        click.echo(json.dumps(load_params(competencia).model_dump(mode="json"), indent=2))
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @main.group("data")
@@ -165,7 +168,10 @@ def data_status_cmd(as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Saída JSON estruturada.")
 def data_sync_cmd(tag: str, base_url: str | None, as_json: bool) -> None:
     """Baixa e valida (SHA-256) o catálogo SQLite offline."""
-    result = sync_catalog(tag=tag, base_url=base_url)
+    try:
+        result = sync_catalog(tag=tag, base_url=base_url)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     if as_json:
         click.echo(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -180,10 +186,13 @@ def data_sync_cmd(tag: str, base_url: str | None, as_json: bool) -> None:
 def medicamentos_cmd(consulta: str, uf: str, limite: int, as_json: bool) -> None:
     """Busca unificada ANVISA + CMED + RENAME + Farmácia Popular."""
     db = get_sqlite_path()
-    res = consultar_medicamento_unificado(
-        ConsultarMedicamentoInput(consulta=consulta, uf=uf, limite=limite),
-        sqlite_path=db if db.exists() else None,
-    )
+    try:
+        res = consultar_medicamento_unificado(
+            ConsultarMedicamentoInput(consulta=consulta, uf=uf, limite=limite),
+            sqlite_path=db if db.exists() else None,
+        )
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -204,16 +213,19 @@ def cmed_cmd(
 ) -> None:
     """Audita preço cobrado frente ao teto regulado CMED (PMC/PMVG)."""
     db = get_sqlite_path()
-    res = auditar_preco_cmed(
-        AuditarPrecoCmedInput(
-            consulta=consulta,
-            preco_cobrado=preco,
-            uf=uf,
-            compra_publica_pmvg=pmvg,
-            pmc_teto_override=teto,
-        ),
-        sqlite_path=db if db.exists() else None,
-    )
+    try:
+        res = auditar_preco_cmed(
+            AuditarPrecoCmedInput(
+                consulta=consulta,
+                preco_cobrado=preco,
+                uf=uf,
+                compra_publica_pmvg=pmvg,
+                pmc_teto_override=teto,
+            ),
+            sqlite_path=db if db.exists() else None,
+        )
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -242,17 +254,20 @@ def cnes_cmd(
 ) -> None:
     """Localiza unidades SUS (UBS, UPA, CAPS, CEO, CACON/UNACON, CER, Hemocentro, CRIE)."""
     db = get_sqlite_path()
-    inp = CnesUnidadesInput.model_validate(
-        {
-            "uf": uf,
-            "codigo_ibge": ibge,
-            "municipio": municipio,
-            "categoria": categoria,
-            "habilitacao": habilitacao,
-            "limite": limite,
-        }
-    )
-    res = buscar_unidades_sus_cnes(inp, sqlite_path=db if db.exists() else None)
+    try:
+        inp = CnesUnidadesInput.model_validate(
+            {
+                "uf": uf,
+                "codigo_ibge": ibge,
+                "municipio": municipio,
+                "categoria": categoria,
+                "habilitacao": habilitacao,
+                "limite": limite,
+            }
+        )
+        res = buscar_unidades_sus_cnes(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -263,14 +278,18 @@ def cnes_cmd(
 @click.option("--json", "as_json", is_flag=True)
 def farmacia_popular_cmd(tipo: str, indicacao: str, dias_receita: int, as_json: bool) -> None:
     """Avalia gratuidade nos 41 itens do Programa Farmácia Popular."""
-    inp = FarmaciaPopularInput.model_validate(
-        {
-            "tipo_solicitacao": tipo,
-            "indicacao_clinica": indicacao,
-            "dias_desde_emissao_receita": dias_receita,
-        }
-    )
-    _emit(avaliar_farmacia_popular(inp).model_dump(mode="json"), as_json)
+    try:
+        inp = FarmaciaPopularInput.model_validate(
+            {
+                "tipo_solicitacao": tipo,
+                "indicacao_clinica": indicacao,
+                "dias_desde_emissao_receita": dias_receita,
+            }
+        )
+        res = avaliar_farmacia_popular(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("farmacias-pfpb")
@@ -288,15 +307,18 @@ def farmacias_pfpb_cmd(
 ) -> None:
     """Busca farmácias credenciadas no Aqui Tem Farmácia Popular por UF/município."""
     db = get_sqlite_path()
-    inp = BuscarFarmaciasPfpbInput.model_validate(
-        {
-            "uf": uf,
-            "municipio": municipio,
-            "busca_nome": busca,
-            "limite": limite,
-        }
-    )
-    res = buscar_farmacias_credenciadas_pfpb(inp, sqlite_path=db if db.exists() else None)
+    try:
+        inp = BuscarFarmaciasPfpbInput.model_validate(
+            {
+                "uf": uf,
+                "municipio": municipio,
+                "busca_nome": busca,
+                "limite": limite,
+            }
+        )
+        res = buscar_farmacias_credenciadas_pfpb(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -329,8 +351,11 @@ def rename_sus_cmd(
     }
     if medicamento is not None:
         payload["medicamento_ou_tecnologia"] = medicamento
-    inp = AcessoRenameFaltaSusInput.model_validate(payload)
-    res = avaliar_acesso_rename_e_falta_sus(inp, sqlite_path=db if db.exists() else None)
+    try:
+        inp = AcessoRenameFaltaSusInput.model_validate(payload)
+        res = avaliar_acesso_rename_e_falta_sus(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -351,14 +376,17 @@ def pcdt_cmd(
     as_json: bool,
 ) -> None:
     """Consulta checklists administrativos de LME e exames por PCDT (CEAF / Alto Custo)."""
-    inp = ConsultarChecklistPcdtInput.model_validate(
-        {
-            "pcdt_slug": pcdt_slug,
-            "consulta": consulta,
-            "tipo_solicitacao": tipo_solicitacao,
-        }
-    )
-    res = consultar_checklist_lme_pcdt(inp)
+    try:
+        inp = ConsultarChecklistPcdtInput.model_validate(
+            {
+                "pcdt_slug": pcdt_slug,
+                "consulta": consulta,
+                "tipo_solicitacao": tipo_solicitacao,
+            }
+        )
+        res = consultar_checklist_lme_pcdt(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     if not as_json and res.checklists:
         click.echo("\n\n---\n\n".join(c.checklist_imprimivel_texto for c in res.checklists))
         return
@@ -377,14 +405,18 @@ def ans_reajuste_cmd(
     as_json: bool,
 ) -> None:
     """Audita reajuste anual de plano de saúde frente ao teto ANS."""
-    inp = ReajustePlanoSaudeInput.model_validate(
-        {
-            "tipo_plano": tipo_plano,
-            "periodo_referencia": periodo,
-            "percentual_aplicado": percentual,
-        }
-    )
-    _emit(auditar_reajuste_plano_saude(inp).model_dump(mode="json"), as_json)
+    try:
+        inp = ReajustePlanoSaudeInput.model_validate(
+            {
+                "tipo_plano": tipo_plano,
+                "periodo_referencia": periodo,
+                "percentual_aplicado": percentual,
+            }
+        )
+        res = auditar_reajuste_plano_saude(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("rol-ans")
@@ -415,9 +447,9 @@ def rol_ans_cmd(
                 "limite": limite,
             }
         )
-    except ValidationError as exc:
+        res = consultar_rol_ans_tuss(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    res = consultar_rol_ans_tuss(inp, sqlite_path=db if db.exists() else None)
     _emit(res.model_dump(mode="json"), as_json)
 
 
@@ -475,9 +507,10 @@ def ans_faixas_cmd(
     }
     try:
         inp = AuditarFaixasEtariasAnsInput.model_validate(payload)
-    except ValidationError as exc:
+        res = auditar_faixas_etarias_ans(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(auditar_faixas_etarias_ans(inp).model_dump(mode="json"), as_json)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("ans-manutencao")
@@ -543,9 +576,10 @@ def ans_manutencao_cmd(
     }
     try:
         inp = AvaliarManutencaoRescisaoAnsInput.model_validate(payload)
-    except ValidationError as exc:
+        res = avaliar_manutencao_rescisao_ans(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_manutencao_rescisao_ans(inp).model_dump(mode="json"), as_json)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("ans-dependentes-urgencia")
@@ -602,9 +636,10 @@ def ans_dependentes_urgencia_cmd(
         payload["data_evento_parto_ou_adocao"] = data_evento
     try:
         inp = AvaliarRnUrgenciaCarenciaAnsInput.model_validate(payload)
-    except ValidationError as exc:
+        res = avaliar_rn_e_urgencia_carencia_ans(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_rn_e_urgencia_carencia_ans(inp).model_dump(mode="json"), as_json)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("ans-reembolso-rede")
@@ -670,9 +705,10 @@ def ans_reembolso_rede_cmd(
     }
     try:
         inp = AvaliarReembolsoDescredenciamentoAnsInput.model_validate(payload)
-    except ValidationError as exc:
+        res = avaliar_reembolso_descredenciamento_ans(inp)
+    except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _emit(avaliar_reembolso_descredenciamento_ans(inp).model_dump(mode="json"), as_json)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("vacinas")
@@ -689,15 +725,18 @@ def vacinas_cmd(
     as_json: bool,
 ) -> None:
     """Consulta o Calendário Nacional de Vacinação PNI/MS 2026 (+ .ics Zero-PII)."""
-    inp = CalendarioVacinalInput.model_validate(
-        {
-            "grupo": grupo,
-            "gerar_ics": gerar_ics,
-            "ano_referencia": ano,
-            "mes_referencia": mes,
-        }
-    )
-    res = consultar_calendario_vacinal_pni(inp)
+    try:
+        inp = CalendarioVacinalInput.model_validate(
+            {
+                "grupo": grupo,
+                "gerar_ics": gerar_ics,
+                "ano_referencia": ano,
+                "mes_referencia": mes,
+            }
+        )
+        res = consultar_calendario_vacinal_pni(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     if gerar_ics and not as_json and res.ics_conteudo:
         click.echo(res.ics_conteudo, nl=False)
         return
@@ -743,8 +782,12 @@ def direitos_paciente_cmd(
     }
     if data_ref:
         payload["data_solicitacao_ou_laudo"] = data_ref
-    inp = DireitosPacienteInput.model_validate(payload)
-    _emit(avaliar_direitos_paciente(inp).model_dump(mode="json"), as_json)
+    try:
+        inp = DireitosPacienteInput.model_validate(payload)
+        res = avaliar_direitos_paciente(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("tfd")
