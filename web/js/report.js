@@ -241,6 +241,27 @@ export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
       lines.push(line);
     }
   }
+  if (panelEl.id === "panel-requerimentos") {
+    const preEl = targetBox.querySelector?.("pre.req-template-text");
+    const rawDraft = String(preEl?.textContent || "").trim();
+    if (rawDraft) {
+      const flatDraft = rawDraft.replace(/\s+/g, " ").trim();
+      const existingIdx = lines.findIndex((l) => l.replace(/\s+/g, " ").trim() === flatDraft);
+      if (existingIdx >= 0) {
+        lines[existingIdx] = rawDraft;
+      } else {
+        lines.push(rawDraft);
+      }
+    }
+  }
+  if (panelEl.id === "panel-saude-mental-raps") {
+    const hasCvv = lines.some((l) => /cvv\s*188/i.test(l));
+    if (!hasCvv) {
+      lines.unshift(
+        "Apoio imediato e sigiloso 24h: CVV 188 (gratuito e confidencial). Emergência: SAMU 192 / Bombeiros 193.",
+      );
+    }
+  }
   return lines;
 }
 

@@ -628,6 +628,8 @@ function formatCitizenText(raw) {
     .replaceAll("'voluntaria'", '"voluntária"')
     .replaceAll("'involuntaria'", '"involuntária"')
     .replaceAll("'compulsoria'", '"compulsória"')
+    .replaceAll("'lai_esic'", '"LAI / e-SIC / Fala.BR"')
+    .replaceAll("'ouvsus_136'", '"OuvSUS 136"')
     .replaceAll("=False", "=não")
     .replaceAll("=True", "=sim");
   return msg;
@@ -1241,6 +1243,7 @@ const navState = {
   reactiveTools: new Map(),
   resetHooks: new Map(),
   handoffHandlers: new Map(),
+  dateDaysSyncBySlug: new Map(),
 };
 
 function getCompetenciaLabel() {
@@ -1615,7 +1618,9 @@ function setupNavigationBindings() {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
       const cat = catTarget.getAttribute("data-open-cnes-cat") || "todas";
       ev.preventDefault();
-      const ufVal = (document.getElementById("raps-uf")?.value || "").trim();
+      const ownerPanel = catTarget.closest("section.panel");
+      const ufCtrl = ownerPanel?.querySelector?.('select[name="uf"]') || null;
+      const ufVal = String(ufCtrl?.value || "").trim();
       openCnesWithFilter({ categoria: cat, habilitacao: "todas", uf: ufVal });
       return;
     }
@@ -4925,11 +4930,12 @@ function appendCitations(container, citacoes) {
 function wirePaciente() {
   const pacDataEl = document.getElementById("pac-data");
   const pacDiasEl = document.getElementById("pac-dias");
-  bindDateDaysSync({
+  const oncoSync = bindDateDaysSync({
     dateInputEl: pacDataEl,
     daysInputEl: pacDiasEl,
     mode: "elapsed",
   });
+  navState.dateDaysSyncBySlug.set("oncologia-prazos", oncoSync);
 
   bindSplitReactiveTool({
     slug: "oncologia-prazos",
@@ -5145,7 +5151,25 @@ function appendVersionNote(container, res) {
 
 function appendNormativeNote(container, text) {
   if (typeof text !== "string" || !text.trim()) return;
-  container.appendChild(el("p", { class: "status-note", role: "note" }, text));
+  let display = text;
+  const tagMap = [
+    ["[projeto_de_lei_em_tramitacao]", "Projeto de lei em tramitação"],
+    ["[em_transicao]", "Em transição"],
+    ["[consulta_publica_nao_vigente]", "Consulta pública (não vigente)"],
+  ];
+  for (const [rawTag, label] of tagMap) {
+    if (!display.startsWith(rawTag)) continue;
+    const rest = display.slice(rawTag.length).trim();
+    if (!rest) {
+      display = label;
+    } else if (rest.toLocaleLowerCase("pt-BR").startsWith(label.toLocaleLowerCase("pt-BR"))) {
+      display = rest;
+    } else {
+      display = `${label} · ${rest}`;
+    }
+    break;
+  }
+  container.appendChild(el("p", { class: "status-note", role: "note" }, display));
 }
 
 function appendSaltAmbiguityWarning(container, query, otherPrinciples) {
@@ -5663,11 +5687,6 @@ function wireGestanteRaps() {
             outEl,
             `Urgente: prazo legal de ${res.prazo_comunicacao_mp_horas}h excedido (${horas}h) sem comunicação ao Ministério Público Estadual.`,
           );
-        } else if (publico === "urgencia_crise") {
-          appendAlertBanner(
-            outEl,
-            "Em crise imediata, ligue agora para o CVV 188 (apoio emocional 24h, gratuito e sigiloso), SAMU 192 ou Bombeiros 193.",
-          );
         }
         outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
         const kpis = [
@@ -5683,14 +5702,15 @@ function wireGestanteRaps() {
           },
         ];
         if (isInvol) {
+          const mpLimit = res.prazo_comunicacao_mp_horas || 72;
           kpis.push({
             label: "Comunicação ao MP",
             value: res.prazo_mp_excedido
-              ? "Excedido (>72h)"
+              ? `Excedido (>${mpLimit}h)`
               : mpComunicado
                 ? "Realizada"
-                : `${Math.max(0, (res.prazo_comunicacao_mp_horas || 72) - horas)}h rest.`,
-            sub: `Limite: ${res.prazo_comunicacao_mp_horas || 72}h`,
+                : `${Math.max(0, mpLimit - horas)}h rest.`,
+            sub: `Limite: ${mpLimit}h`,
             tone: res.prazo_mp_excedido ? "alert" : "ok",
           });
         }
@@ -5812,7 +5832,6 @@ function wireRequerimentos() {
       }
     },
   });
-  navState.resetHooks.set("requerimentos-card", syncCardPrintState);
 
   navState.handoffHandlers.set("requerimentos", (handoff) => {
     const modelo = String(handoff?.tipo_modelo || "").trim();
@@ -6183,6 +6202,22 @@ document.addEventListener("DOMContentLoaded", () => {
               }
             }
             hydratePanelFields(panel, fields);
+            if (resolvedSharedSlug === "oncologia-prazos") {
+              const oncoSync = navState.dateDaysSyncBySlug.get("oncologia-prazos");
+              if (oncoSync) {
+                const hasData =
+                  Object.hasOwn(fields, "pac-data") &&
+                  String(fields["pac-data"] ?? "").trim() !== "";
+                const hasDias =
+                  Object.hasOwn(fields, "pac-dias") &&
+                  String(fields["pac-dias"] ?? "").trim() !== "";
+                if (hasData && !hasDias) {
+                  oncoSync.syncFromDate();
+                } else if (hasDias && !hasData) {
+                  oncoSync.syncFromDays();
+                }
+              }
+            }
           }
         } finally {
           reactiveToPause?.activate?.({ runInitial: false });
@@ -6297,7 +6332,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const reqDeepModelo = parseRequerimentosDeepLink(rawHash, "");
     if (reqDeepModelo) {
       setPendingHandoff("requerimentos", { tipo_modelo: reqDeepModelo });
-      openTool("requerimentos", { updateHash: false, scrollTop, preserveRouteSeq: true });
+      openTool("requerimentos", {
+        updateHash: false,
+        scrollTop,
+        preserveRouteSeq: true,
+        hash: buildStaticHandoffHash("requerimentos", { tipo_modelo: reqDeepModelo }),
+      });
       return true;
     }
     const legacyBareTarget = resolveLegacyHashTarget(hashMod);
@@ -7524,7 +7564,9 @@ function wireFilasRegulacao() {
     runFn: ({ outEl, reason, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
-        ensureRefToday();
+        if (reason === "initial" || reason === "submit") {
+          ensureRefToday();
+        }
         const tipo_demanda = document.getElementById("fila-tipo")?.value || "consulta_especializada";
         const canal_pedido = document.getElementById("fila-canal")?.value || "nenhum";
         const dataSolRaw = (solInput?.value || "").trim();
@@ -7532,30 +7574,31 @@ function wireFilasRegulacao() {
         const dataRefRaw = (refInput?.value || "").trim();
         const isCompleteBr = (v) => /^\d{2}\/\d{2}\/\d{4}$/.test(v);
 
+        if (canal_pedido !== "nenhum" && !dataProtRaw) {
+          clearAndShow(outEl, "warn", { notifyJump });
+          outEl.appendChild(
+            el(
+              "p",
+              { class: "result-title" },
+              "Informe a data do protocolo LAI/OuvSUS (dd/mm/aaaa).",
+            ),
+          );
+          outEl.appendChild(
+            el(
+              "p",
+              {},
+              "Com a data do protocolo, o painel calcula automaticamente o vencimento legal (LAI 20+10d ou OuvSUS 30+30d).",
+            ),
+          );
+          return;
+        }
         if (reason !== "submit") {
           if (
+            !dataRefRaw ||
             (dataSolRaw && !isCompleteBr(dataSolRaw)) ||
             (dataRefRaw && !isCompleteBr(dataRefRaw)) ||
             (canal_pedido !== "nenhum" && dataProtRaw && !isCompleteBr(dataProtRaw))
           ) {
-            return;
-          }
-          if (canal_pedido !== "nenhum" && !dataProtRaw) {
-            clearAndShow(outEl, "warn", { notifyJump });
-            outEl.appendChild(
-              el(
-                "p",
-                { class: "result-title" },
-                "Informe a data do protocolo LAI/OuvSUS (dd/mm/aaaa).",
-              ),
-            );
-            outEl.appendChild(
-              el(
-                "p",
-                {},
-                "Com a data do protocolo, o painel calcula automaticamente o vencimento legal (LAI 20+10d ou OuvSUS 30+30d).",
-              ),
-            );
             return;
           }
         }
