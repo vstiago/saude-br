@@ -15,6 +15,7 @@ from pydantic import (
     StrictStr,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 from saude_br.core.citations import (
@@ -25,7 +26,7 @@ from saude_br.core.citations import (
     LegalCitation,
     StatutoryDeadline,
 )
-from saude_br.core.zero_pii import StrictZeroPIIModel
+from saude_br.core.zero_pii import StrictZeroPIIModel, _scan_payload
 
 
 class _OutModel(BaseModel):
@@ -430,12 +431,37 @@ OpmSubgrupo = Literal["todos", "0701", "0702"]
 OpmViaRoteamento = Literal["cer_oficina_ortopedica", "servico_ostomizados"]
 
 _OPM_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_OPM_EXACT_CODE_RE = re.compile(r"^07[0-9]{8}$")
 
 
 class ConsultarOpmSigtapInput(StrictZeroPIIModel):
     consulta: StrictStr = Field(..., min_length=2, max_length=120)
     subgrupo: OpmSubgrupo = "todos"
     limite: int = Field(default=15, strict=True, ge=1, le=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_pii(cls, data: Any) -> Any:
+        # Códigos oficiais SIGTAP Grupo 07 têm 10 dígitos iniciados por "07" (DDD inexistente),
+        # que sem essa exceção estreita colidem com a heurística de telefone fixo de 10 dígitos.
+        if isinstance(data, BaseModel):
+            raw_map: dict[Any, Any] = dict(data.model_dump())
+        elif hasattr(data, "items") and callable(data.items):
+            raw_map = dict(data.items())
+        else:
+            return data
+        consulta_val = raw_map.get("consulta")
+        if (
+            isinstance(consulta_val, str)
+            and not _OPM_CONTROL_CHARS_RE.search(consulta_val)
+            and _OPM_EXACT_CODE_RE.fullmatch(consulta_val.strip())
+        ):
+            masked = dict(raw_map)
+            masked["consulta"] = "sigtap_opm_code"
+            _scan_payload(masked)
+            return data
+        _scan_payload(raw_map)
+        return data
 
     @field_validator("consulta", mode="before")
     @classmethod

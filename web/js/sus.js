@@ -2468,9 +2468,15 @@ export async function loadOpmSigtap(manifest, opts = {}) {
     cacheName = opts.cacheName;
   }
 
-  const memKey = `${baseUrl}${fname}#${expectedSha}`;
+  const memKey = `${baseUrl}${fname}#${expectedSha}:${expectedByteSize}:${expectedRecordCount}`;
   if (_opmSigtapMemCache.has(memKey)) {
-    return structuredClone(_opmSigtapMemCache.get(memKey));
+    const cached = _opmSigtapMemCache.get(memKey);
+    if (cached.rows.length !== expectedRecordCount) {
+      throw new Error(
+        `Contagem divergente em ${fname}: esperado ${expectedRecordCount}, obtido ${cached.rows.length}.`,
+      );
+    }
+    return structuredClone(cached);
   }
 
   const verifyAndParse = async (bytes) => {
@@ -2535,8 +2541,19 @@ export function consultarOpmSigtap(rawInput, payload = null, paramsBundle = null
   if (!isStrictPlainObjectOpm(rawInput)) {
     throw new TypeError("Entrada inválida para consultarOpmSigtap.");
   }
-  assertZeroPii(rawInput);
   assertAllowedKeysOpm(rawInput, OPM_ALLOWED_INPUT_KEYS, "consultarOpmSigtap");
+  // Códigos oficiais SIGTAP Grupo 07 têm 10 dígitos iniciados por "07" (DDD inexistente),
+  // que sem essa exceção estreita colidem com a heurística de telefone fixo de 10 dígitos.
+  if (
+    Object.hasOwn(rawInput, "consulta") &&
+    typeof rawInput.consulta === "string" &&
+    !OPM_CTRL_CHAR_RE.test(rawInput.consulta) &&
+    OPM_CO_PROCEDIMENTO_RE.test(rawInput.consulta.trim())
+  ) {
+    assertZeroPii({ ...rawInput, consulta: "sigtap_opm_code" });
+  } else {
+    assertZeroPii(rawInput);
+  }
 
   if (!Object.hasOwn(rawInput, "consulta") || typeof rawInput.consulta !== "string") {
     throw new TypeError("'consulta' deve ser string.");

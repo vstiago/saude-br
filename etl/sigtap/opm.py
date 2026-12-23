@@ -283,9 +283,7 @@ def _open_zip_member_bounded(
 ) -> Iterator[IO[bytes]]:
     info = zf.getinfo(member)
     if info.file_size > max_bytes:
-        raise ValueError(
-            f"Entrada ZIP '{member}' excede o limite declarado de {max_bytes} bytes."
-        )
+        raise ValueError(f"Entrada ZIP '{member}' excede o limite declarado de {max_bytes} bytes.")
     with zf.open(member, "r") as raw_stream:
         bounded = _BoundedBinaryStream(raw_stream, max_bytes, member)
         yield bounded  # type: ignore[misc]
@@ -442,7 +440,12 @@ def _load_formas_from_source(
         layout = parse_sigtap_layout(
             lines,
             label="tb_forma_organizacao_layout.txt",
-            required_columns=("CO_GRUPO", "CO_SUB_GRUPO", "CO_FORMA_ORGANIZACAO", "NO_FORMA_ORGANIZACAO"),
+            required_columns=(
+                "CO_GRUPO",
+                "CO_SUB_GRUPO",
+                "CO_FORMA_ORGANIZACAO",
+                "NO_FORMA_ORGANIZACAO",
+            ),
         )
     min_len = _layout_max_end(
         layout, ("CO_GRUPO", "CO_SUB_GRUPO", "CO_FORMA_ORGANIZACAO", "NO_FORMA_ORGANIZACAO")
@@ -525,7 +528,9 @@ def _parse_fixed_width_from_accessors(
     stats: SigtapOpmEtlStats,
 ) -> tuple[list[SigtapOpmRow], str | None]:
     if not has_file("tb_procedimento.txt"):
-        raise ValueError("Arquivo obrigatório 'tb_procedimento.txt' não encontrado na fonte SIGTAP.")
+        raise ValueError(
+            "Arquivo obrigatório 'tb_procedimento.txt' não encontrado na fonte SIGTAP."
+        )
     if not has_file("tb_procedimento_layout.txt"):
         raise ValueError(
             "Arquivo obrigatório 'tb_procedimento_layout.txt' não encontrado na fonte SIGTAP."
@@ -555,7 +560,9 @@ def _parse_fixed_width_from_accessors(
     sp_field = layout.get("VL_SP")
     comp_field = layout.get("DT_COMPETENCIA")
     min_len = max(
-        f.fim for f in (co_field, no_field, sa_field, sh_field, sp_field, comp_field) if f is not None
+        f.fim
+        for f in (co_field, no_field, sa_field, sh_field, sp_field, comp_field)
+        if f is not None
     )
 
     seen: dict[str, SigtapOpmRow] = {}

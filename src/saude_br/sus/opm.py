@@ -76,7 +76,9 @@ CHECKLIST_DOCUMENTAL_OPM: tuple[str, ...] = (
 )
 
 _URL_SIGTAP = "https://sigtap.datasus.gov.br/"
-_URL_PCD_MS = "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/saude-da-pessoa-com-deficiencia"
+_URL_PCD_MS = (
+    "https://www.gov.br/saude/pt-br/assuntos/saude-de-a-a-z/s/saude-da-pessoa-com-deficiencia"
+)
 _URL_LBI = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13146.htm"
 _URL_OUVSUS = (
     "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus"
@@ -106,7 +108,9 @@ _OPM_CITATIONS: tuple[LegalCitation, ...] = (
     ),
     LegalCitation(
         norma="Lei nº 13.146/2015 (LBI — Estatuto da Pessoa com Deficiência)",
-        dispositivo="Direito à tecnologia assistiva, órteses, próteses e meios auxiliares de locomoção",
+        dispositivo=(
+            "Direito à tecnologia assistiva, órteses, próteses e meios auxiliares de locomoção"
+        ),
         url_oficial=_URL_LBI,
         resumo=(
             "Assegura o acesso gratuito a tecnologias assistivas e atendimento multiprofissional "
@@ -226,9 +230,7 @@ def _validate_str_table(raw: Any, label: str) -> list[str]:
     out: list[str] = []
     for idx, item in enumerate(raw):
         if not isinstance(item, str):
-            raise ValueError(
-                f"Payload SIGTAP OPM inválido: '{label}[{idx}]' deve ser string."
-            )
+            raise ValueError(f"Payload SIGTAP OPM inválido: '{label}[{idx}]' deve ser string.")
         out.append(item)
     return out
 
@@ -250,9 +252,7 @@ def validate_opm_sigtap_payload(payload: Any) -> tuple[list[OpmSigtapItem], str 
             OPM_SIGTAP_SCHEMA_VERSION,
         )
     if "dataset" in payload and payload["dataset"] != OPM_SIGTAP_DATASET:
-        raise ValueError(
-            f"Payload SIGTAP OPM inválido: 'dataset' deve ser '{OPM_SIGTAP_DATASET}'."
-        )
+        raise ValueError(f"Payload SIGTAP OPM inválido: 'dataset' deve ser '{OPM_SIGTAP_DATASET}'.")
     if "snapshot_tag" in payload and not isinstance(payload["snapshot_tag"], str):
         raise ValueError("Payload SIGTAP OPM inválido: 'snapshot_tag' deve ser string.")
 
@@ -260,9 +260,7 @@ def validate_opm_sigtap_payload(payload: Any) -> tuple[list[OpmSigtapItem], str 
     if "competencia" in payload and payload["competencia"] is not None:
         raw_comp = payload["competencia"]
         if not isinstance(raw_comp, str) or not _COMPETENCIA_RE.fullmatch(raw_comp):
-            raise ValueError(
-                f"Payload SIGTAP OPM inválido: 'competencia' inválida ({raw_comp!r})."
-            )
+            raise ValueError(f"Payload SIGTAP OPM inválido: 'competencia' inválida ({raw_comp!r}).")
         competencia = raw_comp
 
     for req_key in ("subgrupos", "formas_organizacao", "modalidades_vocab", "rows"):
