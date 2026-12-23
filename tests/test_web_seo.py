@@ -108,7 +108,7 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         assert f"/{slug}/" in llms
     assert "30 tools" in llms
     assert "30 tools" in llms_full
-    assert "`0.7.0`" in llms_full
+    assert "`0.8.0`" in llms_full
     for tool_name in (
         "consultar_operadora_ans",
         "planejar_cesta_medicamentos",
@@ -205,3 +205,83 @@ def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None
     (sym_dir / "link.json").symlink_to(target)
     with pytest.raises(ValueError, match="Symlink não permitido"):
         build_site(tmp_path / "site_sym", conitec_dir=sym_dir)
+
+
+def test_wbs85_pwa_form_controls_and_dom_integrity() -> None:
+    from html.parser import HTMLParser
+
+    html_src = (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+    class _DomAuditParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ids: list[str] = []
+            self.label_fors: list[str] = []
+            self.select_options: dict[str, list[str]] = {}
+            self._current_select: str | None = None
+            self.inputs_by_form: dict[str, list[dict[str, str]]] = {}
+            self._current_form: str | None = None
+            self.has_date_input = False
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            amap = {k: (v or "") for k, v in attrs}
+            el_id = amap.get("id", "")
+            if el_id:
+                self.ids.append(el_id)
+            if tag == "label" and amap.get("for"):
+                self.label_fors.append(amap["for"])
+            if tag == "form" and el_id:
+                self._current_form = el_id
+                self.inputs_by_form.setdefault(el_id, [])
+            if tag == "input":
+                if amap.get("type", "").lower() == "date":
+                    self.has_date_input = True
+                if self._current_form:
+                    self.inputs_by_form[self._current_form].append(amap)
+            if tag == "select" and el_id:
+                self._current_select = el_id
+                self.select_options.setdefault(el_id, [])
+            if tag == "option" and self._current_select is not None:
+                self.select_options[self._current_select].append(amap.get("value", ""))
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "select":
+                self._current_select = None
+            elif tag == "form":
+                self._current_form = None
+
+    audit = _DomAuditParser()
+    audit.feed(html_src)
+
+    # Zero <input type="date">
+    assert not audit.has_date_input
+
+    # Zero IDs duplicados
+    seen: set[str] = set()
+    dups: list[str] = []
+    for el_id in audit.ids:
+        if el_id in seen:
+            dups.append(el_id)
+        seen.add(el_id)
+    assert not dups, f"IDs duplicados encontrados: {dups}"
+
+    # Zero <label for="..."> órfãos
+    orphan_labels = [target for target in audit.label_fors if target not in seen]
+    assert not orphan_labels, f"Labels órfãos encontrados: {orphan_labels}"
+
+    # WBS 8.5: Validador de Receitas (#rec-tipo)
+    rec_opts = set(audit.select_options.get("rec-tipo", []))
+    assert {"lista_c3", "lista_c5", "retencao_glp1"}.issubset(rec_opts)
+
+    # WBS 8.5: CNES (#cnes-categoria)
+    cnes_opts = set(audit.select_options.get("cnes-categoria", []))
+    assert {"pronto_socorro", "unidade_mista"}.issubset(cnes_opts)
+
+    # WBS 8.5: Falta no SUS (#form-falta-sus) — input opcional medicamento_ou_tecnologia
+    falta_inputs = audit.inputs_by_form.get("form-falta-sus", [])
+    med_inputs = [i for i in falta_inputs if i.get("name") == "medicamento_ou_tecnologia"]
+    assert len(med_inputs) == 1
+    assert med_inputs[0].get("type") == "text"
+    assert med_inputs[0].get("id") in audit.label_fors

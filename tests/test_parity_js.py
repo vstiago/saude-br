@@ -6553,10 +6553,18 @@ process.stdout.write(JSON.stringify(out));
     assert not diffs, "Divergências de schema MCP↔WebMCP detectadas:\n" + "\n".join(diffs)
 
 
-def test_sw_v070_shard_caches_and_app_relative_data_urls() -> None:
+def test_sw_v080_shard_caches_and_app_relative_data_urls() -> None:
     sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.7.0-hub1"' in sw_src
-    for cache_name in ("saude-br-sigtap-opm-v1", "saude-br-conitec-pcdts-v1"):
+    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_src
+    for cache_name in (
+        "saude-br-meds-shards-v1",
+        "saude-br-cnes-shards-v1",
+        "saude-br-pfpb-shards-v1",
+        "saude-br-ans-rol-v1",
+        "saude-br-ans-operadoras-v1",
+        "saude-br-sigtap-opm-v1",
+        "saude-br-conitec-pcdts-v1",
+    ):
         assert f'"{cache_name}"' in sw_src
     for prefix in ('"/data/sigtap/"', '"/data/conitec/"'):
         assert prefix in sw_src
@@ -8936,3 +8944,103 @@ console.log(JSON.stringify({ ok: true }));
 """
     res = _run_node(script, {})
     assert res == {"ok": True}
+
+
+def test_wbs85_app_ux_renderers_and_xss_safety() -> None:
+    app_src = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. Garantir que innerHTML é usado exclusivamente para limpar containers (= "")
+    inner_html_lines = [line.strip() for line in app_src.splitlines() if "innerHTML" in line]
+    assert len(inner_html_lines) > 0
+    for line in inner_html_lines:
+        assert line.endswith('innerHTML = "";'), f"Uso inseguro de innerHTML: {line}"
+
+    # 2. Validador de Receitas: exibe guarda_farmacia_anos quando presente
+    assert "res.guarda_farmacia_anos !== null && res.guarda_farmacia_anos !== undefined" in app_src
+    assert "Guarda na farmácia: ${res.guarda_farmacia_anos} anos" in app_src
+
+    # 3. Falta no SUS: trim/omit de medicamento_ou_tecnologia + CONITEC cross-ref seguro
+    assert 'document.getElementById("sus-medicamento")?.value || "").trim()' in app_src
+    assert "medicamento_ou_tecnologia: medOuTec || undefined" in app_src
+    assert "runtime.conitecPcdtsData || null" in app_src
+    assert "isSafeGovBrHttpsUrl(m.url_oficial)" in app_src
+
+    # 4. Operadoras ANS: destaca competências distintas IGR vs NIP e exibe nota_fiscalizacao_ans
+    assert "IGR e NIP podem se referir a meses distintos" in app_src
+    assert "res.competencia_igr" in app_src
+    assert "res.competencia_nip" in app_src
+    assert app_src.count("appendNormativeNote(out") >= 3
+    assert "appendNormativeNote(outReaj, res.nota_fiscalizacao_ans)" in app_src
+    assert "appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans)" in app_src
+    assert "appendNormativeNote(outPront, res.nota_monitoramento_normativo)" in app_src
+
+    # 5. Alerta acessível de confirmação de sal (busca unificada e cesta)
+    assert "appendSaltAmbiguityWarning(outBusca, consulta, distinctPrinciples)" in app_src
+    assert (
+        "appendSaltAmbiguityWarning(li, it.consulta, it.outros_principios_encontrados)" in app_src
+    )
+
+    # 6. Executar helpers reais via Node com payload XSS e prefixos de monitoramento
+    el_match = re.search(r"function el\([\s\S]*?\n\}", app_src)
+    norm_match = re.search(r"function appendNormativeNote\([\s\S]*?\n\}", app_src)
+    salt_match = re.search(r"function appendSaltAmbiguityWarning\([\s\S]*?\n\}", app_src)
+    assert el_match and norm_match and salt_match
+
+    node_script = (
+        el_match.group(0)
+        + "\n"
+        + norm_match.group(0)
+        + "\n"
+        + salt_match.group(0)
+        + r"""
+const nodes = [];
+globalThis.document = {
+  createElement(tag) {
+    return {
+      tag,
+      attrs: {},
+      textContent: null,
+      setAttribute(k, v) { this.attrs[k] = v; },
+    };
+  },
+};
+const container = { appendChild(n) { nodes.push(n); } };
+
+appendNormativeNote(container, "");
+appendNormativeNote(container, "   ");
+appendNormativeNote(container, null);
+appendNormativeNote(
+  container,
+  "[consulta_publica_nao_vigente] CP 1.439/2026 <img src=x onerror=alert(1)>",
+);
+appendNormativeNote(
+  container,
+  "[projeto_de_lei_em_tramitacao] PL 5.875/2013",
+);
+appendSaltAmbiguityWarning(container, "metoprolol<script>", [
+  "Succinato de metoprolol",
+  "Tartarato de metoprolol",
+]);
+
+console.log(JSON.stringify({ nodes }));
+"""
+    )
+    out = _run_node(node_script, {})
+    nodes = out["nodes"]
+    assert len(nodes) == 3
+
+    # CP não vigente preserva prefixo, role="note" e textContent literal
+    assert nodes[0]["attrs"]["role"] == "note"
+    assert nodes[0]["textContent"].startswith("[consulta_publica_nao_vigente]")
+    assert "<img src=x onerror=alert(1)>" in nodes[0]["textContent"]
+
+    # PL em tramitação preserva prefixo e role="note"
+    assert nodes[1]["attrs"]["role"] == "note"
+    assert nodes[1]["textContent"].startswith("[projeto_de_lei_em_tramitacao]")
+
+    # Alerta de sal usa role="status" e preserva texto literal sem HTML sink
+    assert nodes[2]["attrs"]["role"] == "status"
+    assert "confirme o sal exato" in nodes[2]["textContent"]
+    assert "metoprolol<script>" in nodes[2]["textContent"]
+    assert "Succinato de metoprolol" in nodes[2]["textContent"]
+    assert "Tartarato de metoprolol" in nodes[2]["textContent"]
