@@ -403,3 +403,31 @@ def test_wbs91_p0_controls_lazy_boot_no_jargon_and_clean_print() -> None:
     assert "appendConsolidatedResultFooter" in app_js
     assert "NON_SHAREABLE_SLUGS" in report_js
     assert "cesta-medicamentos" in report_js
+
+    # Round-1 PR #111: privacidade, escopo ADI 7.265, acessibilidade e contraste
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+    assert 'id="ans-prazos-tuss"' in html_src
+    tuss_tag = re.search(r'<input[^>]*id="ans-prazos-tuss"[^>]*>', html_src)
+    assert tuss_tag is not None and 'data-no-persist="true"' in tuss_tag.group(0)
+    assert "RN 465/2021" in html_src
+    assert (
+        '<select id="quick-calc-select" class="quick-calc-select">' in html_src
+        and 'id="quick-calc-select" class="quick-calc-select" aria-label=' not in html_src
+    )
+    assert "isShareableSlug(shared.slug)" in app_js
+    assert "const showAdi =" in app_js
+    assert "color:#8a1c2e" not in app_js
+    assert "salt-ambiguity-warning" in app_js
+    assert 'for (const evtName of ["submit", "change", "input"])' in app_js
+    assert "focusin" not in app_js.split("const recordActiveForm")[1].split("setupHubFiltering")[0]
+    assert "flex-shrink: 0;" in styles_css
+    assert "pre.req-template-text" in styles_css
+    assert ':root[data-theme="dark"]' in styles_css.split("@media print")[1]
+    assert "eco-qr-share-url" in report_js
+    assert 'aria-labelledby", "eco-qr-dialog-title"' in report_js
+    assert "aria-disabled" not in report_js
+    assert "buildToolShareHash" in report_js
+    assert "formatUserError" in app_js
+    assert "Partição PFPB" not in app_js
+    assert "<code>cer</code>" not in html_src
+    assert "filtro 'cer'" not in app_js

@@ -9274,3 +9274,120 @@ try {
     js = _run_node(script, {})
     assert js["okUrl"] == "http://localhost:8765/data/ans/"
     assert js["fetched"] == ["http://localhost:8765/data/ans/operadoras-ans.json.gz"]
+
+
+def test_wbs91_webmcp_lazy_loads_manifests_and_report_share_guards() -> None:
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    script = """
+import { readFileSync } from "node:fs";
+import { buildWebMcpTools } from "./web/js/webmcp.js";
+import {
+  buildToolShareHash,
+  isShareableSlug,
+  parseIncomingShareHash,
+} from "./web/js/report.js";
+import { buildFragmentShareUrl } from "./web/vendor/ecobr/share-state-core.js";
+import { ALLOWED_NON_PII_KEYS } from "./web/js/core.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const called = [];
+const runtime = {
+  paramsBundle: input.paramsBundle,
+  medsManifest: null,
+  medsIndex: [],
+  medsShards: {},
+  cnesManifest: null,
+  cnesShards: {},
+  pfpbManifest: null,
+  pfpbShards: {},
+  rolAnsManifest: null,
+  rolAnsData: null,
+  operadorasAnsManifest: null,
+  operadorasAnsData: null,
+  opmSigtapManifest: null,
+  opmSigtapData: null,
+  conitecPcdtsManifest: null,
+  conitecPcdtsData: null,
+  ensureManifestLoaded: async (key) => {
+    called.push(key);
+    return null;
+  },
+};
+
+const tools = buildWebMcpTools(runtime);
+const byName = new Map(tools.map((t) => [t.name, t]));
+const calls = [
+  ["consultar_medicamento_unificado", { consulta: "losartana", uf: "SP" }],
+  ["auditar_preco_cmed", { consulta: "losartana", uf: "SP", preco_cobrado: "20.00" }],
+  ["buscar_unidades_sus_cnes", { uf: "SP" }],
+  ["buscar_farmacias_credenciadas_pfpb", { uf: "SP" }],
+  ["avaliar_acesso_rename_e_falta_sus", { pcdt_slug: "asma" }],
+  ["avaliar_prazos_e_cobertura_ans", { codigo_tuss_ou_procedimento: "ressonancia" }],
+  ["consultar_rol_ans_tuss", { consulta: "ressonancia" }],
+  ["consultar_operadora_ans", { consulta: "unimed", uf: "SP" }],
+  [
+    "planejar_cesta_medicamentos",
+    { itens: [{ consulta: "losartana", caixas_por_mes: 1 }], uf: "SP" },
+  ],
+  ["consultar_opm_sigtap", { consulta: "cadeira" }],
+  ["consultar_conitec_pcdts", { consulta: "asma" }],
+];
+
+for (const [name, args] of calls) {
+  const tool = byName.get(name);
+  if (!tool) throw new Error(`Tool ausente: ${name}`);
+  await tool.execute(args);
+}
+
+const piiOptions = { allowedKeys: ALLOWED_NON_PII_KEYS };
+const cestaUrl = buildFragmentShareUrl({
+  baseUrl: "https://vstiago.github.io/saude-br/",
+  slug: "cesta-medicamentos",
+  payload: { v: 1, fields: { "cesta-uf": "SP" } },
+  format: "slug_and_s",
+  piiOptions,
+});
+const cestaParsed = parseIncomingShareHash(cestaUrl.slice(cestaUrl.indexOf("#")));
+const cnesHash = buildToolShareHash("https://vstiago.github.io/saude-br/", "unidades-sus", {
+  "cnes-categoria": "todas",
+  "cnes-habilitacao": "cer",
+});
+const cnesParsed = parseIncomingShareHash(cnesHash);
+const blockedCestaHash = buildToolShareHash(
+  "https://vstiago.github.io/saude-br/",
+  "cesta-medicamentos",
+  { "cesta-uf": "SP" },
+);
+
+console.log(
+  JSON.stringify({
+    called,
+    cestaShareable: isShareableSlug("cesta-medicamentos"),
+    cnesShareable: isShareableSlug("unidades-sus"),
+    cestaParsedSlug: cestaParsed?.slug || null,
+    cestaParsedBlocked: !isShareableSlug(cestaParsed?.slug),
+    blockedCestaHash,
+    cnesParsedFields: cnesParsed?.payload?.fields || null,
+  }),
+);
+"""
+    js = _run_node(script, {"paramsBundle": params_bundle})
+    assert js["called"] == [
+        "meds",
+        "meds",
+        "cnes",
+        "pfpb",
+        "conitec-pcdts",
+        "rol-ans",
+        "rol-ans",
+        "operadoras-ans",
+        "meds",
+        "opm-sigtap",
+        "conitec-pcdts",
+    ]
+    assert js["cestaShareable"] is False
+    assert js["cnesShareable"] is True
+    assert js["cestaParsedSlug"] == "cesta-medicamentos"
+    assert js["cestaParsedBlocked"] is True
+    assert js["blockedCestaHash"] == ""
+    assert js["cnesParsedFields"] == {"cnes-categoria": "todas", "cnes-habilitacao": "cer"}
