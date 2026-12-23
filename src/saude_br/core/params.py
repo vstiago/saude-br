@@ -492,6 +492,7 @@ class ControladosAntimicrobianosTable(_FrozenStrictModel):
     meta: ControladosMeta
     classes: dict[ClasseRegulatoriaControlado, ClasseControladoRegra]
     substancias: dict[ClasseRegulatoriaAtiva, list[str]]
+    observacoes_substancias: dict[str, list[str]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_integrity(self) -> ControladosAntimicrobianosTable:
@@ -535,6 +536,15 @@ class ControladosAntimicrobianosTable(_FrozenStrictModel):
                     )
                 local_seen.add(dcb)
                 seen[dcb] = cls_name
+        for obs_dcb, obs_list in self.observacoes_substancias.items():
+            if obs_dcb not in seen:
+                raise ValueError(
+                    f"observacoes_substancias referencia DCB inexistente: {obs_dcb!r}."
+                )
+            if not obs_list or any(not isinstance(s, str) or not s.strip() for s in obs_list):
+                raise ValueError(
+                    f"observacoes_substancias para {obs_dcb!r} deve conter strings não vazias."
+                )
         return self
 
 

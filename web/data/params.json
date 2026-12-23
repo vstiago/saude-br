@@ -384,9 +384,7 @@
         "exigencia_documental": "Notificação de Receita A (amarela) com retenção obrigatória, validade de 30 dias em todo o território nacional (aquisição em outra UF exige receita médica com justificativa do uso) e limite administrativo de até 30 dias de tratamento ou 5 ampolas.",
         "flag_bit": 64,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Listas A1/A2/A3, arts. 41 e 43); Lei nº 13.732/2018",
-        "observacoes_adendo": [
-          "Adendos das Listas A1/A2: codeína e tramadol em preparações com até 100 mg por unidade posológica admitem Receita de Controle Especial em 2 vias (Lista C1). Como esta classificação usa apenas o princípio ativo (DCB) sem concentração, aplica-se preventivamente a classe base Lista A."
-        ],
+        "observacoes_adendo": [],
         "prioridade": 2,
         "retencao_receita": true,
         "rotulo": "Lista A (A1/A2/A3) — Notificação de Receita A (amarela)",
@@ -397,9 +395,7 @@
         "exigencia_documental": "Notificação de Receita B1 (azul) com retenção obrigatória, validade de 30 dias e limite administrativo de até 60 dias de tratamento ou 5 ampolas.",
         "flag_bit": 128,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Lista B1, arts. 45 e 46); RDC ANVISA nº 877/2024",
-        "observacoes_adendo": [
-          "Zolpidem: desde 01/08/2024 (RDC ANVISA nº 877/2024), todas as concentrações passaram a exigir Notificação de Receita B (azul), independentemente da dose."
-        ],
+        "observacoes_adendo": [],
         "prioridade": 4,
         "retencao_receita": true,
         "rotulo": "Lista B1 — Notificação de Receita B1 (azul)",
@@ -407,12 +403,10 @@
         "validade_dias": 30
       },
       "lista_b2": {
-        "exigencia_documental": "Notificação de Receita B2 (azul) com retenção obrigatória, validade de 30 dias e limite administrativo de até 30 dias de tratamento (RDC ANVISA nº 58/2007, alterada pela RDC ANVISA nº 689/2022).",
+        "exigencia_documental": "Notificação de Receita B2 (azul) com retenção obrigatória e validade de 30 dias (RDC ANVISA nº 58/2007, alterada pela RDC ANVISA nº 689/2022; limite geral de até 30 dias de tratamento, observado o regramento específico de cada substância).",
         "flag_bit": 256,
-        "norma_base": "Portaria SVS/MS nº 344/1998 (Lista B2); RDC ANVISA nº 58/2007 (redação da RDC ANVISA nº 689/2022)",
-        "observacoes_adendo": [
-          "Consulte a situação sanitária e restrições específicas de comercialização/dispensação vigentes na ANVISA para cada substância anorexígena."
-        ],
+        "norma_base": "Portaria SVS/MS nº 344/1998 (Lista B2); RDC ANVISA nº 58/2007 (redação da RDC ANVISA nº 689/2022); RDC ANVISA nº 50/2014 (redação da RDC ANVISA nº 133/2016)",
+        "observacoes_adendo": [],
         "prioridade": 3,
         "retencao_receita": true,
         "rotulo": "Lista B2 — Notificação de Receita B2 (azul, anorexígenos)",
@@ -434,9 +428,7 @@
         "exigencia_documental": "Notificação de Receita Especial branca para retinoides (Lista C2) com retenção obrigatória, validade de 30 dias, limite de até 30 dias de tratamento ou 5 ampolas e Termo de Consentimento Pós-Informação.",
         "flag_bit": 1024,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C2, art. 50)",
-        "observacoes_adendo": [
-          "Adendo da Lista C2: formulações de uso tópico (como tretinoína ou isotretinoína tópica) são dispensadas em receituário comum sem retenção; confirme a via de administração na embalagem/bula."
-        ],
+        "observacoes_adendo": [],
         "prioridade": 5,
         "retencao_receita": true,
         "rotulo": "Lista C2 — Retinoides Sistêmicos (Notificação Especial)",
@@ -457,16 +449,16 @@
         "validade_dias": 20
       },
       "lista_c5": {
-        "exigencia_documental": "Receita de Controle Especial em 2 vias (branca) com retenção obrigatória, validade de 30 dias e dados administrativos obrigatórios previstos na Lei nº 9.965/2000 (identificação completa do prescritor, do paciente e do estabelecimento, além de CID na receita retida).",
+        "exigencia_documental": "Receita de Controle Especial em 2 vias (branca) com validade de 30 dias e retenção obrigatória na farmácia por 5 anos; conforme a Lei nº 9.965/2000 (art. 1º, parágrafo único), deve conter identificação completa do prescritor (nome, CPF, CRM/CRO, endereço e telefone profissionais) e código CID (sem prorrogação automática de 180 dias).",
         "flag_bit": 4096,
-        "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000",
+        "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000 (art. 1º, parágrafo único)",
         "observacoes_adendo": [
-          "A Lista C5 utiliza o modelo de Receita de Controle Especial em 2 vias com retenção e validade de 30 dias, acrescido das exigências formais da Lei nº 9.965/2000."
+          "A Lista C5 exige os requisitos específicos da Lei nº 9.965/2000 (art. 1º, parágrafo único), incluindo CPF/endereço/telefone do prescritor, CID e retenção por 5 anos, sem ampliação automática para 180 dias; não utilize a opção 'controle_especial_c1' no Validador de Receitas (WBS 5.2)."
         ],
         "prioridade": 6,
         "retencao_receita": true,
         "rotulo": "Lista C5 — Anabolizantes (Controle Especial em 2 vias)",
-        "tipo_receita_wbs52": "controle_especial_c1",
+        "tipo_receita_wbs52": null,
         "validade_dias": 30
       },
       "retencao_glp1": {
@@ -491,9 +483,11 @@
       "fontes_oficiais": [
         "Portaria SVS/MS nº 344/1998 — Regulamento Técnico sobre substâncias e medicamentos sujeitos a controle especial (Listas A1, A2, A3, B1, B2, C1, C2, C3 e C5)",
         "RDC ANVISA nº 58/2007 (com redação da RDC ANVISA nº 689/2022) — Controle de medicamentos anorexígenos (Lista B2)",
+        "RDC ANVISA nº 50/2014 (arts. 6º e 11, com redação da RDC ANVISA nº 133/2016) — Termo de Responsabilidade do Prescritor e limite de tratamento para sibutramina",
+        "STF ADI 5.779 (14/10/2021) — Inconstitucionalidade da Lei nº 13.454/2017: anorexígenos não dispensam registro sanitário prévio na ANVISA",
         "RDC ANVISA nº 877/2024 — Revoga o adendo de zolpidem na Lista B1, passando todas as concentrações a exigir Notificação de Receita B (azul) a partir de 01/08/2024",
         "RDC ANVISA nº 11/2011 e RDC ANVISA nº 191/2017 — Controle de substâncias da Lista C3 (talidomida e lenalidomida)",
-        "Lei nº 9.965/2000 — Restringe a venda de esteroides ou peptídeos anabolizantes (Lista C5)",
+        "Lei nº 9.965/2000 (art. 1º, parágrafo único) — Restringe a venda de esteroides ou peptídeos anabolizantes (Lista C5)",
         "RDC ANVISA nº 471/2021 (alterada pela RDC ANVISA nº 768/2022 e pela RDC ANVISA nº 973/2025) — Critérios para prescrição, dispensação, controle, embalagem e rotulagem com retenção de receita",
         "IN ANVISA nº 244, de 21/08/2023 — Lista atualizada de antimicrobianos registrados na ANVISA sujeitos a retenção de receita (validade de 10 dias)",
         "RDC ANVISA nº 973/2025 e IN ANVISA nº 360, de 23/04/2025 (DOU 24/04/2025), art. 2º e § 1º — Retenção de receita de agonistas do receptor GLP-1 (validade de 90 dias)"
@@ -513,6 +507,38 @@
         "isento_ou_simples"
       ],
       "versao_lista": "2026-12"
+    },
+    "observacoes_substancias": {
+      "ANFEPRAMONA": [
+        "STF ADI 5.779 (14/10/2021): declarou inconstitucional a Lei nº 13.454/2017, reafirmando que produção, comercialização e consumo de anfepramona não dispensam registro sanitário prévio na ANVISA nem ações de vigilância sanitária."
+      ],
+      "CODEINA": [
+        "Adendo da Lista A2 (Portaria SVS/MS nº 344/1998): preparações com até 100 mg por unidade posológica admitem Receita de Controle Especial em 2 vias. Como esta classificação usa apenas a DCB sem concentração, aplica-se preventivamente a Lista A."
+      ],
+      "FEMPROPOREX": [
+        "STF ADI 5.779 (14/10/2021): declarou inconstitucional a Lei nº 13.454/2017, reafirmando que produção, comercialização e consumo de femproporex não dispensam registro sanitário prévio na ANVISA nem ações de vigilância sanitária."
+      ],
+      "ISOTRETINOINA": [
+        "Adendo da Lista C2 (Portaria SVS/MS nº 344/1998): apenas preparações de uso sistêmico exigem Notificação de Receita Especial para retinoides; formulações de uso tópico são dispensadas em receituário comum sem retenção."
+      ],
+      "MAZINDOL": [
+        "STF ADI 5.779 (14/10/2021): declarou inconstitucional a Lei nº 13.454/2017, reafirmando que produção, comercialização e consumo de mazindol não dispensam registro sanitário prévio na ANVISA nem ações de vigilância sanitária."
+      ],
+      "NEOMICINA": [
+        "Associações dermatológicas de uso tópico isentas de prescrição (MIP, ex.: neomicina + bacitracina) podem ser dispensadas sem retenção de receita e sem escrituração SNGPC conforme nota técnica da ANVISA; confirme a bula e o registro sanitário."
+      ],
+      "SIBUTRAMINA": [
+        "RDC ANVISA nº 50/2014 (arts. 6º e 11, com redação da RDC ANVISA nº 133/2016): exige Termo de Responsabilidade do Prescritor em 3 vias (prontuário, farmácia e paciente) e admite até 60 dias de tratamento por Notificação de Receita B2 (validade de 30 dias)."
+      ],
+      "TRAMADOL": [
+        "Adendo da Lista A2 (Portaria SVS/MS nº 344/1998): preparações com até 100 mg por unidade posológica admitem Receita de Controle Especial em 2 vias. Como esta classificação usa apenas a DCB sem concentração, aplica-se preventivamente a Lista A."
+      ],
+      "TRETINOINA": [
+        "Adendo da Lista C2 (Portaria SVS/MS nº 344/1998): apenas preparações de uso sistêmico exigem Notificação de Receita Especial para retinoides; formulações de uso tópico são dispensadas em receituário comum sem retenção."
+      ],
+      "ZOLPIDEM": [
+        "RDC ANVISA nº 877/2024: desde 01/08/2024, todas as concentrações de zolpidem passaram a exigir Notificação de Receita B (azul)."
+      ]
     },
     "substancias": {
       "antimicrobiano": [
@@ -613,7 +639,6 @@
         "BUPROPIONA",
         "BUSPIRONA",
         "CARBAMAZEPINA",
-        "CARBONATO DE LITIO",
         "CITALOPRAM",
         "CLOMIPRAMINA",
         "CLORPROMAZINA",
