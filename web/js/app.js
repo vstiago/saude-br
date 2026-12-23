@@ -30,8 +30,10 @@ import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
   assertZeroPii,
+  formatBrlFromCents,
   formatIsoToBrDate,
   parseBrDateToIso,
+  toCents,
 } from "./core.js";
 import {
   auditarPrecoCmed,
@@ -186,7 +188,11 @@ function el(tag, attrs = {}, text = null) {
   return node;
 }
 
-function clearAndShow(container, tone = "neutral") {
+function clearAndShow(
+  container,
+  tone = "neutral",
+  { notifyJump = !navState.suppressJumpUpdate } = {},
+) {
   container.innerHTML = "";
   container.hidden = false;
   container.className = "result-box";
@@ -200,7 +206,7 @@ function clearAndShow(container, tone = "neutral") {
     const activePanel = document.getElementById(`panel-${navState.activeTool}`);
     if (activePanel?.contains?.(container)) {
       navState.jumpIndicator?.observePanel?.(activePanel);
-      navState.jumpIndicator?.markUpdated();
+      if (notifyJump) navState.jumpIndicator?.markUpdated();
     }
   }
 }
@@ -1116,6 +1122,7 @@ const navState = {
   routeSeq: 0,
   toolbarAnchor: null,
   jumpIndicator: null,
+  suppressJumpUpdate: false,
   reactiveTools: new Map(),
   resetHooks: new Map(),
   handoffHandlers: new Map(),
@@ -1268,7 +1275,12 @@ function openTool(
   renderSessionSyncBar();
   navState.jumpIndicator?.clear();
   navState.jumpIndicator?.observePanel?.(activePanel);
-  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
+  navState.suppressJumpUpdate = true;
+  try {
+    navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
+  } finally {
+    navState.suppressJumpUpdate = false;
+  }
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -2906,13 +2918,13 @@ function appendAnsKpiGrid(container, items) {
   if (!Array.isArray(items) || items.length === 0) return;
   const grid = el("div", { class: "ans-kpi-grid" });
   for (const item of items) {
-    const cls = ["ans-kpi-card"];
+    const cls = ["ans-kpi-card", "kpi-box"];
     if (item.tone === "alert") cls.push("is-alert");
     else if (item.tone === "ok") cls.push("is-ok");
     else if (item.tone === "warn") cls.push("is-warn");
     const card = el("div", { class: cls.join(" ") });
-    card.appendChild(el("p", { class: "ans-kpi-label" }, item.label));
-    card.appendChild(el("p", { class: "ans-kpi-value" }, item.value));
+    card.appendChild(el("p", { class: "ans-kpi-label", "data-share-label": "true" }, item.label));
+    card.appendChild(el("p", { class: "ans-kpi-value", "data-share-value": "true" }, item.value));
     if (item.sub) card.appendChild(el("p", { class: "ans-kpi-sub" }, item.sub));
     grid.appendChild(card);
   }
@@ -2953,6 +2965,7 @@ function wireAns() {
   const faixasRegimeSel = document.getElementById("ans-faixas-regime");
   const faixasIdxEl = document.getElementById("ans-faixas-indice");
   const faixasPasteEl = document.getElementById("ans-faixas-valores");
+  const faixasApplyBtn = document.getElementById("btn-ans-faixas-apply");
   const planoDisclosure = bindProgressiveDisclosure(panelPlano);
   const bandInputs = Array.from({ length: 10 }, (_, idx) =>
     document.getElementById(`ans-band-${idx + 1}`),
@@ -2966,7 +2979,13 @@ function wireAns() {
     const regime = faixasRegimeSel?.value || "rn563_10_faixas";
     const labels = ANS_BAND_LABELS[regime] || ANS_BAND_LABELS.rn563_10_faixas;
     const expected = labels.length;
-    if (faixasIdxEl) faixasIdxEl.max = String(expected);
+    if (faixasIdxEl) {
+      faixasIdxEl.max = String(expected);
+      const rawIdx = String(faixasIdxEl.value ?? "").trim();
+      if (/^\d+$/.test(rawIdx) && Number.parseInt(rawIdx, 10) > expected) {
+        faixasIdxEl.value = String(expected);
+      }
+    }
     for (let i = 0; i < 10; i += 1) {
       const lbl = document.getElementById(`ans-band-label-${i + 1}`);
       if (lbl && labels[i]) {
@@ -2991,12 +3010,14 @@ function wireAns() {
   };
 
   const syncBandsFromPaste = () => {
-    if (syncingBands || !faixasPasteEl) return;
+    if (syncingBands || !faixasPasteEl) return false;
+    const raw = String(faixasPasteEl.value ?? "");
+    if (raw.trim() === "") return false;
     const count = getActiveBandCount();
-    const parts = String(faixasPasteEl.value ?? "")
-      .split(/[;\n]+/)
-      .map((s) => s.trim())
-      .filter((s) => s !== "");
+    const parts = raw.split(/[;\r\n]+/).map((s) => s.trim());
+    while (parts.length > 0 && parts[parts.length - 1] === "") {
+      parts.pop();
+    }
     syncingBands = true;
     try {
       for (let i = 0; i < count; i += 1) {
@@ -3006,14 +3027,24 @@ function wireAns() {
     } finally {
       syncingBands = false;
     }
+    return true;
   };
 
   for (const inp of bandInputs) {
     inp?.addEventListener("input", syncPasteFromBands);
     inp?.addEventListener("change", syncPasteFromBands);
   }
-  faixasPasteEl?.addEventListener("input", syncBandsFromPaste);
-  faixasPasteEl?.addEventListener("change", syncBandsFromPaste);
+  faixasPasteEl?.addEventListener("change", () => {
+    if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+  });
+  faixasPasteEl?.addEventListener("paste", () => {
+    window.setTimeout(() => {
+      if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+    }, 0);
+  });
+  faixasApplyBtn?.addEventListener("click", () => {
+    if (syncBandsFromPaste()) planoReactive.runNow("paste", { force: false });
+  });
   faixasRegimeSel?.addEventListener("change", () => {
     updateBandLabels();
     planoDisclosure.update();
@@ -3021,11 +3052,18 @@ function wireAns() {
   });
   updateBandLabels();
 
+  const shouldNotifyReason = (reason) =>
+    !navState.suppressJumpUpdate &&
+    reason !== "initial" &&
+    reason !== "data-ready" &&
+    reason !== "share";
+
   const runPlanoSaude = ({ reason = "manual" } = {}) => {
     if (!outReaj || !runtime.paramsBundle) return;
     planoDisclosure.update();
     updateBandLabels();
     const mode = planoModeSel?.value || "reajuste";
+    const notifyJump = shouldNotifyReason(reason);
     try {
       if (mode === "faixas") {
         const regime = faixasRegimeSel?.value || "rn563_10_faixas";
@@ -3035,7 +3073,7 @@ function wireAns() {
           .map((inp) => String(inp?.value ?? "").trim());
         const filledCount = activeBandVals.filter((v) => v !== "").length;
         if (filledCount < expected && reason !== "submit") {
-          clearAndShow(outReaj, "neutral");
+          clearAndShow(outReaj, "neutral", { notifyJump });
           outReaj.appendChild(
             el(
               "p",
@@ -3082,13 +3120,16 @@ function wireAns() {
         clearAndShow(
           outReaj,
           res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn",
+          { notifyJump },
         );
         outReaj.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
         const lastRow = res.tabela_faixas?.[res.tabela_faixas.length - 1] || null;
-        const razaoNum = Number(res.razao_ultima_primeira);
-        const limNum = Number(res.limite_razao_ultima_primeira);
-        const overRatio =
-          Number.isFinite(razaoNum) && Number.isFinite(limNum) && razaoNum > limNum;
+        const centsVals = valoresFaixas.map((v) => toCents(v));
+        const v1Cents = centsVals[0];
+        const vLastCents = centsVals[centsVals.length - 1];
+        const maxRazaoCents = toCents(res.limite_razao_ultima_primeira);
+        const overRatio = vLastCents * 100n > v1Cents * maxRazaoCents;
+        const tetoLastCents = toCents(parseBrDecimal(extractBrlInputValue(res.teto_ultima_faixa_brl)));
         appendAnsKpiGrid(outReaj, [
           {
             label: "Teto ANS (última faixa)",
@@ -3108,8 +3149,8 @@ function wireAns() {
           },
           {
             label: "Razão última/1ª — máx. 6×",
-            value: `${formatPctPtBr(res.razao_ultima_primeira)}×`,
-            sub: `Limite: ${formatPctPtBr(res.limite_razao_ultima_primeira)}×`,
+            value: `${formatDecimalPtBr(res.razao_ultima_primeira)}×`,
+            sub: `Limite: ${formatDecimalPtBr(res.limite_razao_ultima_primeira)}×`,
             tone: overRatio ? "alert" : "ok",
           },
         ]);
@@ -3119,7 +3160,7 @@ function wireAns() {
             el(
               "p",
               { class: "status-note" },
-              `Variação geométrica 1ª→7ª: ${formatPctPtBr(res.variacao_1a_7a_pct)}% · 7ª→10ª: ${formatPctPtBr(res.variacao_7a_10a_pct)}%`,
+              `Variação geométrica 1ª→7ª: ${formatDecimalPtBr(res.variacao_1a_7a_pct)}% · 7ª→10ª: ${formatDecimalPtBr(res.variacao_7a_10a_pct)}%`,
             ),
           );
         }
@@ -3132,18 +3173,21 @@ function wireAns() {
           });
           const numVals = res.tabela_faixas.map((r) => parseBrlDisplayToFloat(r.valor_informado_brl));
           const maxVal = Math.max(1, ...numVals);
-          const tetoLastFloat = parseBrlDisplayToFloat(res.teto_ultima_faixa_brl);
           res.tabela_faixas.forEach((row, idx) => {
             const valFloat = numVals[idx];
+            const rowCents = centsVals[idx] ?? 0n;
             const widthPct = Math.max(4, Math.min(100, Math.round((valFloat / maxVal) * 100)));
-            const isOver =
-              (idx === res.tabela_faixas.length - 1 && valFloat > tetoLastFloat + 0.005) ||
-              (idx > 0 && valFloat < numVals[idx - 1]);
+            const isOverCeiling =
+              idx === res.tabela_faixas.length - 1 && rowCents > tetoLastCents;
+            const isDrop = idx > 0 && rowCents < (centsVals[idx - 1] ?? 0n);
+            const isOver = isOverCeiling || isDrop;
             const barRow = el("div", {
               class: `ans-band-bar-row ${isOver ? "is-over-limit" : "is-regular"}`,
               role: "listitem",
             });
-            barRow.appendChild(el("span", { class: "ans-band-bar-label" }, `${row.indice}ª (${row.rotulo})`));
+            barRow.appendChild(
+              el("span", { class: "ans-band-bar-label" }, `${row.indice}ª (${row.rotulo})`),
+            );
             const track = el("div", { class: "ans-band-bar-track", "aria-hidden": "true" });
             const fill = el("div", {
               class: "ans-band-bar-fill",
@@ -3153,11 +3197,23 @@ function wireAns() {
             barRow.appendChild(track);
             const varText =
               row.variacao_anterior_pct != null
-                ? ` (${formatPctPtBr(row.variacao_anterior_pct)}%)`
+                ? ` (${formatDecimalPtBr(row.variacao_anterior_pct)}%)`
                 : "";
-            barRow.appendChild(
-              el("span", { class: "ans-band-bar-meta" }, `${row.valor_informado_brl}${varText}`),
+            const meta = el(
+              "span",
+              { class: "ans-band-bar-meta" },
+              `${row.valor_informado_brl}${varText}`,
             );
+            if (isOver) {
+              meta.appendChild(
+                el(
+                  "span",
+                  { class: "ans-band-bar-flag" },
+                  isOverCeiling ? "· acima do limite" : "· queda",
+                ),
+              );
+            }
+            barRow.appendChild(meta);
             barsWrap.appendChild(barRow);
           });
           outReaj.appendChild(barsWrap);
@@ -3166,7 +3222,7 @@ function wireAns() {
         appendList(
           outReaj,
           "Violações ou alertas detectados",
-          (res.violacoes_detectadas || []).map((v) => formatPctPtBr(v)),
+          (res.violacoes_detectadas || []).map(formatAnsLine),
         );
         if (res.tabela_faixas?.length) {
           const wrap = el("div", { class: "table-wrap" });
@@ -3189,11 +3245,11 @@ function wireAns() {
                 "td",
                 {},
                 row.variacao_anterior_pct != null
-                  ? `${formatPctPtBr(row.variacao_anterior_pct)}%`
+                  ? `${formatDecimalPtBr(row.variacao_anterior_pct)}%`
                   : "—",
               ),
             );
-            tr.appendChild(el("td", {}, `${formatPctPtBr(row.razao_sobre_primeira)}×`));
+            tr.appendChild(el("td", {}, `${formatDecimalPtBr(row.razao_sobre_primeira)}×`));
             tr.appendChild(
               el(
                 "td",
@@ -3216,28 +3272,33 @@ function wireAns() {
       }
 
       const pctRaw = String(document.getElementById("ans-pct")?.value ?? "").trim();
-      if (pctRaw === "" && reason !== "submit") {
-        clearResultBox(outReaj);
-        return;
+      if (pctRaw === "") {
+        if (reason !== "submit") {
+          clearResultBox(outReaj);
+          return;
+        }
+        throw new Error("Informe o percentual de reajuste aplicado (%).");
       }
       const payload = {
         tipo_plano: document.getElementById("ans-tipo")?.value || "individual_familiar",
         periodo_referencia: document.getElementById("ans-periodo")?.value || "2026-2027",
-        percentual_aplicado: parseBrDecimal(pctRaw || "0"),
+        percentual_aplicado: parseBrDecimal(pctRaw),
         reajuste_por_idade_aplicado: Boolean(document.getElementById("ans-reaj-idade")?.checked),
       };
       const idadeVal = readOptionalNonNegIntInput("ans-idade", "Idade do beneficiário", null);
       if (idadeVal !== null) payload.idade_beneficiario = idadeVal;
+      let f1 = "";
+      let f10 = "";
       if (payload.reajuste_por_idade_aplicado) {
-        const f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
-        const f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
+        f1 = parseBrDecimal(document.getElementById("ans-f1")?.value || "");
+        f10 = parseBrDecimal(document.getElementById("ans-f10")?.value || "");
         if (f1) payload.valor_primeira_faixa = f1;
         if (f10) payload.valor_decima_faixa = f10;
       }
       const res = auditarReajustePlanoSaude(payload, runtime.paramsBundle);
       const hasViolation = Boolean(res.violacoes_detectadas?.length);
       const tone = res.status === "regular" ? "ok" : hasViolation ? "alert" : "warn";
-      clearAndShow(outReaj, tone);
+      clearAndShow(outReaj, tone, { notifyJump });
       outReaj.appendChild(
         el("p", { class: "result-title" }, formatPctPtBr(res.resumo || `Status: ${res.status}`)),
       );
@@ -3245,13 +3306,17 @@ function wireAns() {
       const diffLabel =
         excNum !== null
           ? excNum > 0
-            ? `+${formatPctPtBr(res.excesso_sobre_teto_pp)} p.p.`
+            ? `+${formatDecimalPtBr(res.excesso_sobre_teto_pp)} p.p.`
             : "0,00 p.p."
           : "N/A (coletivo)";
+      let razao10Over = false;
+      if (f1 && f10) {
+        razao10Over = toCents(f10) > toCents(f1) * 6n;
+      }
       appendAnsKpiGrid(outReaj, [
         {
           label: "Teto ANS",
-          value: res.teto_ans_pct != null ? `${formatPctPtBr(res.teto_ans_pct)}%` : "Sem teto",
+          value: res.teto_ans_pct != null ? `${formatDecimalPtBr(res.teto_ans_pct)}%` : "Sem teto",
           sub:
             res.tipo_plano === "individual_familiar"
               ? res.periodo_referencia
@@ -3259,27 +3324,38 @@ function wireAns() {
         },
         {
           label: "Aplicado",
-          value: `${formatPctPtBr(res.percentual_aplicado)}%`,
+          value: `${formatDecimalPtBr(res.percentual_aplicado)}%`,
           tone: hasViolation ? "alert" : "ok",
         },
         {
           label: "Excesso s/ teto",
           value: diffLabel,
-          sub: excNum !== null && excNum > 0 ? "Acima do teto legal" : "Dentro do esperado",
-          tone: excNum !== null && excNum > 0 ? "alert" : "ok",
+          sub:
+            excNum === null
+              ? "Sem teto numérico ANS"
+              : excNum > 0
+                ? "Acima do teto legal"
+                : "Dentro do esperado",
+          tone:
+            excNum === null
+              ? hasViolation
+                ? "warn"
+                : undefined
+              : excNum > 0
+                ? "alert"
+                : "ok",
         },
         {
           label: "Razão última/1ª — máx. 6×",
-          value: res.razao_10a_1a != null ? `${formatPctPtBr(res.razao_10a_1a)}×` : "—",
+          value: res.razao_10a_1a != null ? `${formatDecimalPtBr(res.razao_10a_1a)}×` : "—",
           sub: res.razao_10a_1a != null ? "Limite RN 563: 6,0×" : "Informe 1ª e 10ª faixas",
-          tone:
-            res.razao_10a_1a != null && Number(res.razao_10a_1a) > 6 ? "alert" : "ok",
+          tone: res.razao_10a_1a == null ? undefined : razao10Over ? "alert" : "ok",
         },
       ]);
       appendList(
         outReaj,
         "Violações ou alertas detectados",
-        (res.violacoes_detectadas || []).map((v) => formatPctPtBr(v)),
+        (res.violacoes_detectadas || []).map(formatAnsLine),
       );
       appendNormativeNote(outReaj, res.nota_fiscalizacao_ans);
       if (hasViolation) {
@@ -3379,9 +3455,10 @@ function wireAns() {
   navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
-  const runAnsPrazos = async ({ isStale = () => false } = {}) => {
+  const runAnsPrazos = async ({ isStale = () => false, reason = "manual" } = {}) => {
     if (!outPrazos || !runtime.paramsBundle) return;
     syncAdiFieldsetState();
+    const notifyJump = shouldNotifyReason(reason);
     try {
       const espera = readOptionalNonNegIntInput("ans-espera", "Dias úteis de espera", 0);
       const semResp = readOptionalNonNegIntInput(
@@ -3444,7 +3521,7 @@ function wireAns() {
           : res.status === "nao_aplicavel" || res.status === "elegivel_com_ressalvas"
             ? "warn"
             : "ok";
-      clearAndShow(outPrazos, tone);
+      clearAndShow(outPrazos, tone, { notifyJump });
       outPrazos.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
 
       const verif = res.rol_ans_verificacao;
@@ -3600,8 +3677,8 @@ function wireAns() {
     ],
     hybridDebouncedIds: ["ans-prazos-tuss"],
     startActive: false,
-    onRun: ({ isStale }) => {
-      void runAnsPrazos({ isStale });
+    onRun: ({ isStale, reason }) => {
+      void runAnsPrazos({ isStale, reason });
     },
   });
   navState.reactiveTools.set("prazos-rol-ans", {
@@ -3806,7 +3883,13 @@ function wireAns() {
       mode: "instant",
       formEl,
       startActive: false,
-      onRun: ({ reason }) => runFn({ outEl, reason, disclosure }),
+      onRun: ({ reason }) =>
+        runFn({
+          outEl,
+          reason,
+          disclosure,
+          notifyJump: shouldNotifyReason(reason),
+        }),
     });
     navState.reactiveTools.set(slug, {
       activate: ({ runInitial = true } = {}) => {
@@ -3844,7 +3927,7 @@ function wireAns() {
     panelId: "panel-manutencao-demitido-aposentado-ans",
     formId: "form-ans-manutencao",
     outId: "result-ans-manutencao",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const meses = readOptionalNonNegIntInput("ans-man-meses", "Meses de contribuição", 0);
@@ -3871,7 +3954,7 @@ function wireAns() {
           },
           runtime.paramsBundle,
         );
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
         appendAnsKpiGrid(outEl, [
           {
@@ -3898,7 +3981,11 @@ function wireAns() {
                   : `Expirado (${Math.abs(res.dias_restantes_opcao)}d)`
                 : "—",
             tone:
-              res.dias_restantes_opcao !== null && res.dias_restantes_opcao < 0 ? "alert" : "ok",
+              res.dias_restantes_opcao === null
+                ? undefined
+                : res.dias_restantes_opcao < 0
+                  ? "alert"
+                  : "ok",
           },
         ]);
         renderAnsLists(outEl, res);
@@ -3921,6 +4008,7 @@ function wireAns() {
           navigateWithHandoff("carencias-portabilidade-ans", {
             modo: "portabilidade",
             perda_vinculo_ou_extincao: true,
+            descredenciamento_hospital_rn585: false,
           });
         });
         ctas.appendChild(portBtn);
@@ -3937,7 +4025,7 @@ function wireAns() {
     panelId: "panel-inadimplencia-rescisao-ans",
     formId: "form-ans-inadimplencia",
     outId: "result-ans-inadimplencia",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const dias = readOptionalNonNegIntInput(
@@ -3946,6 +4034,9 @@ function wireAns() {
           0,
         );
         const notifValida = Boolean(document.getElementById("ans-inad-notif")?.checked);
+        const notifAte50 = notifValida
+          ? Boolean(document.getElementById("ans-inad-ate50")?.checked)
+          : false;
         const internado = Boolean(document.getElementById("ans-inad-internado")?.checked);
         const res = avaliarManutencaoRescisaoAns(
           {
@@ -3954,24 +4045,27 @@ function wireAns() {
               document.getElementById("ans-inad-contrato")?.value || "individual_familiar",
             dias_inadimplencia_ultimos_12m: dias,
             notificacao_previa_valida: notifValida,
-            notificacao_ate_50_dia: notifValida
-              ? Boolean(document.getElementById("ans-inad-ate50")?.checked)
-              : false,
+            notificacao_ate_50_dia: notifAte50,
             em_internacao_ou_tratamento_doenca_grave: internado,
           },
           runtime.paramsBundle,
         );
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         if (internado) {
           outEl.appendChild(
             el(
               "div",
-              { class: "ans-alert-banner", role: "alert" },
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
               "VEDAÇÃO JUDICIAL (STJ Tema 1.082): é proibido cancelar ou rescindir o plano durante internação ou tratamento de doença grave até a alta médica.",
             ),
           );
         }
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const notifIrregular = dias > 60 && (!notifValida || !notifAte50);
         appendAnsKpiGrid(outEl, [
           {
             label: "Inadimplência (12m)",
@@ -3987,8 +4081,8 @@ function wireAns() {
           {
             label: "Notificação até",
             value: "50º dia",
-            sub: "RN ANS nº 593/2023",
-            tone: res.status === "atencao_ou_indicio_abusividade" ? "alert" : "ok",
+            sub: notifValida && notifAte50 ? "Entregue no prazo" : "RN ANS nº 593/2023",
+            tone: notifIrregular ? "alert" : notifValida && notifAte50 ? "ok" : undefined,
           },
         ]);
         renderAnsLists(outEl, res);
@@ -4007,7 +4101,7 @@ function wireAns() {
     panelId: "panel-cancelamento-plano-ans",
     formId: "form-ans-cancelamento",
     outId: "result-ans-cancelamento",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const res = avaliarManutencaoRescisaoAns(
@@ -4021,7 +4115,7 @@ function wireAns() {
           },
           runtime.paramsBundle,
         );
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
         appendAnsKpiGrid(outEl, [
           { label: "Efeito", value: "Imediato", sub: "RN 561/2022", tone: "ok" },
@@ -4056,7 +4150,7 @@ function wireAns() {
     panelId: "panel-inclusao-dependente-ans",
     formId: "form-ans-rn-adotivo",
     outId: "result-ans-rn-adotivo",
-    runFn: ({ outEl, reason }) => {
+    runFn: ({ outEl, reason, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const modo = document.getElementById("ans-dep-modo")?.value || "inclusao_recem_nascido";
@@ -4089,7 +4183,7 @@ function wireAns() {
         }
 
         const res = avaliarRnEUrgenciaCarenciaAns(payload, runtime.paramsBundle);
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
         const rest = res.dias_restantes_ou_excedidos;
         appendAnsKpiGrid(outEl, [
@@ -4127,10 +4221,19 @@ function wireAns() {
     if (syncingUrgTime || !urgDiasEl) return;
     if (urgHorasEl.validity?.badInput) return;
     const raw = String(urgHorasEl.value ?? "").trim();
+    if (raw === "") {
+      syncingUrgTime = true;
+      try {
+        urgDiasEl.value = "";
+      } finally {
+        syncingUrgTime = false;
+      }
+      return;
+    }
     if (!/^\d+$/.test(raw)) return;
     syncingUrgTime = true;
     try {
-      urgDiasEl.value = String(Math.floor(Number.parseInt(raw, 10) / 24));
+      urgDiasEl.value = String(Math.min(833, Math.floor(Number.parseInt(raw, 10) / 24)));
     } finally {
       syncingUrgTime = false;
     }
@@ -4139,6 +4242,15 @@ function wireAns() {
     if (syncingUrgTime || !urgHorasEl) return;
     if (urgDiasEl.validity?.badInput) return;
     const raw = String(urgDiasEl.value ?? "").trim();
+    if (raw === "") {
+      syncingUrgTime = true;
+      try {
+        urgHorasEl.value = "";
+      } finally {
+        syncingUrgTime = false;
+      }
+      return;
+    }
     if (!/^\d+$/.test(raw)) return;
     syncingUrgTime = true;
     try {
@@ -4153,7 +4265,7 @@ function wireAns() {
     panelId: "panel-urgencia-carencia-ans",
     formId: "form-ans-urgencia",
     outId: "result-ans-urgencia",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const horas = readOptionalNonNegIntInput("ans-urg-horas", "Horas desde a contratação", 0);
@@ -4176,7 +4288,7 @@ function wireAns() {
           },
           runtime.paramsBundle,
         );
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
         const horasEfetivas = Math.max(horas, dias * 24);
         appendAnsKpiGrid(outEl, [
@@ -4219,7 +4331,7 @@ function wireAns() {
     panelId: "panel-reembolso-ans",
     formId: "form-ans-reembolso",
     outId: "result-ans-reembolso",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const motivo =
@@ -4246,19 +4358,24 @@ function wireAns() {
         }
 
         const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         outEl.appendChild(el("p", { class: "result-title" }, res.resumo));
+        const isIntegral = motivo !== "livre_escolha_contratual";
         appendAnsKpiGrid(outEl, [
           {
             label: "Reembolso estimado",
             value: res.valor_reembolso_estimado_brl || "—",
-            sub: motivo === "livre_escolha_contratual" ? "Tabela contratual (US)" : "Integral",
+            sub: isIntegral ? "Integral obrigatório" : "Tabela contratual (US)",
             tone: res.valor_reembolso_estimado_brl ? "ok" : "warn",
           },
           {
             label: "Diferença não reembolsada",
             value: res.diferenca_nao_reembolsada_brl || "—",
-            sub: res.diferenca_nao_reembolsada_brl === "R$ 0,00" ? "Sem diferença" : "Teto contratual",
+            sub: isIntegral
+              ? "Reembolso integral"
+              : res.diferenca_nao_reembolsada_brl === "R$ 0,00"
+                ? "Sem diferença"
+                : "Teto contratual",
           },
           {
             label: "Prazo legal",
@@ -4283,7 +4400,7 @@ function wireAns() {
     panelId: "panel-coparticipacao-ans",
     formId: "form-ans-copart",
     outId: "result-ans-copart",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const internacaoPct = Boolean(document.getElementById("ans-copart-int-pct")?.checked);
@@ -4298,49 +4415,48 @@ function wireAns() {
         if (valRaw) payload.valor_coparticipacao_cobrado_brl = valRaw;
 
         const res = avaliarReembolsoEDescredenciamentoAns(payload, runtime.paramsBundle);
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         if (internacaoPct) {
           outEl.appendChild(
             el(
               "div",
-              { class: "ans-alert-banner", role: "alert" },
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
               "ATENÇÃO (CONSU nº 8/1998, art. 2º, VI): é vedada cobrança de coparticipação em percentual durante internação (salvo psiquiátrica após o 30º dia).",
             ),
           );
         }
         outEl.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
+        const procCents = procRaw ? toCents(procRaw) : null;
+        const copartCents = valRaw ? toCents(valRaw) : null;
+        const copartGteProc =
+          procCents !== null && copartCents !== null && copartCents >= procCents;
         appendAnsKpiGrid(outEl, [
           {
             label: "Percentual efetivo",
             value:
               res.percentual_coparticipacao !== null
-                ? `${formatPctPtBr(res.percentual_coparticipacao)}%`
+                ? `${formatDecimalPtBr(res.percentual_coparticipacao)}%`
                 : "—",
-            sub:
-              res.percentual_coparticipacao !== null && Number(res.percentual_coparticipacao) >= 100
-                ? "Igual/acima do integral"
-                : "Sobre o procedimento",
+            sub: copartGteProc ? "Igual/acima do integral" : "Sobre o procedimento",
             tone:
-              res.percentual_coparticipacao !== null && Number(res.percentual_coparticipacao) >= 100
-                ? "alert"
-                : "ok",
+              res.percentual_coparticipacao === null
+                ? undefined
+                : copartGteProc
+                  ? "alert"
+                  : "ok",
           },
           {
             label: "Procedimento",
-            value: procRaw
-              ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-                  Number(procRaw),
-                )
-              : "—",
+            value: procCents !== null ? formatBrlFromCents(procCents) : "—",
             sub: "Valor informado",
           },
           {
             label: "Coparticipação",
-            value: valRaw
-              ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-                  Number(valRaw),
-                )
-              : "—",
+            value: copartCents !== null ? formatBrlFromCents(copartCents) : "—",
             sub: internacaoPct ? "Percentual em internação" : "Cobrança informada",
             tone: internacaoPct ? "alert" : undefined,
           },
@@ -4361,7 +4477,7 @@ function wireAns() {
     panelId: "panel-descredenciamento-hospitalar-ans",
     formId: "form-ans-descred",
     outId: "result-ans-descred",
-    runFn: ({ outEl }) => {
+    runFn: ({ outEl, notifyJump }) => {
       if (!outEl || !runtime.paramsBundle) return;
       try {
         const avisoDias = readOptionalNonNegIntInput(
@@ -4390,12 +4506,16 @@ function wireAns() {
           },
           runtime.paramsBundle,
         );
-        clearAndShow(outEl, toneForAnsStatus(res.status));
+        clearAndShow(outEl, toneForAnsStatus(res.status), { notifyJump });
         if (internado) {
           outEl.appendChild(
             el(
               "div",
-              { class: "ans-alert-banner", role: "alert" },
+              {
+                class: "ans-alert-banner alert-box",
+                "data-share-highlight": "true",
+                role: "note",
+              },
               "MANUTENÇÃO OBRIGATÓRIA (art. 17, § 2º): beneficiário internado tem direito de permanecer no hospital até a alta médica definitiva sob custeio integral da operadora.",
             ),
           );
@@ -4433,6 +4553,7 @@ function wireAns() {
           navigateWithHandoff("carencias-portabilidade-ans", {
             modo: "portabilidade",
             descredenciamento_hospital_rn585: true,
+            perda_vinculo_ou_extincao: false,
           });
         });
         ctas.appendChild(portBtn);
@@ -5493,7 +5614,12 @@ document.addEventListener("DOMContentLoaded", () => {
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
-      navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+      navState.suppressJumpUpdate = true;
+      try {
+        navState.reactiveTools.get(navState.activeTool)?.runNow?.("data-ready", { force: false });
+      } finally {
+        navState.suppressJumpUpdate = false;
+      }
     }
   });
 

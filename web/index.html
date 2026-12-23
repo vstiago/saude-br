@@ -947,7 +947,7 @@
                     <option value="faixas">Auditar tabela completa de faixas</option>
                   </select>
                 </div>
-                <div class="field">
+                <div class="field" data-show-when="ans-plano-mode=reajuste">
                   <label for="ans-tipo">Tipo de plano</label>
                   <select id="ans-tipo" name="tipo_plano">
                     <option value="individual_familiar">Individual / familiar</option>
@@ -1010,7 +1010,7 @@
                   </div>
                 </div>
 
-                <div id="ans-band-grid" class="ans-band-grid" role="group" aria-label="Valores mensais por faixa etária">
+                <div id="ans-band-grid" class="ans-band-grid" role="group" aria-label="Valores mensais por faixa etária (em R$)">
                   <div class="ans-band-row">
                     <label for="ans-band-1" id="ans-band-label-1" class="ans-band-label">1ª faixa (0–18)</label>
                     <div class="ans-band-input-wrap"><span class="ans-money-prefix" aria-hidden="true">R$</span><input id="ans-band-1" type="text" inputmode="decimal" autocomplete="off" placeholder="200,00"></div>
@@ -1056,8 +1056,11 @@
                 <details id="ans-faixas-paste-details" class="cmed-manual-disclosure no-print">
                   <summary>Colar lista separada por ;</summary>
                   <div class="field">
-                    <label for="ans-faixas-valores">Valores mensais das faixas em R$ (separe por ponto e vírgula <code>;</code>)</label>
-                    <input id="ans-faixas-valores" name="valores_faixas" type="text" autocomplete="off" data-report-ignore="true" placeholder="Ex.: 200,00; 240,00; 280,00; 330,00; 390,00; 460,00; 540,00; 650,00; 850,00; 1180,00">
+                    <label for="ans-faixas-valores">Valores mensais das faixas em R$ (separe por ponto e vírgula <code>;</code> ou quebra de linha)</label>
+                    <textarea id="ans-faixas-valores" name="valores_faixas" class="ans-band-paste-textarea" rows="2" autocomplete="off" data-report-ignore="true" placeholder="Ex.: 200,00; 240,00; 280,00; 330,00; 390,00; 460,00; 540,00; 650,00; 850,00; 1180,00"></textarea>
+                  </div>
+                  <div class="actions-row" style="margin-top:0.45rem;">
+                    <button type="button" id="btn-ans-faixas-apply" class="btn-secondary btn-sm">Aplicar lista</button>
                   </div>
                 </details>
               </div>
@@ -1544,7 +1547,7 @@
                 </div>
                 <div class="field">
                   <label for="ans-urg-dias">Dias desde a contratação</label>
-                  <input id="ans-urg-dias" name="dias_desde_contratacao" type="number" min="0" max="36500" value="2">
+                  <input id="ans-urg-dias" name="dias_desde_contratacao" type="number" min="0" max="833" value="2">
                 </div>
               </div>
               <div class="form-grid" style="margin-top:0.55rem;">
@@ -1596,7 +1599,7 @@
                 <div class="field">
                   <label for="ans-reemb-motivo">Motivo do reembolso</label>
                   <select id="ans-reemb-motivo" name="motivo_reembolso">
-                    <option value="livre_escolha_contratual">Livre escolha (tabela do contrato)</option>
+                    <option value="livre_escolha_contratual">Livre escolha (tabela US)</option>
                     <option value="indisponibilidade_rede_rn566">Indisponibilidade de rede (RN 566 — integral)</option>
                     <option value="urgencia_emergencia_sem_rede">Urgência/emergência sem rede (integral)</option>
                   </select>

@@ -985,7 +985,8 @@ body.is-tool-mode .privacy-pill {
 }
 
 .ans-kpi-card.is-warn {
-  border-color: var(--border-strong);
+  border-color: var(--civic-amber-border);
+  background: var(--civic-amber-soft);
 }
 
 .ans-kpi-label {
@@ -1118,11 +1119,11 @@ body.is-tool-mode .privacy-pill {
 }
 
 .ans-band-bar-row.is-over-limit .ans-band-bar-fill {
-  background: #b4233d;
+  background: var(--accent);
 }
 
 .ans-band-bar-row.is-regular .ans-band-bar-fill {
-  background: var(--civic-green, #1c6b45);
+  background: var(--civic-green);
 }
 
 .ans-band-bar-meta {
@@ -1130,6 +1131,26 @@ body.is-tool-mode .privacy-pill {
   font-weight: 600;
   color: var(--ink-primary);
   white-space: nowrap;
+}
+
+.ans-band-bar-flag {
+  margin-left: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.ans-band-paste-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
 }
 
 .ans-alert-banner {
@@ -2227,6 +2248,18 @@ th {
 
   .ans-band-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .ans-band-bar-row {
+    grid-template-columns: 1fr auto;
+    row-gap: 0.18rem;
+  }
+
+  .ans-band-bar-track {
+    grid-column: 1 / -1;
+    order: 3;
   }
 }
 
