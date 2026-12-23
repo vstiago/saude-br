@@ -1060,24 +1060,67 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
     assert set(footer_slugs) == {spec.slug for spec in MODULE_SPECS}
 
     # 4. 6 atalhos de triagem orientada à dor em #hub-triage sincronizados com catalog.js
+    import html as html_lib
+
     triage_html = html_src.split('id="hub-triage"')[1].split("</details>")[0]
-    triage_btns = re.findall(
+    triage_blocks = re.findall(
         r'<button type="button" class="triage-btn" data-triage-group="([^"]+)"'
-        r' aria-pressed="false">\s*<span class="triage-btn-title">(.*?)</span>',
+        r' aria-pressed="false">(.*?)</button>',
         triage_html,
         re.S,
     )
-    assert len(triage_btns) == 6
-    assert [title for _gid, title in triage_btns] == expected_triage_titles
-    assert triage_html.count('class="triage-tag"') >= 6
+    assert len(triage_blocks) == 6
+    parsed_triage: list[tuple[str, str, str, list[str]]] = []
+    for gid, inner in triage_blocks:
+        t_m = re.search(r'<span class="triage-btn-title">(.*?)</span>', inner, re.S)
+        s_m = re.search(r'<span class="triage-sub">(.*?)</span>', inner, re.S)
+        assert t_m is not None and s_m is not None
+        tags = [
+            html_lib.unescape(x)
+            for x in re.findall(r'<span class="triage-tag">(.*?)</span>', inner)
+        ]
+        parsed_triage.append(
+            (gid, html_lib.unescape(t_m.group(1)), html_lib.unescape(s_m.group(1)), tags)
+        )
+    assert [t[1] for t in parsed_triage] == expected_triage_titles
     assert "CVV 188" in triage_html
     assert "SAMU 192" in triage_html
 
-    # CSS responsivo 3x2 / 2x3 / 1-col
-    assert "grid-template-columns: repeat(3, minmax(0, 1fr));" in styles_css
-    assert ".triage-tags" in styles_css
+    # Toggle dinâmico, chevron, barra de filtro ativo, role="status" e copy Round-2
+    assert 'role="status" aria-live="polite" aria-atomic="true"' in html_src
+    assert 'class="triage-chevron"' in triage_html
+    assert 'class="triage-more-closed">Abrir atalhos guiados</span>' in triage_html
+    assert 'class="triage-more-open">Ocultar atalhos guiados</span>' in triage_html
+    assert 'id="hub-active-filter"' in html_src
+    assert 'id="btn-hub-clear-filter"' in html_src
+    assert "Nenhuma ferramenta encontrada para os filtros selecionados." in html_src
+    assert "Abra a triagem por situação abaixo ou pesquise por assunto" in html_src
+    assert "6 modelos · Campos neutros" in html_src
+    assert "estimando custo exato (R$)" in html_src
 
-    # 5. Paridade direta com web/js/catalog.js via Node
+    # CSS: foco sem clipping em .triage-disclosure, hover, toggle, badge não-cromático e tags
+    disc_css = styles_css.split(".triage-disclosure {")[1].split("}")[0]
+    assert "overflow: hidden" not in disc_css
+    assert ".triage-head:hover" in styles_css
+    assert ".triage-disclosure[open] .triage-chevron" in styles_css
+    assert ".triage-disclosure[open] .triage-more-open" in styles_css
+    assert "box-shadow: 0 0 0 1px var(--accent);" in styles_css
+    assert 'content: "✓ Ativo";' in styles_css
+    tag_css = styles_css.split(".triage-tag {")[1].split("}")[0]
+    assert "font-size: 0.78rem;" in tag_css
+    active_bar_css = styles_css.split(".hub-active-filter {")[1].split("}")[0]
+    assert "scroll-margin-top: 3.75rem;" in active_bar_css
+    assert "grid-template-columns: repeat(3, minmax(0, 1fr));" in styles_css
+
+    # llms.txt agrupado nas 5 categorias e llms-full.txt "Versão:"
+    llms_src = (root / "web" / "llms.txt").read_text(encoding="utf-8")
+    llms_full_src = (root / "web" / "llms-full.txt").read_text(encoding="utf-8")
+    for _cid, lbl, cnt in expected_categories:
+        assert f"### {lbl} ({cnt})" in llms_src
+    assert "- Versão: `0.9.0`" in llms_full_src
+    assert "Versão alvo:" not in llms_full_src
+
+    # 5. Paridade direta (incl. subtitle e tags) com web/js/catalog.js via Node
     if shutil.which("node") is not None:
         proc = subprocess.run(
             [
@@ -1089,7 +1132,8 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
                     "cats: m.TOOL_CATEGORIES.map(c => "
                     "[c.id, c.label, m.TOOLS_CATALOG.filter(t => t.categoryId === c.id).length]),"
                     "triage: m.TRIAGE_OPTIONS.map(o => "
-                    "({id: o.id, title: o.title, tools: o.tools})),"
+                    "({id: o.id, title: o.title, subtitle: o.subtitle, "
+                    "tags: o.tags, tools: o.tools})),"
                     "byTool: Object.fromEntries(m.TOOLS_CATALOG.map(t => [t.slug, t.triageGroups]))"
                     "})));"
                 ),
@@ -1102,8 +1146,10 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
         cat_data: dict[str, Any] = json.loads(proc.stdout)
         assert [tuple(c) for c in cat_data["cats"]] == expected_categories
         assert len(cat_data["triage"]) == 6
-        assert [t["id"] for t in cat_data["triage"]] == [gid for gid, _title in triage_btns]
-        assert [t["title"] for t in cat_data["triage"]] == expected_triage_titles
+        assert [t["id"] for t in cat_data["triage"]] == [t[0] for t in parsed_triage]
+        assert [t["title"] for t in cat_data["triage"]] == [t[1] for t in parsed_triage]
+        assert [t["subtitle"] for t in cat_data["triage"]] == [t[2] for t in parsed_triage]
+        assert [t["tags"] for t in cat_data["triage"]] == [t[3] for t in parsed_triage]
         for opt in cat_data["triage"]:
             matched = sorted(slug for slug, grps in cat_data["byTool"].items() if opt["id"] in grps)
             assert matched == sorted(opt["tools"]), opt["id"]
