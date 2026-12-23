@@ -31,7 +31,12 @@ from saude_br.core.citations import (
     LegalCitation,
     StatutoryDeadline,
 )
-from saude_br.core.params import AnsPrazosRn566, AnsRn623, load_params
+from saude_br.core.params import (
+    AnsPrazosRn566,
+    AnsRn623,
+    format_nota_fiscalizacao_ans,
+    load_params,
+)
 
 _URL_ANS = "https://www.gov.br/ans/pt-br/canais_atendimento/canais-de-atendimento-ao-consumidor-1"
 _URL_LEI_9656 = "https://www.planalto.gov.br/ccivil_03/leis/l9656.htm"
@@ -211,10 +216,7 @@ def auditar_reajuste_plano_saude(
         variacao_7a_10a_pct=var_7_10_str,
         violacoes_detectadas=violacoes,
         resumo=resumo,
-        nota_fiscalizacao_ans=(
-            f"{params.monitoramento_normativo.rn_ans_659_2025.norma}: "
-            f"{params.monitoramento_normativo.rn_ans_659_2025.resumo}"
-        ),
+        nota_fiscalizacao_ans=format_nota_fiscalizacao_ans(params.monitoramento_normativo),
         passos_praticos=_nip_steps(),
         citacoes=citacoes,
         versao_parametros=params.meta.version,
@@ -422,10 +424,7 @@ def avaliar_prazos_e_cobertura_ans(
         direitos=direitos,
         ressalvas=ressalvas,
         resumo=resumo,
-        nota_fiscalizacao_ans=(
-            f"{params.monitoramento_normativo.rn_ans_659_2025.norma}: "
-            f"{params.monitoramento_normativo.rn_ans_659_2025.resumo}"
-        ),
+        nota_fiscalizacao_ans=format_nota_fiscalizacao_ans(params.monitoramento_normativo),
         prazos_legais=prazos,
         passos_praticos=_nip_steps(),
         citacoes=citacoes,

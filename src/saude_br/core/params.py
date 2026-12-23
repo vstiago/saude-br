@@ -321,6 +321,13 @@ class ItemMonitoramentoNaoVigenteParams(_FrozenStrictModel):
             raise ValueError("Campo de monitoramento normativo não pode ser vazio.")
         return value
 
+    @field_validator("data_ato", "publicacao_dou", "periodo_contribuicoes")
+    @classmethod
+    def _validate_optional_non_empty(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Campo opcional de monitoramento normativo não pode ser vazio.")
+        return value
+
 
 class MonitoramentoNormativoParams(_FrozenStrictModel):
     rn_ans_659_2025: NotaNormativaVigenteParams
@@ -340,6 +347,12 @@ class MonitoramentoNormativoParams(_FrozenStrictModel):
         if self.pl_1936_2024.status != "projeto_de_lei_em_tramitacao":
             raise ValueError("pl_1936_2024 deve ter status 'projeto_de_lei_em_tramitacao'.")
         return self
+
+
+def format_nota_fiscalizacao_ans(monitoramento: MonitoramentoNormativoParams) -> str:
+    """Formata a nota vigente da RN ANS nº 659/2025 a partir dos parâmetros versionados."""
+    rn = monitoramento.rn_ans_659_2025
+    return f"{rn.norma}: {rn.resumo}"
 
 
 def format_nota_monitoramento(item: ItemMonitoramentoNaoVigenteParams) -> str:
@@ -751,6 +764,7 @@ __all__ = [
     "StatusMonitoramentoNormativo",
     "TfdParams",
     "TipoReceitaWbs52",
+    "format_nota_fiscalizacao_ans",
     "format_nota_monitoramento",
     "list_competencias",
     "load_calendario_pni",
