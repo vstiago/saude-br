@@ -52,9 +52,13 @@ from saude_br.paciente import (
     AcessoProntuarioInput,
     AvaliarGestanteRapsInput,
     DireitosPacienteInput,
+    DoacaoSangueMedulaInput,
+    FilaRegulacaoSusInput,
     GerarRequerimentoInput,
     avaliar_acesso_prontuario,
+    avaliar_direitos_doacao_sangue_medula,
     avaliar_direitos_paciente,
+    avaliar_fila_regulacao_sus,
     avaliar_gestante_e_raps,
     gerar_requerimento_administrativo,
 )
@@ -64,6 +68,8 @@ from saude_br.sus import (
     BuscarFarmaciasPfpbInput,
     CalendarioLmeCeafInput,
     ConsultarChecklistPcdtInput,
+    ConsultarConitecPcdtsInput,
+    ConsultarOpmSigtapInput,
     FarmaciaPopularInput,
     avaliar_acesso_rename_e_falta_sus,
     avaliar_farmacia_popular,
@@ -71,6 +77,8 @@ from saude_br.sus import (
     buscar_farmacias_credenciadas_pfpb,
     calcular_calendario_lme_ceaf,
     consultar_checklist_lme_pcdt,
+    consultar_conitec_pcdts,
+    consultar_opm_sigtap,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
@@ -214,6 +222,13 @@ def cmed_cmd(
 @click.option("--ibge", default=None)
 @click.option("--municipio", default=None)
 @click.option("--categoria", default="todas")
+@click.option(
+    "--habilitacao",
+    default="todas",
+    type=click.Choice(["todas", "cacon_unacon", "cer", "hemocentro", "crie"]),
+    show_default=True,
+    help="Filtro de habilitação SUS (nota: 'cer' cobre 2208-2211, incl. Oficina Ortopédica).",
+)
 @click.option("--limite", default=15, type=int)
 @click.option("--json", "as_json", is_flag=True)
 def cnes_cmd(
@@ -221,10 +236,11 @@ def cnes_cmd(
     ibge: str | None,
     municipio: str | None,
     categoria: str,
+    habilitacao: str,
     limite: int,
     as_json: bool,
 ) -> None:
-    """Localiza unidades SUS (UBS, UPA, CAPS, CEO, Farmácia SUS) no catálogo offline CNES."""
+    """Localiza unidades SUS (UBS, UPA, CAPS, CEO, CACON/UNACON, CER, Hemocentro, CRIE)."""
     db = get_sqlite_path()
     inp = CnesUnidadesInput.model_validate(
         {
@@ -232,6 +248,7 @@ def cnes_cmd(
             "codigo_ibge": ibge,
             "municipio": municipio,
             "categoria": categoria,
+            "habilitacao": habilitacao,
             "limite": limite,
         }
     )
@@ -288,24 +305,33 @@ def farmacias_pfpb_cmd(
 @click.option("--grupo-ceaf", default="nao_informado")
 @click.option("--falta", is_flag=True)
 @click.option("--custo-anual", default=Decimal("0"), type=Decimal)
+@click.option(
+    "--medicamento",
+    default=None,
+    help="Nome opcional do medicamento/tecnologia para cruzamento CONITEC/PCDTs.",
+)
 @click.option("--json", "as_json", is_flag=True)
 def rename_sus_cmd(
     componente: str,
     grupo_ceaf: str,
     falta: bool,
     custo_anual: Decimal,
+    medicamento: str | None,
     as_json: bool,
 ) -> None:
     """Roteia medicamento no SUS (CBAF/CESAF/CEAF) e escalonamento em falta (STF/OuvSUS)."""
-    inp = AcessoRenameFaltaSusInput.model_validate(
-        {
-            "componente_suspeito": componente,
-            "grupo_ceaf": grupo_ceaf,
-            "houve_falta_ou_negativa": falta,
-            "custo_anual_estimado": custo_anual,
-        }
-    )
-    _emit(avaliar_acesso_rename_e_falta_sus(inp).model_dump(mode="json"), as_json)
+    db = get_sqlite_path()
+    payload: dict[str, Any] = {
+        "componente_suspeito": componente,
+        "grupo_ceaf": grupo_ceaf,
+        "houve_falta_ou_negativa": falta,
+        "custo_anual_estimado": custo_anual,
+    }
+    if medicamento is not None:
+        payload["medicamento_ou_tecnologia"] = medicamento
+    inp = AcessoRenameFaltaSusInput.model_validate(payload)
+    res = avaliar_acesso_rename_e_falta_sus(inp, sqlite_path=db if db.exists() else None)
+    _emit(res.model_dump(mode="json"), as_json)
 
 
 @main.command("pcdt")
@@ -1253,6 +1279,213 @@ def importacao_pf_cmd(
     try:
         inp = AvaliarImportacaoPfInput.model_validate(payload)
         res = avaliar_importacao_excepcional_pf(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("opm-sigtap")
+@click.option("--consulta", required=True, help="Termo ou código SIGTAP Grupo 07 (10 dígitos).")
+@click.option(
+    "--subgrupo",
+    default="todos",
+    type=click.Choice(["todos", "0701", "0702"]),
+    show_default=True,
+)
+@click.option("--limite", default=15, type=int, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def opm_sigtap_cmd(
+    consulta: str,
+    subgrupo: str,
+    limite: int,
+    as_json: bool,
+) -> None:
+    """Consulta procedimentos do Grupo 07 SIGTAP (OPM) e roteiro CER/Oficina Ortopédica."""
+    db = get_sqlite_path()
+    try:
+        inp = ConsultarOpmSigtapInput.model_validate(
+            {
+                "consulta": consulta,
+                "subgrupo": subgrupo,
+                "limite": limite,
+            }
+        )
+        res = consultar_opm_sigtap(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("conitec-pcdts")
+@click.option("--consulta", required=True, help="Condição, tecnologia, título ou portaria.")
+@click.option(
+    "--status",
+    default="todos",
+    type=click.Choice(
+        ["todos", "incorporado", "nao_incorporado", "em_analise", "excluido", "vigente"]
+    ),
+    show_default=True,
+)
+@click.option(
+    "--tipo-documento",
+    default="todos",
+    type=click.Choice(
+        ["todos", "pcdt", "ddt", "protocolo_uso", "diretriz", "recomendacao_tecnologia"]
+    ),
+    show_default=True,
+)
+@click.option("--limite", default=15, type=int, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def conitec_pcdts_cmd(
+    consulta: str,
+    status: str,
+    tipo_documento: str,
+    limite: int,
+    as_json: bool,
+) -> None:
+    """Consulta o índice oficial de PCDTs e recomendações CONITEC (metadados regulatórios)."""
+    db = get_sqlite_path()
+    try:
+        inp = ConsultarConitecPcdtsInput.model_validate(
+            {
+                "consulta": consulta,
+                "status": status,
+                "tipo_documento": tipo_documento,
+                "limite": limite,
+            }
+        )
+        res = consultar_conitec_pcdts(inp, sqlite_path=db if db.exists() else None)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("filas-regulacao")
+@click.option("--competencia", default=None, help="Competência normativa TOML (opcional).")
+@click.option(
+    "--tipo-demanda",
+    required=True,
+    type=click.Choice(
+        [
+            "consulta_especializada",
+            "exame_diagnostico",
+            "cirurgia_eletiva",
+            "oncologia_suspeita_ou_confirmada",
+        ]
+    ),
+)
+@click.option(
+    "--data-solicitacao",
+    default=None,
+    help="Data da solicitação na fila (YYYY-MM-DD ou DD/MM/AAAA).",
+)
+@click.option(
+    "--data-protocolo",
+    default=None,
+    help="Data do protocolo LAI/OuvSUS (obrigatória se --canal != nenhum).",
+)
+@click.option(
+    "--canal",
+    default="nenhum",
+    type=click.Choice(["nenhum", "lai_esic", "ouvsus_136"]),
+    show_default=True,
+)
+@click.option("--prorrogado", is_flag=True, help="Indica prorrogação legal justificada.")
+@click.option(
+    "--data-referencia",
+    required=True,
+    help="Data de referência explícita (YYYY-MM-DD ou DD/MM/AAAA).",
+)
+@click.option("--json", "as_json", is_flag=True)
+def filas_regulacao_cmd(
+    competencia: str | None,
+    tipo_demanda: str,
+    data_solicitacao: str | None,
+    data_protocolo: str | None,
+    canal: str,
+    prorrogado: bool,
+    data_referencia: str,
+    as_json: bool,
+) -> None:
+    """Avalia prazos de transparência em filas do SUS (LAI 20+10d, OuvSUS 30+30d e oncologia)."""
+    payload: dict[str, Any] = {
+        "tipo_demanda": tipo_demanda,
+        "canal_pedido": canal,
+        "houve_prorrogacao_justificada": prorrogado,
+        "data_referencia": data_referencia,
+    }
+    if competencia is not None:
+        payload["competencia"] = competencia
+    if data_solicitacao is not None:
+        payload["data_solicitacao_fila"] = data_solicitacao
+    if data_protocolo is not None:
+        payload["data_protocolo_pedido_info"] = data_protocolo
+    try:
+        inp = FilaRegulacaoSusInput.model_validate(payload)
+        res = avaliar_fila_regulacao_sus(inp)
+    except (ValidationError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    _emit(res.model_dump(mode="json"), as_json)
+
+
+@main.command("doacao-sangue-medula")
+@click.option("--competencia", default=None, help="Competência normativa TOML (opcional).")
+@click.option(
+    "--categoria",
+    required=True,
+    type=click.Choice(["masculino", "feminino"]),
+    help="Categoria administrativa de intervalo (PRC 5/2017).",
+)
+@click.option("--idade", required=True, type=int, help="Idade em anos inteiros (0..120).")
+@click.option("--ja-doou", is_flag=True, help="Indica se já doou sangue anteriormente.")
+@click.option(
+    "--data-ultima-doacao",
+    default=None,
+    help="Data da última doação (YYYY-MM-DD ou DD/MM/AAAA).",
+)
+@click.option("--doacoes-12m", default=0, type=int, show_default=True)
+@click.option(
+    "--vinculo",
+    default="clt",
+    type=click.Choice(["clt", "servidor_federal", "outro_regime"]),
+    show_default=True,
+)
+@click.option("--redome", is_flag=True, help="Indica se já possui cadastro ativo no REDOME.")
+@click.option(
+    "--data-referencia",
+    required=True,
+    help="Data de referência explícita (YYYY-MM-DD ou DD/MM/AAAA).",
+)
+@click.option("--json", "as_json", is_flag=True)
+def doacao_sangue_medula_cmd(
+    competencia: str | None,
+    categoria: str,
+    idade: int,
+    ja_doou: bool,
+    data_ultima_doacao: str | None,
+    doacoes_12m: int,
+    vinculo: str,
+    redome: bool,
+    data_referencia: str,
+    as_json: bool,
+) -> None:
+    """Consulta intervalos administrativos e direitos de doação de sangue e medula (REDOME)."""
+    payload: dict[str, Any] = {
+        "categoria_intervalo": categoria,
+        "idade_anos": idade,
+        "ja_doou_sangue_antes": ja_doou,
+        "doacoes_sangue_ultimos_12_meses": doacoes_12m,
+        "vinculo_trabalhista": vinculo,
+        "ja_cadastrado_redome": redome,
+        "data_referencia": data_referencia,
+    }
+    if competencia is not None:
+        payload["competencia"] = competencia
+    if data_ultima_doacao is not None:
+        payload["data_ultima_doacao_sangue"] = data_ultima_doacao
+    try:
+        inp = DoacaoSangueMedulaInput.model_validate(payload)
+        res = avaliar_direitos_doacao_sangue_medula(inp)
     except (ValidationError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     _emit(res.model_dump(mode="json"), as_json)
