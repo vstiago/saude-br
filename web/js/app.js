@@ -319,6 +319,21 @@ function buildStaticHandoffHash(target, payload = {}) {
         "req-modelo": String(payload.tipo_modelo),
       });
     }
+    if (target === "vacinas" && payload.grupo) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "vac-grupo": String(payload.grupo),
+      });
+    }
+    if (target === "direito-acompanhante" && payload.perfil_acompanhante) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "pac-perfil": String(payload.perfil_acompanhante),
+      });
+    }
+    if (target === "filas-regulacao" && payload.tipo_demanda) {
+      return buildToolShareHash(ROOT_URL.toString(), target, {
+        "fila-tipo": String(payload.tipo_demanda),
+      });
+    }
     if (target === "carencias-portabilidade-ans" && payload.modo) {
       const fields = { "ans-modo": String(payload.modo) };
       if (Object.hasOwn(payload, "descredenciamento_hospital_rn585")) {
@@ -2916,13 +2931,13 @@ function wireSus() {
       const ctasRow = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
       const lmeLink = el(
         "a",
-        { href: "./prontuario-lme/", "data-handoff": "prontuario-lme" },
+        { href: "./calendario-lme/", "data-handoff": "calendario-lme" },
         "Abrir Calendário LME/CEAF →",
       );
       lmeLink.addEventListener("click", (ev) => {
         if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
         ev.preventDefault();
-        openTool("prontuario-lme");
+        openTool("calendario-lme");
       });
       ctasRow.appendChild(lmeLink);
 
@@ -5255,6 +5270,7 @@ function wireTfd() {
       appendList(out, "Pendências", res.pendencias);
       appendList(out, "Alertas", res.alertas);
       appendList(out, "Documentos exigidos", res.documentos_exigidos);
+      appendAnsRequerimentoCta(out, "Gerar requerimento de TFD →", "solicitacao_tfd");
       appendCitations(out, res.citacoes);
       appendVersionNote(out, res);
     } catch (err) {
@@ -5855,6 +5871,15 @@ document.addEventListener("DOMContentLoaded", () => {
     getCompetenciaLabel,
     getCopyPrivacyNote: (panelEl, kind = "link") => {
       if (!panelEl || typeof panelEl.querySelectorAll !== "function") return "";
+      if (panelEl.id === "panel-calendario-lme") {
+        const pcdtSel = panelEl.querySelector?.("#lme-pcdt-slug");
+        if (String(pcdtSel?.value || "").trim() !== "") {
+          if (kind === "summary") {
+            return "Atenção (privacidade clínica): o protocolo PCDT selecionado pode aparecer no resumo copiado — revise antes de compartilhar.";
+          }
+          return "Atenção (privacidade clínica): o protocolo PCDT selecionado NÃO é incluído no link/QR Code, pois pode revelar condição de saúde.";
+        }
+      }
       const hasClinicalNoPersist = Array.from(
         panelEl.querySelectorAll('[data-no-persist="true"]'),
       ).some((ctrl) => !ctrl.disabled && !ctrl.closest?.('[data-report-ignore="true"]'));
@@ -5882,6 +5907,46 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let initialDataPromise = Promise.resolve();
 
+  const VALID_REQ_MODELOS = new Set([
+    "negativa_escrita_rn623",
+    "nip_ans",
+    "copia_prontuario_lgpd",
+    "falta_medicamento_sus",
+    "solicitacao_tfd",
+    "manutencao_plano_arts_30_31",
+  ]);
+
+  const parseRequerimentosDeepLink = (rawHash, rawSearch = "") => {
+    const hashStr = String(rawHash || "").trim();
+    if (hashStr.startsWith("#requerimentos&")) {
+      const qs = hashStr.slice("#requerimentos&".length);
+      if (qs && !qs.startsWith("s=")) {
+        const params = new URLSearchParams(qs);
+        const candidate = (
+          params.get("modelo") ||
+          params.get("tipo_modelo") ||
+          params.get("req-tipo") ||
+          params.get("req-modelo") ||
+          ""
+        ).trim();
+        if (VALID_REQ_MODELOS.has(candidate)) return candidate;
+      }
+    }
+    const searchStr = String(rawSearch || "").trim();
+    if (searchStr) {
+      const params = new URLSearchParams(searchStr.startsWith("?") ? searchStr.slice(1) : searchStr);
+      const candidate = (
+        params.get("modelo") ||
+        params.get("tipo_modelo") ||
+        params.get("req-tipo") ||
+        params.get("req-modelo") ||
+        ""
+      ).trim();
+      if (VALID_REQ_MODELOS.has(candidate)) return candidate;
+    }
+    return "";
+  };
+
   const LEGACY_HASH_MAP = Object.freeze({
     "manutencao-rescisao-ans": {
       defaultTarget: "manutencao-demitido-aposentado-ans",
@@ -5904,6 +5969,24 @@ document.addEventListener("DOMContentLoaded", () => {
         ["ans-copart-", "coparticipacao-ans"],
         ["ans-descred-", "descredenciamento-hospitalar-ans"],
         ["ans-reemb-", "reembolso-ans"],
+      ],
+    },
+    "gestante-raps": {
+      defaultTarget: "gestante-neonatal",
+      prefixRules: [["raps-", "saude-mental-raps"]],
+    },
+    "prontuario-lme": {
+      defaultTarget: "acesso-prontuario",
+      prefixRules: [["lme-", "calendario-lme"]],
+    },
+    "direitos-paciente": {
+      defaultTarget: "oncologia-prazos",
+      prefixRules: [
+        ["pac-etapa", "oncologia-prazos"],
+        ["pac-dias", "oncologia-prazos"],
+        ["pac-data", "oncologia-prazos"],
+        ["pac-perfil", "direito-acompanhante"],
+        ["pac-sedacao", "direito-acompanhante"],
       ],
     },
   });
@@ -5956,7 +6039,11 @@ document.addEventListener("DOMContentLoaded", () => {
           if (
             ctrl?.getAttribute?.("data-no-persist") === "true" ||
             k === "ans-inad-internado" ||
-            k === "ans-descred-internado"
+            k === "ans-descred-internado" ||
+            k === "pac-etapa" ||
+            k === "raps-publico" ||
+            k === "raps-modalidade" ||
+            k === "lme-pcdt-slug"
           ) {
             continue;
           }
@@ -6059,6 +6146,13 @@ document.addEventListener("DOMContentLoaded", () => {
             hydratePanelFields(panel, normalizedFields);
             navState.handoffHandlers.get("plano-saude-sync-paste")?.();
           } else {
+            if (
+              resolvedSharedSlug === "requerimentos" &&
+              Object.hasOwn(fields, "req-tipo") &&
+              !Object.hasOwn(fields, "req-modelo")
+            ) {
+              applyTriggerControl(panel, "req-modelo", fields["req-tipo"]);
+            }
             for (const trigId of [
               "ans-inad-notif",
               "ans-man-deslig",
@@ -6067,6 +6161,12 @@ document.addEventListener("DOMContentLoaded", () => {
               "ans-reemb-motivo",
               "ans-urg-cpt",
               "ans-urg-motivo",
+              "pront-perfil",
+              "gest-etapa",
+              "raps-modalidade",
+              "pac-perfil",
+              "fila-canal",
+              "req-modelo",
             ]) {
               if (Object.hasOwn(fields, trigId)) {
                 applyTriggerControl(panel, trigId, fields[trigId]);
@@ -6184,6 +6284,12 @@ document.addEventListener("DOMContentLoaded", () => {
         return true;
       }
     }
+    const reqDeepModelo = parseRequerimentosDeepLink(rawHash, "");
+    if (reqDeepModelo) {
+      setPendingHandoff("requerimentos", { tipo_modelo: reqDeepModelo });
+      openTool("requerimentos", { updateHash: false, scrollTop, preserveRouteSeq: true });
+      return true;
+    }
     const legacyBareTarget = resolveLegacyHashTarget(hashMod);
     if (legacyBareTarget && MODULE_IDS.includes(legacyBareTarget)) {
       openTool(legacyBareTarget, { updateHash: true, scrollTop, preserveRouteSeq: true });
@@ -6252,7 +6358,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const handledHash = applyRouteFromHash(window.location.hash, { scrollTop: false });
   if (!handledHash) {
     const bodyInitial = document.body.dataset.initialTool || "";
-    if (MODULE_IDS.includes(bodyInitial)) {
+    const reqQueryModelo = parseRequerimentosDeepLink("", window.location.search);
+    if (reqQueryModelo && (!bodyInitial || bodyInitial === "requerimentos")) {
+      setPendingHandoff("requerimentos", { tipo_modelo: reqQueryModelo });
+      openTool("requerimentos", { updateHash: false, scrollTop: false });
+    } else if (MODULE_IDS.includes(bodyInitial)) {
       openTool(bodyInitial, { updateHash: false, scrollTop: false });
     } else {
       showHub({ updateHash: false, scrollTop: false });
