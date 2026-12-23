@@ -461,6 +461,7 @@ class PlanejarCestaMedicamentosResult(_OutModel):
     itens_encontrados: int = Field(ge=0)
     itens_nao_encontrados: int = Field(ge=0)
     itens_gratuitos_sus_pfpb: int = Field(ge=0)
+    itens_com_generico_registrado: int = Field(ge=0)
     itens_com_generico: int = Field(ge=0)
     itens_sem_generico: int = Field(ge=0)
     itens_com_preco_cmed: int = Field(ge=0)

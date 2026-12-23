@@ -23,7 +23,6 @@ from saude_br.medicamentos.engine import (
     FLAG_TEM_GENERICO,
     _builtin_pfpb_index,
     _fold,
-    search_meds_index,
 )
 from saude_br.medicamentos.models import (
     VALID_UF_SET,
@@ -76,7 +75,7 @@ CESTA_CITATIONS: tuple[LegalCitation, ...] = (
         norma=(
             "Programa Farmácia Popular do Brasil (Portarias GM/MS nº 6.613/2025 e nº 12.091/2026)"
         ),
-        dispositivo="41 itens 100% gratuitos",
+        dispositivo="Anexo LXXVII-A da PRC GM/MS nº 5/2017 — 41 itens 100% gratuitos",
         url_oficial=_URL_PFPB,
         resumo=(
             "Assegura gratuidade integral em farmácias credenciadas mediante receita válida, "
@@ -85,11 +84,14 @@ CESTA_CITATIONS: tuple[LegalCitation, ...] = (
     ),
     LegalCitation(
         norma="Lei nº 9.787/1999",
-        dispositivo="Art. 3º (medicamentos genéricos)",
+        dispositivo=(
+            "Art. 1º (insere art. 3º, XX a XXV, na Lei nº 6.360/1976) e Art. 3º (DCB/DCI no SUS)"
+        ),
         url_oficial=_URL_LEI_9787,
         resumo=(
-            "Disciplina o registro e a intercambialidade de medicamentos genéricos com o mesmo "
-            "princípio ativo, dose e forma farmacêutica, mediante orientação farmacêutica/médica."
+            "Define medicamentos genéricos, similares e de referência e critérios de "
+            "bioequivalência (art. 1º, que altera a Lei nº 6.360/1976, art. 3º, XX a XXV), "
+            "e exige o uso da DCB/DCI nas aquisições e prescrições no âmbito do SUS (art. 3º)."
         ),
     ),
 )
@@ -131,11 +133,48 @@ _CANAL_ORIENTACOES: dict[CanalRetirada, str] = {
     ),
 }
 
+# Captura força/concentração com denominador numérico opcional (ex.: 500 MG/5 ML, 100 UI/ML),
+# ignorando volume de embalagem isolado (ex.: FR 150 ML).
 _DOSE_TOKEN_RE = re.compile(
-    r"(?<![A-Z0-9])([0-9]+(?:[.,][0-9]+)?)\s*(MCG|MG|ML|UI|G)(?:\s*/\s*(ML|L))?(?![A-Z])"
+    r"(?<![A-Z0-9])([0-9]+(?:[.,][0-9]+)?)\s*(MCG|MG|UI|G)"
+    r"(?:\s*/\s*(?:([0-9]+(?:[.,][0-9]+)?)\s*)?(ML|L))?(?![A-Z])"
 )
+_COMBO_SLASH_RE = re.compile(r"[A-Z]\s*/\s*[A-Z]")
+_PLUS_SPACING_RE = re.compile(r"\s*\+\s*")
 _NUMERIC_RATE_KEY_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 _ZERO_CENTS = 0
+
+_SALT_AND_CONNECTOR_TOKENS: frozenset[str] = frozenset(
+    {
+        "ACETATO",
+        "BESILATO",
+        "BROMETO",
+        "CALCICA",
+        "CALCICO",
+        "CITRATO",
+        "CLORIDRATO",
+        "DA",
+        "DE",
+        "DIIDROCLORETO",
+        "DIPROPIONATO",
+        "DO",
+        "ENANTATO",
+        "FOSFATO",
+        "FUMARATO",
+        "HEMITARTARATO",
+        "MALEATO",
+        "MESILATO",
+        "POTASSICA",
+        "POTASSICO",
+        "SODICA",
+        "SODICO",
+        "SODIO",
+        "SUCCINATO",
+        "SULFATO",
+        "TARTARATO",
+        "VALERATO",
+    }
+)
 
 
 def _normalize_dose_number(raw: str) -> str:
@@ -153,14 +192,106 @@ def _extract_dose_tokens(folded_text: str) -> frozenset[str]:
     for match in _DOSE_TOKEN_RE.finditer(folded_text):
         num = _normalize_dose_number(match.group(1))
         unit = match.group(2)
-        denom = match.group(3)
-        tokens.add(f"{num}{unit}/{denom}" if denom else f"{num}{unit}")
+        denom_raw = match.group(3)
+        denom_unit = match.group(4)
+        if denom_unit:
+            if denom_raw:
+                denom_num = _normalize_dose_number(denom_raw)
+                denom = denom_unit if denom_num == "1" else f"{denom_num}{denom_unit}"
+            else:
+                denom = denom_unit
+            tokens.add(f"{num}{unit}/{denom}")
+        else:
+            tokens.add(f"{num}{unit}")
     return frozenset(tokens)
 
 
 def _strip_dose_tokens(folded_text: str) -> str:
     cleaned = _DOSE_TOKEN_RE.sub(" ", folded_text)
     return " ".join(cleaned.split())
+
+
+def _normalize_ingredient_key(folded_text: str) -> str:
+    stripped = _strip_dose_tokens(folded_text)
+    spaced = _PLUS_SPACING_RE.sub(" + ", stripped)
+    return " ".join(spaced.split())
+
+
+def _is_combo_key(key: str) -> bool:
+    return "+" in key or bool(_COMBO_SLASH_RE.search(key))
+
+
+def _resolve_strict_cesta_matches(
+    consulta_norm: str,
+    index_items: Sequence[Sequence[Any]],
+) -> tuple[list[tuple[int, Sequence[Any]]], bool]:
+    """Resolve itens da cesta por correspondência estrita (zero fuzzy/trigram).
+
+    Retorna `(matches_ordenados, usou_nucleo_sem_sal)`.
+    """
+    q_key = _normalize_ingredient_key(consulta_norm)
+    if len(q_key) < 2:
+        return [], False
+    q_is_combo = _is_combo_key(q_key)
+    q_tokens = frozenset(tok for tok in q_key.split() if tok)
+    q_has_salt = bool(q_tokens & _SALT_AND_CONNECTOR_TOKENS)
+
+    exact_matches: list[tuple[int, Sequence[Any]]] = []
+    core_matches: list[tuple[int, Sequence[Any]]] = []
+
+    for entry in index_items:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 5:
+            raise ValueError(
+                "Entrada de índice de medicamentos inválida: mínimo 5 campos esperados."
+            )
+        pa_norm = _fold(str(entry[0]))
+        pa_key = _normalize_ingredient_key(pa_norm)
+        raw_aliases = entry[2] if isinstance(entry[2], (list, tuple)) else []
+        alias_keys = [_normalize_ingredient_key(_fold(str(a))) for a in raw_aliases if a]
+
+        cand_exact = False
+        for cand_key in (pa_key, *alias_keys):
+            if not cand_key or _is_combo_key(cand_key) != q_is_combo:
+                continue
+            if cand_key == q_key:
+                cand_exact = True
+                break
+        if cand_exact:
+            exact_matches.append((100, entry))
+            continue
+
+        # Tier 2: monofármaco sem sal especificado na consulta -> núcleo exato igual.
+        if not q_is_combo and not q_has_salt and pa_key and not _is_combo_key(pa_key) and q_tokens:
+            pa_core_tokens = frozenset(
+                tok for tok in pa_key.split() if tok and tok not in _SALT_AND_CONNECTOR_TOKENS
+            )
+            if pa_core_tokens and pa_core_tokens == q_tokens:
+                core_matches.append((90, entry))
+
+    if exact_matches:
+        exact_matches.sort(key=lambda pair: _fold(str(pair[1][0])))
+        return exact_matches[:5], False
+    if core_matches:
+        core_matches.sort(key=lambda pair: _fold(str(pair[1][0])))
+        return core_matches[:5], True
+    return [], False
+
+
+def _load_pfpb_dose_map() -> dict[str, set[frozenset[str]]]:
+    elenco = load_farmacia_popular_elenco()
+    out: dict[str, set[frozenset[str]]] = {}
+    for item in elenco.itens:
+        if item.tipo != "medicamento":
+            continue
+        pa_norm = _fold(item.principio_ativo_norm)
+        doses = _extract_dose_tokens(_fold(item.apresentacao))
+        if doses:
+            out.setdefault(pa_norm, set()).add(doses)
+    return out
+
+
+def _escape_sql_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _is_valid_anvisa_status(raw_status: Any) -> bool:
@@ -221,10 +352,19 @@ def _rename_flag_for_component(componente: str) -> int:
 
 def _query_sqlite_index_enriched(sqlite_path: Path, consulta: str) -> list[list[Any]]:
     q_norm = _fold(consulta)
-    base_norm = _strip_dose_tokens(q_norm)
-    terms = [q_norm]
+    base_norm = _normalize_ingredient_key(q_norm)
+    terms: list[str] = []
+    if q_norm:
+        terms.append(q_norm)
     if base_norm and base_norm != q_norm and len(base_norm) >= 2:
         terms.append(base_norm)
+    if base_norm and not _is_combo_key(base_norm):
+        core_tokens = [
+            tok for tok in base_norm.split() if tok and tok not in _SALT_AND_CONNECTOR_TOKENS
+        ]
+        core_term = " ".join(core_tokens)
+        if core_term and core_term not in terms and len(core_term) >= 2:
+            terms.append(core_term)
 
     pfpb_norms = {
         _fold(item.principio_ativo_norm)
@@ -237,11 +377,14 @@ def _query_sqlite_index_enriched(sqlite_path: Path, consulta: str) -> list[list[
     try:
         rows: dict[str, dict[str, Any]] = {}
         for term in terms:
-            like_pat = f"%{term}%"
+            like_pat = f"%{_escape_sql_like(term)}%"
             for pa_norm, pa_label, nome_norm, cat_norm in conn.execute(
                 "SELECT principio_ativo_norm, principio_ativo, nome_produto_norm, categoria_norm "
                 "FROM anvisa_medicamentos "
-                "WHERE principio_ativo_norm LIKE ? OR nome_produto_norm LIKE ? LIMIT 200",
+                "WHERE principio_ativo_norm LIKE ? ESCAPE '\\' "
+                "OR nome_produto_norm LIKE ? ESCAPE '\\' "
+                "ORDER BY principio_ativo_norm, nome_produto_norm, numero_registro "
+                "LIMIT 200",
                 (like_pat, like_pat),
             ).fetchall():
                 b = rows.setdefault(
@@ -253,10 +396,13 @@ def _query_sqlite_index_enriched(sqlite_path: Path, consulta: str) -> list[list[
                 if "GENERIC" in str(cat_norm):
                     b["flags"] |= FLAG_TEM_GENERICO
 
-            for sub_norm, sub_label, prod_norm, tipo_prod in conn.execute(
-                "SELECT substancia_norm, substancia, produto_norm, tipo_produto "
+            for sub_norm, sub_label, prod_norm in conn.execute(
+                "SELECT substancia_norm, substancia, produto_norm "
                 "FROM cmed_precos "
-                "WHERE substancia_norm LIKE ? OR produto_norm LIKE ? LIMIT 200",
+                "WHERE substancia_norm LIKE ? ESCAPE '\\' "
+                "OR produto_norm LIKE ? ESCAPE '\\' "
+                "ORDER BY substancia_norm, produto_norm, numero_registro "
+                "LIMIT 200",
                 (like_pat, like_pat),
             ).fetchall():
                 b = rows.setdefault(
@@ -265,13 +411,13 @@ def _query_sqlite_index_enriched(sqlite_path: Path, consulta: str) -> list[list[
                 )
                 if prod_norm:
                     b["aliases"].add(str(prod_norm))
-                if "GENERIC" in _fold(str(tipo_prod)):
-                    b["flags"] |= FLAG_TEM_GENERICO
                 b["flags"] |= 32
 
             for dcb_norm, dcb_label, componente in conn.execute(
                 "SELECT dcb_norm, dcb, componente FROM rename_itens "
-                "WHERE dcb_norm LIKE ? LIMIT 200",
+                "WHERE dcb_norm LIKE ? ESCAPE '\\' "
+                "ORDER BY dcb_norm, componente, apresentacao "
+                "LIMIT 200",
                 (like_pat,),
             ).fetchall():
                 b = rows.setdefault(
@@ -303,6 +449,7 @@ def _query_sqlite_index_enriched(sqlite_path: Path, consulta: str) -> list[list[
 
 
 def _load_detail_from_sqlite_cesta(sqlite_path: Path, pa_norm: str) -> dict[str, Any]:
+    """Lê detalhe no formato exato dos shards JSON (10 campos em `c`, sem atalho SQLite)."""
     ro_uri = f"file:{urllib.parse.quote(str(sqlite_path.resolve()))}?mode=ro"
     conn = sqlite3.connect(ro_uri, uri=True)
     try:
@@ -311,23 +458,26 @@ def _load_detail_from_sqlite_cesta(sqlite_path: Path, pa_norm: str) -> dict[str,
             for r in conn.execute(
                 "SELECT nome_produto, categoria_regulatoria, numero_registro, "
                 "empresa_detentora, classe_terapeutica, situacao_registro "
-                "FROM anvisa_medicamentos WHERE principio_ativo_norm = ? LIMIT 100",
+                "FROM anvisa_medicamentos WHERE principio_ativo_norm = ? "
+                "ORDER BY nome_produto, numero_registro LIMIT 100",
                 (pa_norm,),
             ).fetchall()
         ]
         cmed = [
-            [r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), r[6], r[7], r[8], r[9], r[10]]
+            [r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), r[6], r[7], r[8], r[9]]
             for r in conn.execute(
                 "SELECT produto, apresentacao, laboratorio, numero_registro, pf_0_cents, "
-                "pmc_json, pmvg_0_cents, cap, confaz_87, tarja, tipo_produto "
-                "FROM cmed_precos WHERE substancia_norm = ? LIMIT 100",
+                "pmc_json, pmvg_0_cents, cap, confaz_87, tarja "
+                "FROM cmed_precos WHERE substancia_norm = ? "
+                "ORDER BY apresentacao, produto, numero_registro LIMIT 100",
                 (pa_norm,),
             ).fetchall()
         ]
         rename = [
             [r[0], r[1], r[2]]
             for r in conn.execute(
-                "SELECT componente, apresentacao, anexo FROM rename_itens WHERE dcb_norm = ?",
+                "SELECT componente, apresentacao, anexo FROM rename_itens "
+                "WHERE dcb_norm = ? ORDER BY componente, apresentacao, anexo",
                 (pa_norm,),
             ).fetchall()
         ]
@@ -336,15 +486,21 @@ def _load_detail_from_sqlite_cesta(sqlite_path: Path, pa_norm: str) -> dict[str,
         conn.close()
 
 
-def _resolve_channels(flags: int) -> tuple[CanalRetirada, list[CanalRetirada]]:
+def _resolve_channels(
+    *,
+    pfpb: bool,
+    cbaf: bool,
+    cesaf: bool,
+    ceaf: bool,
+) -> tuple[CanalRetirada, list[CanalRetirada]]:
     canais: list[CanalRetirada] = []
-    if flags & FLAG_FARMACIA_POPULAR:
+    if pfpb:
         canais.append("Farmácia Credenciada PFPB")
-    if flags & FLAG_RENAME_CBAF:
+    if cbaf:
         canais.append("UBS / CBAF")
-    if flags & FLAG_RENAME_CESAF:
+    if cesaf:
         canais.append("CESAF")
-    if flags & FLAG_RENAME_CEAF:
+    if ceaf:
         canais.append("CEAF / LME")
     if not canais:
         return "Varejo", ["Varejo"]
@@ -404,10 +560,7 @@ def _extract_cmed_comparison(
         apresentacao_norm = _fold(apresentacao)
         laboratorio = str(row[2]).strip()
         numero_registro = str(row[3]).strip()
-        tipo_prod_generic = len(row) > 10 and "GENERIC" in _fold(str(row[10]))
-        is_generic = (bool(numero_registro) and numero_registro in generic_regs) or (
-            tipo_prod_generic
-        )
+        is_generic = bool(numero_registro) and numero_registro in generic_regs
         candidates.append(
             {
                 "produto": produto,
@@ -428,7 +581,7 @@ def _extract_cmed_comparison(
 
     correspondencia: CorrespondenciaApresentacaoCesta
     if q_doses:
-        dose_matched = [c for c in candidates if q_doses.issubset(c["dose_tokens"])]
+        dose_matched = [c for c in candidates if c["dose_tokens"] == q_doses]
         if not dose_matched:
             return {
                 **empty,
@@ -494,6 +647,7 @@ def _evaluate_single_item(
     index_items: Sequence[Sequence[Any]] | None,
     shard_loader: Callable[[str], dict[str, Any] | None] | None,
     sqlite_path: Path | None,
+    pfpb_dose_map: Mapping[str, set[frozenset[str]]],
 ) -> tuple[ItemCestaMedicamentoResult, dict[str, int | bool | None]]:
     q_norm = _fold(item.consulta)
     q_doses = _extract_dose_tokens(q_norm)
@@ -512,12 +666,7 @@ def _evaluate_single_item(
     else:
         source_index = _builtin_pfpb_index()
 
-    matches = search_meds_index(item.consulta, source_index, limite=5)
-    if not matches and q_doses:
-        base_query = _strip_dose_tokens(q_norm)
-        if len(base_query) >= 2:
-            matches = search_meds_index(base_query, source_index, limite=5)
-
+    matches, used_core_without_salt = _resolve_strict_cesta_matches(q_norm, source_index)
     observacoes: list[str] = []
 
     if not matches:
@@ -527,7 +676,8 @@ def _evaluate_single_item(
         )
         custo_pago_mes = pago_unit_cents * caixas if pago_unit_cents is not None else None
         observacoes.append(
-            "Medicamento não localizado no catálogo offline; não tratado como gratuito."
+            "Medicamento não localizado com correspondência exata no catálogo offline; "
+            "não tratado como gratuito."
         )
         result = ItemCestaMedicamentoResult(
             indice=idx,
@@ -576,7 +726,8 @@ def _evaluate_single_item(
         return result, {
             "found": False,
             "free": False,
-            "has_gen": False,
+            "has_gen_flag": False,
+            "has_gen_priced": False,
             "has_pmc": False,
             "has_paid": pago_unit_cents is not None,
             "above_pmc": False,
@@ -593,8 +744,6 @@ def _evaluate_single_item(
         }
 
     top_score, top_entry = matches[0]
-    if not isinstance(top_entry, (list, tuple)) or len(top_entry) < 5:
-        raise ValueError("Entrada de índice de medicamentos inválida: mínimo 5 campos esperados.")
     raw_flags = top_entry[4]
     if isinstance(raw_flags, bool) or not isinstance(raw_flags, int) or raw_flags < 0:
         raise ValueError("Flags de catálogo inválidas: esperado inteiro não negativo.")
@@ -602,6 +751,12 @@ def _evaluate_single_item(
     pa_label = str(top_entry[1])
     shard_key = str(top_entry[3])
     flags = raw_flags
+
+    if used_core_without_salt:
+        observacoes.append(
+            f"Sal não especificado na consulta; confirme com o prescritor ou farmacêutico "
+            f"se a prescrição corresponde exatamente a '{pa_label}'."
+        )
 
     outros_principios = [
         str(entry[1]) for _, entry in matches[1:] if _fold(str(entry[0])) != _fold(pa_norm)
@@ -637,11 +792,25 @@ def _evaluate_single_item(
     menor_gen_unit_cents: int | None = cmed_info["menor_generico_unitario_cents"]
 
     pfpb = bool(flags & FLAG_FARMACIA_POPULAR)
+    if pfpb and q_doses:
+        allowed_pfpb_doses = pfpb_dose_map.get(_fold(pa_norm))
+        if allowed_pfpb_doses and q_doses not in allowed_pfpb_doses:
+            pfpb = False
+            observacoes.append(
+                "A concentração informada não consta no elenco gratuito do Programa Farmácia "
+                "Popular do Brasil para este princípio ativo."
+            )
+
     cbaf = bool(flags & FLAG_RENAME_CBAF)
     cesaf = bool(flags & FLAG_RENAME_CESAF)
     ceaf = bool(flags & FLAG_RENAME_CEAF)
     eh_gratuito = pfpb or cbaf or cesaf or ceaf
-    canal_principal, canais_disponiveis = _resolve_channels(flags)
+    canal_principal, canais_disponiveis = _resolve_channels(
+        pfpb=pfpb,
+        cbaf=cbaf,
+        cesaf=cesaf,
+        ceaf=ceaf,
+    )
 
     tem_gen_flag = bool(flags & FLAG_TEM_GENERICO)
     tem_gen_registrado = tem_gen_flag or bool(cmed_info["tem_generico_em_cmed"])
@@ -690,48 +859,30 @@ def _evaluate_single_item(
     custo_ref_base_mes = ref_unit_cents * caixas if ref_unit_cents is not None else None
     custo_gen_only_mes = menor_gen_unit_cents * caixas if menor_gen_unit_cents is not None else None
 
+    # Invariante contábil: total_referencia_base - total_cenario == economia.
     gen_scenario_mes: int | None
-    if menor_gen_unit_cents is not None:
-        gen_scenario_mes = menor_gen_unit_cents * caixas
-    elif pmc_unit_cents is not None:
-        gen_scenario_mes = pmc_unit_cents * caixas
-    elif pago_unit_cents is not None:
-        gen_scenario_mes = pago_unit_cents * caixas
+    econ_gen_mes: int | None
+    if ref_unit_cents is not None:
+        alt_gen_unit = menor_gen_unit_cents if menor_gen_unit_cents is not None else ref_unit_cents
+        eff_gen_unit = min(ref_unit_cents, alt_gen_unit)
+        gen_scenario_mes = eff_gen_unit * caixas
+        econ_gen_mes = (ref_unit_cents - eff_gen_unit) * caixas
     else:
         gen_scenario_mes = None
-
-    sus_scenario_mes: int | None
-    if eh_gratuito:
-        sus_scenario_mes = _ZERO_CENTS
-    elif menor_gen_unit_cents is not None:
-        sus_scenario_mes = menor_gen_unit_cents * caixas
-    elif pmc_unit_cents is not None:
-        sus_scenario_mes = pmc_unit_cents * caixas
-    elif pago_unit_cents is not None:
-        sus_scenario_mes = pago_unit_cents * caixas
-    else:
-        sus_scenario_mes = None
-
-    econ_gen_mes: int | None
-    if ref_unit_cents is not None and menor_gen_unit_cents is not None:
-        econ_gen_mes = max(_ZERO_CENTS, (ref_unit_cents - menor_gen_unit_cents) * caixas)
-    elif ref_unit_cents is not None:
-        econ_gen_mes = _ZERO_CENTS
-    else:
         econ_gen_mes = None
 
+    sus_scenario_mes: int | None
     econ_sus_mes: int | None
-    if ref_unit_cents is not None:
-        if eh_gratuito:
-            econ_sus_mes = ref_unit_cents * caixas
-        else:
-            retail_alt_unit = (
-                menor_gen_unit_cents
-                if menor_gen_unit_cents is not None
-                else (pmc_unit_cents if pmc_unit_cents is not None else ref_unit_cents)
-            )
-            econ_sus_mes = max(_ZERO_CENTS, (ref_unit_cents - retail_alt_unit) * caixas)
+    if eh_gratuito:
+        sus_scenario_mes = _ZERO_CENTS
+        econ_sus_mes = ref_unit_cents * caixas if ref_unit_cents is not None else None
+    elif ref_unit_cents is not None:
+        alt_sus_unit = menor_gen_unit_cents if menor_gen_unit_cents is not None else ref_unit_cents
+        eff_sus_unit = min(ref_unit_cents, alt_sus_unit)
+        sus_scenario_mes = eff_sus_unit * caixas
+        econ_sus_mes = (ref_unit_cents - eff_sus_unit) * caixas
     else:
+        sus_scenario_mes = None
         econ_sus_mes = None
 
     excluded_cost = sus_scenario_mes is None
@@ -833,7 +984,8 @@ def _evaluate_single_item(
     return result, {
         "found": True,
         "free": eh_gratuito,
-        "has_gen": menor_gen_unit_cents is not None,
+        "has_gen_flag": tem_gen_registrado,
+        "has_gen_priced": menor_gen_unit_cents is not None,
         "has_pmc": pmc_unit_cents is not None,
         "has_paid": pago_unit_cents is not None,
         "above_pmc": alerta_acima_pmc,
@@ -870,6 +1022,7 @@ def planejar_cesta_medicamentos(
     if inp.uf not in VALID_UF_SET:
         raise ValueError(f"UF inválida: '{inp.uf}'.")
     icms_info = load_icms_uf().ufs[inp.uf]
+    pfpb_dose_map = _load_pfpb_dose_map()
 
     effective_sqlite: Path | None = sqlite_path
     if effective_sqlite is None and index_items is None:
@@ -879,10 +1032,12 @@ def planejar_cesta_medicamentos(
 
     itens_out: list[ItemCestaMedicamentoResult] = []
     grouped_canais: dict[CanalRetirada, list[str]] = {c: [] for c in ROTEIRO_CANAL_ORDEM}
+    grouped_seen: dict[CanalRetirada, set[str]] = {c: set() for c in ROTEIRO_CANAL_ORDEM}
 
     encontrados = 0
     nao_encontrados = 0
     gratuitos = 0
+    com_generico_registrado = 0
     com_generico = 0
     sem_generico = 0
     com_preco_cmed = 0
@@ -917,14 +1072,20 @@ def planejar_cesta_medicamentos(
             index_items=index_items,
             shard_loader=shard_loader,
             sqlite_path=effective_sqlite,
+            pfpb_dose_map=pfpb_dose_map,
         )
         itens_out.append(item_res)
         label = item_res.principio_ativo or item_res.consulta
-        grouped_canais[item_res.canal_principal].append(label)
+        label_key = _fold(label)
+        if label_key not in grouped_seen[item_res.canal_principal]:
+            grouped_seen[item_res.canal_principal].add(label_key)
+            grouped_canais[item_res.canal_principal].append(label)
 
         if agg["found"]:
             encontrados += 1
-            if agg["has_gen"]:
+            if agg["has_gen_flag"]:
+                com_generico_registrado += 1
+            if agg["has_gen_priced"]:
                 com_generico += 1
             else:
                 sem_generico += 1
@@ -1037,6 +1198,12 @@ def planejar_cesta_medicamentos(
     )
     if sem_preco_cmed > 0:
         nota_partes.append(f"{sem_preco_cmed} item(ns) sem preço PMC CMED localizado.")
+    if com_generico_registrado > com_generico:
+        diff_gen = com_generico_registrado - com_generico
+        nota_partes.append(
+            f"{diff_gen} item(ns) com genérico registrado na ANVISA sem preço genérico "
+            "localizado para a apresentação/UF."
+        )
     if excluidos_soma > 0:
         nota_partes.append(
             f"{excluidos_soma} item(ns) excluído(s) da soma de custo por ausência de preço "
@@ -1059,6 +1226,7 @@ def planejar_cesta_medicamentos(
         itens_encontrados=encontrados,
         itens_nao_encontrados=nao_encontrados,
         itens_gratuitos_sus_pfpb=gratuitos,
+        itens_com_generico_registrado=com_generico_registrado,
         itens_com_generico=com_generico,
         itens_sem_generico=sem_generico,
         itens_com_preco_cmed=com_preco_cmed,
