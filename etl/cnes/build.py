@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from etl.cnes.parse import CnesRow, parse_cnes_input
+from etl.cnes.parse import (
+    HABILITACAO_FLAG_LABELS,
+    CnesRow,
+    parse_cnes_habilitacoes_input,
+    parse_cnes_input,
+)
 from etl.common import SCHEMA_VERSION, VALID_UFS, StrTable, write_gzip_json
 
 CATEGORY_CODES: dict[str, int] = {
@@ -21,9 +27,13 @@ CATEGORY_CODES: dict[str, int] = {
     "hospital": 7,
     "pronto_socorro": 8,
     "unidade_mista": 9,
+    "hemocentro": 10,
+    "clinica_especializada": 11,
 }
 
 CODE_TO_CATEGORY: dict[int, str] = {v: k for k, v in CATEGORY_CODES.items()}
+
+HABILITACAO_FLAGS: dict[str, str] = {str(bit): label for bit, label in HABILITACAO_FLAG_LABELS.items()}
 
 SORTED_UFS: tuple[str, ...] = tuple(sorted(VALID_UFS))
 
@@ -33,8 +43,8 @@ def _insert_cnes_sqlite(conn: sqlite3.Connection, rows: list[CnesRow]) -> None:
         "INSERT OR REPLACE INTO cnes_estabelecimentos ("
         "co_cnes, nome_fantasia, nome_norm, tp_unidade, categoria, descricao_tipo, "
         "uf, codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, "
-        "telefone_unidade, atende_sus, latitude, longitude"
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "telefone_unidade, atende_sus, latitude, longitude, habilitacoes_mask"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     conn.executemany(
         sql,
@@ -57,6 +67,7 @@ def _insert_cnes_sqlite(conn: sqlite3.Connection, rows: list[CnesRow]) -> None:
                 r.atende_sus,
                 r.latitude,
                 r.longitude,
+                r.habilitacoes_mask,
             )
             for r in rows
         ],
@@ -70,11 +81,22 @@ def build_cnes_artifacts(
     snapshot_tag: str,
     sus_only: bool = True,
     sqlite_conn: sqlite3.Connection | None = None,
+    habilitacoes_input: Path | None = None,
+    habilitacao_code_map: Mapping[str, int] | None = None,
+    servico_class_map: Mapping[tuple[str, str], int] | None = None,
 ) -> dict[str, Any]:
     """Compila 27 shards `cnes-{UF}.json.gz`, `cnes-manifest.json` e insere no SQLite."""
     cnes_dir = output_dir / "cnes"
     cnes_dir.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    habilitacoes_map: dict[str, int] | None = None
+    if habilitacoes_input is not None:
+        habilitacoes_map = parse_cnes_habilitacoes_input(
+            habilitacoes_input,
+            habilitacao_code_map=habilitacao_code_map,
+            servico_class_map=servico_class_map,
+        )
 
     per_uf_rows: dict[str, list[list[Any]]] = {uf: [] for uf in SORTED_UFS}
     per_uf_tables: dict[str, dict[str, StrTable]] = {
@@ -82,9 +104,18 @@ def build_cnes_artifacts(
     }
     sqlite_batch: list[CnesRow] = []
     total_count = 0
+    habilitacoes_counts: dict[str, int] = {label: 0 for label in HABILITACAO_FLAG_LABELS.values()}
 
-    for row in parse_cnes_input(cnes_input, sus_only=sus_only):
+    for row in parse_cnes_input(
+        cnes_input,
+        sus_only=sus_only,
+        habilitacoes_map=habilitacoes_map,
+    ):
         total_count += 1
+        for bit, label in HABILITACAO_FLAG_LABELS.items():
+            if row.habilitacoes_mask & bit:
+                habilitacoes_counts[label] += 1
+
         tables = per_uf_tables[row.uf]
         mun_idx = tables["m"].intern(row.municipio)
         bairro_idx = tables["b"].intern(row.bairro)
@@ -106,6 +137,7 @@ def build_cnes_artifacts(
                 row.telefone_unidade,
                 row.latitude,
                 row.longitude,
+                row.habilitacoes_mask,
             ]
         )
         if sqlite_conn is not None:
@@ -151,6 +183,8 @@ def build_cnes_artifacts(
         "total_unidades": total_count,
         "total_ufs": len(SORTED_UFS),
         "categories": CODE_TO_CATEGORY,
+        "habilitacoes_flags": HABILITACAO_FLAGS,
+        "habilitacoes_counts": habilitacoes_counts,
         "ufs": ufs_manifest,
     }
     manifest_path = cnes_dir / "cnes-manifest.json"
@@ -164,6 +198,7 @@ def build_cnes_artifacts(
 __all__ = [
     "CATEGORY_CODES",
     "CODE_TO_CATEGORY",
+    "HABILITACAO_FLAGS",
     "SORTED_UFS",
     "build_cnes_artifacts",
 ]
