@@ -237,27 +237,34 @@ export function avaliarAcessoRenameEFaltaSus(
   refDateIso = null,
   conitecPayload = null,
 ) {
-  assertZeroPii(rawInput);
+  // Snapshot de leitura única para evitar TOCTOU com getters hostis.
+  const snap = {};
+  if (rawInput && typeof rawInput === "object") {
+    for (const key of Reflect.ownKeys(rawInput)) {
+      snap[key] = rawInput[key];
+    }
+  }
+  assertZeroPii(snap);
   const { params } = resolveParams(paramsBundle, competencia, refDateIso);
   const rn = params.rename;
   const fs = params.falta_sus;
   const smCents = toCents(params.salario_minimo.valor);
 
   const inp = {
-    componente_suspeito: rawInput.componente_suspeito ?? "nao_sei",
-    grupo_ceaf: rawInput.grupo_ceaf ?? "nao_informado",
-    consta_na_rename: boolDef(rawInput.consta_na_rename, true),
-    possui_registro_anvisa: boolDef(rawInput.possui_registro_anvisa, true),
-    possui_prescricao_dcb: boolDef(rawInput.possui_prescricao_dcb, true),
-    possui_lme_preenchido: boolDef(rawInput.possui_lme_preenchido, false),
-    dias_desde_emissao_lme: Number(rawInput.dias_desde_emissao_lme ?? 0),
-    possui_exames_pcdt: boolDef(rawInput.possui_exames_pcdt, false),
-    possui_tcle: boolDef(rawInput.possui_tcle, false),
-    houve_falta_ou_negativa: boolDef(rawInput.houve_falta_ou_negativa, false),
-    possui_negativa_escrita: boolDef(rawInput.possui_negativa_escrita, false),
-    custo_anual_estimado: rawInput.custo_anual_estimado ?? "0.00",
-    renda_familiar_sm: rawInput.renda_familiar_sm ?? "1.0",
-    tratamento_oncologico: boolDef(rawInput.tratamento_oncologico, false),
+    componente_suspeito: snap.componente_suspeito ?? "nao_sei",
+    grupo_ceaf: snap.grupo_ceaf ?? "nao_informado",
+    consta_na_rename: boolDef(snap.consta_na_rename, true),
+    possui_registro_anvisa: boolDef(snap.possui_registro_anvisa, true),
+    possui_prescricao_dcb: boolDef(snap.possui_prescricao_dcb, true),
+    possui_lme_preenchido: boolDef(snap.possui_lme_preenchido, false),
+    dias_desde_emissao_lme: Number(snap.dias_desde_emissao_lme ?? 0),
+    possui_exames_pcdt: boolDef(snap.possui_exames_pcdt, false),
+    possui_tcle: boolDef(snap.possui_tcle, false),
+    houve_falta_ou_negativa: boolDef(snap.houve_falta_ou_negativa, false),
+    possui_negativa_escrita: boolDef(snap.possui_negativa_escrita, false),
+    custo_anual_estimado: snap.custo_anual_estimado ?? "0.00",
+    renda_familiar_sm: snap.renda_familiar_sm ?? "1.0",
+    tratamento_oncologico: boolDef(snap.tratamento_oncologico, false),
   };
 
   const tetoFedCents = smCents * BigInt(fs.stf_t1234_competencia_federal_sm_anual);
@@ -380,11 +387,11 @@ export function avaliarAcessoRenameEFaltaSus(
 
   let checklistPcdt = null;
   let checklistTitulo = null;
-  if (rawInput.pcdt_slug !== undefined && rawInput.pcdt_slug !== null) {
-    if (typeof rawInput.pcdt_slug !== "string") {
+  if (snap.pcdt_slug !== undefined && snap.pcdt_slug !== null) {
+    if (typeof snap.pcdt_slug !== "string") {
       throw new Error("pcdt_slug deve ser string.");
     }
-    const slugNorm = rawInput.pcdt_slug.trim().toLowerCase();
+    const slugNorm = snap.pcdt_slug.trim().toLowerCase();
     if (slugNorm.length > 64) {
       throw new Error("pcdt_slug excede o limite de 64 caracteres.");
     }
@@ -402,8 +409,8 @@ export function avaliarAcessoRenameEFaltaSus(
   }
 
   let medicamentoOuTecnologia = null;
-  if (Object.hasOwn(rawInput, "medicamento_ou_tecnologia")) {
-    const rawMed = rawInput.medicamento_ou_tecnologia;
+  if (Object.hasOwn(snap, "medicamento_ou_tecnologia")) {
+    const rawMed = snap.medicamento_ou_tecnologia;
     if (rawMed !== undefined && rawMed !== null) {
       if (typeof rawMed !== "string") {
         throw new TypeError("medicamento_ou_tecnologia deve ser string ou nulo.");
@@ -411,27 +418,39 @@ export function avaliarAcessoRenameEFaltaSus(
       if (CONITEC_CTRL_CHAR_RE.test(rawMed)) {
         throw new Error("medicamento_ou_tecnologia não aceita caracteres de controle ASCII.");
       }
-      const trimmedMed = rawMed.trim();
-      if (trimmedMed.length > 120) {
+      if (rawMed.length > 120) {
         throw new RangeError("medicamento_ou_tecnologia excede o limite de 120 caracteres.");
       }
-      medicamentoOuTecnologia = trimmedMed || null;
+      medicamentoOuTecnologia = rawMed.trim() || null;
     }
   }
 
   let conitecMatches = [];
   let notaConitec = null;
   let conitecQuery = null;
+  const conitecExtraQueries = [];
   if (medicamentoOuTecnologia) {
     conitecQuery = medicamentoOuTecnologia;
   } else if (checklistTitulo) {
     conitecQuery = checklistTitulo;
-  } else if (typeof rawInput.pcdt_slug === "string" && rawInput.pcdt_slug.trim()) {
-    conitecQuery = rawInput.pcdt_slug.trim().replaceAll("_", " ");
+    const mParen = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(checklistTitulo.trim());
+    if (mParen) {
+      const baseTitle = mParen[1].trim();
+      const acronym = mParen[2].trim();
+      if (baseTitle.length >= 2) conitecExtraQueries.push(baseTitle);
+      if (acronym.length >= 2) conitecExtraQueries.push(acronym);
+    }
+  } else if (typeof snap.pcdt_slug === "string" && snap.pcdt_slug.trim()) {
+    conitecQuery = snap.pcdt_slug.trim().replaceAll("_", " ");
   }
 
   if (conitecQuery && conitecPayload !== null && conitecPayload !== undefined) {
-    conitecMatches = matchConitecParaRename(conitecQuery, conitecPayload, 5);
+    conitecMatches = matchConitecParaRename(
+      conitecQuery,
+      conitecPayload,
+      5,
+      conitecExtraQueries,
+    );
     if (conitecMatches.length > 0) {
       const statusesStr = [...new Set(conitecMatches.map((m) => m.status_recomendacao))]
         .sort(compareCodepointOpm)
@@ -2809,7 +2828,8 @@ const CONITEC_SAFE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.json\.gz$/;
 const CONITEC_SHA256_RE = /^[0-9a-f]{64}$/;
 const CONITEC_SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 const CONITEC_ISO_DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
-const CONITEC_CTRL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const CONITEC_CTRL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]/;
+const CONITEC_WS_RE = /[\s\u0085]/;
 const CONITEC_DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const CONITEC_MIN_YEAR = 1900;
 const CONITEC_MAX_YEAR = 2100;
@@ -2884,13 +2904,13 @@ const CONITEC_CITATIONS = Object.freeze([
   }),
   Object.freeze({
     norma: "STF Súmulas Vinculantes nº 60 e nº 61",
-    dispositivo: "Temas 1.234 e 6 — judicialização de medicamentos no SUS",
+    dispositivo: "Temas 1.234 (RE 1.366.243) e 6 (RE 566.471) — medicamentos no SUS",
     url_oficial: CONITEC_URL_STF_T1234,
     resumo:
-      "Define competência jurisdicional (União >= 210 SM anuais) e requisitos cumulativos para pedido excepcional de tecnologias não incorporadas ao SUS.",
+      "Define competência jurisdicional (União >= 210 SM anuais — Tema 1.234/SV 60) e os requisitos cumulativos para pedido excepcional de medicamentos registrados na ANVISA e não incorporados ao SUS (Tema 6/SV 61).",
   }),
   Object.freeze({
-    norma: "STF ADI 7.265",
+    norma: "Lei nº 14.454/2022 e STF ADI 7.265",
     dispositivo: "Rol ANS e relevância de negativa expressa / PAR pendente",
     url_oficial: CONITEC_URL_STF_ADI7265,
     resumo:
@@ -2940,9 +2960,13 @@ function isValidIsoDateConitec(raw) {
 }
 
 function isValidOfficialConitecUrl(raw) {
-  if (typeof raw !== "string" || CONITEC_CTRL_CHAR_RE.test(raw)) return false;
-  if (!raw || raw !== raw.trim() || raw.includes("\\") || /\s/.test(raw)) return false;
+  if (typeof raw !== "string" || !raw) return false;
+  if (CONITEC_CTRL_CHAR_RE.test(raw) || CONITEC_WS_RE.test(raw) || raw.includes("\\")) {
+    return false;
+  }
   if (!raw.toLowerCase().startsWith("https://")) return false;
+  const rawAuthority = raw.slice("https://".length).split(/[/?#]/, 1)[0];
+  if (!rawAuthority || rawAuthority.includes("@")) return false;
   let parsed;
   try {
     parsed = new URL(raw);
@@ -2951,18 +2975,18 @@ function isValidOfficialConitecUrl(raw) {
   }
   if (parsed.protocol !== "https:") return false;
   if (parsed.username || parsed.password) return false;
-  const rawAuthority = raw.slice("https://".length).split(/[/?#]/, 1)[0];
-  if (rawAuthority.includes("@")) return false;
   const colonIdx = rawAuthority.indexOf(":");
+  let rawHost;
   if (colonIdx !== -1) {
+    rawHost = rawAuthority.slice(0, colonIdx).toLowerCase();
     const portPart = rawAuthority.slice(colonIdx + 1);
-    if (portPart !== "" && portPart !== "443") return false;
+    if (portPart.includes(":") || portPart !== "443") return false;
+  } else {
+    rawHost = rawAuthority.toLowerCase();
   }
-  const rawHost = (colonIdx === -1 ? rawAuthority : rawAuthority.slice(0, colonIdx)).toLowerCase();
   const hostL = parsed.hostname.toLowerCase();
   if (!hostL || rawHost !== hostL) return false;
   if (hostL.startsWith(".") || hostL.endsWith(".")) return false;
-  if (parsed.port !== "" && parsed.port !== "443") return false;
   const labels = hostL.split(".");
   if (labels.some((lbl) => !CONITEC_DNS_LABEL_RE.test(lbl))) return false;
   return hostL === "gov.br" || hostL.endsWith(".gov.br");
@@ -3138,29 +3162,44 @@ function escapeRegExpConitec(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function matchConitecParaRename(query, conitecPayload, limite = 5) {
+function matchConitecParaRename(query, conitecPayload, limite = 5, extraQueries = []) {
   const { items } = validateConitecPcdtsPayload(conitecPayload);
-  const qNorm = foldOpmText(query);
-  if (qNorm.length < 2) return [];
-  const pattern = new RegExp(`(?:^|[^A-Z0-9])${escapeRegExpConitec(qNorm)}(?:$|[^A-Z0-9])`);
+  const foldedQueries = [];
+  const seenQ = new Set();
+  for (const rawQ of [query, ...extraQueries]) {
+    const qNorm = foldOpmText(rawQ);
+    if (qNorm.length >= 2 && !seenQ.has(qNorm)) {
+      seenQ.add(qNorm);
+      foldedQueries.push(qNorm);
+    }
+  }
+  if (foldedQueries.length === 0) return [];
+  const patterns = foldedQueries.map((qNorm) => ({
+    qNorm,
+    pattern: new RegExp(`(?:^|[^A-Z0-9])${escapeRegExpConitec(qNorm)}(?:$|[^A-Z0-9])`),
+  }));
   const ranked = [];
   for (const item of items) {
     const titNorm = foldOpmText(item.titulo);
     const tecNorm = foldOpmText(item.tecnologia_ou_condicao);
-    let rTit = null;
-    if (titNorm) {
-      if (titNorm === qNorm) rTit = 0;
-      else if (pattern.test(titNorm)) rTit = 1;
-    }
-    let rTec = null;
-    if (tecNorm) {
-      if (tecNorm === qNorm) rTec = 0;
-      else if (pattern.test(tecNorm)) rTec = 1;
-    }
     let best = null;
-    if (rTit !== null && rTec !== null) best = Math.min(rTit, rTec);
-    else if (rTit !== null) best = rTit;
-    else best = rTec;
+    for (const { qNorm, pattern } of patterns) {
+      let rTit = null;
+      if (titNorm) {
+        if (titNorm === qNorm) rTit = 0;
+        else if (pattern.test(titNorm)) rTit = 1;
+      }
+      let rTec = null;
+      if (tecNorm) {
+        if (tecNorm === qNorm) rTec = 0;
+        else if (pattern.test(tecNorm)) rTec = 1;
+      }
+      for (const candRank of [rTit, rTec]) {
+        if (candRank !== null && (best === null || candRank < best)) {
+          best = candRank;
+        }
+      }
+    }
     if (best === null) continue;
     ranked.push({ rank: best, item });
   }
@@ -3192,9 +3231,13 @@ function validateConitecBaseUrl(rawUrl) {
     throw new Error("'baseUrl' contém sequência de caminho insegura.");
   }
 
-  if (OPM_SCHEME_RE.test(trimmed)) {
+  if (OPM_SCHEME_RE.test(trimmed) || OPM_SCHEME_RE.test(decoded)) {
     if (!trimmed.toLowerCase().startsWith("https://")) {
       throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
+    }
+    const rawAuthority = trimmed.slice("https://".length).split(/[/?#]/, 1)[0];
+    if (!rawAuthority || rawAuthority.includes("@")) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
     }
     let parsed;
     try {
@@ -3292,6 +3335,20 @@ export async function loadConitecPcdts(manifest, opts = {}) {
     0,
     Number.MAX_SAFE_INTEGER,
   );
+
+  if (
+    Object.hasOwn(manifest, "snapshot_tag") &&
+    (typeof manifest.snapshot_tag !== "string" || manifest.snapshot_tag.trim() === "")
+  ) {
+    throw new TypeError("Manifesto CONITEC inválido: 'snapshot_tag' deve ser string não vazia.");
+  }
+
+  if (
+    Object.hasOwn(manifest, "generated_at") &&
+    (typeof manifest.generated_at !== "string" || manifest.generated_at.trim() === "")
+  ) {
+    throw new TypeError("Manifesto CONITEC inválido: 'generated_at' deve ser string não vazia.");
+  }
 
   if (
     Object.hasOwn(manifest, "data_atualizacao") &&
