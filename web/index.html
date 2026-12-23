@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
   <title>saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos</title>
-  <meta name="description" content="20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.">
+  <meta name="description" content="24 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF/CONITEC), rede SUS (CNES/TFD/OPM SIGTAP/doação de sangue e medula), planos de saúde (ANS/operadoras), vacinas PNI 2026, filas de regulação, prontuário/LME, gestante/RAPS e modelos de requerimento.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#b4233d">
   <link rel="canonical" href="https://vstiago.github.io/saude-br/">
@@ -40,7 +40,7 @@
         "@type": "WebApplication",
         "name": "saude-br — Guia Cívico de Saúde Pública, Medicamentos e Planos",
         "url": "https://vstiago.github.io/saude-br/",
-        "description": "20 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF), rede SUS (CNES/TFD), planos de saúde (ANS/operadoras), vacinas PNI 2026, prontuário/LME, gestante/RAPS e modelos de requerimento.",
+        "description": "24 ferramentas gratuitas, 100% offline no navegador e sem cadastro: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular/receitas/cesta/importação PF/CONITEC), rede SUS (CNES/TFD/OPM SIGTAP/doação de sangue e medula), planos de saúde (ANS/operadoras), vacinas PNI 2026, filas de regulação, prontuário/LME, gestante/RAPS e modelos de requerimento.",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Any",
         "browserRequirements": "Requires JavaScript",
@@ -72,7 +72,11 @@
           "Gerador local de 6 modelos de requerimento administrativo com placeholders neutros",
           "Consulta offline de operadoras ANS (CADOP, IDSS, IGR e resolutividade NIP em competências distintas)",
           "Planejador local em memória de cesta de medicamentos (SUS, Farmácia Popular e genéricos)",
-          "Avaliador documental e aduaneiro de importação excepcional PF (RDC 81/488/660 e Receita Federal)"
+          "Avaliador documental e aduaneiro de importação excepcional PF (RDC 81/488/660 e Receita Federal)",
+          "Índice offline de PCDTs, DDTs e status de incorporação na CONITEC com links oficiais gov.br",
+          "Consulta OPM no SUS (Tabela SIGTAP Grupo 07, valores de referência SA/SH/SP e atalho para CER 2208–2211)",
+          "Transparência em filas de regulação do SUS (LAI 20+10d, OuvSUS 136 30+30d, PMAE e oncologia 30/60d)",
+          "Direitos e intervalos administrativos de doação de sangue e medula óssea (PRC 5/2017, CLT 473 IV, Lei 8.112 e REDOME)"
         ]
       },
       {
@@ -180,20 +184,23 @@
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select" aria-label="Trocar de ferramenta">
-            <optgroup label="Medicamentos &amp; Acesso (6)">
+            <optgroup label="Medicamentos &amp; Acesso (7)">
               <option value="medicamentos">Medicamentos e Teto CMED</option>
               <option value="farmacia-popular">Farmácia Popular (41 itens)</option>
               <option value="falta-sus">RENAME, Falta SUS e LME</option>
               <option value="validador-receitas">Validador de Receitas</option>
               <option value="cesta-medicamentos">Cesta de Medicamentos</option>
               <option value="importacao-pf">Importação Excepcional PF</option>
+              <option value="conitec-pcdts">Índice CONITEC e PCDTs</option>
             </optgroup>
-            <optgroup label="Rede Pública SUS &amp; Prevenção (3)">
+            <optgroup label="Rede Pública SUS &amp; Prevenção (5)">
               <option value="unidades-sus">Unidades SUS (CNES offline)</option>
               <option value="vacinas">Calendário Vacinal PNI 2026</option>
               <option value="tfd-sus">TFD no SUS (&gt;= 50 km)</option>
+              <option value="opm-sigtap">OPM SIGTAP (Grupo 07)</option>
+              <option value="doacao-sangue-medula">Doação de Sangue &amp; Medula</option>
             </optgroup>
-            <optgroup label="Planos de Saúde &amp; Direitos (11)">
+            <optgroup label="Planos de Saúde &amp; Direitos (12)">
               <option value="plano-saude">Reajuste e Faixa Etária (ANS)</option>
               <option value="prazos-rol-ans">Prazos, Extra-Rol e Rol ANS</option>
               <option value="carencias-portabilidade-ans">Carências e Portabilidade ANS</option>
@@ -205,6 +212,7 @@
               <option value="prontuario-lme">Prontuário &amp; Calendário LME</option>
               <option value="gestante-raps">Gestante &amp; RAPS</option>
               <option value="requerimentos">Modelos de Requerimento</option>
+              <option value="filas-regulacao">Filas de Regulação SUS</option>
             </optgroup>
           </select>
         </label>
@@ -227,7 +235,7 @@
           <h2>Escolha a ferramenta de saúde</h2>
           <p class="hub-subtitle">Comece pela sua situação abaixo ou pesquise por assunto — tudo roda direto no seu aparelho.</p>
         </div>
-        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 20 de 20 ferramentas</p>
+        <p id="hub-search-count" class="hub-search-count eco-section-status" aria-live="polite">Exibindo 24 de 24 ferramentas</p>
       </div>
 
       <div class="hub-search-wrap eco-search-wrap">
