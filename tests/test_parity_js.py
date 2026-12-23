@@ -7178,6 +7178,7 @@ def test_parity_conitec_pcdts_engine_and_rename_integration() -> None:
         {"componente_suspeito": "ceaf_especializado", "pcdt_slug": "asma"},
         {"componente_suspeito": "cbaf_basico", "medicamento_ou_tecnologia": "dipirona"},
         {"componente_suspeito": "ceaf_especializado", "medicamento_ou_tecnologia": "asma"},
+        {"componente_suspeito": "ceaf_especializado", "pcdt_slug": "dpoc"},
     ]
 
     script = """
@@ -7187,12 +7188,36 @@ import { avaliarAcessoRenameEFaltaSus, consultarConitecPcdts } from './web/js/su
 const { payload, paramsBundle, cases, renameCases } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const results = cases.map((inp) => consultarConitecPcdts(inp, payload, paramsBundle));
 const missingRes = consultarConitecPcdts({ consulta: 'asma' }, null, paramsBundle);
+const dpocPayload = structuredClone(payload);
+dpocPayload.rows.push([
+  'PCDT-DPOC-01',
+  'Doença Pulmonar Obstrutiva Crônica',
+  0,
+  'Portaria Conjunta SAES/SCTIE/MS nº 29/2025',
+  '2025-11-28',
+  0,
+  'Doença Pulmonar Obstrutiva Crônica',
+  'https://www.gov.br/conitec/pt-br/dpoc',
+]);
 const renameResults = renameCases.map((inp) =>
-  avaliarAcessoRenameEFaltaSus(inp, paramsBundle, null, null, payload),
+  avaliarAcessoRenameEFaltaSus(inp, paramsBundle, null, null, dpocPayload),
 );
 const renameCompat = avaliarAcessoRenameEFaltaSus(
   { componente_suspeito: 'ceaf_especializado', pcdt_slug: 'asma' },
   paramsBundle,
+);
+
+let renameMedReads = 0;
+const hostileRenameInput = { componente_suspeito: 'ceaf_especializado' };
+Object.defineProperty(hostileRenameInput, 'medicamento_ou_tecnologia', {
+  enumerable: true,
+  get() {
+    renameMedReads += 1;
+    return renameMedReads === 1 ? 'asma' : 'cpf 12345678901';
+  },
+});
+const renameHostileRes = avaliarAcessoRenameEFaltaSus(
+  hostileRenameInput, paramsBundle, null, null, payload,
 );
 
 let getterReads = 0;
@@ -7265,6 +7290,19 @@ badEnumPayload.statuses_recomendacao.push('invalido');
 const sparsePayload = structuredClone(payload);
 delete sparsePayload.rows[0];
 
+const badUrlValues = [
+  'https://evil.example/pcdt',
+  'https://:@www.gov.br/conitec/',
+  'https://www.gov.br:0443/conitec/',
+  'https://www.gov.br:/conitec/',
+  'https://www.gov.br/conitec/\\u0085',
+  'https://www.gov.br/conitec/\\u00a0',
+];
+const badUrlPayloads = badUrlValues.map((u) => {
+  const copy = structuredClone(payload);
+  copy.rows[0][7] = u;
+  return copy;
+});
 const badPayloads = [
   dupPayload,
   badIdxPayload,
@@ -7272,17 +7310,36 @@ const badPayloads = [
   badDatePayload,
   badEnumPayload,
   sparsePayload,
+  ...badUrlPayloads,
 ].map((bad) => mustThrow(() => consultarConitecPcdts({ consulta: 'asma' }, bad, paramsBundle)));
+
+const badMedLengthsThrew = [
+  ' '.repeat(200),
+  '   ' + 'a'.repeat(120) + '   ',
+].every((m) =>
+  mustThrow(() =>
+    avaliarAcessoRenameEFaltaSus(
+      { componente_suspeito: 'cbaf_basico', medicamento_ou_tecnologia: m },
+      paramsBundle,
+      null,
+      null,
+      payload,
+    ),
+  ),
+);
 
 process.stdout.write(JSON.stringify({
   results,
   missingRes,
   renameResults,
   renameCompat,
+  renameMedReads,
+  renameHostileNota: renameHostileRes.nota_conitec,
   getterReads,
   getterConsulta: getterRes.consulta,
   badInputsAllThrew: badInputs.every(mustThrow),
   badPayloadsAllThrew: badPayloads.every(Boolean),
+  badMedLengthsThrew,
 }));
 """
     js = _run_node(
@@ -7293,6 +7350,20 @@ process.stdout.write(JSON.stringify({
             "cases": cases,
             "renameCases": rename_cases,
         },
+    )
+
+    dpoc_payload = json.loads(json.dumps(payload))
+    dpoc_payload["rows"].append(
+        [
+            "PCDT-DPOC-01",
+            "Doença Pulmonar Obstrutiva Crônica",
+            0,
+            "Portaria Conjunta SAES/SCTIE/MS nº 29/2025",
+            "2025-11-28",
+            0,
+            "Doença Pulmonar Obstrutiva Crônica",
+            "https://www.gov.br/conitec/pt-br/dpoc",
+        ]
     )
 
     for inp_dict, js_res in zip(cases, js["results"], strict=True):
@@ -7308,17 +7379,20 @@ process.stdout.write(JSON.stringify({
     for inp_dict, js_r in zip(rename_cases, js["renameResults"], strict=True):
         py_r = avaliar_acesso_rename_e_falta_sus(
             AcessoRenameFaltaSusInput.model_validate(inp_dict),
-            conitec_payload=payload,
+            conitec_payload=dpoc_payload,
         ).model_dump(mode="json")
         assert js_r["conitec_matches"] == py_r["conitec_matches"]
         assert js_r["nota_conitec"] == py_r["nota_conitec"]
 
     assert js["renameCompat"]["conitec_matches"] == []
     assert js["renameCompat"]["nota_conitec"] is None
+    assert js["renameMedReads"] == 1
+    assert "12345678901" not in (js["renameHostileNota"] or "")
     assert js["getterReads"] == 1
     assert js["getterConsulta"] == "asma"
     assert js["badInputsAllThrew"] is True
     assert js["badPayloadsAllThrew"] is True
+    assert js["badMedLengthsThrew"] is True
 
 
 def test_parity_load_conitec_pcdts_and_baseurl_hardening() -> None:
@@ -7406,6 +7480,11 @@ const badBaseUrls = [
   'https://',
   'javascript:alert(1)',
   'data:text/plain,hi',
+  '%68ttps://evil.org/data',
+  'https%3a%2f%2fevil.org/data',
+  'javascript%3aalert(1)',
+  'data%3atext/html,x',
+  'https://:@example.org/data',
 ];
 const badUrlResults = await Promise.all(
   badBaseUrls.map((u) => mustReject(() => loadConitecPcdts(manifest, { baseUrl: u }))),
@@ -7423,6 +7502,10 @@ const badManifests = [
   () => loadConitecPcdts({ ...manifest, byte_size: -0 }),
   () => loadConitecPcdts({ ...manifest, record_count: 999 }),
   () => loadConitecPcdts({ ...manifest, data_atualizacao: '2026-02-30' }),
+  () => loadConitecPcdts({ ...manifest, snapshot_tag: 123 }),
+  () => loadConitecPcdts({ ...manifest, snapshot_tag: '   ' }),
+  () => loadConitecPcdts({ ...manifest, generated_at: {} }),
+  () => loadConitecPcdts({ ...manifest, generated_at: '' }),
 ];
 const badManifestResults = await Promise.all(badManifests.map(mustReject));
 const deletionsAfterWrongCount = deletions;

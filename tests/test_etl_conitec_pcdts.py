@@ -79,6 +79,13 @@ def test_normalizers_and_validators() -> None:
         "https://gov.br.evil.com/conitec",
         "https://www.gov.br./conitec/",
         "https://www.gov.br:8443/conitec/",
+        "https://:@www.gov.br/conitec/",
+        "https://www.gov.br:0443/conitec/",
+        "https://www.gov.br:/conitec/",
+        "https://www.gov.br/conitec/\x85",
+        "https://www.gov.br/conitec/\u00a0",
+        " https://www.gov.br/conitec/",
+        "https://www.gov.br/conitec/ ",
     ):
         assert validate_official_conitec_url(bad_url) is None, f"Should reject {bad_url!r}"
 
@@ -178,6 +185,48 @@ def test_parse_conitec_csv_cp1252_past_64kb(tmp_path: Path) -> None:
     assert last.titulo == "Diretriz de Doença Pulmonar Crônica"
     assert "\ufffd" not in last.titulo
     assert last.portaria_vigente == "Portaria nº 99"
+
+
+def test_parse_conitec_csv_rejects_utf8_bom_with_cp1252_past_64kb(tmp_path: Path) -> None:
+    header = (
+        "id_registro;titulo;tipo_documento;portaria_vigente;data_publicacao;"
+        "status_recomendacao;tecnologia_ou_condicao;url_oficial\n"
+    )
+    ascii_rows = [
+        f"ID-{i:04d};Protocolo Simples {i};PCDT;Portaria {i};2026-01-01;Vigente;"
+        f"Condicao {i};https://www.gov.br/conitec/p/{i}\n"
+        for i in range(650)
+    ]
+    accented = (
+        "ID-9999;Diretriz de Doença Pulmonar Crônica;DDT;Portaria nº 99;15/03/2026;"
+        "Incorporado;Doença Pulmonar;https://www.gov.br/conitec/p/9999\n"
+    )
+    raw_bytes = b"\xef\xbb\xbf" + (header + "".join(ascii_rows) + accented).encode("cp1252")
+    csv_path = tmp_path / "bom_cp1252.csv"
+    csv_path.write_bytes(raw_bytes)
+    with pytest.raises(ValueError, match="BOM UTF-8"):
+        parse_conitec_csv(csv_path)
+
+
+def test_deterministic_id_no_delimiter_collision_and_includes_status_url(tmp_path: Path) -> None:
+    csv_path = tmp_path / "colisao.csv"
+    csv_path.write_text(
+        "titulo,tipo_documento,portaria_vigente,data_publicacao,status_recomendacao,"
+        "tecnologia_ou_condicao,url_oficial\n"
+        "A|B,PCDT,Portaria 1,2026-01-01,Vigente,C,https://www.gov.br/conitec/1\n"
+        "A,PCDT,Portaria 1,2026-01-01,Vigente,B|C,https://www.gov.br/conitec/1\n"
+        "A|B,PCDT,Portaria 1,2026-01-01,Excluído,C,https://www.gov.br/conitec/1\n"
+        "A|B,PCDT,Portaria 1,2026-01-01,Vigente,C,https://www.gov.br/conitec/2\n",
+        encoding="utf-8",
+    )
+    from etl.conitec import ConitecPcdtsEtlStats
+
+    stats = ConitecPcdtsEtlStats()
+    rows = parse_conitec_csv(csv_path, stats=stats)
+    assert len(rows) == 4
+    assert len({r.id_registro for r in rows}) == 4
+    assert stats.duplicates_skipped == 0
+    assert stats.generated_ids == 4
 
 
 def test_parse_conitec_json_rejects_non_string_coercion(tmp_path: Path) -> None:
