@@ -1331,7 +1331,7 @@ function populatePcdtSelects(params) {
   const pcdts = params?.pcdt_lme_checklists?.pcdts;
   if (!Array.isArray(pcdts)) return;
   const sorted = [...pcdts].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
-  for (const id of ["sus-pcdt-slug", "pcdt-slug", "lme-pcdt-slug"]) {
+  for (const id of ["sus-pcdt-slug", "lme-pcdt-slug"]) {
     const sel = document.getElementById(id);
     if (!sel) continue;
     while (sel.options.length > 1) sel.remove(1);
@@ -2253,16 +2253,156 @@ function wireSus() {
     pfpbDisclosure.update();
   });
 
+  const panelFalta = document.getElementById("panel-falta-sus");
   const formFalta = document.getElementById("form-falta-sus");
   const outFalta = document.getElementById("result-falta-sus");
-  formFalta?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!outFalta) return;
+  const outPcdt = document.getElementById("result-pcdt-checklist");
+  const faltaDisclosure = bindProgressiveDisclosure(formFalta);
+
+  const renderPcdtChecklist = (componente, pcdtSlug, pcdtTipo) => {
+    if (!outPcdt || !runtime.paramsBundle) return;
+    if (componente !== "ceaf_especializado" && !pcdtSlug) {
+      clearResultBox(outPcdt);
+      return;
+    }
     try {
+      const res = consultarChecklistLmePcdt(
+        {
+          pcdt_slug: pcdtSlug || undefined,
+          tipo_solicitacao: pcdtTipo || "abertura",
+        },
+        runtime.paramsBundle,
+      );
+      clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
+      const pcdtResumoUi = String(res.resumo || "").replace(
+        /\((abertura|renovacao)\)/g,
+        (_m, tok) => `(${formatEnumLabel("tipo_solicitacao_pcdt", tok).toLocaleLowerCase("pt-BR")})`,
+      );
+      outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
+      outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+      for (const item of res.checklists) {
+        const card = el("div", { class: "card-subtle" });
+        card.appendChild(
+          el(
+            "h4",
+            {},
+            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
+          ),
+        );
+        card.appendChild(
+          el(
+            "p",
+            { class: "status-note" },
+            `${item.portaria_oficial} · Validade orientativa de exames: até ${item.validade_exames_meses} meses`,
+          ),
+        );
+        appendList(card, "Documentos base (CEAF)", item.documentos_base_ceaf);
+        if (item.tipo_solicitacao === "renovacao") {
+          appendList(card, "Documentos para renovação", item.documentos_renovacao);
+        } else {
+          appendList(card, "Documentos específicos do protocolo", item.documentos_especificos);
+          appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
+        }
+        appendList(card, "Observações administrativas", item.observacoes_administrativas);
+        const btnRow = el("div", { class: "actions-row no-print" });
+        const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
+        const copyStatus = el("span", {
+          class: "status-note",
+          role: "status",
+          "aria-live": "polite",
+          style: "margin:0;",
+        });
+        let copyTimer = 0;
+        copyBtn.addEventListener("click", async () => {
+          const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
+          const msg = ok ? "Copiado!" : "Falha ao copiar";
+          copyBtn.textContent = msg;
+          copyStatus.textContent = ok
+            ? "Checklist copiado para a área de transferência."
+            : "Não foi possível copiar o checklist.";
+          window.clearTimeout(copyTimer);
+          copyTimer = window.setTimeout(() => {
+            copyBtn.textContent = "Copiar checklist";
+            copyStatus.textContent = "";
+          }, 2500);
+        });
+        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
+        printBtn.addEventListener("click", () => {
+          if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+            window.__saudeBrPcdtPrintCleanup();
+          }
+          const panelEl = document.getElementById("panel-falta-sus");
+          const tempHidden = [];
+          const hideTemp = (node) => {
+            if (!node || node.classList.contains("no-print")) return;
+            node.classList.add("no-print");
+            tempHidden.push(node);
+          };
+          if (panelEl) {
+            let cur = card;
+            while (cur && cur !== panelEl) {
+              const parent = cur.parentElement;
+              if (parent) {
+                for (const sib of parent.children) {
+                  if (sib !== cur) hideTemp(sib);
+                }
+              }
+              cur = parent;
+            }
+          }
+          const cleanup = () => {
+            for (const node of tempHidden) {
+              node.classList.remove("no-print");
+            }
+            if (window.__saudeBrPcdtPrintCleanup === cleanup) {
+              window.__saudeBrPcdtPrintCleanup = null;
+            }
+          };
+          window.__saudeBrPcdtPrintCleanup = cleanup;
+          window.addEventListener("afterprint", cleanup, { once: true });
+          window.print();
+        });
+        btnRow.appendChild(copyBtn);
+        btnRow.appendChild(printBtn);
+        btnRow.appendChild(copyStatus);
+        card.appendChild(btnRow);
+        outPcdt.appendChild(card);
+      }
+    } catch (err) {
+      renderError(outPcdt, err);
+    }
+  };
+
+  const runFaltaSus = async ({ isStale = () => false } = {}) => {
+    if (!outFalta || !runtime.paramsBundle) return;
+    try {
+      const componente = document.getElementById("sus-componente")?.value || "nao_sei";
       const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
-      const medOuTec = (document.getElementById("sus-medicamento")?.value || "").trim();
+      const pcdtTipo = document.getElementById("sus-pcdt-tipo")?.value || "abertura";
+      const medRaw = (document.getElementById("sus-medicamento")?.value || "").trim();
+      const medOuTec = medRaw.length >= 2 ? medRaw : "";
+      const custoAnual = validateNumericInput(
+        document.getElementById("sus-custo"),
+        "Custo anual estimado",
+        { min: 0, integer: false, allowEmpty: true, emptyDefault: "0" },
+      );
+      const rendaSm = validateNumericInput(
+        document.getElementById("sus-renda-sm"),
+        "Renda familiar em salários mínimos",
+        { min: 0, integer: false, allowEmpty: true, emptyDefault: "1" },
+      );
+      const diasLme = validateNumericInput(
+        document.getElementById("sus-dias-lme"),
+        "Dias desde emissão do LME",
+        { min: 0, max: 730, integer: true, allowEmpty: true, emptyDefault: 0 },
+      );
+
+      // Atualiza checklist LME/PCDT imediatamente enquanto cruza CONITEC se necessário.
+      renderPcdtChecklist(componente, pcdtSlug, pcdtTipo);
+
       if (medOuTec || pcdtSlug) {
         await ensureManifestLoaded("conitec-pcdts");
+        if (isStale()) return;
       }
       if ((medOuTec || pcdtSlug) && !runtime.conitecPcdtsData && runtime.conitecPcdtsManifest) {
         try {
@@ -2272,14 +2412,15 @@ function wireSus() {
         } catch {
           // Índice CONITEC é opcional nesta tela; o roteamento RENAME continua disponível offline.
         }
+        if (isStale()) return;
       }
       const res = avaliarAcessoRenameEFaltaSus(
         {
-          componente_suspeito: document.getElementById("sus-componente")?.value || "nao_sei",
+          componente_suspeito: componente,
           grupo_ceaf: document.getElementById("sus-grupo-ceaf")?.value || "nao_informado",
-          custo_anual_estimado: parseBrDecimal(document.getElementById("sus-custo")?.value || "0"),
-          renda_familiar_sm: parseBrDecimal(document.getElementById("sus-renda-sm")?.value || "1"),
-          dias_desde_emissao_lme: Number(document.getElementById("sus-dias-lme")?.value || 0),
+          custo_anual_estimado: custoAnual,
+          renda_familiar_sm: rendaSm,
+          dias_desde_emissao_lme: diasLme,
           consta_na_rename: Boolean(document.getElementById("sus-rename")?.checked),
           possui_registro_anvisa: Boolean(document.getElementById("sus-anvisa")?.checked),
           possui_prescricao_dcb: Boolean(document.getElementById("sus-dcb")?.checked),
@@ -2295,6 +2436,7 @@ function wireSus() {
         null,
         runtime.conitecPcdtsData || null,
       );
+      if (isStale()) return;
       clearAndShow(outFalta, res.pendencias?.length ? "warn" : "ok");
       outFalta.appendChild(el("p", { class: "result-title" }, res.resumo || res.nome_componente || res.status));
       const componenteLabel = res.componente_rename
@@ -2360,137 +2502,111 @@ function wireSus() {
         );
         outFalta.appendChild(ulCon);
       }
+
+      const ctasRow = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+      const lmeLink = el(
+        "a",
+        { href: "./prontuario-lme/", "data-handoff": "prontuario-lme" },
+        "Abrir Calendário LME/CEAF →",
+      );
+      lmeLink.addEventListener("click", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+        ev.preventDefault();
+        openTool("prontuario-lme");
+      });
+      ctasRow.appendChild(lmeLink);
+
+      const conitecLink = el(
+        "a",
+        { href: "./conitec-pcdts/", "data-handoff": "conitec-pcdts" },
+        "Consultar Índice CONITEC/PCDTs →",
+      );
+      conitecLink.addEventListener("click", (ev) => {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+        ev.preventDefault();
+        navigateWithHandoff("conitec-pcdts", medOuTec ? { consulta: medOuTec } : {});
+      });
+      ctasRow.appendChild(conitecLink);
+
+      const reqBtn = el(
+        "button",
+        { type: "button", class: "handoff-link-btn" },
+        "Gerar requerimento (Falta SUS / OuvSUS 136) →",
+      );
+      reqBtn.addEventListener("click", () => {
+        navigateWithHandoff("requerimentos", { tipo_modelo: "falta_medicamento_sus" });
+      });
+      ctasRow.appendChild(reqBtn);
+      outFalta.appendChild(ctasRow);
+      outFalta.appendChild(
+        el(
+          "p",
+          { class: "status-note no-print", style: "margin-top:0.35rem;" },
+          "Aviso de privacidade: não envie protocolo clínico (PCDT) em links compartilhados.",
+        ),
+      );
     } catch (err) {
-      renderError(outFalta, err);
+      if (!isStale()) renderError(outFalta, err);
     }
+  };
+
+  const faltaReactive = registerReactiveTool({
+    slug: "falta-sus",
+    mode: "hybrid",
+    formEl: formFalta,
+    debounceMs: 300,
+    hybridInstantIds: [
+      "sus-componente",
+      "sus-grupo-ceaf",
+      "sus-custo",
+      "sus-renda-sm",
+      "sus-dias-lme",
+      "sus-pcdt-slug",
+      "sus-pcdt-tipo",
+      "sus-rename",
+      "sus-anvisa",
+      "sus-dcb",
+      "sus-lme",
+      "sus-falta",
+      "sus-neg-escrita",
+      "sus-onco",
+    ],
+    hybridDebouncedIds: ["sus-medicamento"],
+    startActive: false,
+    onRun: ({ isStale }) => {
+      faltaDisclosure.update();
+      void runFaltaSus({ isStale });
+    },
   });
 
-  const formPcdt = document.getElementById("form-pcdt-checklist");
-  const outPcdt = document.getElementById("result-pcdt-checklist");
-  formPcdt?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPcdt) return;
-    try {
-      const slug = document.getElementById("pcdt-slug")?.value || "";
-      const consulta = document.getElementById("pcdt-consulta")?.value || "";
-      const tipo = document.getElementById("pcdt-tipo")?.value || "abertura";
-      const res = consultarChecklistLmePcdt(
-        {
-          pcdt_slug: slug || undefined,
-          consulta: consulta || undefined,
-          tipo_solicitacao: tipo,
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outPcdt, res.total_encontrados > 0 ? "ok" : "warn");
-      const pcdtResumoUi = String(res.resumo || "").replace(
-        /\((abertura|renovacao)\)/g,
-        (_m, tok) => `(${formatEnumLabel("tipo_solicitacao_pcdt", tok).toLocaleLowerCase("pt-BR")})`,
-      );
-      outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
-      outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
-      for (const item of res.checklists) {
-        const card = el("div", { class: "card-subtle" });
-        card.appendChild(
-          el(
-            "h4",
-            {},
-            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
-          ),
-        );
-        card.appendChild(
-          el(
-            "p",
-            { class: "status-note" },
-            `${item.portaria_oficial} · Validade orientativa de exames: até ${item.validade_exames_meses} meses`,
-          ),
-        );
-        appendList(card, "Documentos base (CEAF)", item.documentos_base_ceaf);
-        if (item.tipo_solicitacao === "renovacao") {
-          appendList(card, "Documentos para renovação", item.documentos_renovacao);
-        } else {
-          appendList(card, "Documentos específicos do protocolo", item.documentos_especificos);
-          appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
-        }
-        appendList(card, "Observações administrativas", item.observacoes_administrativas);
-        const btnRow = el("div", { class: "actions-row no-print" });
-        const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
-        const copyStatus = el("span", {
-          class: "status-note",
-          role: "status",
-          "aria-live": "polite",
-          style: "margin:0;",
-        });
-        let copyTimer = 0;
-        copyBtn.addEventListener("click", async () => {
-          const ok = await copyTextToClipboard(item.checklist_imprimivel_texto);
-          const msg = ok ? "Copiado!" : "Falha ao copiar";
-          copyBtn.textContent = msg;
-          copyStatus.textContent = ok
-            ? "Checklist copiado para a área de transferência."
-            : "Não foi possível copiar o checklist.";
-          window.clearTimeout(copyTimer);
-          copyTimer = window.setTimeout(() => {
-            copyBtn.textContent = "Copiar checklist";
-            copyStatus.textContent = "";
-          }, 2500);
-        });
-        const printBtn = el("button", { type: "button", class: "btn-secondary" }, "Imprimir checklist");
-        printBtn.addEventListener("click", () => {
-          if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
-            window.__saudeBrPcdtPrintCleanup();
-          }
-          if (formPcdt) {
-            navState.activeFormByPanel.set("panel-falta-sus", formPcdt);
-          }
-          const panelEl = document.getElementById("panel-falta-sus");
-          const tempHidden = [];
-          const hideTemp = (node) => {
-            if (!node || node.classList.contains("no-print")) return;
-            node.classList.add("no-print");
-            tempHidden.push(node);
-          };
-          if (panelEl) {
-            for (const child of panelEl.children) {
-              if (!child.contains(card)) {
-                hideTemp(child);
-              }
-            }
-            const checklistCard = formPcdt?.closest(".card-subtle");
-            if (checklistCard) {
-              for (const child of checklistCard.children) {
-                if (!child.contains(card)) {
-                  hideTemp(child);
-                }
-              }
-            }
-            for (const child of outPcdt.children) {
-              if (child !== card) {
-                hideTemp(child);
-              }
-            }
-          }
-          const cleanup = () => {
-            for (const node of tempHidden) {
-              node.classList.remove("no-print");
-            }
-            if (window.__saudeBrPcdtPrintCleanup === cleanup) {
-              window.__saudeBrPcdtPrintCleanup = null;
-            }
-          };
-          window.__saudeBrPcdtPrintCleanup = cleanup;
-          window.addEventListener("afterprint", cleanup, { once: true });
-          window.print();
-        });
-        btnRow.appendChild(copyBtn);
-        btnRow.appendChild(printBtn);
-        btnRow.appendChild(copyStatus);
-        card.appendChild(btnRow);
-        outPcdt.appendChild(card);
-      }
-    } catch (err) {
-      renderError(outPcdt, err);
+  navState.reactiveTools.set("falta-sus", {
+    activate: ({ runInitial = true } = {}) => {
+      faltaDisclosure.update();
+      faltaReactive.activate({ runInitial });
+    },
+    deactivate: () => faltaReactive.deactivate(),
+    runNow: (reason, opts) => {
+      faltaDisclosure.update();
+      faltaReactive.runNow(reason, opts);
+    },
+    cancel: () => faltaReactive.cancel(),
+  });
+
+  bindPresetButtons(panelFalta, {
+    onApply: () => {
+      faltaDisclosure.update();
+      faltaReactive.runNow("preset", { force: false });
+    },
+  });
+
+  navState.resetHooks.set("falta-sus", () => {
+    faltaDisclosure.update();
+    for (const chip of panelFalta?.querySelectorAll?.("[data-preset]") || []) {
+      chip.classList.remove("is-active");
+      chip.setAttribute("aria-pressed", "false");
     }
+    clearResultBox(outFalta);
+    clearResultBox(outPcdt);
   });
 }
 
@@ -3846,6 +3962,18 @@ function wireRequerimentos() {
       syncCardPrintState();
     }
   });
+
+  navState.handoffHandlers.set("requerimentos", (handoff) => {
+    const modelo = String(handoff?.tipo_modelo || "").trim();
+    const sel = document.getElementById("req-modelo");
+    if (modelo && sel && Array.from(sel.options || []).some((opt) => opt.value === modelo)) {
+      sel.value = modelo;
+      if (runtime.paramsBundle && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
+    }
+  });
 }
 
 function registerSw() {
@@ -4661,6 +4789,18 @@ function wireConitecPcdts() {
       appendConsolidatedResultFooter(out, [res.aviso_nao_clinico, res.aviso_legal]);
     } catch (err) {
       renderError(out, err);
+    }
+  });
+
+  navState.handoffHandlers.set("conitec-pcdts", (handoff) => {
+    const consulta = String(handoff?.consulta || "").trim();
+    const input = document.getElementById("conitec-consulta");
+    if (consulta && input) {
+      input.value = consulta;
+      if (runtime.paramsBundle && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
     }
   });
 }

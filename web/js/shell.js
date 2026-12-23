@@ -304,15 +304,18 @@ function evaluateAtomicShowWhen(clause, rootEl) {
 
 /**
  * Avalia expressão declarativa data-show-when em relação aos controles em rootEl.
- * Suporta "id=a|b", "id!=a|b", "id:checked", "id:unchecked" e conjunção "&&".
+ * Suporta "id=a|b", "id!=a|b", "id:checked", "id:unchecked", conjunção "&&" e disjunção "||".
  */
 export function evaluateShowWhen(expr, rootEl) {
-  const parts = String(expr || "")
-    .split("&&")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return false;
-  return parts.every((clause) => evaluateAtomicShowWhen(clause, rootEl));
+  const raw = String(expr || "").trim();
+  if (!raw) return false;
+  const orBranches = raw.split("||").map((b) => b.trim());
+  if (orBranches.some((b) => !b)) return false;
+  return orBranches.some((branch) => {
+    const andParts = branch.split("&&").map((p) => p.trim());
+    if (andParts.length === 0 || andParts.some((p) => !p)) return false;
+    return andParts.every((clause) => evaluateAtomicShowWhen(clause, rootEl));
+  });
 }
 
 /**

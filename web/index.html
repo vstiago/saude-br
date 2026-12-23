@@ -750,95 +750,101 @@
       <h2>RENAME e Falta de Medicamento no SUS</h2>
       <p class="panel-lead">Roteia CBAF (UBS), CESAF (vigilância), CEAF/LME (Alto Custo), prazos da Oncologia (30/60 dias) e caminhos diante de falta ou negativa (OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF).</p>
 
-      <form id="form-falta-sus">
-        <div class="form-grid">
-          <div class="field">
-            <label for="sus-componente">Componente provável</label>
-            <select id="sus-componente" name="componente_suspeito">
-              <option value="nao_sei">Não sei / verificar</option>
-              <option value="cbaf_basico">CBAF (Atenção Básica — UBS)</option>
-              <option value="cesaf_estrategico">CESAF (Estratégico / Vigilância)</option>
-              <option value="ceaf_especializado">CEAF (Especializado / Alto Custo / LME)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
-            <select id="sus-grupo-ceaf" name="grupo_ceaf">
-              <option value="nao_informado">Não informado</option>
-              <option value="grupo_1a">Grupo 1A (União financia/adquire)</option>
-              <option value="grupo_1b">Grupo 1B (União financia, Estado adquire)</option>
-              <option value="grupo_2">Grupo 2 (Estado financia/adquire)</option>
-              <option value="grupo_3">Grupo 3 (Município / CBAF)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-custo">Custo anual estimado (R$)</label>
-            <input id="sus-custo" name="custo_anual_estimado" type="text" inputmode="decimal" value="0">
-          </div>
-          <div class="field">
-            <label for="sus-renda-sm">Renda familiar (em salários mínimos)</label>
-            <input id="sus-renda-sm" name="renda_familiar_sm" type="text" inputmode="decimal" value="1">
-          </div>
-          <div class="field">
-            <label for="sus-dias-lme">Dias desde emissão do LME</label>
-            <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
-          </div>
-          <div class="field">
-            <label for="sus-pcdt-slug">Protocolo PCDT (opcional)</label>
-            <select id="sus-pcdt-slug" name="pcdt_slug" data-no-persist="true">
-              <option value="">Nenhum / geral</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
-            <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: adalimumabe, asma, diabetes">
+      <div class="split-grid">
+        <div class="split-grid-form">
+          <div class="card-subtle">
+            <h3>Situação e checklist documental</h3>
+            <div class="preset-row" role="group" aria-label="Cenários de exemplo de falta de medicamento no SUS">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"cbaf_basico","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Falta na UBS / CBAF</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"ceaf_especializado","sus-grupo-ceaf":"grupo_2","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-lme":true,"sus-dias-lme":"10","sus-pcdt-slug":"asma","sus-pcdt-tipo":"abertura","sus-falta":false,"sus-onco":false,"sus-medicamento":""}'>Alto Custo / Asma LME</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Negativa sem papel / OuvSUS 136</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-onco":true,"sus-falta":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Oncologia</button>
+            </div>
+            <form id="form-falta-sus" data-result-target="result-falta-sus">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="sus-componente">Componente provável</label>
+                  <select id="sus-componente" name="componente_suspeito">
+                    <option value="nao_sei">Não sei / verificar</option>
+                    <option value="cbaf_basico">CBAF (Atenção Básica — UBS)</option>
+                    <option value="cesaf_estrategico">CESAF (Estratégico / Vigilância)</option>
+                    <option value="ceaf_especializado">CEAF (Especializado / Alto Custo / LME)</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-grupo-ceaf">Grupo CEAF (se aplicável)</label>
+                  <select id="sus-grupo-ceaf" name="grupo_ceaf">
+                    <option value="nao_informado">Não informado</option>
+                    <option value="grupo_1a">Grupo 1A (União financia/adquire)</option>
+                    <option value="grupo_1b">Grupo 1B (União financia, Estado adquire)</option>
+                    <option value="grupo_2">Grupo 2 (Estado financia/adquire)</option>
+                    <option value="grupo_3">Grupo 3 (Município / CBAF)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sus-custo">Custo anual estimado (R$)</label>
+                  <input id="sus-custo" name="custo_anual_estimado" type="text" inputmode="decimal" value="0">
+                </div>
+                <div class="field">
+                  <label for="sus-renda-sm">Renda familiar (em salários mínimos)</label>
+                  <input id="sus-renda-sm" name="renda_familiar_sm" type="text" inputmode="decimal" value="1">
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-dias-lme">Dias desde emissão do LME</label>
+                  <input id="sus-dias-lme" name="dias_desde_emissao_lme" type="number" min="0" max="730" value="0">
+                </div>
+                <div class="field">
+                  <label for="sus-pcdt-slug">Protocolo PCDT (opcional — gera checklist LME)</label>
+                  <select id="sus-pcdt-slug" name="pcdt_slug" data-no-persist="true">
+                    <option value="">Nenhum / geral</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden>
+                  <label for="sus-pcdt-tipo">Tipo de solicitação LME/PCDT</label>
+                  <select id="sus-pcdt-tipo" name="tipo_solicitacao">
+                    <option value="abertura">Abertura de protocolo</option>
+                    <option value="renovacao">Renovação (a cada 6 meses)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sus-medicamento">Medicamento ou tecnologia (opcional — cruza CONITEC/PCDTs)</label>
+                  <input id="sus-medicamento" name="medicamento_ou_tecnologia" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: adalimumabe, asma, diabetes">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.6rem;">
+                <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
+                <label class="field-check"><input id="sus-anvisa" type="checkbox" checked> Registro válido na ANVISA</label>
+                <label class="field-check"><input id="sus-dcb" type="checkbox" checked> Prescrição por princípio ativo (DCB)</label>
+                <label class="field-check" data-show-when="sus-componente=ceaf_especializado||sus-pcdt-slug!=" hidden><input id="sus-lme" type="checkbox"> Possui LME preenchido</label>
+                <label class="field-check"><input id="sus-falta" type="checkbox"> Houve falta ou negativa</label>
+                <label class="field-check" data-show-when="sus-falta:checked" hidden><input id="sus-neg-escrita" type="checkbox"> Possui negativa por escrito</label>
+                <label class="field-check"><input id="sus-onco" type="checkbox"> Tratamento oncológico (Lei 30/60 dias)</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Gerar orientação de acesso</button>
+              </div>
+            </form>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:0.6rem;">
-          <label class="field-check"><input id="sus-rename" type="checkbox" checked> Consta na RENAME</label>
-          <label class="field-check"><input id="sus-anvisa" type="checkbox" checked> Registro válido na ANVISA</label>
-          <label class="field-check"><input id="sus-dcb" type="checkbox" checked> Prescrição por princípio ativo (DCB)</label>
-          <label class="field-check"><input id="sus-lme" type="checkbox"> Possui LME preenchido</label>
-          <label class="field-check"><input id="sus-falta" type="checkbox"> Houve falta ou negativa</label>
-          <label class="field-check"><input id="sus-neg-escrita" type="checkbox"> Possui negativa por escrito</label>
-          <label class="field-check"><input id="sus-onco" type="checkbox"> Tratamento oncológico (Lei 30/60 dias)</label>
-        </div>
-        <div class="actions-row">
-          <button type="submit" class="btn-primary">Gerar orientação de acesso</button>
-        </div>
-      </form>
-      <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
 
-      <div class="card-subtle">
-        <h3>Checklist documental de LME e exames por PCDT (Alto Custo / CEAF)</h3>
-        <p class="panel-lead">Lista estritamente burocrática de formulários, TCLE e laudos exigidos no protocolo oficial do Ministério da Saúde/CONITEC. Não contém diagnóstico, recomendação de remédio nem posologia.</p>
-        <form id="form-pcdt-checklist">
-          <div class="form-grid">
-            <div class="field">
-              <label for="pcdt-slug">Protocolo oficial (PCDT)</label>
-              <select id="pcdt-slug" name="pcdt_slug" data-no-persist="true">
-                <option value="">Todos os 12 protocolos</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="pcdt-consulta">Ou buscar por nome</label>
-              <input id="pcdt-consulta" name="consulta" type="text" maxlength="120" data-no-persist="true" placeholder="Ex.: asma, psoríase, alzheimer">
-            </div>
-            <div class="field">
-              <label for="pcdt-tipo">Tipo de solicitação</label>
-              <select id="pcdt-tipo" name="tipo_solicitacao">
-                <option value="abertura">Abertura de protocolo</option>
-                <option value="renovacao">Renovação (a cada 6 meses)</option>
-              </select>
-            </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Orientação RENAME e checklist LME/PCDT</h3>
+            <p class="result-sheet-sub">Roteamento imediato e cruzamento CONITEC automático</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Gerar checklist documental</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Carregando orientação de acesso</p>
+              <p class="result-empty-text">Ajuste o componente ou escolha um protocolo PCDT para ver documentos, prazos e o checklist imprimível.</p>
+            </div>
+            <div id="result-falta-sus" class="result-box" hidden aria-live="polite"></div>
+            <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite" style="margin-top:0.85rem;"></div>
           </div>
-        </form>
-        <div id="result-pcdt-checklist" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
-      <p class="status-note">Precisa consultar portarias e status de incorporação no SUS? <a href="./conitec-pcdts/" data-tool="conitec-pcdts">Abrir Índice CONITEC e PCDTs →</a></p>
+      <p class="status-note no-print">Precisa consultar portarias e status de incorporação no SUS? <a href="./conitec-pcdts/" data-tool="conitec-pcdts">Abrir Índice CONITEC e PCDTs →</a></p>
     </section>
 
     <!-- 5. Vacinas PNI 2026 -->
