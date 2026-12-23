@@ -751,15 +751,15 @@
       <p class="panel-lead">Roteia CBAF (UBS), CESAF (vigilância), CEAF/LME (Alto Custo), prazos da Oncologia (30/60 dias) e caminhos diante de falta ou negativa (OuvSUS 136 e Súmulas Vinculantes 60 e 61 do STF).</p>
 
       <div class="split-grid">
-        <div class="split-grid-form">
+        <div class="split-grid-form no-print">
           <div class="card-subtle">
             <h3>Situação e checklist documental</h3>
             <div class="preset-row" role="group" aria-label="Cenários de exemplo de falta de medicamento no SUS">
               <span class="preset-row-label">Exemplos:</span>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"cbaf_basico","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Falta na UBS / CBAF</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"cbaf_basico","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Falta na UBS / CBAF</button>
               <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"ceaf_especializado","sus-grupo-ceaf":"grupo_2","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-lme":true,"sus-dias-lme":"10","sus-pcdt-slug":"asma","sus-pcdt-tipo":"abertura","sus-falta":false,"sus-onco":false,"sus-medicamento":""}'>Alto Custo / Asma LME</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Negativa sem papel / OuvSUS 136</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-onco":true,"sus-falta":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Oncologia</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-falta":true,"sus-neg-escrita":false,"sus-onco":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Negativa sem papel / OuvSUS 136</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"sus-componente":"nao_sei","sus-grupo-ceaf":"nao_informado","sus-lme":false,"sus-dias-lme":"0","sus-pcdt-tipo":"abertura","sus-rename":true,"sus-anvisa":true,"sus-dcb":true,"sus-onco":true,"sus-falta":false,"sus-pcdt-slug":"","sus-medicamento":""}'>Oncologia</button>
             </div>
             <form id="form-falta-sus" data-result-target="result-falta-sus">
               <div class="form-grid">

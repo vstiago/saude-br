@@ -416,8 +416,10 @@ export function createReportController({
     const ctx = getActiveContext();
     if (!ctx) return;
     const { tool, panelEl, activeForm, scope } = ctx;
-    const paramsLines = scope ? collectPanelParameters(scope) : [];
-    const shareable = isShareableTool(tool);
+    const isolatedPcdt =
+      typeof window !== "undefined" && Boolean(window.__saudeBrPcdtIsolatedPrint);
+    const paramsLines = !isolatedPcdt && scope ? collectPanelParameters(scope) : [];
+    const shareable = !isolatedPcdt && isShareableTool(tool);
     let shareUrl = "";
     if (shareable) {
       try {
@@ -433,7 +435,7 @@ export function createReportController({
       headerEl: printHeaderEl,
       footerEl: printFooterEl,
       appName: "saude-br",
-      title: tool.title,
+      title: isolatedPcdt ? "Checklist documental LME / PCDT" : tool.title,
       category: tool.categoryLabel,
       competencia: compDossier,
       paramsLines,

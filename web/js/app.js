@@ -2334,6 +2334,9 @@ function wireSus() {
           appendList(card, "Laudos e exames previstos na portaria", item.exames_previstos_protocolo);
         }
         appendList(card, "Observações administrativas", item.observacoes_administrativas);
+        if (res.aviso_etico) {
+          card.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+        }
         const btnRow = el("div", { class: "actions-row no-print" });
         const copyBtn = el("button", { type: "button", class: "btn-secondary" }, "Copiar checklist");
         const copyStatus = el("span", {
@@ -2380,7 +2383,9 @@ function wireSus() {
               cur = parent;
             }
           }
+          window.__saudeBrPcdtIsolatedPrint = true;
           const cleanup = () => {
+            window.__saudeBrPcdtIsolatedPrint = false;
             for (const node of tempHidden) {
               node.classList.remove("no-print");
             }
@@ -2408,7 +2413,17 @@ function wireSus() {
     try {
       const componente = document.getElementById("sus-componente")?.value || "nao_sei";
       const pcdtSlug = document.getElementById("sus-pcdt-slug")?.value || "";
-      const pcdtTipo = document.getElementById("sus-pcdt-tipo")?.value || "abertura";
+      const pcdtTipoEl = document.getElementById("sus-pcdt-tipo");
+      const pcdtTipo =
+        pcdtTipoEl && !pcdtTipoEl.disabled ? pcdtTipoEl.value || "abertura" : "abertura";
+      const grupoCeafEl = document.getElementById("sus-grupo-ceaf");
+      const grupoCeaf =
+        grupoCeafEl && !grupoCeafEl.disabled
+          ? grupoCeafEl.value || "nao_informado"
+          : "nao_informado";
+      const lmeEl = document.getElementById("sus-lme");
+      const possuiLme = Boolean(lmeEl && !lmeEl.disabled && lmeEl.checked);
+      const diasLmeEl = document.getElementById("sus-dias-lme");
       const medRaw = (document.getElementById("sus-medicamento")?.value || "").trim();
       const medOuTec = medRaw.length >= 2 ? medRaw : "";
       const custoAnual = validateNumericInput(
@@ -2421,11 +2436,16 @@ function wireSus() {
         "Renda familiar em salários mínimos",
         { min: 0, integer: false, allowEmpty: true, emptyDefault: "1" },
       );
-      const diasLme = validateNumericInput(
-        document.getElementById("sus-dias-lme"),
-        "Dias desde emissão do LME",
-        { min: 0, max: 730, integer: true, allowEmpty: true, emptyDefault: 0 },
-      );
+      const diasLme =
+        diasLmeEl && !diasLmeEl.disabled
+          ? validateNumericInput(diasLmeEl, "Dias desde emissão do LME", {
+              min: 0,
+              max: 730,
+              integer: true,
+              allowEmpty: true,
+              emptyDefault: 0,
+            })
+          : 0;
 
       // Atualiza checklist LME/PCDT imediatamente enquanto cruza CONITEC se necessário.
       renderPcdtChecklist(componente, pcdtSlug, pcdtTipo);
@@ -2447,14 +2467,14 @@ function wireSus() {
       const res = avaliarAcessoRenameEFaltaSus(
         {
           componente_suspeito: componente,
-          grupo_ceaf: document.getElementById("sus-grupo-ceaf")?.value || "nao_informado",
+          grupo_ceaf: grupoCeaf,
           custo_anual_estimado: custoAnual,
           renda_familiar_sm: rendaSm,
           dias_desde_emissao_lme: diasLme,
           consta_na_rename: Boolean(document.getElementById("sus-rename")?.checked),
           possui_registro_anvisa: Boolean(document.getElementById("sus-anvisa")?.checked),
           possui_prescricao_dcb: Boolean(document.getElementById("sus-dcb")?.checked),
-          possui_lme_preenchido: Boolean(document.getElementById("sus-lme")?.checked),
+          possui_lme_preenchido: possuiLme,
           houve_falta_ou_negativa: Boolean(document.getElementById("sus-falta")?.checked),
           possui_negativa_escrita: Boolean(document.getElementById("sus-neg-escrita")?.checked),
           tratamento_oncologico: Boolean(document.getElementById("sus-onco")?.checked),
@@ -2467,11 +2487,22 @@ function wireSus() {
         runtime.conitecPcdtsData || null,
       );
       if (isStale()) return;
+      const humanizeFaltaSusText = (raw) =>
+        String(raw ?? "").replace(
+          /\b(grupo_1a|grupo_1b|grupo_2|grupo_3|nao_informado)\b/g,
+          (tok) => formatEnumLabel("grupo_ceaf", tok),
+        );
       clearAndShow(outFalta, res.pendencias?.length ? "warn" : "ok");
-      outFalta.appendChild(el("p", { class: "result-title" }, res.resumo || res.nome_componente || res.status));
+      outFalta.appendChild(
+        el(
+          "p",
+          { class: "result-title" },
+          humanizeFaltaSusText(res.resumo || res.nome_componente || res.status),
+        ),
+      );
       const componenteLabel = res.componente_rename
         ? formatEnumLabel("componente_rename", res.componente_rename)
-        : res.nome_componente || "-";
+        : humanizeFaltaSusText(res.nome_componente || "-");
       outFalta.appendChild(
         el(
           "p",
@@ -2576,7 +2607,10 @@ function wireSus() {
         ),
       );
     } catch (err) {
-      if (!isStale()) renderError(outFalta, err);
+      if (!isStale()) {
+        clearResultBox(outPcdt);
+        renderError(outFalta, err);
+      }
     }
   };
 
@@ -2614,7 +2648,12 @@ function wireSus() {
       faltaDisclosure.update();
       faltaReactive.activate({ runInitial });
     },
-    deactivate: () => faltaReactive.deactivate(),
+    deactivate: () => {
+      if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+        window.__saudeBrPcdtPrintCleanup();
+      }
+      faltaReactive.deactivate();
+    },
     runNow: (reason, opts) => {
       faltaDisclosure.update();
       faltaReactive.runNow(reason, opts);
@@ -2630,6 +2669,9 @@ function wireSus() {
   });
 
   navState.resetHooks.set("falta-sus", () => {
+    if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
+      window.__saudeBrPcdtPrintCleanup();
+    }
     faltaDisclosure.update();
     for (const chip of panelFalta?.querySelectorAll?.("[data-preset]") || []) {
       chip.classList.remove("is-active");
