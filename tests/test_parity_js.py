@@ -10583,3 +10583,235 @@ console.log(
     assert 'data-stepper": "inc"' in cesta_src
     assert "invalidateAndClearResult();" in cesta_src
     assert "mySeq !== cestaCalcSeq" in cesta_src
+
+
+def test_wbs93_round1_ceaf_cbaf_cmed_handoffs_and_aria() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # Extrai helpers reais de app.js
+    norm_fn_src = app_js[
+        app_js.index("function normalizeCatalogText(") : app_js.index(
+            "function resolvePfpbIndicacaoForMedItem("
+        )
+    ]
+    cmed_fmt_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("const RENAME_COMPONENT_TITLES =")
+    ]
+    static_hash_src = app_js[
+        app_js.index("function buildStaticHandoffHash(") : app_js.index(
+            "function navigateWithHandoff("
+        )
+    ]
+
+    # Verifica guardas de controles desabilitados e hooks Round-1 em app.js
+    falta_src = app_js[app_js.index("const runFaltaSus =") : app_js.index("const faltaReactive =")]
+    assert "grupoCeafEl && !grupoCeafEl.disabled" in falta_src
+    assert "lmeEl && !lmeEl.disabled && lmeEl.checked" in falta_src
+    assert "diasLmeEl && !diasLmeEl.disabled" in falta_src
+    assert "clearResultBox(outPcdt);" in falta_src
+    assert "humanizeFaltaSusText" in falta_src
+
+    cesta_src = app_js[
+        app_js.index("function wireCestaMedicamentos(") : app_js.index("function wireImportacaoPf(")
+    ]
+    assert 'role: "option"' in cesta_src
+    assert "aria-activedescendant" in cesta_src
+    assert '"pointerdown"' in cesta_src
+    assert '"focusout"' in cesta_src
+    assert 'assertZeroPii({ consulta }, "cesta")' in cesta_src
+    assert 'aria-invalid", "true"' in cesta_src
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { classificarReceitaMedicamento } from "./web/js/medicamentos.js";
+import { buildToolShareHash } from "./web/js/report.js";
+import { bindPresetButtons, registerReactiveTool } from "./web/js/shell.js";
+import { avaliarAcessoRenameEFaltaSus } from "./web/js/sus.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const ROOT_URL = { toString: () => "https://saude-br.pages.dev/" };
+
+const factory = new Function(
+  "classificarReceitaMedicamento",
+  "buildToolShareHash",
+  "ROOT_URL",
+  `${input.normFnSrc}\n${input.cmedFmtSrc}\n${input.staticHashSrc}\n` +
+    "return { formatCmedAuditDisplay, buildLocalPfpbFallbackMatches, buildStaticHandoffHash };",
+);
+const h = factory(classificarReceitaMedicamento, buildToolShareHash, ROOT_URL);
+
+// 1. CEAF -> CBAF: campos CEAF ocultos ignorados (nao_informado/false/0) roteiam para cbaf
+const cbafAfterCeaf = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "cbaf_basico",
+    grupo_ceaf: "nao_informado",
+    possui_lme_preenchido: false,
+    dias_desde_emissao_lme: 0,
+    consta_na_rename: true,
+    possui_registro_anvisa: true,
+    possui_prescricao_dcb: true,
+  },
+  input.paramsBundle,
+);
+const ceafLeakDemo = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "cbaf_basico",
+    grupo_ceaf: "grupo_2",
+    possui_lme_preenchido: true,
+    dias_desde_emissao_lme: 10,
+    consta_na_rename: true,
+    possui_registro_anvisa: true,
+    possui_prescricao_dcb: true,
+  },
+  input.paramsBundle,
+);
+
+// 2. Formatação pt-BR e frases claras de auditoria CMED
+const cmedOver = h.formatCmedAuditDisplay({
+  status: "acima_do_teto",
+  aliquota_icms_usada: "18.0%",
+  diferenca_brl: "R$ 8,04",
+  percentual_acima: "47.69",
+  resumo: "Preço cobrado (R$ 24,90) está R$ 8,04 (47.69%) ACIMA do teto PMC (R$ 16,86) para UF SP.",
+});
+const cmedUnder = h.formatCmedAuditDisplay({
+  status: "dentro_do_teto",
+  aliquota_icms_usada: "18%",
+  diferenca_brl: "-R$ 5,00",
+  percentual_acima: "0.00",
+  resumo: "Preço cobrado (R$ 11,86) está DENTRO do teto PMC (R$ 16,86) para UF SP.",
+});
+const cmedExact = h.formatCmedAuditDisplay({
+  status: "dentro_do_teto",
+  aliquota_icms_usada: "18%",
+  diferenca_brl: "R$ 0,00",
+  percentual_acima: "0.00",
+  resumo: "Preço cobrado (R$ 16,86) está DENTRO do teto PMC (R$ 16,86) para UF SP.",
+});
+
+// 3. Fallback local PFPB quando medsManifest não está publicado
+const fallbackLos = h.buildLocalPfpbFallbackMatches("losartana", "SP", input.paramsBundle);
+
+// 4. Handoff estático: enum não clínico vai em hash; dado clínico vai só #privacidade
+const hashRec = h.buildStaticHandoffHash("validador-receitas", { tipo_receita: "lista_c3" });
+const hashReq = h.buildStaticHandoffHash("requerimentos", { tipo_modelo: "falta_medicamento_sus" });
+const hashCesta = h.buildStaticHandoffHash("cesta-medicamentos", {
+  consulta: "losartana potassica 50mg",
+  uf: "SP",
+});
+const hashConitec = h.buildStaticHandoffHash("conitec-pcdts", { consulta: "adalimumabe" });
+const hashPfpbClin = h.buildStaticHandoffHash("farmacia-popular", { indicacao: "hipertensao" });
+
+// 5. Batching de presets: N campos alterados não disparam execuções intermediárias
+const attrs = new Map();
+const formListeners = new Map();
+const makePresetCtrl = (id) => ({
+  id,
+  tagName: "INPUT",
+  type: "text",
+  value: "",
+  dispatchEvent(ev) {
+    form.dispatchEvent({ ...ev, target: this });
+  },
+});
+const ctrls = new Map([
+  ["p-a", makePresetCtrl("p-a")],
+  ["p-b", makePresetCtrl("p-b")],
+  ["p-c", makePresetCtrl("p-c")],
+]);
+const form = {
+  getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+  setAttribute: (k, v) => attrs.set(k, String(v)),
+  removeAttribute: (k) => attrs.delete(k),
+  closest: () => null,
+  contains: () => true,
+  querySelectorAll: () => [],
+  ownerDocument: { getElementById: (id) => ctrls.get(id) || null },
+  addEventListener: (t, fn) => {
+    if (!formListeners.has(t)) formListeners.set(t, []);
+    formListeners.get(t).push(fn);
+  },
+  removeEventListener: () => {},
+  dispatchEvent: (ev) => {
+    for (const fn of [...(formListeners.get(ev.type) || [])]) fn(ev);
+  },
+};
+const presetJson = JSON.stringify({ "p-a": "1", "p-b": "2", "p-c": "3" });
+const btn = {
+  getAttribute: (k) => (k === "data-preset" ? presetJson : null),
+  setAttribute: () => {},
+  classList: { add() {}, remove() {} },
+  closest: (s) => (s === "[data-preset]" ? btn : null),
+  textContent: "Exemplo",
+};
+let runs = 0;
+const reactive = registerReactiveTool({
+  slug: "batch-test",
+  mode: "instant",
+  formEl: form,
+  onRun: () => { runs += 1; },
+});
+const presets = bindPresetButtons(form, {
+  onApply: () => reactive.runNow("preset", { force: false }),
+});
+form.dispatchEvent({ type: "click", target: btn });
+presets.destroy();
+reactive.destroy();
+
+console.log(
+  JSON.stringify({
+    cbafComp: cbafAfterCeaf.componente_rename,
+    leakComp: ceafLeakDemo.componente_rename,
+    cmedOver,
+    cmedUnder,
+    cmedExact,
+    fallbackCount: fallbackLos.length,
+    fallbackFirst: fallbackLos[0]?.principio_ativo || null,
+    fallbackHasCr: Boolean(fallbackLos[0]?.classificacao_receita),
+    hashRec,
+    hashReq,
+    hashCesta,
+    hashConitec,
+    hashPfpbClin,
+    presetRuns: runs,
+  }),
+);
+"""
+    js = _run_node(
+        script,
+        {
+            "normFnSrc": norm_fn_src,
+            "cmedFmtSrc": cmed_fmt_src,
+            "staticHashSrc": static_hash_src,
+            "paramsBundle": params_bundle,
+        },
+    )
+    assert js["cbafComp"] == "cbaf"
+    assert js["leakComp"] == "ceaf_2"
+
+    assert js["cmedOver"]["icmsLabel"] == "18,0%"
+    assert "47,69%" in js["cmedOver"]["resumoText"]
+    assert js["cmedOver"]["diffText"] == "Diferença: R$ 8,04 (47,69% sobre o teto)"
+    assert js["cmedUnder"]["diffText"] == "Abaixo do teto em R$ 5,00"
+    assert "-R$" not in js["cmedUnder"]["diffText"]
+    assert "0.00%" not in js["cmedUnder"]["diffText"]
+    assert js["cmedExact"]["diffText"] == "No limite exato do teto (R$ 0,00)"
+
+    assert js["fallbackCount"] == 1
+    assert "Losartana" in js["fallbackFirst"]
+    assert js["fallbackHasCr"] is True
+
+    assert js["hashRec"].startswith("#validador-receitas&s=")
+    assert js["hashReq"].startswith("#requerimentos&s=")
+    assert js["hashCesta"] == "#privacidade"
+    assert js["hashConitec"] == "#privacidade"
+    assert js["hashPfpbClin"] == "#privacidade"
+    assert "losartana" not in js["hashCesta"].lower()
+    assert "adalimumabe" not in js["hashConitec"].lower()
+    assert "hipertensao" not in js["hashPfpbClin"].lower()
+
+    assert js["presetRuns"] == 1

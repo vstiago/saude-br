@@ -678,7 +678,10 @@ def test_wbs93_medicamentos_integration_dom_and_privacy() -> None:
     assert (
         "pfpb-indicacao=incontinencia_fraldas" in parsed.panel_show_when["panel-farmacia-popular"]
     )
-    assert "pfpb-terceiro:checked" in parsed.panel_show_when["panel-farmacia-popular"]
+    assert (
+        "pfpb-indicacao!=dignidade_menstrual&&pfpb-terceiro:checked"
+        in parsed.panel_show_when["panel-farmacia-popular"]
+    )
     assert (
         "sus-componente=ceaf_especializado||sus-pcdt-slug!="
         in parsed.panel_show_when["panel-falta-sus"]
@@ -703,3 +706,94 @@ def test_wbs93_medicamentos_integration_dom_and_privacy() -> None:
     assert "Conferir se paguei acima do teto" in html_src
     assert "Não achei na lista / informar teto CMED manualmente" in html_src
     assert "Onde retirar perto de mim" in html_src
+
+
+def test_wbs93_round1_blocking_and_major_dom_regressions() -> None:
+    import json
+    import tomllib
+    from collections import Counter
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+    report_js = (root / "web" / "js" / "report.js").read_text(encoding="utf-8")
+
+    # BLOCKING 1: lead normativo de Farmácia Popular
+    assert "365 dias fraldas" not in html_src
+    assert (
+        "180 dias medicamentos em geral, fraldas geriátricas e autorização Dignidade Menstrual"
+        " / 365 dias anticoncepcionais"
+    ) in html_src
+
+    # BLOCKING 2: contagens do <select id="pfpb-indicacao"> conferidas contra TOML
+    with (root / "src" / "saude_br" / "data" / "farmacia_popular_elenco.toml").open("rb") as fh:
+        toml_data = tomllib.load(fh)
+    counts = Counter(item["indicacao"] for item in toml_data["itens"])
+    assert sum(counts.values()) == 41
+
+    sel_match = re.search(r'<select[^>]*id="pfpb-indicacao"[^>]*>(.*?)</select>', html_src, re.S)
+    assert sel_match is not None
+    options = re.findall(r'<option\s+value="([^"]+)"[^>]*>(.*?)</option>', sel_match.group(1))
+    assert len(options) == len(counts)
+    for opt_val, opt_label in options:
+        if opt_val == "dignidade_menstrual":
+            continue
+        expected_n = counts[opt_val]
+        expected_suffix = "(1 item)" if expected_n == 1 else f"({expected_n} itens)"
+        assert expected_suffix in opt_label, (
+            f"{opt_val}: esperado {expected_suffix} em {opt_label!r}"
+        )
+
+    # BLOCKING 3: presets não-CEAF em #panel-falta-sus resetam campos CEAF explicitamente
+    falta_block = html_src.split('id="panel-falta-sus"')[1].split("</section>")[0]
+    for raw_preset in re.findall(r"data-preset='([^']+)'", falta_block):
+        preset = json.loads(raw_preset)
+        if preset.get("sus-componente") != "ceaf_especializado":
+            assert preset.get("sus-grupo-ceaf") == "nao_informado"
+            assert preset.get("sus-lme") is False
+            assert preset.get("sus-dias-lme") == "0"
+            assert preset.get("sus-pcdt-tipo") == "abertura"
+
+    # MAJOR 8: divulgação progressiva para dignidade_menstrual
+    pfpb_block = html_src.split('id="panel-farmacia-popular"')[1].split("</section>")[0]
+    assert pfpb_block.count('data-show-when="pfpb-indicacao!=dignidade_menstrual"') >= 4
+
+    # MAJOR 12: .no-print em .split-grid-form dos 4 painéis + #form-cmed-audit
+    for pid in (
+        "panel-medicamentos",
+        "panel-farmacia-popular",
+        "panel-falta-sus",
+        "panel-cesta-medicamentos",
+    ):
+        block = html_src.split(f'id="{pid}"')[1].split("</section>")[0]
+        assert 'class="split-grid-form no-print"' in block, pid
+    assert re.search(r'<form[^>]*id="form-cmed-audit"[^>]*class="no-print"', html_src) is not None
+    assert (
+        re.search(
+            r'<details[^>]*id="cmed-manual-details"[^>]*class="[^"]*no-print',
+            html_src,
+        )
+        is not None
+    )
+
+    # MINOR / A11y: texto, role="status", overlay listbox, foco inset, alvos mobile
+    assert "lista ao lado" not in html_src
+    summary_tag = re.search(r'<p[^>]*id="cmed-selected-summary"[^>]*>', html_src)
+    assert summary_tag is not None
+    assert 'role="status"' in summary_tag.group(0)
+    assert 'aria-live="polite"' in summary_tag.group(0)
+    assert 'class="cesta-ac-anchor"' in html_src
+    assert 'aria-describedby", "report-toolbar-status"' in report_js
+
+    ac_list_css = styles_css.split(".cesta-ac-list {")[1].split("}")[0]
+    assert "position: absolute;" in ac_list_css
+    assert "z-index: 20;" in ac_list_css
+    item_row_css = styles_css.split(".cesta-item-row {")[1].split("}")[0]
+    assert "color: var(--ink-primary);" in item_row_css
+    stepper_focus_css = styles_css.split(".cesta-stepper-btn:focus-visible:not(:disabled) {")[
+        1
+    ].split("}")[0]
+    assert "box-shadow: inset var(--focus-ring);" in stepper_focus_css
+    mobile_css = styles_css.split("@media (max-width: 959px) {")[1].split("body.is-tool-mode")[0]
+    assert "min-height: 40px;" in mobile_css
+    assert "min-height: 36px;" in mobile_css
