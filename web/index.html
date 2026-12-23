@@ -174,13 +174,13 @@
 
   <div id="active-calc-bar" class="active-calc-bar no-print" hidden>
     <div class="container active-calc-inner">
-      <button type="button" id="btn-back-hub" class="btn-primary btn-sm">← Todas as ferramentas</button>
+      <button type="button" id="btn-back-hub" class="btn-primary btn-sm" aria-label="Voltar para todas as ferramentas" title="Todas as ferramentas">←<span class="back-label-long"> Todas as ferramentas</span></button>
       <div class="active-calc-meta">
         <span id="active-calc-breadcrumb" class="active-calc-breadcrumb"></span>
       </div>
       <div class="active-calc-actions">
-        <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)">Buscar (Ctrl+K)</button>
-        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm">Ver resultado ↓</button>
+        <button type="button" id="btn-cmd-palette" class="btn-secondary btn-sm" aria-label="Buscar ferramenta (Ctrl+K)" title="Busca rápida (Ctrl+K)"><span class="cmd-label-short">Buscar</span><span class="cmd-label-long"> (Ctrl+K)</span></button>
+        <button type="button" id="btn-jump-result" class="btn-secondary btn-sm btn-jump-result"><span class="badge-status-dot" aria-hidden="true"></span><span class="jump-label">Ver resultado ↓</span></button>
         <label class="quick-switch-wrap">
           <span class="sr-only">Trocar de ferramenta</span>
           <select id="quick-calc-select" class="quick-calc-select">
@@ -223,9 +223,12 @@
   <main id="main-content" class="container">
     <div id="print-dossier-header" class="print-only print-dossier-header"></div>
 
-    <div class="disclaimer-banner" role="note">
-      <strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.
-    </div>
+    <details class="disclaimer-banner" role="note">
+      <summary class="disclaimer-summary">
+        <span class="disclaimer-summary-text"><strong>Não substitui médico</strong> · 100% no aparelho · <span class="disclaimer-more">Ler aviso completo</span></span>
+      </summary>
+      <p class="disclaimer-body"><strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.</p>
+    </details>
 
     <div id="active-report-toolbar" class="no-print" hidden></div>
 
