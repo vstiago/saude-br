@@ -1361,6 +1361,21 @@
         "teto_reajuste_individual_pct": "5.11",
         "teto_reajuste_periodo": "2026-05 a 2027-04"
       },
+      "doacao_sangue_medula": {
+        "folga_clt_dias_por_12_meses": 1,
+        "folga_servidor_federal_dias": 1,
+        "idade_maxima_cadastro_redome_anos": 35,
+        "idade_maxima_primeira_doacao_anos": 60,
+        "idade_maxima_sangue_anos": 69,
+        "idade_minima_redome_anos": 18,
+        "idade_minima_sangue_anos": 16,
+        "idade_permanencia_redome_anos": 60,
+        "intervalo_sangue_feminino_dias": 90,
+        "intervalo_sangue_masculino_dias": 60,
+        "legal_basis": "Portaria de Consolidação GM/MS nº 5/2017, Anexo IV-B (atualizada pela Portaria GM/MS nº 11.685 de 02/07/2026, DOU 03/07/2026 Ed. 123-D); RDC ANVISA nº 34/2014; STF ADI 5.543 (maio/2020); CLT (Decreto-Lei nº 5.452/1943), art. 473, IV; Lei nº 8.112/1990, art. 97, I; Portaria GM/MS nº 685 de 16/06/2021 (REDOME); Lei nº 13.656/2018, art. 1º, II",
+        "max_doacoes_ano_feminino": 3,
+        "max_doacoes_ano_masculino": 4
+      },
       "falta_sus": {
         "conitec_prazo_analise_dias": 180,
         "conitec_prorrogacao_dias": 90,
@@ -1400,6 +1415,13 @@
         "validade_receita_geral_dias": 180,
         "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
       },
+      "filas_regulacao": {
+        "legal_basis": "Lei nº 12.527/2011 (LAI), art. 11, §§ 1º e 2º; Lei nº 13.460/2017, art. 16 (OuvSUS 136); Portaria GM/MS nº 3.492 de 08/04/2024 e Portaria SAES/MS nº 1.640 de 07/05/2024 (PMAE); Leis nº 12.732/2012 e nº 13.896/2019 (referência oncológica)",
+        "prazo_lai_dias": 20,
+        "prazo_ouvsus_dias": 30,
+        "prorrogacao_lai_dias": 10,
+        "prorrogacao_ouvsus_dias": 30
+      },
       "gestante_raps": {
         "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
         "prazo_comunicacao_mp_horas": 72
@@ -1427,7 +1449,9 @@
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
           "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
-          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)"
+          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)",
+          "Lei nº 12.527/2011 (LAI, art. 11 §§ 1º e 2º), Lei nº 13.460/2017 (OuvSUS 136, art. 16), Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024 (PMAE — transparência em filas de regulação e cirurgias eletivas)",
+          "PRC GM/MS nº 5/2017 Anexo IV-B (atualizada pela Portaria GM/MS nº 11.685/2026), RDC ANVISA nº 34/2014, STF ADI 5.543, CLT (art. 473, IV), Lei nº 8.112/1990 (art. 97, I), Portaria GM/MS nº 685/2021 (REDOME) e Lei nº 13.656/2018 (art. 1º, II)"
         ],
         "provisional": false,
         "version": "2026-10"
@@ -1573,6 +1597,21 @@
         "teto_reajuste_individual_pct": "5.11",
         "teto_reajuste_periodo": "2026-05 a 2027-04"
       },
+      "doacao_sangue_medula": {
+        "folga_clt_dias_por_12_meses": 1,
+        "folga_servidor_federal_dias": 1,
+        "idade_maxima_cadastro_redome_anos": 35,
+        "idade_maxima_primeira_doacao_anos": 60,
+        "idade_maxima_sangue_anos": 69,
+        "idade_minima_redome_anos": 18,
+        "idade_minima_sangue_anos": 16,
+        "idade_permanencia_redome_anos": 60,
+        "intervalo_sangue_feminino_dias": 90,
+        "intervalo_sangue_masculino_dias": 60,
+        "legal_basis": "Portaria de Consolidação GM/MS nº 5/2017, Anexo IV-B (atualizada pela Portaria GM/MS nº 11.685 de 02/07/2026, DOU 03/07/2026 Ed. 123-D); RDC ANVISA nº 34/2014; STF ADI 5.543 (maio/2020); CLT (Decreto-Lei nº 5.452/1943), art. 473, IV; Lei nº 8.112/1990, art. 97, I; Portaria GM/MS nº 685 de 16/06/2021 (REDOME); Lei nº 13.656/2018, art. 1º, II",
+        "max_doacoes_ano_feminino": 3,
+        "max_doacoes_ano_masculino": 4
+      },
       "falta_sus": {
         "conitec_prazo_analise_dias": 180,
         "conitec_prorrogacao_dias": 90,
@@ -1612,6 +1651,13 @@
         "validade_receita_geral_dias": 180,
         "versao_regulamento": "anexo_lxxvii_a_portaria_12091_2026"
       },
+      "filas_regulacao": {
+        "legal_basis": "Lei nº 12.527/2011 (LAI), art. 11, §§ 1º e 2º; Lei nº 13.460/2017, art. 16 (OuvSUS 136); Portaria GM/MS nº 3.492 de 08/04/2024 e Portaria SAES/MS nº 1.640 de 07/05/2024 (PMAE); Leis nº 12.732/2012 e nº 13.896/2019 (referência oncológica)",
+        "prazo_lai_dias": 20,
+        "prazo_ouvsus_dias": 30,
+        "prorrogacao_lai_dias": 10,
+        "prorrogacao_ouvsus_dias": 30
+      },
       "gestante_raps": {
         "legal_basis": "Lei nº 11.634/2007 (art. 1º, I e II, §§ 1º e 2º, e art. 2º); Portaria GM/MS nº 5.350/2024 (Rede Alyne); Lei nº 11.108/2005 e Portaria MS nº 2.418/2005 (art. 1º, § 1º); Lei nº 14.721/2023; Lei nº 14.737/2023 (art. 19-J, §§ 1º a 5º); Lei nº 14.154/2021; Lei nº 12.303/2010; Lei nº 13.002/2014; Portaria SCTIE/MS nº 20/2014; PRC GM/MS nº 3/2017, Anexo V (origem: Portaria GM/MS nº 3.088/2011); Lei nº 10.216/2001 (arts. 4º, 6º, 7º, 8º e 9º)",
         "prazo_comunicacao_mp_horas": 72
@@ -1635,7 +1681,9 @@
           "Portaria de Consolidação SAES/MS nº 1/2022, Capítulo II (origem: Portaria SAS/MS nº 55/1999) e Lei nº 15.390/2026 (Tratamento Fora de Domicílio — TFD no SUS)",
           "Portaria SVS/MS nº 344/1998, RDC ANVISA nº 471/2021, Lei nº 13.732/2018 e Lei nº 14.063/2020 (validade administrativa de receitas médicas e controlados)",
           "Lei nº 13.787/2018 (art. 6º — guarda mínima de 20 anos), LGPD (Lei nº 13.709/2018, art. 19), Resolução CFM nº 1.821/2007 (arts. 7º e 8º), CEM (Resolução CFM nº 2.217/2018, arts. 88 e 89) e Recomendação CFM nº 3/2014 (acesso pós-óbito ao prontuário)",
-          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)"
+          "Lei nº 11.634/2007, Portaria GM/MS nº 5.350/2024 (Rede Alyne), Lei nº 11.108/2005 e Portaria MS nº 2.418/2005, Lei nº 14.721/2023, Lei nº 14.737/2023, Lei nº 14.154/2021, Lei nº 12.303/2010, Lei nº 13.002/2014, Portaria SCTIE/MS nº 20/2014, PRC GM/MS nº 3/2017 Anexo V (Portaria GM/MS nº 3.088/2011) e Lei nº 10.216/2001 (gestante, neonatal e RAPS)",
+          "Lei nº 12.527/2011 (LAI, art. 11 §§ 1º e 2º), Lei nº 13.460/2017 (OuvSUS 136, art. 16), Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024 (PMAE — transparência em filas de regulação e cirurgias eletivas)",
+          "PRC GM/MS nº 5/2017 Anexo IV-B (atualizada pela Portaria GM/MS nº 11.685/2026), RDC ANVISA nº 34/2014, STF ADI 5.543, CLT (art. 473, IV), Lei nº 8.112/1990 (art. 97, I), Portaria GM/MS nº 685/2021 (REDOME) e Lei nº 13.656/2018 (art. 1º, II)"
         ],
         "provisional": true,
         "version": "2027-01"
