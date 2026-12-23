@@ -1297,51 +1297,90 @@
 
     <!-- 8. Carências e Portabilidade ANS -->
     <section id="panel-carencias-portabilidade-ans" class="panel" aria-label="Carências e Portabilidade ANS" hidden>
-      <h2>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h2>
-      <p class="panel-lead">Confere tetos máximos de carência (24h urgência, 180 dias geral, 300 dias parto e 24 meses CPT) e requisitos para portabilidade de carências sem perder cobertura.</p>
-      <div class="card-subtle">
-        <h3>Carências (Lei 9.656/98) e Portabilidade (RN 438 / RN 585)</h3>
-        <form id="form-ans-portab">
-          <div class="form-grid">
-            <div class="field">
-              <label for="ans-modo">Modo</label>
-              <select id="ans-modo" name="modo">
-                <option value="portabilidade">Portabilidade sem nova carência</option>
-                <option value="carencia">Conferir teto de carência</option>
-              </select>
+      <h2>Carências e Portabilidade ANS</h2>
+      <p class="panel-lead">Confere tetos máximos de carência (24h urgência, 180 dias geral, 300 dias parto e 24 meses CPT) e requisitos para portabilidade sem nova carência.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>Lei nº 9.656/1998, art. 12, V (tetos máximos de carência e CPT).</li>
+            <li>Resolução Normativa ANS nº 438/2018 (portabilidade de carências e requisitos de permanência).</li>
+            <li>Resolução Normativa ANS nº 585/2023 (portabilidade extraordinária/especial em descredenciamento hospitalar).</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Simular carência ou portabilidade</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de carências e portabilidade">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"portabilidade","ans-anos":"2","ans-adimplente":true,"ans-descred":false,"ans-perda":false}'>Portabilidade 2 anos</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"portabilidade","ans-anos":"1","ans-adimplente":true,"ans-descred":true,"ans-perda":false}'>Especial RN 585</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"carencia","ans-proc-car":"parto_a_termo","ans-dias-cont":"200"}'>Parto a termo 200d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"ans-modo":"carencia","ans-proc-car":"cpt_preexistente","ans-dias-cont":"540"}'>CPT 18 meses</button>
             </div>
-            <div class="field">
-              <label for="ans-anos">Anos no plano de origem</label>
-              <input id="ans-anos" name="anos_no_plano_origem" type="number" min="0" max="60" step="0.5" value="2">
-            </div>
-            <div class="field">
-              <label for="ans-proc-car">Procedimento (modo carência)</label>
-              <select id="ans-proc-car" name="tipo_procedimento_carencia">
-                <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
-                <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
-                <option value="parto_a_termo">Parto a termo (300 dias)</option>
-                <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="ans-dias-cont">Dias desde contratação</label>
-              <input id="ans-dias-cont" name="dias_desde_contratacao" type="number" min="0" max="1500" value="30">
-            </div>
+            <form id="form-ans-portab" data-result-target="result-ans-portab">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="ans-modo">Modo</label>
+                  <select id="ans-modo" name="modo">
+                    <option value="portabilidade">Portabilidade sem nova carência</option>
+                    <option value="carencia">Conferir teto de carência</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="ans-modo=portabilidade">
+                  <label for="ans-anos">Anos no plano de origem</label>
+                  <input id="ans-anos" name="anos_no_plano_origem" type="number" min="0" max="60" step="0.5" value="2">
+                </div>
+                <div class="field" data-show-when="ans-modo=carencia">
+                  <label for="ans-proc-car">Procedimento</label>
+                  <select id="ans-proc-car" name="tipo_procedimento_carencia">
+                    <option value="urgencia_emergencia">Urgência / emergência (24h)</option>
+                    <option value="geral_ambulatorial_hospitalar">Geral (180 dias)</option>
+                    <option value="parto_a_termo">Parto a termo (300 dias)</option>
+                    <option value="cpt_preexistente">Doença preexistente — CPT (24 meses)</option>
+                  </select>
+                </div>
+                <div class="field" data-show-when="ans-modo=carencia">
+                  <label for="ans-dias-cont">Dias desde contratação</label>
+                  <input id="ans-dias-cont" name="dias_desde_contratacao" type="number" min="0" max="1500" value="30">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;" data-show-when="ans-modo=portabilidade">
+                <label class="field-check"><input id="ans-adimplente" type="checkbox" checked> Plano ativo e adimplente</label>
+                <label class="field-check"><input id="ans-descred" type="checkbox"> Descredenciamento hospitalar (RN 585)</label>
+                <label class="field-check"><input id="ans-perda" type="checkbox"> Perda de vínculo / extinção</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Verificar elegibilidade</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">
+              Atendimento de urgência/emergência em carência?
+              <a href="./urgencia-carencia-ans/" data-tool="urgencia-carencia-ans">Urgência em Carência ou CPT →</a>
+            </p>
+            <p class="status-note" style="margin-top:0.4rem;">
+              Vai trocar de operadora? Consulte indicadores públicos em
+              <a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS →</a>
+            </p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="ans-adimplente" type="checkbox" checked> Plano ativo e adimplente</label>
-            <label class="field-check"><input id="ans-descred" type="checkbox"> Descredenciamento hospitalar (RN 585)</label>
-            <label class="field-check"><input id="ans-perda" type="checkbox"> Perda de vínculo / extinção</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Elegibilidade ANS</h3>
+            <p class="result-sheet-sub">Lei nº 9.656/1998 · RN 438 / RN 585</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Verificar elegibilidade</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Selecione o modo (portabilidade ou carência) e preencha os campos ao lado.</p>
+            </div>
+            <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-ans-portab" class="result-box" hidden aria-live="polite"></div>
-        <p class="status-note" style="margin-top:0.75rem;">
-          Vai trocar de operadora? Consulte indicadores públicos (CADOP, IDSS, IGR e NIP com competências separadas) em
-          <a href="./operadoras-ans/" data-tool="operadoras-ans">Operadoras ANS →</a>
-        </p>
+        </div>
       </div>
     </section>
 
@@ -2076,39 +2115,72 @@
     <!-- 14. TFD — Tratamento Fora de Domicílio -->
     <section id="panel-tfd-sus" class="panel" hidden aria-label="TFD — Tratamento Fora de Domicílio no SUS">
       <h2>TFD — Tratamento Fora de Domicílio (SUS)</h2>
-      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD conforme a PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — distância igual ou superior a 50 km (&gt;= 50 km), vedação em região metropolitana, transporte, alimentação/pernoite, acompanhante e nota sobre a Lei nº 15.390/2026 (vigência 16/04/2027) e a Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021.</p>
+      <p class="panel-lead">Avalia elegibilidade administrativa ao TFD para deslocamentos intermunicipais com distância igual ou superior a 50 km (&gt;= 50 km), fora de região metropolitana.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º (origem: Portaria SAS/MS nº 55/1999) — regra federal &gt;= 50 km e vedação em região metropolitana.</li>
+            <li>Resolução CIT nº 13/2017 / Resolução de Consolidação CIT nº 1/2021 (organização do transporte sanitário eletivo e TFD).</li>
+            <li>Nota de transição normativa: Lei nº 15.390/2026 (vigência prevista em 16/04/2027).</li>
+          </ul>
+        </div>
+      </details>
 
-      <div class="card-subtle">
-        <h3>Verificar critérios do TFD</h3>
-        <form id="form-tfd">
-          <div class="form-grid">
-            <div class="field">
-              <label for="tfd-distancia">Distância até o município de destino (km)</label>
-              <input id="tfd-distancia" name="distancia_km" type="text" inputmode="decimal" required placeholder="Ex.: 120,5" value="80">
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Verificar critérios do TFD</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de TFD">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"tfd-distancia":"120","tfd-modal":"terrestre","tfd-regiao-metropolitana":false,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":true,"tfd-acomp":true,"tfd-just-acomp":true}'>Terrestre 120 km + acomp.</button>
+              <button type="button" class="preset-chip" aria-pressed="false" aria-label="Região metropolitana (vedado)" data-preset='{"tfd-distancia":"60","tfd-modal":"terrestre","tfd-regiao-metropolitana":true,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":false,"tfd-acomp":false,"tfd-just-acomp":false}'>Região metropolitana</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"tfd-distancia":"600","tfd-modal":"aereo","tfd-regiao-metropolitana":false,"tfd-meios-esgotados":true,"tfd-rede-sus":true,"tfd-agendamento":true,"tfd-pernoite":true,"tfd-acomp":false,"tfd-just-acomp":false}'>Aéreo 600 km</button>
             </div>
-            <div class="field">
-              <label for="tfd-modal">Modal de transporte indicado</label>
-              <select id="tfd-modal" name="modal_transporte_indicado">
-                <option value="terrestre">Terrestre</option>
-                <option value="fluvial">Fluvial</option>
-                <option value="aereo">Aéreo (exige autorização prévia)</option>
-              </select>
+            <form id="form-tfd" data-result-target="result-tfd">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="tfd-distancia">Distância até o destino (km)</label>
+                  <input id="tfd-distancia" name="distancia_km" type="text" inputmode="decimal" required placeholder="Ex.: 120,5" value="80">
+                </div>
+                <div class="field">
+                  <label for="tfd-modal">Modal de transporte indicado</label>
+                  <select id="tfd-modal" name="modal_transporte_indicado">
+                    <option value="terrestre">Terrestre</option>
+                    <option value="fluvial">Fluvial</option>
+                    <option value="aereo">Aéreo (exige autorização prévia)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
+                <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
+                <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
+                <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
+                <label class="field-check"><input id="tfd-pernoite" type="checkbox"> Necessita pernoite fora do município</label>
+                <label class="field-check"><input id="tfd-acomp" type="checkbox"> Necessita acompanhante</label>
+                <label class="field-check" data-show-when="tfd-acomp:checked"><input id="tfd-just-acomp" type="checkbox"> Possui justificativa médica para acompanhante</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Avaliar elegibilidade TFD</button>
+              </div>
+            </form>
+          </div>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Parecer administrativo de TFD</h3>
+            <p class="result-sheet-sub">Critério federal: distância &gt;= 50 km fora de região metropolitana</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Informe a distância e os requisitos do deslocamento ao lado.</p>
             </div>
+            <div id="result-tfd" class="result-box" hidden aria-live="polite"></div>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="tfd-regiao-metropolitana" type="checkbox"> Deslocamento em região metropolitana (vedado no TFD federal)</label>
-            <label class="field-check"><input id="tfd-meios-esgotados" type="checkbox" checked> Meios de tratamento esgotados no município de origem</label>
-            <label class="field-check"><input id="tfd-rede-sus" type="checkbox" checked> Atendimento em unidade pública SUS ou conveniada</label>
-            <label class="field-check"><input id="tfd-agendamento" type="checkbox" checked> Possui agendamento ou referência formal SUS</label>
-            <label class="field-check"><input id="tfd-pernoite" type="checkbox"> Necessita pernoite fora do município</label>
-            <label class="field-check"><input id="tfd-acomp" type="checkbox"> Necessita acompanhante</label>
-            <label class="field-check"><input id="tfd-just-acomp" type="checkbox"> Possui justificativa médica para acompanhante</label>
-          </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Avaliar elegibilidade TFD</button>
-          </div>
-        </form>
-        <div id="result-tfd" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
@@ -2800,53 +2872,89 @@
     <!-- 24. Doação de Sangue & Medula Óssea -->
     <section id="panel-doacao-sangue-medula" class="panel" hidden aria-label="Doação de Sangue e Medula Óssea">
       <h2>Doação de Sangue &amp; Medula Óssea (REDOME)</h2>
-      <p class="panel-lead">Consulta parâmetros administrativos de intervalo entre doações (PRC GM/MS nº 5/2017, Anexo IV-B e transição Portaria GM/MS nº 11.685/2026), folga remunerada (CLT art. 473 IV / Lei 8.112 art. 97 I), cadastro REDOME e isenção em concursos (Lei nº 13.656/2018). <strong>Zero triagem clínica:</strong> a aptidão é sempre avaliada presencialmente no hemocentro.</p>
-      <div class="card-subtle">
-        <form id="form-doacao-sangue-medula">
-          <div class="form-grid">
-            <div class="field">
-              <label for="doacao-categoria">Categoria administrativa de intervalo</label>
-              <select id="doacao-categoria" name="categoria_intervalo">
-                <option value="masculino">Masculino (60d / até 4 doações em 12 meses)</option>
-                <option value="feminino">Feminino (90d / até 3 doações em 12 meses)</option>
-              </select>
+      <p class="panel-lead">Consulta intervalos administrativos, folga trabalhista, cadastro REDOME e isenção em concursos. <strong>Zero triagem clínica:</strong> a aptidão é sempre avaliada presencialmente no hemocentro.</p>
+      <details class="legal-details" data-report-ignore="true">
+        <summary>Fundamentação legal</summary>
+        <div class="legal-details-body">
+          <ul>
+            <li>PRC GM/MS nº 5/2017, Anexo IV-B (intervalos e limites anuais de doação de sangue) e transição Portaria GM/MS nº 11.685/2026.</li>
+            <li>CLT, art. 473, IV (1 dia de folga remunerada a cada 12 meses) e Lei nº 8.112/1990, art. 97, I (servidor público federal).</li>
+            <li>Lei nº 13.656/2018 (isenção em concursos públicos federais para doadores de medula óssea cadastrados no REDOME).</li>
+            <li>STF, ADI 5.543 (não discriminação nos critérios de doação).</li>
+          </ul>
+        </div>
+      </details>
+
+      <div class="split-grid">
+        <div class="split-grid-form no-print">
+          <div class="card-subtle">
+            <h3>Consultar intervalos e direitos</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos rápidos de doação">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"doacao-categoria":"masculino","doacao-idade":"28","doacao-vinculo":"clt","doacao-ja-doou":false,"doacao-qtd":"0","doacao-ultima":"","doacao-redome":false}'>1ª doação CLT</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset-key="retorno60" data-preset='{"doacao-categoria":"masculino","doacao-idade":"32","doacao-vinculo":"clt","doacao-ja-doou":true,"doacao-qtd":"1","doacao-redome":false}'>Retorno após 60d</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"doacao-categoria":"feminino","doacao-idade":"35","doacao-vinculo":"servidor_federal","doacao-ja-doou":false,"doacao-qtd":"0","doacao-ultima":"","doacao-redome":true}'>Servidor + REDOME</button>
             </div>
-            <div class="field">
-              <label for="doacao-idade">Idade em anos</label>
-              <input id="doacao-idade" name="idade_anos" type="number" min="0" max="120" required value="30">
-            </div>
-            <div class="field">
-              <label for="doacao-vinculo">Vínculo trabalhista</label>
-              <select id="doacao-vinculo" name="vinculo_trabalhista">
-                <option value="clt">CLT (art. 473, IV — 1 dia / 12 meses)</option>
-                <option value="servidor_federal">Servidor federal (Lei 8.112, art. 97, I)</option>
-                <option value="outro_regime">Outro regime (consultar estatuto local)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="doacao-qtd">Doações de sangue nos últimos 12 meses</label>
-              <input id="doacao-qtd" name="doacoes_sangue_ultimos_12_meses" type="number" min="0" max="20" value="0">
-            </div>
-            <div class="field">
-              <label for="doacao-ultima">Data da última doação (dd/mm/aaaa, se já doou)</label>
-              <input id="doacao-ultima" name="data_ultima_doacao_sangue" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="doacao-data-ref">Data de referência (dd/mm/aaaa)</label>
-              <input id="doacao-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
-            </div>
+            <form id="form-doacao-sangue-medula" data-result-target="result-doacao-sangue-medula">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="doacao-categoria">Categoria administrativa de intervalo</label>
+                  <select id="doacao-categoria" name="categoria_intervalo">
+                    <option value="masculino">Masculino (60d / até 4 doações em 12 meses)</option>
+                    <option value="feminino">Feminino (90d / até 3 doações em 12 meses)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doacao-idade">Idade em anos</label>
+                  <input id="doacao-idade" name="idade_anos" type="number" min="0" max="120" required value="30">
+                </div>
+                <div class="field">
+                  <label for="doacao-vinculo">Vínculo trabalhista</label>
+                  <select id="doacao-vinculo" name="vinculo_trabalhista">
+                    <option value="clt">CLT (art. 473, IV — 1 dia / 12 meses)</option>
+                    <option value="servidor_federal">Servidor federal (Lei 8.112, art. 97, I)</option>
+                    <option value="outro_regime">Outro regime (consultar estatuto local)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doacao-data-ref">Data de referência (dd/mm/aaaa)</label>
+                  <input id="doacao-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+                <div class="field" data-show-when="doacao-ja-doou:checked">
+                  <label for="doacao-qtd">Doações de sangue nos últimos 12 meses</label>
+                  <input id="doacao-qtd" name="doacoes_sangue_ultimos_12_meses" type="number" min="0" max="20" value="0">
+                </div>
+                <div class="field" data-show-when="doacao-ja-doou:checked">
+                  <label for="doacao-ultima">Data da última doação (dd/mm/aaaa)</label>
+                  <input id="doacao-ultima" name="data_ultima_doacao_sangue" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:0.5rem;">
+                <label class="field-check"><input id="doacao-ja-doou" type="checkbox"> Já doou sangue anteriormente</label>
+                <label class="field-check"><input id="doacao-redome" type="checkbox"> Já possui cadastro ativo no REDOME</label>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">Ver intervalos e direitos</button>
+              </div>
+            </form>
+            <p class="status-note" style="margin-top:0.75rem;">Onde doar? <a href="./unidades-sus/" data-open-cnes-hab="hemocentro">Buscar hemocentro mais próximo →</a></p>
           </div>
-          <div class="form-grid" style="margin-top:0.5rem;">
-            <label class="field-check"><input id="doacao-ja-doou" type="checkbox"> Já doou sangue anteriormente</label>
-            <label class="field-check"><input id="doacao-redome" type="checkbox"> Já possui cadastro ativo no REDOME</label>
+        </div>
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Intervalos e direitos administrativos</h3>
+            <p class="result-sheet-sub">Sem triagem clínica · aptidão avaliada no hemocentro</p>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Ver intervalos e direitos</button>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Aguardando parâmetros locais</p>
+              <p class="result-empty-text">Ajuste categoria, idade e vínculo ao lado para consultar janelas e direitos.</p>
+            </div>
+            <div id="result-doacao-sangue-medula" class="result-box" hidden aria-live="polite"></div>
           </div>
-        </form>
-        <div id="result-doacao-sangue-medula" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
-      <p class="status-note">Onde doar? <a href="./unidades-sus/" data-open-cnes-hab="hemocentro">Localizar hemocentros da Hemorrede no CNES →</a></p>
     </section>
 
     <div id="print-dossier-footer" class="print-only print-dossier-footer"></div>

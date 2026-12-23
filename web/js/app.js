@@ -4012,56 +4012,167 @@ function wireAns() {
     clearResultBox(document.getElementById("result-ans-rol"));
   });
 
-  const formPort = document.getElementById("form-ans-portab");
-  const outPort = document.getElementById("result-ans-portab");
-  formPort?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!outPort) return;
-    try {
-      const res = avaliarCarenciasEPortabilidadeAns(
-        {
-          modo: document.getElementById("ans-modo")?.value || "portabilidade",
-          anos_no_plano_origem: Number(document.getElementById("ans-anos")?.value || 2),
-          tipo_procedimento_carencia: document.getElementById("ans-proc-car")?.value || "geral_ambulatorial_hospitalar",
-          dias_desde_contratacao: Number(document.getElementById("ans-dias-cont")?.value || 30),
-          plano_ativo_e_adimplente: Boolean(document.getElementById("ans-adimplente")?.checked),
-          descredenciamento_hospital_rn585: Boolean(document.getElementById("ans-descred")?.checked),
-          perda_vinculo_ou_extincao: Boolean(document.getElementById("ans-perda")?.checked),
-        },
-        runtime.paramsBundle,
-      );
-      clearAndShow(outPort, res.elegivel === true || res.status === "carencia_cumprida" ? "ok" : "warn");
-      outPort.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
-      if (res.carencia_maxima_legal) {
-        outPort.appendChild(el("p", {}, `Carência máxima legal: ${res.carencia_maxima_legal}`));
-      }
-      appendList(outPort, "Critérios atendidos", res.criterios_atendidos || []);
-      appendList(outPort, "Pendências", res.pendencias || []);
-    } catch (err) {
-      renderError(outPort, err);
+  const portModoSel = document.getElementById("ans-modo");
+  const portAnosEl = document.getElementById("ans-anos");
+  const portProcEl = document.getElementById("ans-proc-car");
+  const portDiasEl = document.getElementById("ans-dias-cont");
+  const portAdimpChk = document.getElementById("ans-adimplente");
+  const portDescredChk = document.getElementById("ans-descred");
+  const portPerdaChk = document.getElementById("ans-perda");
+
+  portDescredChk?.addEventListener("change", () => {
+    if (portDescredChk.checked && portPerdaChk?.checked) {
+      portPerdaChk.checked = false;
+    }
+  });
+  portPerdaChk?.addEventListener("change", () => {
+    if (portPerdaChk.checked && portDescredChk?.checked) {
+      portDescredChk.checked = false;
     }
   });
 
+  const { disclosure: portDisclosure, reactive: portReactive } = bindSplitReactiveTool({
+    slug: "carencias-portabilidade-ans",
+    panelId: "panel-carencias-portabilidade-ans",
+    formId: "form-ans-portab",
+    outId: "result-ans-portab",
+    runFn: ({ outEl, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const modo = portModoSel?.value || "portabilidade";
+        const anosVal =
+          modo === "portabilidade"
+            ? Number(
+                validateNumericInput(portAnosEl, "Anos no plano de origem", {
+                  min: 0,
+                  max: 60,
+                  integer: false,
+                  allowEmpty: true,
+                  emptyDefault: "0",
+                }),
+              )
+            : 2;
+        const diasVal =
+          modo === "carencia"
+            ? validateNumericInput(portDiasEl, "Dias desde contratação", {
+                min: 0,
+                max: 1500,
+                integer: true,
+                allowEmpty: true,
+                emptyDefault: 0,
+              })
+            : 30;
+        const res = avaliarCarenciasEPortabilidadeAns(
+          {
+            modo,
+            anos_no_plano_origem: anosVal,
+            tipo_procedimento_carencia: portProcEl?.value || "geral_ambulatorial_hospitalar",
+            dias_desde_contratacao: diasVal,
+            plano_ativo_e_adimplente: Boolean(portAdimpChk?.checked),
+            descredenciamento_hospital_rn585:
+              modo === "portabilidade" && Boolean(portDescredChk?.checked),
+            perda_vinculo_ou_extincao: modo === "portabilidade" && Boolean(portPerdaChk?.checked),
+          },
+          runtime.paramsBundle,
+        );
+        const isOk = res.elegivel === true || res.status === "carencia_cumprida";
+        clearAndShow(outEl, isOk ? "ok" : "warn", { notifyJump });
+        if (!isOk) {
+          appendAlertBanner(
+            outEl,
+            modo === "carencia"
+              ? "Teto legal de carência ainda não cumprido com o prazo informado — urgência e emergência têm limite de 24 horas."
+              : "Há pendência(s) para exercer a portabilidade de carências — confira os requisitos abaixo.",
+            { warn: true },
+          );
+        }
+        outEl.appendChild(
+          el("p", { class: "result-title" }, formatPacienteText(res.resumo || `Status: ${res.status}`)),
+        );
+        const kpis =
+          modo === "carencia"
+            ? [
+                {
+                  label: "Teto legal",
+                  value: res.carencia_maxima_legal || "—",
+                  sub: "Lei nº 9.656/1998",
+                },
+                {
+                  label: "Dias informados",
+                  value: `${diasVal} dia(s)`,
+                  tone: isOk ? "ok" : "warn",
+                },
+                {
+                  label: "Situação",
+                  value: isOk ? "Cumprida" : "Em curso",
+                  tone: isOk ? "ok" : "warn",
+                },
+              ]
+            : [
+                {
+                  label: "Situação",
+                  value: isOk ? "Elegível" : "Com pendência",
+                  tone: isOk ? "ok" : "warn",
+                },
+                {
+                  label: "Permanência",
+                  value: `${formatDecimalPtBr(String(anosVal))} ano(s)`,
+                  sub:
+                    res.permanencia_minima_exigida_anos !== null &&
+                    res.permanencia_minima_exigida_anos !== undefined
+                      ? `Mínimo: ${res.permanencia_minima_exigida_anos} ano(s)`
+                      : "Regra especial",
+                },
+                {
+                  label: "Faixa de preço",
+                  value: res.exige_faixa_preco_compativel ? "Exige compatível" : "Dispensada",
+                  sub: res.exige_faixa_preco_compativel ? "RN 438/2018" : "Portabilidade especial",
+                },
+              ];
+        appendAnsKpiGrid(outEl, kpis);
+        appendList(
+          outEl,
+          "Critérios atendidos",
+          (res.criterios_atendidos || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Pendências", (res.pendencias || []).map(formatPacienteText));
+        if (modo === "carencia" && !isOk) {
+          const urgRow = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.75rem;" });
+          const urgBtn = el(
+            "button",
+            { type: "button", class: "handoff-link-btn" },
+            "Ver regra de urgência/emergência em carência →",
+          );
+          urgBtn.addEventListener("click", () => openTool("urgencia-carencia-ans"));
+          urgRow.appendChild(urgBtn);
+          outEl.appendChild(urgRow);
+        }
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
+  });
+
   navState.handoffHandlers.set("carencias-portabilidade-ans", (handoff) => {
-    const modoSel = document.getElementById("ans-modo");
-    if (handoff?.modo && modoSel) {
+    if (handoff?.modo && portModoSel) {
       const val = String(handoff.modo);
-      if (Array.from(modoSel.options || []).some((opt) => opt.value === val)) {
-        modoSel.value = val;
+      if (Array.from(portModoSel.options || []).some((opt) => opt.value === val)) {
+        portModoSel.value = val;
       }
     }
-    const descredChk = document.getElementById("ans-descred");
-    if (descredChk && Object.hasOwn(handoff || {}, "descredenciamento_hospital_rn585")) {
-      descredChk.checked = Boolean(handoff.descredenciamento_hospital_rn585);
+    if (portDescredChk && Object.hasOwn(handoff || {}, "descredenciamento_hospital_rn585")) {
+      portDescredChk.checked = Boolean(handoff.descredenciamento_hospital_rn585);
     }
-    const perdaChk = document.getElementById("ans-perda");
-    if (perdaChk && Object.hasOwn(handoff || {}, "perda_vinculo_ou_extincao")) {
-      perdaChk.checked = Boolean(handoff.perda_vinculo_ou_extincao);
+    if (portPerdaChk && Object.hasOwn(handoff || {}, "perda_vinculo_ou_extincao")) {
+      portPerdaChk.checked = Boolean(handoff.perda_vinculo_ou_extincao);
     }
-    if (runtime.paramsBundle && formPort) {
-      if (typeof formPort.requestSubmit === "function") formPort.requestSubmit();
-      else formPort.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    portDisclosure.update();
+    if (runtime.paramsBundle) {
+      portReactive.runNow("handoff", { force: false });
+      return { skipInitialRun: true };
     }
+    return undefined;
   });
 
   const formRol = document.getElementById("form-ans-rol");
@@ -5468,55 +5579,115 @@ function wireReceitas() {
 }
 
 function wireTfd() {
-  const form = document.getElementById("form-tfd");
-  const out = document.getElementById("result-tfd");
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const distRaw = parseBrDecimal(document.getElementById("tfd-distancia")?.value || "");
-      const res = avaliarTfdSus(
-        {
-          distancia_km: distRaw,
-          deslocamento_regiao_metropolitana: Boolean(
-            document.getElementById("tfd-regiao-metropolitana")?.checked,
-          ),
-          modal_transporte_indicado: document.getElementById("tfd-modal")?.value || "terrestre",
-          meios_tratamento_esgotados_municipio_origem: Boolean(
-            document.getElementById("tfd-meios-esgotados")?.checked,
-          ),
-          atendimento_em_unidade_sus_ou_conveniada: Boolean(
-            document.getElementById("tfd-rede-sus")?.checked,
-          ),
-          possui_agendamento_ou_referencia_sus: Boolean(
-            document.getElementById("tfd-agendamento")?.checked,
-          ),
-          necessita_pernoite: Boolean(document.getElementById("tfd-pernoite")?.checked),
-          necessita_acompanhante: Boolean(document.getElementById("tfd-acomp")?.checked),
-          possui_justificativa_medica_acompanhante: Boolean(
-            document.getElementById("tfd-just-acomp")?.checked,
-          ),
-        },
-        runtime.paramsBundle,
-      );
-      const tone = res.elegivel
-        ? "ok"
-        : res.status === "requer_documentacao"
-          ? "warn"
-          : "alert";
-      clearAndShow(out, tone);
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
-      appendList(out, "Benefícios previstos", res.beneficios_previstos);
-      appendList(out, "Critérios atendidos", res.criterios_atendidos);
-      appendList(out, "Pendências", res.pendencias);
-      appendList(out, "Alertas", res.alertas);
-      appendList(out, "Documentos exigidos", res.documentos_exigidos);
-      appendAnsRequerimentoCta(out, "Gerar requerimento de TFD →", "solicitacao_tfd");
-      appendCitations(out, res.citacoes);
-      appendVersionNote(out, res);
-    } catch (err) {
-      renderError(out, err);
-    }
+  const distEl = document.getElementById("tfd-distancia");
+  const acompEl = document.getElementById("tfd-acomp");
+  const justAcompEl = document.getElementById("tfd-just-acomp");
+  bindSplitReactiveTool({
+    slug: "tfd-sus",
+    panelId: "panel-tfd-sus",
+    formId: "form-tfd",
+    outId: "result-tfd",
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        const rawInput = (distEl?.value || "").trim();
+        if (!rawInput && reason !== "submit") {
+          clearResultBox(outEl);
+          return;
+        }
+        const distRaw = parseBrDecimal(rawInput);
+        if (!distRaw) {
+          throw new Error("Informe a distância até o destino em km (ex.: 120,5).");
+        }
+        const modal = document.getElementById("tfd-modal")?.value || "terrestre";
+        const regMetro = Boolean(document.getElementById("tfd-regiao-metropolitana")?.checked);
+        const res = avaliarTfdSus(
+          {
+            distancia_km: distRaw,
+            deslocamento_regiao_metropolitana: regMetro,
+            modal_transporte_indicado: modal,
+            meios_tratamento_esgotados_municipio_origem: Boolean(
+              document.getElementById("tfd-meios-esgotados")?.checked,
+            ),
+            atendimento_em_unidade_sus_ou_conveniada: Boolean(
+              document.getElementById("tfd-rede-sus")?.checked,
+            ),
+            possui_agendamento_ou_referencia_sus: Boolean(
+              document.getElementById("tfd-agendamento")?.checked,
+            ),
+            necessita_pernoite: Boolean(document.getElementById("tfd-pernoite")?.checked),
+            necessita_acompanhante: Boolean(acompEl?.checked),
+            possui_justificativa_medica_acompanhante: Boolean(
+              acompEl?.checked && justAcompEl && !justAcompEl.disabled && justAcompEl.checked,
+            ),
+          },
+          runtime.paramsBundle,
+        );
+        const tone = res.elegivel
+          ? "ok"
+          : res.status === "requer_documentacao"
+            ? "warn"
+            : "alert";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (!res.elegivel) {
+          appendAlertBanner(
+            outEl,
+            regMetro
+              ? "Deslocamento em região metropolitana: regra federal do TFD veda concessão nessa hipótese (confirme transporte sanitário local na SMS)."
+              : tone === "warn"
+                ? "Elegibilidade pendente de documentação ou autorização prévia — confira as pendências abaixo."
+                : "Critérios federais do TFD (>= 50 km fora de região metropolitana) não atendidos com os dados informados.",
+            { warn: tone === "warn" },
+          );
+        }
+        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        appendAnsKpiGrid(outEl, [
+          {
+            label: "Distância",
+            value: `${formatDecimalPtBr(distRaw)} km`,
+            sub: "Regra federal: >= 50 km",
+            tone: Number(distRaw) >= 50 && !regMetro ? "ok" : "alert",
+          },
+          {
+            label: "Modal",
+            value:
+              modal === "aereo" ? "Aéreo" : modal === "fluvial" ? "Fluvial" : "Terrestre",
+            sub: modal === "aereo" ? "Autorização prévia" : "Transporte SUS",
+          },
+          {
+            label: "Situação",
+            value: res.elegivel
+              ? "Elegível"
+              : res.status === "requer_documentacao"
+                ? "Requer doc."
+                : "Não elegível",
+            tone,
+          },
+        ]);
+        appendList(
+          outEl,
+          "Benefícios previstos",
+          (res.beneficios_previstos || []).map(formatPacienteText),
+        );
+        appendList(
+          outEl,
+          "Critérios atendidos",
+          (res.criterios_atendidos || []).map(formatPacienteText),
+        );
+        appendList(outEl, "Pendências", (res.pendencias || []).map(formatPacienteText));
+        appendList(outEl, "Alertas", (res.alertas || []).map(formatPacienteText));
+        appendList(
+          outEl,
+          "Documentos exigidos",
+          (res.documentos_exigidos || []).map(formatPacienteText),
+        );
+        appendAnsRequerimentoCta(outEl, "Gerar minuta de pedido de TFD →", "solicitacao_tfd");
+        appendCitations(outEl, res.citacoes);
+        appendVersionNote(outEl, res);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
   });
 }
 
@@ -6412,6 +6583,7 @@ document.addEventListener("DOMContentLoaded", () => {
               "rec-tipo",
               "imp-categoria",
               "imp-destino",
+              "ans-modo",
             ]) {
               if (Object.hasOwn(fields, trigId)) {
                 applyTriggerControl(panel, trigId, fields[trigId]);
@@ -6628,6 +6800,9 @@ document.addEventListener("DOMContentLoaded", () => {
     "validador-receitas",
     "importacao-pf",
     "vacinas",
+    "tfd-sus",
+    "doacao-sangue-medula",
+    "carencias-portabilidade-ans",
   ]);
   void initialDataPromise.then(() => {
     if (runtime.paramsBundle && AUTO_RERUN_ON_PARAMS_READY.has(navState.activeTool)) {
@@ -8087,102 +8262,184 @@ function wireFilasRegulacao() {
 }
 
 function wireDoacaoSangueMedula() {
-  const form = document.getElementById("form-doacao-sangue-medula");
-  const out = document.getElementById("result-doacao-sangue-medula");
+  const catEl = document.getElementById("doacao-categoria");
+  const idadeEl = document.getElementById("doacao-idade");
+  const vinculoEl = document.getElementById("doacao-vinculo");
+  const jaDoouEl = document.getElementById("doacao-ja-doou");
+  const qtdEl = document.getElementById("doacao-qtd");
+  const ultimaEl = document.getElementById("doacao-ultima");
+  const redomeEl = document.getElementById("doacao-redome");
   const refInput = document.getElementById("doacao-data-ref");
+
+  applyBrDateMask(ultimaEl);
+  applyBrDateMask(refInput);
+
+  const fillTodayRefIfEmpty = () => {
+    if (refInput && !String(refInput.value || "").trim()) {
+      refInput.value = formatIsoToBrDate(todayIsoLocal());
+    }
+  };
   if (refInput && !refInput.value) {
-    const now = new Date();
-    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const todayBr = formatIsoToBrDate(todayIsoLocal());
     refInput.defaultValue = todayBr;
     refInput.value = todayBr;
   }
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!out) return;
-    try {
-      const categoria_intervalo =
-        document.getElementById("doacao-categoria")?.value || "masculino";
-      const idadeEl = document.getElementById("doacao-idade");
-      const qtdEl = document.getElementById("doacao-qtd");
-      if (idadeEl?.validity?.badInput || qtdEl?.validity?.badInput) {
-        throw new Error("Idade e quantidade de doações devem ser números inteiros.");
+
+  bindSplitReactiveTool({
+    slug: "doacao-sangue-medula",
+    panelId: "panel-doacao-sangue-medula",
+    formId: "form-doacao-sangue-medula",
+    outId: "result-doacao-sangue-medula",
+    onAfterPreset: ({ button }) => {
+      fillTodayRefIfEmpty();
+      if (button?.getAttribute?.("data-preset-key") === "retorno60" && ultimaEl) {
+        const refIso = /^\d{2}\/\d{2}\/\d{4}$/.test((refInput?.value || "").trim())
+          ? parseBrDateToIso(refInput.value.trim())
+          : todayIsoLocal();
+        ultimaEl.value = formatIsoToBrDate(addDaysIso(refIso, -60));
       }
-      const idade_anos = parseStrictNonNegInt(idadeEl?.value ?? "", "Idade em anos", {
-        allowEmptyDefault: null,
-        min: 0,
-        max: 120,
-      });
-      const doacoes_sangue_ultimos_12_meses = parseStrictNonNegInt(
-        qtdEl?.value ?? "",
-        "Doações nos últimos 12 meses",
-        { allowEmptyDefault: 0, min: 0, max: 20 },
-      );
-      const vinculo_trabalhista = document.getElementById("doacao-vinculo")?.value || "clt";
-      const ja_doou_sangue_antes = Boolean(document.getElementById("doacao-ja-doou")?.checked);
-      const ja_cadastrado_redome = Boolean(document.getElementById("doacao-redome")?.checked);
-      const ultimaRaw = (document.getElementById("doacao-ultima")?.value || "").trim();
-      const data_referencia = (document.getElementById("doacao-data-ref")?.value || "").trim();
+    },
+    onExtraReset: () => {
+      fillTodayRefIfEmpty();
+    },
+    runFn: ({ outEl, reason, notifyJump }) => {
+      if (!outEl || !runtime.paramsBundle) return;
+      try {
+        if (reason === "submit" || reason === "initial" || reason === "preset") {
+          fillTodayRefIfEmpty();
+        }
+        const categoria_intervalo = catEl?.value || "masculino";
+        if (idadeEl?.validity?.badInput || (jaDoouEl?.checked && qtdEl?.validity?.badInput)) {
+          throw new Error("Idade e quantidade de doações devem ser números inteiros.");
+        }
+        const idadeRaw = String(idadeEl?.value ?? "").trim();
+        if (!idadeRaw && reason !== "submit") {
+          clearResultBox(outEl);
+          return;
+        }
+        const idade_anos = parseStrictNonNegInt(idadeRaw, "Idade em anos", {
+          allowEmptyDefault: null,
+          min: 0,
+          max: 120,
+        });
+        const ja_doou_sangue_antes = Boolean(jaDoouEl?.checked);
+        const doacoes_sangue_ultimos_12_meses = ja_doou_sangue_antes
+          ? parseStrictNonNegInt(qtdEl?.value ?? "", "Doações nos últimos 12 meses", {
+              allowEmptyDefault: 0,
+              min: 0,
+              max: 20,
+            })
+          : 0;
+        const vinculo_trabalhista = vinculoEl?.value || "clt";
+        const ja_cadastrado_redome = Boolean(redomeEl?.checked);
+        const ultimaRaw = ja_doou_sangue_antes ? (ultimaEl?.value || "").trim() : "";
+        const data_referencia = (refInput?.value || "").trim();
+        if (!data_referencia && reason !== "submit") {
+          clearResultBox(outEl);
+          return;
+        }
+        if (!/^\d{2}\/\d{2}\/\d{4}$/.test(data_referencia)) {
+          if (reason === "submit") {
+            throw new Error("Data de referência deve estar no formato dd/mm/aaaa.");
+          }
+          return;
+        }
 
-      const payload = {
-        categoria_intervalo,
-        idade_anos,
-        ja_doou_sangue_antes,
-        doacoes_sangue_ultimos_12_meses,
-        vinculo_trabalhista,
-        ja_cadastrado_redome,
-        data_referencia,
-      };
-      if (ultimaRaw) payload.data_ultima_doacao_sangue = ultimaRaw;
+        const payload = {
+          categoria_intervalo,
+          idade_anos,
+          ja_doou_sangue_antes,
+          doacoes_sangue_ultimos_12_meses,
+          vinculo_trabalhista,
+          ja_cadastrado_redome,
+          data_referencia,
+        };
+        if (ultimaRaw) {
+          if (/^\d{2}\/\d{2}\/\d{4}$/.test(ultimaRaw)) {
+            payload.data_ultima_doacao_sangue = ultimaRaw;
+          } else if (reason === "submit") {
+            throw new Error("Data da última doação deve estar no formato dd/mm/aaaa.");
+          }
+        }
 
-      const res = avaliarDireitosDoacaoSangueMedula(payload, runtime.paramsBundle || {});
-      const s = res.sangue;
-      const m = res.medula_ossea_redome;
-      const t = res.direitos_trabalhistas;
-      const tone =
-        s.limite_anual_atingido || s.janela_intervalo_liberada === false ? "warn" : "ok";
-      clearAndShow(out, tone);
-      out.appendChild(
-        el(
-          "p",
-          { class: "result-title" },
-          `Doação de sangue (${formatEnumLabel("enquadramento_etaria_administrativo", s.enquadramento_etaria_administrativo)}) · REDOME (${formatEnumLabel("enquadramento_etaria_cadastro", m.enquadramento_etaria_cadastro)})`,
-        ),
-      );
-      out.appendChild(
-        el(
-          "p",
-          {},
-          `Intervalo mínimo: ${s.intervalo_minimo_dias} dias · Máximo em 12 meses: ${s.max_doacoes_12_meses} · Restantes na janela: ${s.doacoes_restantes_12_meses}.`,
-        ),
-      );
-      if (s.data_proxima_janela_administrativa) {
-        out.appendChild(
+        const res = avaliarDireitosDoacaoSangueMedula(payload, runtime.paramsBundle || {});
+        const s = res.sangue;
+        const m = res.medula_ossea_redome;
+        const t = res.direitos_trabalhistas;
+        const tone =
+          s.limite_anual_atingido || s.janela_intervalo_liberada === false ? "warn" : "ok";
+        clearAndShow(outEl, tone, { notifyJump });
+        if (tone === "warn") {
+          appendAlertBanner(
+            outEl,
+            s.limite_anual_atingido
+              ? "Limite administrativo anual de doações atingido nos últimos 12 meses."
+              : "Intervalo mínimo desde a última doação ainda não foi cumprido — confira a próxima janela estimada.",
+            { warn: true },
+          );
+        }
+        outEl.appendChild(
           el(
             "p",
-            {},
-            `Próxima janela administrativa estimada: ${formatIsoToBrDate(s.data_proxima_janela_administrativa)} (${s.janela_intervalo_liberada ? "intervalo cumprido" : "aguardar intervalo"}).`,
+            { class: "result-title" },
+            formatPacienteText(
+              `Doação de sangue (${formatEnumLabel("enquadramento_etaria_administrativo", s.enquadramento_etaria_administrativo)}) · REDOME (${formatEnumLabel("enquadramento_etaria_cadastro", m.enquadramento_etaria_cadastro)})`,
+            ),
           ),
         );
-      }
-      out.appendChild(el("p", {}, `Folga trabalhista: ${t.observacao} (${t.base_legal_folga}).`));
-      out.appendChild(el("p", {}, `REDOME / Isenção: ${m.isencao_concurso_federal_referencia}`));
-      const hemoP = el("p", { class: "status-note" });
-      hemoP.appendChild(
-        el(
+        const kpis = [
+          {
+            label: "Intervalo mínimo",
+            value: `${s.intervalo_minimo_dias} dias`,
+            sub: categoria_intervalo === "feminino" ? "Categoria feminina" : "Categoria masculina",
+          },
+          {
+            label: "Máx. em 12 meses",
+            value: `${s.max_doacoes_12_meses} doações`,
+            sub: `Restantes na janela: ${s.doacoes_restantes_12_meses}`,
+            tone: s.limite_anual_atingido ? "warn" : "ok",
+          },
+          {
+            label: "Próxima janela",
+            value: s.data_proxima_janela_administrativa
+              ? formatIsoToBrDate(s.data_proxima_janela_administrativa)
+              : "Liberada",
+            sub: s.data_proxima_janela_administrativa
+              ? s.janela_intervalo_liberada
+                ? "Intervalo cumprido"
+                : "Aguardar intervalo"
+              : "Sem doação prévia",
+            tone: s.janela_intervalo_liberada === false ? "warn" : "ok",
+          },
+        ];
+        appendAnsKpiGrid(outEl, kpis);
+        outEl.appendChild(
+          el("p", {}, formatPacienteText(`Folga trabalhista: ${t.observacao} (${t.base_legal_folga}).`)),
+        );
+        outEl.appendChild(
+          el("p", {}, formatPacienteText(`REDOME / Isenção: ${m.isencao_concurso_federal_referencia}`)),
+        );
+        const ctaRow = el("div", { class: "result-actions-inline no-print", style: "margin-top:0.8rem;" });
+        const hemoBtn = el(
           "a",
-          { href: "./unidades-sus/", "data-open-cnes-hab": "hemocentro" },
-          "Localizar hemocentros da Hemorrede no CNES →",
-        ),
-      );
-      out.appendChild(hemoP);
-      appendConsolidatedResultFooter(out, [
-        res.nota_nao_discriminacao_adi_5543,
-        res.nota_transicao_normativa_2026,
-        res.aviso_nao_medico,
-        res.aviso_legal,
-      ]);
-    } catch (err) {
-      renderError(out, err);
-    }
+          {
+            href: "./unidades-sus/",
+            class: "cta-prominent-btn",
+            "data-open-cnes-hab": "hemocentro",
+          },
+          "Buscar hemocentro mais próximo →",
+        );
+        ctaRow.appendChild(hemoBtn);
+        outEl.appendChild(ctaRow);
+        appendNormativeNote(outEl, res.nota_transicao_normativa_2026);
+        appendConsolidatedResultFooter(outEl, [
+          res.nota_nao_discriminacao_adi_5543,
+          res.aviso_nao_medico,
+          res.aviso_legal,
+        ]);
+      } catch (err) {
+        renderError(outEl, err);
+      }
+    },
   });
 }
