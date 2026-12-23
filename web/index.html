@@ -980,18 +980,16 @@
               <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="povos_indigenas">Povos indígenas</button>
             </div>
             <form id="form-vacinas" data-result-target="result-vacinas">
-              <div class="form-grid">
-                <div class="field">
-                  <label for="vac-grupo">Grupo do calendário</label>
-                  <select id="vac-grupo" name="grupo">
-                    <option value="crianca">Criança</option>
-                    <option value="adolescente">Adolescente</option>
-                    <option value="adulto" selected>Adulto</option>
-                    <option value="idoso">Idoso (60+)</option>
-                    <option value="gestante">Gestante</option>
-                    <option value="povos_indigenas">Povos indígenas</option>
-                  </select>
-                </div>
+              <div class="sr-only">
+                <label for="vac-grupo">Grupo do calendário</label>
+                <select id="vac-grupo" name="grupo" tabindex="-1" aria-hidden="true">
+                  <option value="crianca">Criança</option>
+                  <option value="adolescente">Adolescente</option>
+                  <option value="adulto" selected>Adulto</option>
+                  <option value="idoso">Idoso 60+</option>
+                  <option value="gestante">Gestante</option>
+                  <option value="povos_indigenas">Povos indígenas</option>
+                </select>
               </div>
               <div class="vac-ics-box">
                 <div class="vac-ics-head">
@@ -2067,7 +2065,7 @@
           <ul>
             <li>RDC ANVISA nº 471/2021, arts. 6º e 9º (antimicrobianos).</li>
             <li>Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59 (listas A, B1/B2, C1, C2, C3 e C5).</li>
-            <li>RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022) — notificações B/B2 e controle.</li>
+            <li>RDC ANVISA nº 58/2007 (alterada pela RDC nº 689/2022) — controle de anorexígenos da Lista B2.</li>
             <li>RDC ANVISA nº 11/2011 (talidomida — Lista C3, dispensação em unidade pública SUS).</li>
             <li>Lei nº 9.965/2000 (anabolizantes — Lista C5, guarda por 5 anos).</li>
             <li>RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025 (agonistas GLP-1 com retenção).</li>
@@ -2722,8 +2720,8 @@
             <h3>Avaliar enquadramento regulatório e aduaneiro</h3>
             <div class="preset-row" role="group" aria-label="Exemplos rápidos de importação">
               <span class="preset-row-label">Exemplos:</span>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"derivado_cannabis_rdc660","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"350,00","imp-prescricao":true,"imp-autorizacao":true}'>Cannabis RDC 660 via courier</button>
-              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"2.500,00","imp-prescricao":true,"imp-autorizacao":false}'>Sem registro até USD 3.000</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"derivado_cannabis_rdc660","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"350,00","imp-data-emissao":"","imp-prescricao":true,"imp-autorizacao":true}'>Cannabis RDC 660 via courier</button>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"2.500,00","imp-prescricao":true,"imp-autorizacao":false}'>Sem registro até US$ 10.000</button>
               <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"substancia_controlada_344","imp-modalidade":"bagagem_acompanhada","imp-destino":"uso_proprio_ou_individual","imp-valor-usd":"400,00","imp-prescricao":true,"imp-autorizacao":false}'>Controlado 344 em bagagem</button>
               <button type="button" class="preset-chip" aria-pressed="false" data-preset='{"imp-categoria":"medicamento_sem_registro","imp-modalidade":"remessa_expressa_ou_postal","imp-destino":"unidade_saude_pj","imp-valor-usd":"5.000,00","imp-prescricao":true,"imp-autorizacao":false}'>PJ / Clínica RDC 488</button>
             </div>
@@ -2764,7 +2762,7 @@
                   <input id="imp-data-ref" name="data_referencia" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off">
                 </div>
               </div>
-              <p id="imp-destino-note" class="ans-privacy-hint" hidden></p>
+              <p id="imp-destino-note" class="ans-privacy-hint" role="status" aria-live="polite" hidden></p>
               <div class="form-grid" style="margin-top:0.5rem;">
                 <label class="field-check"><input id="imp-prescricao" type="checkbox" checked> <span id="imp-prescricao-label">Possui prescrição médica válida</span></label>
                 <label class="field-check"><input id="imp-autorizacao" type="checkbox"> <span id="imp-autorizacao-label">Possui autorização / cadastro gov.br ANVISA</span></label>

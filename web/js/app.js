@@ -438,7 +438,10 @@ function formatPctPtBr(raw) {
   if (/^-?\d+\.\d+$/.test(s)) {
     return s.replace(".", ",");
   }
-  return s.replace(/(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto))/gi, "$1,$2");
+  return s.replace(
+    /(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto|km\b|ano\(s\)|anos?\b|>=))/gi,
+    "$1,$2",
+  );
 }
 
 function formatDecimalPtBr(raw) {
@@ -638,6 +641,7 @@ function formatCitizenText(raw) {
     .replaceAll("'compulsoria'", '"compulsória"')
     .replaceAll("'lai_esic'", '"LAI / e-SIC / Fala.BR"')
     .replaceAll("'ouvsus_136'", '"OuvSUS 136"')
+    .replace(/\bmodal\s+aereo\b/gi, (m) => (m[0] === "M" ? "Modal aéreo" : "modal aéreo"))
     .replaceAll("=False", "=não")
     .replaceAll("=True", "=sim");
   return msg;
@@ -799,7 +803,7 @@ const ENUM_LABELS = Object.freeze({
     crianca: "Criança",
     adolescente: "Adolescente",
     adulto: "Adulto",
-    idoso: "Idoso (60+)",
+    idoso: "Idoso 60+",
     gestante: "Gestante",
     povos_indigenas: "Povos indígenas",
   },
@@ -4235,6 +4239,7 @@ function wireAns() {
             anos_no_plano_origem: anosVal,
             tipo_procedimento_carencia: portProcEl?.value || "geral_ambulatorial_hospitalar",
             dias_desde_contratacao: diasVal,
+            horas_desde_contratacao: modo === "carencia" ? diasVal * 24 : 48,
             plano_ativo_e_adimplente: Boolean(portAdimpChk?.checked),
             descredenciamento_hospital_rn585:
               modo === "portabilidade" && Boolean(portDescredChk?.checked),
@@ -5237,7 +5242,9 @@ function wireVacinas() {
       const table = el("table");
       const thead = el("thead");
       const hr = el("tr");
-      for (const h of ["Vacina", "Momento", "Doses / esquema"]) hr.appendChild(el("th", {}, h));
+      for (const h of ["Vacina", "Momento", "Doses / esquema"]) {
+        hr.appendChild(el("th", { scope: "col" }, h));
+      }
       thead.appendChild(hr);
       table.appendChild(thead);
       const tbody = el("tbody");
@@ -5289,8 +5296,12 @@ function wireVacinas() {
       renderVacinas(box, { withIcs: false, notifyJump });
     },
     onExtraReset: () => {
-      chipGroup.sync(grupoSel?.value || "adulto");
-      if (icsCountEl) icsCountEl.textContent = "Selecione um público para gerar lembretes.";
+      const defGrupo = grupoSel?.value || "adulto";
+      chipGroup.sync(defGrupo);
+      if (icsCountEl && runtime.paramsBundle) {
+        const defRes = consultarCalendarioVacinalPni({ grupo: defGrupo }, runtime.paramsBundle);
+        icsCountEl.textContent = `${defRes.total_vacinas} lembrete(s) anônimo(s) no .ics (sem nome ou data de nascimento).`;
+      }
     },
   });
 
@@ -5645,6 +5656,12 @@ function wireReceitas() {
             payload.data_emissao = parseBrDateToIso(dataVal);
           } else if (reason === "submit") {
             throw new Error("Data de emissão deve estar no formato dd/mm/aaaa.");
+          } else {
+            clearAndShow(outEl, "warn", { notifyJump: false });
+            outEl.appendChild(
+              el("p", { class: "status-note" }, "Complete a data de emissão no formato dd/mm/aaaa."),
+            );
+            return;
           }
         }
         if (diasVal !== null && (!dataVal || payload.data_emissao)) {
@@ -5684,7 +5701,9 @@ function wireReceitas() {
           {
             label: "Retenção de via",
             value: res.retencao_via_obrigatoria ? "Sim" : "Não",
-            sub: res.exige_assinatura_icp_brasil ? "Digital exige ICP-Brasil" : "Aceita digital simples",
+            sub: res.exige_assinatura_icp_brasil
+              ? "Digital exige ICP-Brasil"
+              : "Recomenda-se ICP-Brasil (pode haver recusa)",
           },
           {
             label: "Limite de tratamento",
@@ -5756,20 +5775,17 @@ function wireTfd() {
         }
         const modal = document.getElementById("tfd-modal")?.value || "terrestre";
         const regMetro = Boolean(document.getElementById("tfd-regiao-metropolitana")?.checked);
+        const meiosEsgotados = Boolean(document.getElementById("tfd-meios-esgotados")?.checked);
+        const redeSus = Boolean(document.getElementById("tfd-rede-sus")?.checked);
+        const agendamento = Boolean(document.getElementById("tfd-agendamento")?.checked);
         const res = avaliarTfdSus(
           {
             distancia_km: distRaw,
             deslocamento_regiao_metropolitana: regMetro,
             modal_transporte_indicado: modal,
-            meios_tratamento_esgotados_municipio_origem: Boolean(
-              document.getElementById("tfd-meios-esgotados")?.checked,
-            ),
-            atendimento_em_unidade_sus_ou_conveniada: Boolean(
-              document.getElementById("tfd-rede-sus")?.checked,
-            ),
-            possui_agendamento_ou_referencia_sus: Boolean(
-              document.getElementById("tfd-agendamento")?.checked,
-            ),
+            meios_tratamento_esgotados_municipio_origem: meiosEsgotados,
+            atendimento_em_unidade_sus_ou_conveniada: redeSus,
+            possui_agendamento_ou_referencia_sus: agendamento,
             necessita_pernoite: Boolean(document.getElementById("tfd-pernoite")?.checked),
             necessita_acompanhante: Boolean(acompEl?.checked),
             possui_justificativa_medica_acompanhante: Boolean(
@@ -5778,6 +5794,7 @@ function wireTfd() {
           },
           runtime.paramsBundle,
         );
+        const distFmt = Number(distRaw).toFixed(2).replace(".", ",");
         const tone = res.elegivel
           ? "ok"
           : res.status === "requer_documentacao"
@@ -5785,21 +5802,31 @@ function wireTfd() {
             : "alert";
         clearAndShow(outEl, tone, { notifyJump });
         if (!res.elegivel) {
-          appendAlertBanner(
-            outEl,
-            regMetro
-              ? "Deslocamento em região metropolitana: regra federal do TFD veda concessão nessa hipótese (confirme transporte sanitário local na SMS)."
-              : tone === "warn"
-                ? "Elegibilidade pendente de documentação ou autorização prévia — confira as pendências abaixo."
-                : "Critérios federais do TFD (>= 50 km fora de região metropolitana) não atendidos com os dados informados.",
-            { warn: tone === "warn" },
-          );
+          let bannerMsg =
+            "Critérios federais do TFD (>= 50 km fora de região metropolitana) não atendidos com os dados informados.";
+          if (regMetro) {
+            bannerMsg =
+              "Deslocamento em região metropolitana: regra federal do TFD veda concessão nessa hipótese (confirme transporte sanitário local na SMS).";
+          } else if (!redeSus) {
+            bannerMsg =
+              "Atendimento fora da rede pública SUS ou conveniada: o TFD federal exige unidade pública ou conveniada ao SUS.";
+          } else if (!meiosEsgotados) {
+            bannerMsg =
+              "Meios de tratamento ainda disponíveis no município de origem: o TFD exige esgotamento local dos meios.";
+          } else if (Number(distRaw) < 50) {
+            bannerMsg =
+              "Distância inferior ao mínimo federal (>= 50 km): confirme alternativas locais de transporte sanitário na SMS.";
+          } else if (tone === "warn") {
+            bannerMsg =
+              "Elegibilidade pendente de documentação ou autorização prévia — confira as pendências abaixo.";
+          }
+          appendAlertBanner(outEl, bannerMsg, { warn: tone === "warn" });
         }
         outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
         appendAnsKpiGrid(outEl, [
           {
             label: "Distância",
-            value: `${formatDecimalPtBr(distRaw)} km`,
+            value: `${distFmt} km`,
             sub: "Regra federal: >= 50 km",
             tone: Number(distRaw) >= 50 && !regMetro ? "ok" : "alert",
           },
@@ -8410,7 +8437,11 @@ function wireImportacaoPf() {
           const brVal = formatIsoToBrDate(res.data_validade_autorizacao_cannabis_iso);
           const dias = res.dias_restantes_ou_vencidos_cannabis;
           const prazoTexto =
-            dias < 0 ? `vencida há ${Math.abs(dias)} dia(s)` : `vence em ${dias} dia(s)`;
+            dias < 0
+              ? `vencida há ${Math.abs(dias)} dia(s)`
+              : dias === 0
+                ? "vence hoje"
+                : `vence em ${dias} dia(s)`;
           kpis.push({
             label: "Autorização RDC 660",
             value: brVal,
@@ -9233,6 +9264,16 @@ function wireDoacaoSangueMedula() {
             payload.data_ultima_doacao_sangue = ultimaRaw;
           } else if (reason === "submit") {
             throw new Error("Data da última doação deve estar no formato dd/mm/aaaa.");
+          } else {
+            clearAndShow(outEl, "warn", { notifyJump: false });
+            outEl.appendChild(
+              el(
+                "p",
+                { class: "status-note" },
+                "Complete a data da última doação no formato dd/mm/aaaa.",
+              ),
+            );
+            return;
           }
         }
 
@@ -9240,17 +9281,19 @@ function wireDoacaoSangueMedula() {
         const s = res.sangue;
         const m = res.medula_ossea_redome;
         const t = res.direitos_trabalhistas;
+        const foraFaixaEtaria = s.enquadramento_etaria_administrativo !== "elegivel_etariamente";
         const tone =
-          s.limite_anual_atingido || s.janela_intervalo_liberada === false ? "warn" : "ok";
+          foraFaixaEtaria || s.limite_anual_atingido || s.janela_intervalo_liberada === false
+            ? "warn"
+            : "ok";
         clearAndShow(outEl, tone, { notifyJump });
         if (tone === "warn") {
-          appendAlertBanner(
-            outEl,
-            s.limite_anual_atingido
+          const warnMsg = foraFaixaEtaria
+            ? `Faixa etária fora do parâmetro administrativo padrão (${formatEnumLabel("enquadramento_etaria_administrativo", s.enquadramento_etaria_administrativo)}). Confirme as regras presenciais no hemocentro.`
+            : s.limite_anual_atingido
               ? "Limite administrativo anual de doações atingido nos últimos 12 meses."
-              : "Intervalo mínimo desde a última doação ainda não foi cumprido — confira a próxima janela estimada.",
-            { warn: true },
-          );
+              : "Intervalo mínimo desde a última doação ainda não foi cumprido — confira a próxima janela estimada.";
+          appendAlertBanner(outEl, warnMsg, { warn: true });
         }
         outEl.appendChild(
           el(
@@ -9273,18 +9316,28 @@ function wireDoacaoSangueMedula() {
             sub: `Restantes na janela: ${s.doacoes_restantes_12_meses}`,
             tone: s.limite_anual_atingido ? "warn" : "ok",
           },
-          {
-            label: "Próxima janela",
-            value: s.data_proxima_janela_administrativa
-              ? formatIsoToBrDate(s.data_proxima_janela_administrativa)
-              : "Liberada",
-            sub: s.data_proxima_janela_administrativa
-              ? s.janela_intervalo_liberada
-                ? "Intervalo cumprido"
-                : "Aguardar intervalo"
-              : "Sem doação prévia",
-            tone: s.janela_intervalo_liberada === false ? "warn" : "ok",
-          },
+          foraFaixaEtaria
+            ? {
+                label: "Próxima janela",
+                value: "Fora da faixa etária",
+                sub: formatEnumLabel(
+                  "enquadramento_etaria_administrativo",
+                  s.enquadramento_etaria_administrativo,
+                ),
+                tone: "warn",
+              }
+            : {
+                label: "Próxima janela",
+                value: s.data_proxima_janela_administrativa
+                  ? formatIsoToBrDate(s.data_proxima_janela_administrativa)
+                  : "Liberada",
+                sub: s.data_proxima_janela_administrativa
+                  ? s.janela_intervalo_liberada
+                    ? "Intervalo cumprido"
+                    : "Aguardar intervalo"
+                  : "Sem doação prévia",
+                tone: s.janela_intervalo_liberada === false ? "warn" : "ok",
+              },
         ];
         appendAnsKpiGrid(outEl, kpis);
         outEl.appendChild(
