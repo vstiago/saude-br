@@ -628,10 +628,10 @@
     <!-- 3. Farmácia Popular -->
     <section id="panel-farmacia-popular" class="panel" hidden aria-label="Farmácia Popular">
       <h2>Farmácia Popular do Brasil (41 itens gratuitos)</h2>
-      <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos / 365 dias fraldas geriátricas), retirada por procuração e programa Dignidade Menstrual.</p>
+      <p class="panel-lead">Confere elegibilidade, validade de receita (180 dias medicamentos em geral, fraldas geriátricas e autorização Dignidade Menstrual / 365 dias anticoncepcionais), retirada por procuração e programa Dignidade Menstrual.</p>
 
       <div class="split-grid">
-        <div class="split-grid-form">
+        <div class="split-grid-form no-print">
           <div class="card-subtle">
             <h3>Conferir elegibilidade</h3>
             <div class="preset-row" role="group" aria-label="Cenários de exemplo da Farmácia Popular">
@@ -651,12 +651,12 @@
                     <option value="diabetes">Diabetes mellitus (6 itens)</option>
                     <option value="diabetes_dcv">Diabetes + doença cardiovascular (1 item)</option>
                     <option value="asma">Asma (7 itens)</option>
-                    <option value="rinite">Rinite (1 item)</option>
-                    <option value="osteoporose">Osteoporose (3 itens)</option>
-                    <option value="anticoncepcao">Anticoncepção (3 itens)</option>
+                    <option value="rinite">Rinite (3 itens)</option>
+                    <option value="osteoporose">Osteoporose (1 item)</option>
+                    <option value="anticoncepcao">Anticoncepção (4 itens)</option>
                     <option value="parkinson">Doença de Parkinson (2 itens)</option>
                     <option value="glaucoma">Glaucoma (2 itens)</option>
-                    <option value="dislipidemia">Dislipidemia (4 itens)</option>
+                    <option value="dislipidemia">Dislipidemia (3 itens)</option>
                     <option value="incontinencia_fraldas">Fralda geriátrica (1 item)</option>
                     <option value="dignidade_menstrual">Dignidade Menstrual (absorventes)</option>
                   </select>
@@ -665,14 +665,14 @@
                   <label for="pfpb-idade">Idade (anos)</label>
                   <input id="pfpb-idade" name="idade" type="number" min="0" max="120" value="45">
                 </div>
-                <div class="field">
+                <div class="field" data-show-when="pfpb-indicacao!=dignidade_menstrual">
                   <label for="pfpb-origem">Origem da receita</label>
                   <select id="pfpb-origem" name="origem_receita">
                     <option value="sus">Rede pública (SUS)</option>
                     <option value="particular">Rede privada</option>
                   </select>
                 </div>
-                <div class="field">
+                <div class="field" data-show-when="pfpb-indicacao!=dignidade_menstrual">
                   <label for="pfpb-dias-receita">Dias desde emissão da receita</label>
                   <input id="pfpb-dias-receita" name="dias_desde_emissao_receita" type="number" min="0" max="900" value="15">
                 </div>
@@ -686,10 +686,10 @@
                 </div>
               </div>
               <div class="form-grid" style="margin-top:0.6rem;">
-                <label class="field-check"><input id="pfpb-receita-ok" type="checkbox" checked> Possui receita válida</label>
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual"><input id="pfpb-receita-ok" type="checkbox" checked> Possui receita válida</label>
                 <label class="field-check"><input id="pfpb-cpf-ok" type="checkbox" checked> Cadastro regular no programa</label>
-                <label class="field-check"><input id="pfpb-terceiro" type="checkbox"> Retirada por terceiro</label>
-                <label class="field-check" data-show-when="pfpb-terceiro:checked" hidden><input id="pfpb-procuracao" type="checkbox"> Possui procuração / responsável legal</label>
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual"><input id="pfpb-terceiro" type="checkbox"> Retirada por terceiro</label>
+                <label class="field-check" data-show-when="pfpb-indicacao!=dignidade_menstrual&&pfpb-terceiro:checked" hidden><input id="pfpb-procuracao" type="checkbox"> Possui procuração / responsável legal</label>
                 <label class="field-check" data-show-when="pfpb-indicacao=incontinencia_fraldas" hidden><input id="pfpb-pcd" type="checkbox"> PcD com laudo (fralda geriátrica)</label>
                 <label class="field-check" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden><input id="pfpb-cadunico" type="checkbox"> CadÚnico ativo (Dignidade Menstrual)</label>
                 <label class="field-check" data-show-when="pfpb-indicacao=dignidade_menstrual" hidden><input id="pfpb-meusus" type="checkbox"> Autorização Meu SUS Digital ativa</label>

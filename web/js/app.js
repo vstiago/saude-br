@@ -493,6 +493,27 @@ const ENUM_LABELS = Object.freeze({
     abertura: "Abertura",
     renovacao: "Renovação",
   },
+  pfpb_indicacao: {
+    hipertensao: "Hipertensão arterial",
+    diabetes: "Diabetes mellitus",
+    diabetes_dcv: "Diabetes + doença cardiovascular",
+    asma: "Asma",
+    rinite: "Rinite",
+    osteoporose: "Osteoporose",
+    anticoncepcao: "Anticoncepção",
+    parkinson: "Doença de Parkinson",
+    glaucoma: "Glaucoma",
+    dislipidemia: "Dislipidemia",
+    incontinencia_fraldas: "Fralda geriátrica",
+    dignidade_menstrual: "Dignidade Menstrual",
+  },
+  grupo_ceaf: {
+    grupo_1a: "Grupo 1A",
+    grupo_1b: "Grupo 1B",
+    grupo_2: "Grupo 2",
+    grupo_3: "Grupo 3",
+    nao_informado: "não informado",
+  },
   unidade_prazo: {
     dias_corridos: "dias corridos",
     dias_uteis: "dias úteis",
@@ -2094,7 +2115,16 @@ function wireSus() {
         ctaNote.appendChild(recLink);
         outPfpb.appendChild(ctaNote);
       }
-      appendList(outPfpb, "Critérios atendidos", res.criterios_atendidos || []);
+      const humanizePfpbText = (msg) =>
+        String(msg ?? "").replace(
+          /Indicação '([a-z0-9_]+)'/g,
+          (_m, code) => `Indicação "${formatEnumLabel("pfpb_indicacao", code)}"`,
+        );
+      appendList(
+        outPfpb,
+        "Critérios atendidos",
+        (res.criterios_atendidos || []).map(humanizePfpbText),
+      );
       appendList(outPfpb, "Pendências", res.pendencias || []);
       appendList(outPfpb, "Prazos legais", res.prazos_legais || []);
       appendList(outPfpb, "Itens gratuitos desta indicação", res.itens_relacionados || []);
