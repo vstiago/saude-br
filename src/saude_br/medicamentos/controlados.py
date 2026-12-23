@@ -37,6 +37,7 @@ CONTROLADOS_FLAGS_MASK = (
 )
 
 CONTROLADOS_FLAGS_VERSION = 1
+MAX_VALID_FLAGS_INT = 0x7FFF  # bits 0..14 (32767)
 
 ROTA_VALIDADOR_RECEITAS = "/validador-receitas/"
 
@@ -58,8 +59,10 @@ SALT_PREFIXES: tuple[str, ...] = (
     "DICLORIDRATO DE ",
     "DIHIDROCLORETO DE ",
     "DI-HIDROCLORETO DE ",
+    "FENILPROPIONATO DE ",
     "HEMITARTARATO DE ",
     "HEMISSULFATO DE ",
+    "ISOCAPROATO DE ",
     "DIMESILATO DE ",
     "CLORIDRATO DE ",
     "BROMIDRATO DE ",
@@ -81,6 +84,7 @@ SALT_PREFIXES: tuple[str, ...] = (
     "UNDECANOATO DE ",
     "UNDECILATO DE ",
     "VALERATO DE ",
+    "BENZOATO DE ",
     "BESILATO DE ",
     "FUMARATO DE ",
     "ISOBUTIRATO DE ",
@@ -102,16 +106,32 @@ SALT_PREFIXES: tuple[str, ...] = (
 
 # Sufixos de sais/hidratos oficiais (sempre iniciam com espaço para fronteira exata).
 SALT_SUFFIXES: tuple[str, ...] = (
+    " HEMI-HEPTAIDRATADA",
+    " HEMI-HEPTAIDRATADO",
+    " HEMIEPTAHIDRATADA",
+    " HEMIEPTAHIDRATADO",
+    " HEMIEPTAIDRATADA",
+    " HEMIEPTAIDRATADO",
+    " PENTA-HIDRATADA",
+    " PENTA-HIDRATADO",
+    " PENTAIDRATADA",
+    " PENTAIDRATADO",
+    " PENTA HIDRATADA",
+    " PENTA HIDRATADO",
     " TRI-HIDRATADA",
     " TRI-HIDRATADO",
     " TRIHIDRATADA",
     " TRIHIDRATADO",
+    " TRIIDRATADA",
+    " TRIIDRATADO",
     " TRI HIDRATADA",
     " TRI HIDRATADO",
     " DI-HIDRATADA",
     " DI-HIDRATADO",
     " DIHIDRATADA",
     " DIHIDRATADO",
+    " DIIDRATADA",
+    " DIIDRATADO",
     " DI HIDRATADA",
     " DI HIDRATADO",
     " MONO-HIDRATADA",
@@ -128,13 +148,20 @@ SALT_SUFFIXES: tuple[str, ...] = (
     " HEMIHIDRATADO",
     " HEMI-HIDRATADA",
     " HEMI-HIDRATADO",
+    " HEMIIDRATADA",
+    " HEMIIDRATADO",
     " DI-HIDROCLORETO",
     " ETILSUCCINATO",
     " CLORIDRATO",
+    " DE MAGNESIO",
+    " TROMETAMOL",
     " SUCCINATO",
     " BENZATINA",
+    " DISSODICA",
+    " DISSODICO",
     " PROCAINA",
     " ESTOLATO",
+    " DE PRATA",
     " HICLATO",
     " AXETILA",
     " AXETIL",
@@ -179,7 +206,7 @@ def candidate_dcb_forms(component_norm: str) -> list[str]:
     candidates: list[str] = [base]
     seen: set[str] = {base}
     current = base
-    for _ in range(4):
+    for _ in range(6):
         changed = False
         for prefix in SALT_PREFIXES:
             if current.startswith(prefix):
@@ -204,6 +231,18 @@ def candidate_dcb_forms(component_norm: str) -> list[str]:
         if not changed:
             break
     return candidates
+
+
+def validate_flags_int(flags: object) -> int:
+    """Valida estritamente bitmask inteiro sem sinal de 15 bits úteis (`0..32767`)."""
+    if isinstance(flags, bool) or not isinstance(flags, int):
+        raise ValueError(
+            f"'flags' inválido ({type(flags).__name__}: {flags!r}): esperado inteiro entre 0 e "
+            f"{MAX_VALID_FLAGS_INT}."
+        )
+    if flags < 0 or flags > MAX_VALID_FLAGS_INT:
+        raise ValueError(f"'flags' fora da faixa válida (0..{MAX_VALID_FLAGS_INT}): {flags}.")
+    return flags
 
 
 def build_substance_class_map(
@@ -235,11 +274,12 @@ def classify_dcb_matches(
     return matched_pairs, classes
 
 
-def classes_from_flags(flags: int) -> set[ClasseRegulatoriaControlado]:
-    """Extrai classes regulatórias a partir do bitmask `64..16384`."""
+def classes_from_flags(flags: object) -> set[ClasseRegulatoriaControlado]:
+    """Extrai classes regulatórias a partir do bitmask estrito `0..32767` (bits `64..16384`)."""
+    valid_flags = validate_flags_int(flags)
     out: set[ClasseRegulatoriaControlado] = set()
     for cls_name, bit in FLAG_BY_CLASSE.items():
-        if bit and (flags & bit):
+        if bit and (valid_flags & bit):
             out.add(cls_name)
     return out
 
@@ -254,15 +294,17 @@ def flags_from_classes(classes: set[ClasseRegulatoriaControlado]) -> int:
 
 def classificar_receita_medicamento(
     pa_norm: str,
-    flags: int = 0,
+    flags: object = 0,
     *,
     table: ControladosAntimicrobianosTable | None = None,
+    substance_map: Mapping[str, ClasseRegulatoriaControlado] | None = None,
 ) -> ClassificacaoReceitaInfo:
     """Retorna a classificação sanitária de receita combinando bitflags e DCB normalizada."""
+    valid_flags = validate_flags_int(flags)
     tbl = table or load_controlados_antimicrobianos()
-    sub_map = build_substance_class_map(tbl)
-    _, detected_dcb = classify_dcb_matches(pa_norm, sub_map)
-    detected_flags = classes_from_flags(flags)
+    sub_map = substance_map if substance_map is not None else build_substance_class_map(tbl)
+    matched_pairs, detected_dcb = classify_dcb_matches(pa_norm, sub_map)
+    detected_flags = classes_from_flags(valid_flags)
     all_detected = detected_dcb | detected_flags
 
     prec_order = tbl.meta.precedencia_classes
@@ -276,6 +318,10 @@ def classificar_receita_medicamento(
     if ordered_detected:
         for cls_name in ordered_detected:
             for obs in tbl.classes[cls_name].observacoes_adendo:
+                if obs not in observacoes:
+                    observacoes.append(obs)
+        for matched_dcb, _ in matched_pairs:
+            for obs in tbl.observacoes_substancias.get(matched_dcb, ()):
                 if obs not in observacoes:
                     observacoes.append(obs)
         if len(ordered_detected) > 1:
@@ -323,6 +369,7 @@ __all__ = [
     "FLAG_CONTROLADO_LISTA_C3",
     "FLAG_CONTROLADO_LISTA_C5",
     "FLAG_RETENCAO_GLP1",
+    "MAX_VALID_FLAGS_INT",
     "ROTA_VALIDADOR_RECEITAS",
     "SALT_PREFIXES",
     "SALT_SUFFIXES",
@@ -334,4 +381,5 @@ __all__ = [
     "flags_from_classes",
     "normalize_dcb_text",
     "split_dcb_components",
+    "validate_flags_int",
 ]
