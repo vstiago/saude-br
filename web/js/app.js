@@ -1209,34 +1209,136 @@ function wireAns() {
     }
   });
 
+  const ADI_7265_LABELS = [
+    "Prescrição por médico ou dentista habilitado",
+    "Inexistência de negativa expressa da ANS ou PAR pendente",
+    "Ausência de alternativa terapêutica adequada no Rol ANS",
+    "Eficácia e segurança apoiadas em evidência científica de alto nível",
+    "Registro válido do medicamento/tecnologia na ANVISA",
+  ];
+
   const formPrazos = document.getElementById("form-ans-prazos");
   const outPrazos = document.getElementById("result-ans-prazos");
-  formPrazos?.addEventListener("submit", (e) => {
+  formPrazos?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!outPrazos) return;
     try {
+      const espera = readOptionalNonNegIntInput("ans-espera", "Dias úteis de espera", 0);
+      const semResp = readOptionalNonNegIntInput(
+        "ans-sem-resp",
+        "Dias úteis sem resposta da operadora",
+        0,
+      );
+      const tipoDemanda = document.getElementById("ans-demanda")?.value || "prazo_atendimento";
+      const codigoTuss = (document.getElementById("ans-prazos-tuss")?.value || "").trim();
+      const segPlano = document.getElementById("ans-prazos-seg")?.value || "nao_informada";
+
+      if (codigoTuss.length >= 2 && runtime.rolAnsManifest && !runtime.rolAnsData) {
+        try {
+          runtime.rolAnsData = await loadRolAns(runtime.rolAnsManifest, {
+            baseUrl: runtime.rolAnsBaseUrl,
+          });
+        } catch {
+          // Conferência no índice offline do Rol ANS é opcional; prazos e ADI 7.265 seguem disponíveis.
+        }
+      }
+
       const res = avaliarPrazosECoberturaAns(
         {
           categoria_atendimento: document.getElementById("ans-cat")?.value || "consulta_especialidade",
-          tipo_demanda: document.getElementById("ans-demanda")?.value || "prazo_atendimento",
-          dias_uteis_espera: Number(document.getElementById("ans-espera")?.value || 0),
-          dias_uteis_sem_resposta_operadora: Number(document.getElementById("ans-sem-resp")?.value || 0),
+          tipo_demanda: tipoDemanda,
+          dias_uteis_espera: espera,
+          dias_uteis_sem_resposta_operadora: semResp,
+          plano_segmentacao_compativel: Boolean(document.getElementById("ans-seg-ok")?.checked),
+          carencia_cumprida: Boolean(document.getElementById("ans-carencia-ok")?.checked),
+          prescricao_profissional_habilitado: Boolean(
+            document.getElementById("ans-adi-prescricao")?.checked,
+          ),
+          sem_negativa_expressa_ou_par_ans: Boolean(
+            document.getElementById("ans-adi-sem-negativa")?.checked,
+          ),
+          sem_alternativa_adequada_no_rol: Boolean(
+            document.getElementById("ans-adi-sem-alt")?.checked,
+          ),
+          evidencia_cientifica_alto_nivel: Boolean(
+            document.getElementById("ans-adi-evidencia")?.checked,
+          ),
+          registro_anvisa: Boolean(document.getElementById("ans-adi-anvisa")?.checked),
+          codigo_tuss_ou_procedimento: codigoTuss || undefined,
+          segmentacao_plano: segPlano,
         },
         runtime.paramsBundle,
+        null,
+        null,
+        runtime.rolAnsData || null,
       );
-      clearAndShow(outPrazos, res.prazo_rn566_excedido || res.prazo_rn623_excedido ? "alert" : "ok");
+      const tone =
+        res.prazo_rn566_excedido || res.prazo_rn623_excedido
+          ? "alert"
+          : res.status === "nao_aplicavel" || res.status === "elegivel_com_ressalvas"
+            ? "warn"
+            : "ok";
+      clearAndShow(outPrazos, tone);
       outPrazos.appendChild(el("p", { class: "result-title" }, res.resumo || `Status: ${res.status}`));
+      const rn566Flag = res.prazo_rn566_excedido ? " (excedido)" : "";
+      const rn623Flag = res.prazo_rn623_excedido ? " (excedido)" : "";
       outPrazos.appendChild(
         el(
           "p",
           {},
-          `Prazo RN 566: ${res.prazo_maximo_rn566_dias_uteis ?? "-"} dias úteis · Resposta RN 623: ${res.prazo_resposta_rn623_dias_uteis ?? "-"} dias úteis`,
+          `Prazo RN 566: ${res.prazo_maximo_rn566_dias_uteis ?? "-"} dias úteis${rn566Flag} · Resposta RN 623: ${res.prazo_resposta_rn623_dias_uteis ?? "-"} dias úteis${rn623Flag}`,
         ),
       );
+
+      const verif = res.rol_ans_verificacao;
+      if (verif) {
+        if (verif.encontrado_no_rol && verif.procedimento_principal) {
+          const p = verif.procedimento_principal;
+          const compatText =
+            verif.compativel_com_segmentacao === true
+              ? " · compatível com a segmentação informada"
+              : verif.compativel_com_segmentacao === false
+                ? " · incompatível com a segmentação informada"
+                : "";
+          const dutText = p.dut ? ` · DUT ${p.dut}` : " · sem DUT específica";
+          outPrazos.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Rol ANS: ${p.codigo_tuss || "sem TUSS"} — ${p.procedimento} (segmentações: ${(p.segmentacoes || []).join(", ") || "-"}${dutText}${compatText}).`,
+            ),
+          );
+        } else if (verif.fonte_dados === "catalogo_nao_baixado") {
+          outPrazos.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Conferência no Rol ANS indisponível neste ambiente para "${verif.termo_consultado}"; os prazos RN 566/623 e critérios da ADI 7.265 foram avaliados normalmente.`,
+            ),
+          );
+        } else {
+          outPrazos.appendChild(
+            el(
+              "p",
+              { class: "status-note" },
+              `Procedimento "${verif.termo_consultado}" não localizado no índice offline do Rol ANS consultado.`,
+            ),
+          );
+        }
+      }
+
+      appendList(outPrazos, "Enquadramento e direitos", res.direitos || []);
+      appendList(outPrazos, "Ressalvas e encaminhamento", res.ressalvas || []);
+
       if (typeof res.criterios_adi7265_atendidos === "number") {
         outPrazos.appendChild(
           el("p", { class: "status-note" }, `Critérios ADI 7.265 atendidos: ${res.criterios_adi7265_atendidos}/5`),
         );
+      }
+      const pendentesSet = new Set(res.criterios_adi7265_pendentes || []);
+      const atendidosLabels = ADI_7265_LABELS.filter((label) => !pendentesSet.has(label));
+      if (tipoDemanda === "negativa_fora_do_rol" || atendidosLabels.length > 0) {
+        appendList(outPrazos, "Critérios ADI 7.265 atendidos", atendidosLabels);
       }
       appendList(outPrazos, "Critérios ADI 7.265 pendentes", res.criterios_adi7265_pendentes || []);
       appendNormativeNote(outPrazos, res.nota_fiscalizacao_ans);
