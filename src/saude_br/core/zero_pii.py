@@ -155,8 +155,14 @@ class StrictZeroPIIModel(BaseModel):
         return data
 
 
+def scan_payload_zero_pii(value: Any, path: str = "entrada") -> None:
+    """Valida recursivamente ausência de chaves ou padrões PII em payloads arbitrários."""
+    _scan_payload(value, path=path)
+
+
 __all__ = [
     "FORBIDDEN_PII_KEYS",
     "StrictZeroPIIModel",
+    "scan_payload_zero_pii",
     "validate_no_pii_text",
 ]

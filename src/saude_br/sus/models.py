@@ -15,6 +15,7 @@ from pydantic import (
     StrictStr,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 from saude_br.core.citations import (
@@ -25,7 +26,7 @@ from saude_br.core.citations import (
     LegalCitation,
     StatutoryDeadline,
 )
-from saude_br.core.zero_pii import StrictZeroPIIModel
+from saude_br.core.zero_pii import StrictZeroPIIModel, scan_payload_zero_pii
 
 
 class _OutModel(BaseModel):
@@ -426,6 +427,111 @@ class CalendarioLmeCeafResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+OpmSubgrupo = Literal["todos", "0701", "0702"]
+OpmViaRoteamento = Literal["cer_oficina_ortopedica", "servico_ostomizados"]
+
+_OPM_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_OPM_EXACT_CODE_RE = re.compile(r"^07[0-9]{8}$")
+
+
+class ConsultarOpmSigtapInput(StrictZeroPIIModel):
+    consulta: StrictStr = Field(..., min_length=2, max_length=120)
+    subgrupo: OpmSubgrupo = "todos"
+    limite: int = Field(default=15, strict=True, ge=1, le=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_pii(cls, data: Any) -> Any:
+        # Códigos oficiais SIGTAP Grupo 07 têm 10 dígitos iniciados por "07" (DDD inexistente),
+        # que sem essa exceção estreita colidem com a heurística de telefone fixo de 10 dígitos.
+        if isinstance(data, BaseModel):
+            raw_map: dict[Any, Any] = dict(data.model_dump())
+        elif hasattr(data, "items") and callable(data.items):
+            raw_map = dict(data.items())
+        else:
+            return data
+        consulta_val = raw_map.get("consulta")
+        if (
+            isinstance(consulta_val, str)
+            and not _OPM_CONTROL_CHARS_RE.search(consulta_val)
+            and _OPM_EXACT_CODE_RE.fullmatch(consulta_val.strip())
+        ):
+            masked = dict(raw_map)
+            masked["consulta"] = "sigtap_opm_code"
+            scan_payload_zero_pii(masked)
+            return data
+        scan_payload_zero_pii(raw_map)
+        return data
+
+    @field_validator("consulta", mode="before")
+    @classmethod
+    def _validate_strict_consulta(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            raise ValueError("consulta deve ser string.")
+        if _OPM_CONTROL_CHARS_RE.search(value):
+            raise ValueError("consulta não aceita caracteres de controle ASCII.")
+        trimmed = value.strip()
+        if len(trimmed) < 2 or len(trimmed) > 120:
+            raise ValueError("consulta deve ter entre 2 e 120 caracteres.")
+        return trimmed
+
+    @field_validator("limite", mode="before")
+    @classmethod
+    def _validate_strict_limite(cls, value: Any) -> Any:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("limite deve ser inteiro estrito (sem booleano, float ou string).")
+        return value
+
+
+class OpmSigtapItem(_OutModel):
+    co_procedimento: str
+    no_procedimento: str
+    subgrupo: str
+    no_subgrupo: str
+    co_forma_organizacao: str
+    no_forma_organizacao: str
+    modalidades: list[str]
+    valor_sa_centavos: int
+    valor_sh_centavos: int
+    valor_sp_centavos: int
+    valor_sa_brl: str
+    valor_sh_brl: str
+    valor_sp_brl: str
+    competencia: str
+    via_roteamento: OpmViaRoteamento
+    filtro_cnes_recomendado: Literal["cer"] = "cer"
+
+
+class OpmRoteiroAcesso(_OutModel):
+    via: OpmViaRoteamento
+    titulo: str
+    fluxo_administrativo: list[str]
+    filtro_cnes_recomendado: Literal["cer"] = "cer"
+    observacao_gratuidade: str
+
+
+class ConsultarOpmSigtapResult(_OutModel):
+    consulta: str
+    subgrupo_filtrado: OpmSubgrupo
+    limite: int
+    fonte_dados: Literal["sqlite_local", "payload_local", "catalogo_nao_baixado"]
+    competencia: str | None = None
+    total_encontrados: int
+    procedimentos: list[OpmSigtapItem] = Field(default_factory=list)
+    roteiro_acesso: OpmRoteiroAcesso
+    filtro_cnes_recomendado: Literal["cer"] = "cer"
+    checklist_documental: list[str]
+    aviso_nao_clinico: str
+    aviso_valores_sigtap: str
+    resumo: str
+    passos_praticos: list[ActionStep]
+    citacoes: list[LegalCitation]
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoRenameFaltaSusInput",
     "AcessoRenameFaltaSusResult",
@@ -437,10 +543,16 @@ __all__ = [
     "CalendarioLmeCeafResult",
     "ConsultarChecklistPcdtInput",
     "ConsultarChecklistPcdtResult",
+    "ConsultarOpmSigtapInput",
+    "ConsultarOpmSigtapResult",
     "FarmaciaCredenciadaItem",
     "FarmaciaPopularInput",
     "FarmaciaPopularResult",
     "ModalTransporteTfd",
+    "OpmRoteiroAcesso",
+    "OpmSigtapItem",
+    "OpmSubgrupo",
+    "OpmViaRoteamento",
     "PcdtChecklistItemResult",
     "PfpbIndicacao",
     "PfpbTipoSolicitacao",

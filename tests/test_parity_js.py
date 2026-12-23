@@ -6708,3 +6708,389 @@ process.stdout.write(JSON.stringify({
     assert js["badBaseUrlsAllThrew"] is True
     assert js["badOptsThrew"] is True
     assert js["symOptsThrew"] is True
+
+
+def _sample_opm_payload() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "dataset": "sigtap_opm",
+        "snapshot_tag": "parity-opm",
+        "competencia": "2026-11",
+        "subgrupos": [
+            "Órteses, Próteses e Materiais Especiais Não Relacionados ao Ato Cirúrgico",
+            "Órteses, Próteses e Materiais Especiais Relacionados ao Ato Cirúrgico",
+        ],
+        "formas_organizacao": [
+            "Mobilidade e Cadeira de Rodas",
+            "OPM Auditivas",
+            "OPM para Ostomia",
+            "Próteses Cirúrgicas",
+        ],
+        "modalidades_vocab": ["AMBULATORIAL", "HOSPITALAR"],
+        "rows": [
+            [
+                "0701010010",
+                "CADEIRA DE RODAS MONOBLOCO",
+                "0701",
+                0,
+                "070101",
+                0,
+                [0],
+                59400,
+                0,
+                0,
+                "2026-10",
+            ],
+            [
+                "0701030011",
+                "APARELHO AUDITIVO DE AMPLIFICAÇÃO SONORA",
+                "0701",
+                0,
+                "070103",
+                1,
+                [0],
+                123456,
+                0,
+                0,
+                "2026-10",
+            ],
+            [
+                "0701060018",
+                "BOLSA DE COLOSTOMIA DUAS PEÇAS",
+                "0701",
+                0,
+                "070106",
+                2,
+                [0],
+                2550,
+                0,
+                0,
+                "2026-11",
+            ],
+            [
+                "0702010015",
+                "PRÓTESE ARTICULAR CIRÚRGICA",
+                "0702",
+                1,
+                "070201",
+                3,
+                [0, 1],
+                0,
+                250000,
+                40000,
+                "2026-10",
+            ],
+            [
+                "0702010023",
+                "DISPOSITIVO ESTOMAGO",
+                "0702",
+                1,
+                "070201",
+                3,
+                [1],
+                0,
+                10000,
+                2000,
+                "2026-10",
+            ],
+        ],
+    }
+
+
+def test_parity_sigtap_opm_engine_and_validation() -> None:
+    from saude_br.sus import ConsultarOpmSigtapInput, consultar_opm_sigtap
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    payload = _sample_opm_payload()
+
+    cases: list[dict[str, Any]] = [
+        {"consulta": "0701010010"},
+        {"consulta": "amplificacao"},
+        {"consulta": "colostomia"},
+        {"consulta": "estomago"},
+        {"consulta": "0701"},
+        {"consulta": "07", "subgrupo": "0702", "limite": 2},
+        {"consulta": "€€"},
+        {"consulta": "  cadeira  ", "subgrupo": "todos", "limite": 5},
+    ]
+
+    script = """
+import fs from 'node:fs';
+import { consultarOpmSigtap } from './web/js/sus.js';
+
+const { payload, paramsBundle, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const results = cases.map((inp) => consultarOpmSigtap(inp, payload, paramsBundle));
+const missingRes = consultarOpmSigtap({ consulta: 'bolsa de ostomia' }, null, paramsBundle);
+const urinaRes = consultarOpmSigtap({ consulta: 'bolsa coletora de urina' }, null, paramsBundle);
+const estomaRes = consultarOpmSigtap({ consulta: 'estoma' }, null, paramsBundle);
+
+let getterReads = 0;
+const hostileInput = {};
+Object.defineProperty(hostileInput, 'consulta', {
+  enumerable: true,
+  get() {
+    getterReads += 1;
+    return getterReads === 1 ? 'cadeira' : 'CPF 123.456.789-00';
+  },
+});
+const getterRes = consultarOpmSigtap(hostileInput, payload, paramsBundle);
+
+const mustThrow = (fn) => {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const nullProto = Object.create(null);
+nullProto.consulta = 'cadeira';
+class CustomInput { constructor() { this.consulta = 'cadeira'; } }
+const symInput = { consulta: 'cadeira', [Symbol('x')]: 1 };
+const baseCh = {
+  servico: 'SAMU',
+  numero: '192',
+  descricao: 'Urgência',
+  url_oficial: 'https://www.gov.br/saude',
+};
+
+const badInputs = [
+  () => consultarOpmSigtap(null, payload, paramsBundle),
+  () => consultarOpmSigtap([], payload, paramsBundle),
+  () => consultarOpmSigtap('cadeira', payload, paramsBundle),
+  () => consultarOpmSigtap(nullProto, payload, paramsBundle),
+  () => consultarOpmSigtap(new CustomInput(), payload, paramsBundle),
+  () => consultarOpmSigtap(symInput, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', extra: 1 }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', limite: -0 }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', limite: true }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', limite: 2.5 }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', limite: '2' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira\\nrodas' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', subgrupo: '0703' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'a' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira', cpf: '000.000.000-00' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: '1134567890' }, payload, paramsBundle),
+  () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, {}),
+  () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, { aviso_legal: 'ok' }),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' }, payload, { aviso_legal: 'ok', canais_emergencia: [] },
+  ),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' },
+    payload,
+    { aviso_legal: 'ok', canais_emergencia: [{ ...baseCh, extra: 'x' }] },
+  ),
+  () => consultarOpmSigtap(
+    { consulta: 'cadeira' },
+    payload,
+    { aviso_legal: 'ok', canais_emergencia: [{ ...baseCh, [Symbol('s')]: 1 }] },
+  ),
+  () => consultarOpmSigtap({ consulta: 'cadeira' }, payload, { canais_emergencia: [] }),
+];
+
+const dupPayload = structuredClone(payload);
+dupPayload.rows.push(structuredClone(dupPayload.rows[0]));
+const negIdxPayload = structuredClone(payload);
+negIdxPayload.rows[0][3] = -1;
+const negCentsPayload = structuredClone(payload);
+negCentsPayload.rows[0][7] = -1;
+const badCompPayload = structuredClone(payload);
+badCompPayload.competencia = '2026-13';
+const badSvPayload = structuredClone(payload);
+badSvPayload.schema_version = 2;
+const dupModPayload = structuredClone(payload);
+dupModPayload.rows[0][6] = [0, 0];
+
+const badPayloads = [
+  dupPayload,
+  negIdxPayload,
+  negCentsPayload,
+  badCompPayload,
+  badSvPayload,
+  dupModPayload,
+].map((bad) => mustThrow(() => consultarOpmSigtap({ consulta: 'cadeira' }, bad, paramsBundle)));
+
+process.stdout.write(JSON.stringify({
+  results,
+  missingRes,
+  urinaRes,
+  estomaRes,
+  getterReads,
+  getterConsulta: getterRes.consulta,
+  badInputsAllThrew: badInputs.every(mustThrow),
+  badPayloadsAllThrew: badPayloads.every(Boolean),
+}));
+"""
+    js = _run_node(script, {"payload": payload, "paramsBundle": params_bundle, "cases": cases})
+
+    for inp_dict, js_res in zip(cases, js["results"], strict=True):
+        py_res = consultar_opm_sigtap(
+            ConsultarOpmSigtapInput.model_validate(inp_dict),
+            payload=payload,
+        )
+        assert js_res == py_res.model_dump(mode="json")
+
+    py_missing = consultar_opm_sigtap(
+        ConsultarOpmSigtapInput(consulta="bolsa de ostomia"),
+        payload=None,
+    )
+    assert js["missingRes"] == py_missing.model_dump(mode="json")
+    assert js["urinaRes"]["roteiro_acesso"]["via"] == "cer_oficina_ortopedica"
+    assert js["estomaRes"]["roteiro_acesso"]["via"] == "servico_ostomizados"
+    assert js["getterReads"] == 1
+    assert js["getterConsulta"] == "cadeira"
+    assert js["badInputsAllThrew"] is True
+    assert js["badPayloadsAllThrew"] is True
+
+
+def test_parity_load_opm_sigtap_and_baseurl_hardening() -> None:
+    payload = _sample_opm_payload()
+    raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    gz_bytes = gzip.compress(raw_bytes, mtime=0)
+    sha256_hex = hashlib.sha256(gz_bytes).hexdigest()
+    manifest = {
+        "schema_version": 1,
+        "dataset": "sigtap_opm",
+        "snapshot_tag": "parity-opm",
+        "generated_at": "2026-12-23T00:00:00Z",
+        "filename": "opm-sigtap.json.gz",
+        "sha256": sha256_hex,
+        "byte_size": len(gz_bytes),
+        "record_count": len(payload["rows"]),
+        "competencia": "2026-11",
+        "stats": {"duplicates_skipped": 0},
+    }
+
+    script = """
+import fs from 'node:fs';
+import { loadOpmSigtap } from './web/js/sus.js';
+
+const { manifest, gzB64 } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const gzBytes = Uint8Array.from(Buffer.from(gzB64, 'base64'));
+
+const store = new Map();
+let deletions = 0;
+globalThis.caches = {
+  async open() {
+    return {
+      async match(k) { return store.has(k) ? new Response(store.get(k)) : undefined; },
+      async put(k, resp) { store.set(k, new Uint8Array(await resp.arrayBuffer())); },
+      async delete(k) { deletions += 1; store.delete(k); },
+    };
+  },
+};
+
+let fetchCount = 0;
+globalThis.fetch = async () => {
+  fetchCount += 1;
+  return new Response(gzBytes, { status: 200 });
+};
+
+const first = await loadOpmSigtap(manifest, {
+  baseUrl: 'https://example.org/data/sigtap',
+  cacheName: 'test-opm-cache',
+});
+// Mutação do retorno não pode poluir cache em memória.
+first.rows.pop();
+const second = await loadOpmSigtap(manifest, {
+  baseUrl: 'https://example.org/data/sigtap/',
+  cacheName: 'test-opm-cache',
+});
+
+// Relativo seguro também deve funcionar.
+const third = await loadOpmSigtap(manifest, {
+  baseUrl: './data/sigtap',
+  cacheName: 'test-opm-cache-rel',
+});
+const fetchCountAfterValid = fetchCount;
+const deletionsBeforeBad = deletions;
+
+const mustReject = async (fn) => {
+  try {
+    await fn();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const badBaseUrls = [
+  'http://example.org/data',
+  '//example.org/data',
+  'https://example.org/data\\\\evil',
+  'https://example.org/data/%2e%2e/x',
+  'https://example.org/a/%252e%252e/b',
+  'data/sigtap/%252e%252e/evil',
+  'https://example.org/a/%2e/b',
+  './data/%2e/sigtap',
+  '../data/sigtap',
+  './data/%2E%2E/sigtap',
+  'https://example.org/data?x=1',
+  'https://example.org/data#frag',
+  'https://user:pass@example.org/data',
+  'https://',
+  'javascript:alert(1)',
+  'data:text/plain,hi',
+];
+const badUrlResults = await Promise.all(
+  badBaseUrls.map((u) => mustReject(() => loadOpmSigtap(manifest, { baseUrl: u }))),
+);
+
+const symManifest = { ...manifest, [Symbol('k')]: 1 };
+const badManifests = [
+  () => loadOpmSigtap(null),
+  () => loadOpmSigtap(symManifest),
+  () => loadOpmSigtap({ ...manifest, extra: 1 }),
+  () => loadOpmSigtap({ ...manifest, schema_version: 2 }),
+  () => loadOpmSigtap({ ...manifest, dataset: 'other' }),
+  () => loadOpmSigtap({ ...manifest, filename: '../opm-sigtap.json.gz' }),
+  () => loadOpmSigtap({ ...manifest, sha256: 'bad' }),
+  () => loadOpmSigtap({ ...manifest, byte_size: -0 }),
+  () => loadOpmSigtap({ ...manifest, record_count: 999 }),
+];
+const badManifestResults = await Promise.all(badManifests.map(mustReject));
+const deletionsAfterWrongCount = deletions;
+const storeSizeAfterWrongCount = store.size;
+
+// Corrompe blob em cache e confirma evicção + re-fetch.
+const corruptKey = `https://example.org/corrupt/${manifest.filename}?sha256=${manifest.sha256}&bytes=${manifest.byte_size}&rows=${manifest.record_count}`;
+store.set(corruptKey, new Uint8Array([1, 2, 3]));
+await loadOpmSigtap(manifest, {
+  baseUrl: 'https://example.org/corrupt',
+  cacheName: 'test-opm-cache-corrupt',
+});
+const deletionsAfterCorrupt = deletions;
+
+process.stdout.write(JSON.stringify({
+  fetchCount,
+  fetchCountAfterValid,
+  firstCount: first.rows.length,
+  secondCount: second.rows.length,
+  thirdCount: third.rows.length,
+  deletionsBeforeBad,
+  deletionsAfterWrongCount,
+  storeSizeAfterWrongCount,
+  deletionsAfterCorrupt,
+  badUrlsAllRejected: badUrlResults.every(Boolean),
+  badManifestsAllRejected: badManifestResults.every(Boolean),
+}));
+"""
+    js = _run_node(
+        script,
+        {
+            "manifest": manifest,
+            "gzB64": base64.b64encode(gz_bytes).decode("ascii"),
+        },
+    )
+    assert js["fetchCountAfterValid"] == 2
+    assert js["firstCount"] == len(payload["rows"]) - 1
+    assert js["secondCount"] == len(payload["rows"])
+    assert js["thirdCount"] == len(payload["rows"])
+    assert js["deletionsBeforeBad"] == 0
+    assert js["deletionsAfterWrongCount"] == 0
+    assert js["storeSizeAfterWrongCount"] == 2
+    assert js["deletionsAfterCorrupt"] == 1
+    assert js["badUrlsAllRejected"] is True
+    assert js["badManifestsAllRejected"] is True
