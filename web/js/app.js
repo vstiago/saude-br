@@ -27,7 +27,12 @@ import {
 } from "./ans.js";
 import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
-import { ALLOWED_NON_PII_KEYS, formatIsoToBrDate, parseBrDateToIso } from "./core.js";
+import {
+  ALLOWED_NON_PII_KEYS,
+  assertZeroPii,
+  formatIsoToBrDate,
+  parseBrDateToIso,
+} from "./core.js";
 import {
   auditarPrecoCmed,
   avaliarImportacaoExcepcionalPf,
@@ -188,6 +193,7 @@ function clearAndShow(container, tone = "neutral") {
   if (navState.activeTool) {
     const activePanel = document.getElementById(`panel-${navState.activeTool}`);
     if (activePanel?.contains?.(container)) {
+      navState.jumpIndicator?.observePanel?.(activePanel);
       navState.jumpIndicator?.markUpdated();
     }
   }
@@ -226,7 +232,7 @@ function isValidIsoCalendarDate(iso) {
   const y = Number(match[1]);
   const m = Number(match[2]);
   const d = Number(match[3]);
-  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  if (y < 1 || m < 1 || m > 12 || d < 1 || d > 31) return false;
   const check = new Date(0);
   check.setUTCFullYear(y, m - 1, d);
   check.setUTCHours(0, 0, 0, 0);
@@ -442,14 +448,20 @@ function populateUfSelects() {
     sel.innerHTML = "";
     for (const uf of UFS) {
       const opt = el("option", { value: uf }, uf);
-      if (uf === "SP") opt.selected = true;
+      if (uf === "SP") {
+        opt.defaultSelected = true;
+        opt.selected = true;
+      }
       sel.appendChild(opt);
     }
   }
   const opUf = document.getElementById("op-ans-uf");
   if (opUf) {
     opUf.innerHTML = "";
-    opUf.appendChild(el("option", { value: "" }, "Todas as UFs"));
+    const allOpt = el("option", { value: "" }, "Todas as UFs");
+    allOpt.defaultSelected = true;
+    allOpt.selected = true;
+    opUf.appendChild(allOpt);
     for (const uf of UFS) {
       opUf.appendChild(el("option", { value: uf }, uf));
     }
@@ -511,22 +523,59 @@ const sessionStore = createSharedStateStore({
   },
 });
 
+const UF_SET = new Set(UFS);
+const SESSION_MAX_RENDA_FAMILIAR = 10000000;
+
 let isApplyingSessionPrefill = false;
 
 function normalizeSessionControlValue(key, rawValue) {
-  if (key === "renda_familiar") {
+  const rawStr = String(rawValue ?? "").trim();
+  if (rawStr === "") return null;
+  let normalized = null;
+  if (key === "uf") {
+    const cleanUf = rawStr.toUpperCase();
+    if (!UF_SET.has(cleanUf)) return null;
+    normalized = cleanUf;
+  } else if (key === "idade") {
+    if (!/^\d+$/.test(rawStr)) return null;
+    const n = Number.parseInt(rawStr, 10);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 120) return null;
+    normalized = String(n);
+  } else if (key === "membros_familia") {
+    if (!/^\d+$/.test(rawStr)) return null;
+    const n = Number.parseInt(rawStr, 10);
+    if (!Number.isSafeInteger(n) || n < 1 || n > 30) return null;
+    normalized = String(n);
+  } else if (key === "renda_familiar") {
     try {
-      const normalized = parseBrDecimal(rawValue);
-      return normalized || null;
+      const parsed = parseBrDecimal(rawStr);
+      if (!parsed) return null;
+      const num = Number(parsed);
+      if (!Number.isFinite(num) || num < 0 || num > SESSION_MAX_RENDA_FAMILIAR) return null;
+      normalized = parsed;
     } catch {
       return null;
     }
+  } else if (key === "tipo_plano") {
+    if (!SESSION_TIPO_PLANO_SET.has(rawStr)) return null;
+    normalized = rawStr;
+  } else {
+    return null;
   }
-  if (key === "tipo_plano") {
-    const clean = String(rawValue ?? "").trim();
-    return SESSION_TIPO_PLANO_SET.has(clean) ? clean : null;
+  try {
+    assertZeroPii({ [key]: normalized }, "sessao");
+  } catch {
+    return null;
   }
-  return rawValue;
+  return normalized;
+}
+
+function deleteSessionKey(key) {
+  if (!key) return;
+  const profile = sessionStore.load();
+  if (!Object.hasOwn(profile, key)) return;
+  delete profile[key];
+  sessionStore.save(profile);
 }
 
 function formatSessionChipDisplay(chip) {
@@ -538,6 +587,7 @@ function formatSessionChipDisplay(chip) {
 
 function renderSessionSyncBar() {
   const bar = document.getElementById("session-sync-bar");
+  const titleEl = document.getElementById("session-sync-title");
   const chipsEl = document.getElementById("session-sync-chips");
   const chk = document.getElementById("chk-session-sync");
   if (!bar) return;
@@ -545,15 +595,27 @@ function renderSessionSyncBar() {
     bar.hidden = true;
     return;
   }
+  const syncEnabled = sessionStore.isSyncEnabled();
   const chips = sessionStore.getSummaryChips();
   bar.hidden = false;
   bar.classList.toggle("is-empty", chips.length === 0);
-  if (chk) chk.checked = sessionStore.isSyncEnabled();
+  bar.classList.toggle("is-paused", !syncEnabled);
+  if (titleEl) {
+    titleEl.textContent = syncEnabled
+      ? "Só nesta aba (descartado ao recarregar):"
+      : "Dados só nesta aba (pausado):";
+  }
+  if (chk) chk.checked = syncEnabled;
   if (chipsEl) {
     chipsEl.textContent = "";
     for (const chip of chips) {
+      const suffix = syncEnabled ? "" : " (pausado)";
       chipsEl.appendChild(
-        el("span", { class: "session-sync-chip" }, `${chip.label}: ${formatSessionChipDisplay(chip)}`),
+        el(
+          "span",
+          { class: "session-sync-chip" },
+          `${chip.label}: ${formatSessionChipDisplay(chip)}${suffix}`,
+        ),
       );
     }
   }
@@ -594,16 +656,13 @@ function applySessionPrefillForPanel(panelEl) {
 function resetSessionLinkedControls() {
   isApplyingSessionPrefill = true;
   try {
-    for (const [key, spec] of Object.entries(SESSION_FIELD_LINKS)) {
+    for (const spec of Object.values(SESSION_FIELD_LINKS)) {
       for (const id of spec.controls) {
         const ctrl = document.getElementById(id);
         if (!ctrl) continue;
         if (ctrl.tagName === "SELECT") {
           const opts = Array.from(ctrl.options || []);
-          const defOpt =
-            opts.find((opt) => opt.defaultSelected) ||
-            (key === "uf" && id !== "op-ans-uf" ? opts.find((opt) => opt.value === "SP") : null) ||
-            opts[0];
+          const defOpt = opts.find((opt) => opt.defaultSelected) || opts[0];
           if (defOpt) ctrl.value = defOpt.value;
         } else if (ctrl.type === "checkbox" || ctrl.type === "radio") {
           ctrl.checked = Boolean(ctrl.defaultChecked);
@@ -617,6 +676,82 @@ function resetSessionLinkedControls() {
   }
 }
 
+function resetAllPanelsForNewSession() {
+  isApplyingSessionPrefill = true;
+  try {
+    for (const form of document.querySelectorAll("section.panel form")) {
+      form.reset?.();
+    }
+    resetSessionLinkedControls();
+    for (const ctrl of document.querySelectorAll('section.panel [data-no-persist="true"]')) {
+      if (ctrl.tagName === "SELECT") {
+        const opts = Array.from(ctrl.options || []);
+        const defOpt = opts.find((opt) => opt.defaultSelected) || opts[0];
+        if (defOpt) ctrl.value = defOpt.value;
+      } else if (ctrl.type === "checkbox" || ctrl.type === "radio") {
+        ctrl.checked = Boolean(ctrl.defaultChecked);
+      } else {
+        ctrl.value = "";
+      }
+    }
+    for (const box of document.querySelectorAll("section.panel .result-box")) {
+      box.hidden = true;
+      box.innerHTML = "";
+    }
+    for (const emptyEl of document.querySelectorAll("section.panel .result-empty")) {
+      emptyEl.hidden = false;
+    }
+    for (const hook of navState.resetHooks.values()) {
+      hook?.();
+    }
+    for (const reactive of navState.reactiveTools.values()) {
+      reactive?.cancel?.();
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function flashNewSessionButton(btnEl) {
+  if (!btnEl) return;
+  const longSpan = btnEl.querySelector?.(".sync-btn-long");
+  const shortSpan = btnEl.querySelector?.(".sync-btn-short");
+  if (longSpan || shortSpan) {
+    const prevLong = btnEl.dataset.defaultLong || longSpan?.textContent || "";
+    const prevShort = btnEl.dataset.defaultShort || shortSpan?.textContent || "";
+    btnEl.dataset.defaultLong = prevLong;
+    btnEl.dataset.defaultShort = prevShort;
+    if (longSpan) longSpan.textContent = "Sessão limpa!";
+    if (shortSpan) shortSpan.textContent = "Limpo!";
+    window.clearTimeout(Number(btnEl.dataset.flashTimer || 0));
+    btnEl.dataset.flashTimer = String(
+      window.setTimeout(() => {
+        if (longSpan) longSpan.textContent = prevLong;
+        if (shortSpan) shortSpan.textContent = prevShort;
+      }, 2000),
+    );
+    return;
+  }
+  const prev = btnEl.dataset.defaultLabel || btnEl.textContent;
+  btnEl.dataset.defaultLabel = prev;
+  btnEl.textContent = "Sessão limpa!";
+  window.clearTimeout(Number(btnEl.dataset.flashTimer || 0));
+  btnEl.dataset.flashTimer = String(
+    window.setTimeout(() => {
+      btnEl.textContent = prev;
+    }, 2000),
+  );
+}
+
+function announceSessionFeedback(msg) {
+  const feedbackEl = document.getElementById("session-sync-feedback");
+  if (!feedbackEl) return;
+  feedbackEl.textContent = "";
+  window.setTimeout(() => {
+    feedbackEl.textContent = msg;
+  }, 15);
+}
+
 function setupSessionSyncBindings() {
   const chk = document.getElementById("chk-session-sync");
   const clearBtn = document.getElementById("btn-new-session");
@@ -627,34 +762,22 @@ function setupSessionSyncBindings() {
       applySessionPrefillForPanel(document.getElementById(`panel-${navState.activeTool}`));
     }
     renderSessionSyncBar();
+    announceSessionFeedback(
+      sessionStore.isSyncEnabled()
+        ? "Reaproveitamento de dados anônimos reativado nesta aba."
+        : "Reaproveitamento pausado nesta aba.",
+    );
   });
 
   clearBtn?.addEventListener("click", () => {
     sessionStore.clear();
-    resetSessionLinkedControls();
-    if (navState.activeTool) {
-      const panel = document.getElementById(`panel-${navState.activeTool}`);
-      if (panel) {
-        for (const box of panel.querySelectorAll(".result-box")) {
-          box.hidden = true;
-          box.textContent = "";
-        }
-        const emptyEl = panel.querySelector(".result-empty");
-        if (emptyEl) emptyEl.hidden = false;
-      }
-      const reactive = navState.reactiveTools.get(navState.activeTool);
-      reactive?.cancel?.();
-    }
-    navState.jumpIndicator?.clear();
+    resetAllPanelsForNewSession();
+    navState.jumpIndicator?.disconnect?.();
+    navState.jumpIndicator?.clear?.();
     renderSessionSyncBar();
-    const prev = clearBtn.dataset.defaultLabel || clearBtn.textContent;
-    clearBtn.dataset.defaultLabel = prev;
-    clearBtn.textContent = "Sessão limpa!";
-    window.clearTimeout(Number(clearBtn.dataset.flashTimer || 0));
-    clearBtn.dataset.flashTimer = String(
-      window.setTimeout(() => {
-        clearBtn.textContent = prev;
-      }, 2000),
+    flashNewSessionButton(clearBtn);
+    announceSessionFeedback(
+      "Atendimento reiniciado: campos, resultados e dados da sessão foram limpos.",
     );
   });
 
@@ -680,8 +803,15 @@ function setupSessionSyncBindings() {
       const key = sessionStore.findKeyForControl(target.id);
       if (!key) return;
       sessionStore.markEdited(target.id);
-      if (target.validity?.badInput) return;
+      if (!sessionStore.isSyncEnabled()) return;
+      const v = target.validity;
+      if (v?.badInput || v?.rangeOverflow || v?.rangeUnderflow || v?.stepMismatch) return;
       const rawVal = target.type === "checkbox" ? Boolean(target.checked) : target.value;
+      if (typeof rawVal === "string" && rawVal.trim() === "") {
+        deleteSessionKey(key);
+        renderSessionSyncBar();
+        return;
+      }
       const normalized = normalizeSessionControlValue(key, rawVal);
       if (normalized === null) return;
       sessionStore.capture(target.id, normalized);
@@ -700,6 +830,7 @@ const navState = {
   toolbarAnchor: null,
   jumpIndicator: null,
   reactiveTools: new Map(),
+  resetHooks: new Map(),
 };
 
 function getCompetenciaLabel() {
@@ -753,6 +884,7 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
     if (panel) panel.hidden = true;
   }
   navState.reportCtrl?.clearDossier();
+  navState.jumpIndicator?.disconnect?.();
   navState.jumpIndicator?.clear();
   renderSessionSyncBar();
   document.title = DEFAULT_PAGE_TITLE;
@@ -773,6 +905,7 @@ function openTool(
     hash = "",
     preserveRouteSeq = false,
     skipPrefill = false,
+    runInitial = true,
   } = {},
 ) {
   if (!preserveRouteSeq) {
@@ -835,7 +968,8 @@ function openTool(
   }
   renderSessionSyncBar();
   navState.jumpIndicator?.clear();
-  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: true });
+  navState.jumpIndicator?.observePanel?.(activePanel);
+  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial });
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -1907,6 +2041,7 @@ function wireAns() {
     }
   };
   ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
+  navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
   formPrazos?.addEventListener("submit", async (e) => {
@@ -3105,6 +3240,7 @@ function wireRequerimentos() {
   const syncCardPrintState = () => {
     if (card) card.classList.toggle("no-print", Boolean(out?.hidden));
   };
+  navState.resetHooks.set("requerimentos-card", syncCardPrintState);
   syncCardPrintState();
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -3260,6 +3396,7 @@ document.addEventListener("DOMContentLoaded", () => {
           hash: isShareableSlug(shared.slug) ? rawHash : "",
           preserveRouteSeq: true,
           skipPrefill: true,
+          runInitial: false,
         })
       ) {
         return true;
@@ -3615,6 +3752,11 @@ function wireCestaMedicamentos() {
     } catch (err) {
       if (out) renderError(out, err);
     }
+  });
+
+  navState.resetHooks.set("cesta-medicamentos", () => {
+    cestaItens.length = 0;
+    renderLista();
   });
 
   btnLimpar?.addEventListener("click", () => {
@@ -3987,7 +4129,9 @@ function wireFilasRegulacao() {
   const refInput = document.getElementById("fila-data-ref");
   if (refInput && !refInput.value) {
     const now = new Date();
-    refInput.value = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    refInput.defaultValue = todayBr;
+    refInput.value = todayBr;
   }
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -4077,7 +4221,9 @@ function wireDoacaoSangueMedula() {
   const refInput = document.getElementById("doacao-data-ref");
   if (refInput && !refInput.value) {
     const now = new Date();
-    refInput.value = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const todayBr = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    refInput.defaultValue = todayBr;
+    refInput.value = todayBr;
   }
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
