@@ -22,6 +22,402 @@ export const FLAG_RENAME_CEAF = 8;
 export const FLAG_TEM_GENERICO = 16;
 export const FLAG_TEM_PRECO_CMED = 32;
 
+export const FLAG_CONTROLADO_LISTA_A = 64;
+export const FLAG_CONTROLADO_LISTA_B1 = 128;
+export const FLAG_CONTROLADO_LISTA_B2 = 256;
+export const FLAG_CONTROLADO_LISTA_C1 = 512;
+export const FLAG_CONTROLADO_LISTA_C2 = 1024;
+export const FLAG_CONTROLADO_LISTA_C3 = 2048;
+export const FLAG_CONTROLADO_LISTA_C5 = 4096;
+export const FLAG_ANTIMICROBIANO = 8192;
+export const FLAG_RETENCAO_GLP1 = 16384;
+export const CONTROLADOS_FLAGS_MASK =
+  FLAG_CONTROLADO_LISTA_A |
+  FLAG_CONTROLADO_LISTA_B1 |
+  FLAG_CONTROLADO_LISTA_B2 |
+  FLAG_CONTROLADO_LISTA_C1 |
+  FLAG_CONTROLADO_LISTA_C2 |
+  FLAG_CONTROLADO_LISTA_C3 |
+  FLAG_CONTROLADO_LISTA_C5 |
+  FLAG_ANTIMICROBIANO |
+  FLAG_RETENCAO_GLP1;
+export const CONTROLADOS_FLAGS_VERSION = 1;
+const ROTA_VALIDADOR_RECEITAS = "/validador-receitas/";
+
+const EXPECTED_CONTROLADOS_FLAG_BITS = Object.freeze({
+  lista_a: FLAG_CONTROLADO_LISTA_A,
+  lista_b1: FLAG_CONTROLADO_LISTA_B1,
+  lista_b2: FLAG_CONTROLADO_LISTA_B2,
+  lista_c1: FLAG_CONTROLADO_LISTA_C1,
+  lista_c2: FLAG_CONTROLADO_LISTA_C2,
+  lista_c3: FLAG_CONTROLADO_LISTA_C3,
+  lista_c5: FLAG_CONTROLADO_LISTA_C5,
+  antimicrobiano: FLAG_ANTIMICROBIANO,
+  retencao_glp1: FLAG_RETENCAO_GLP1,
+  isento_ou_simples: 0,
+});
+const ALL_CONTROLADOS_CLASSES = Object.freeze(Object.keys(EXPECTED_CONTROLADOS_FLAG_BITS));
+const ACTIVE_CONTROLADOS_CLASSES = Object.freeze(
+  ALL_CONTROLADOS_CLASSES.filter((c) => c !== "isento_ou_simples"),
+);
+const NORM_DCB_RE = /^[A-Z0-9]+(?: [A-Z0-9]+)*$/;
+
+const SALT_PREFIXES = Object.freeze([
+  "DICLORIDRATO DE ",
+  "DIHIDROCLORETO DE ",
+  "DI-HIDROCLORETO DE ",
+  "HEMITARTARATO DE ",
+  "HEMISSULFATO DE ",
+  "DIMESILATO DE ",
+  "CLORIDRATO DE ",
+  "BROMIDRATO DE ",
+  "BISSULFATO DE ",
+  "BISSUCCINATO DE ",
+  "CARBONATO DE ",
+  "CIPIONATO DE ",
+  "DECANOATO DE ",
+  "ENANTATO DE ",
+  "ESTEARATO DE ",
+  "ESTOLATO DE ",
+  "ETILSUCCINATO DE ",
+  "GLICONATO DE ",
+  "PALMITATO DE ",
+  "PROPIONATO DE ",
+  "SUCCINATO DE ",
+  "TARTARATO DE ",
+  "TIOCIANATO DE ",
+  "UNDECANOATO DE ",
+  "UNDECILATO DE ",
+  "VALERATO DE ",
+  "BESILATO DE ",
+  "FUMARATO DE ",
+  "ISOBUTIRATO DE ",
+  "MESILATO DE ",
+  "TOSILATO DE ",
+  "ACETATO DE ",
+  "CITRATO DE ",
+  "EMBONATO DE ",
+  "FOSFATO DE ",
+  "HICLATO DE ",
+  "LACTATO DE ",
+  "MALEATO DE ",
+  "NITRATO DE ",
+  "OXALATO DE ",
+  "PAMOATO DE ",
+  "SULFATO DE ",
+  "CLORETO DE ",
+]);
+
+const SALT_SUFFIXES = Object.freeze([
+  " TRI-HIDRATADA",
+  " TRI-HIDRATADO",
+  " TRIHIDRATADA",
+  " TRIHIDRATADO",
+  " TRI HIDRATADA",
+  " TRI HIDRATADO",
+  " DI-HIDRATADA",
+  " DI-HIDRATADO",
+  " DIHIDRATADA",
+  " DIHIDRATADO",
+  " DI HIDRATADA",
+  " DI HIDRATADO",
+  " MONO-HIDRATADA",
+  " MONO-HIDRATADO",
+  " MONOHIDRATADA",
+  " MONOHIDRATADO",
+  " MONOIDRATADA",
+  " MONOIDRATADO",
+  " MONO HIDRATADA",
+  " MONO HIDRATADO",
+  " SESQUI-HIDRATADA",
+  " SESQUI-HIDRATADO",
+  " HEMIHIDRATADA",
+  " HEMIHIDRATADO",
+  " HEMI-HIDRATADA",
+  " HEMI-HIDRATADO",
+  " DI-HIDROCLORETO",
+  " ETILSUCCINATO",
+  " CLORIDRATO",
+  " SUCCINATO",
+  " BENZATINA",
+  " PROCAINA",
+  " ESTOLATO",
+  " HICLATO",
+  " AXETILA",
+  " AXETIL",
+  " POTASSICA",
+  " POTASSICO",
+  " CALCICA",
+  " CALCICO",
+  " SODICA",
+  " SODICO",
+  " ANIDRA",
+  " ANIDRO",
+  " BASE",
+]);
+
+function isStrictPlainObject(val) {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+function getStrictStringKeys(obj, label) {
+  const keys = Reflect.ownKeys(obj);
+  for (const k of keys) {
+    if (typeof k !== "string") {
+      throw new Error(`Parâmetro '${label}' contém chave Symbol inválida.`);
+    }
+  }
+  return keys;
+}
+
+export function normalizeDcbText(raw) {
+  const decomposed = String(raw ?? "").normalize("NFKD");
+  const asciiOnly = decomposed.replace(/[^\x00-\x7F]/g, "").toUpperCase();
+  const cleaned = asciiOnly.replace(/[^A-Z0-9 -]+/g, " ");
+  return cleaned.trim().replace(/\s+/g, " ");
+}
+
+export function splitDcbComponents(raw) {
+  const out = [];
+  for (const part of String(raw ?? "").split(/[+/;]+/)) {
+    const norm = normalizeDcbText(part);
+    if (norm) out.push(norm);
+  }
+  return out;
+}
+
+function candidateDcbForms(componentNorm) {
+  const base = String(componentNorm ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!base) return [];
+  const candidates = [base];
+  const seen = new Set([base]);
+  let current = base;
+  for (let pass = 0; pass < 4; pass += 1) {
+    let changed = false;
+    for (const prefix of SALT_PREFIXES) {
+      if (current.startsWith(prefix)) {
+        const trimmed = current.slice(prefix.length).trim();
+        if (trimmed && !seen.has(trimmed)) {
+          candidates.push(trimmed);
+          seen.add(trimmed);
+        }
+        if (trimmed) {
+          current = trimmed;
+          changed = true;
+          break;
+        }
+      }
+    }
+    for (const suffix of SALT_SUFFIXES) {
+      if (current.endsWith(suffix)) {
+        const trimmed = current.slice(0, current.length - suffix.length).trim();
+        if (trimmed && !seen.has(trimmed)) {
+          candidates.push(trimmed);
+          seen.add(trimmed);
+        }
+        if (trimmed) {
+          current = trimmed;
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return candidates;
+}
+
+function validateControladosTable(paramsBundle) {
+  if (!isStrictPlainObject(paramsBundle) || !Object.hasOwn(paramsBundle, "controlados_antimicrobianos")) {
+    throw new Error(
+      "paramsBundle inválido: campo obrigatório 'controlados_antimicrobianos' ausente.",
+    );
+  }
+  const tbl = paramsBundle.controlados_antimicrobianos;
+  if (!isStrictPlainObject(tbl)) {
+    throw new Error("paramsBundle.controlados_antimicrobianos deve ser objeto simples.");
+  }
+  if (!Object.hasOwn(tbl, "meta") || !Object.hasOwn(tbl, "classes") || !Object.hasOwn(tbl, "substancias")) {
+    throw new Error(
+      "controlados_antimicrobianos inválido: requer 'meta', 'classes' e 'substancias'.",
+    );
+  }
+
+  const meta = tbl.meta;
+  if (!isStrictPlainObject(meta)) {
+    throw new Error("controlados_antimicrobianos.meta deve ser objeto simples.");
+  }
+  if (typeof meta.versao_lista !== "string" || !meta.versao_lista.trim()) {
+    throw new Error("controlados_antimicrobianos.meta.versao_lista inválida.");
+  }
+  if (typeof meta.data_atualizacao !== "string" || !meta.data_atualizacao.trim()) {
+    throw new Error("controlados_antimicrobianos.meta.data_atualizacao inválida.");
+  }
+  if (typeof meta.nota_isento_ou_simples !== "string" || !meta.nota_isento_ou_simples.trim()) {
+    throw new Error("controlados_antimicrobianos.meta.nota_isento_ou_simples inválida.");
+  }
+  if (!Array.isArray(meta.precedencia_classes)) {
+    throw new Error("controlados_antimicrobianos.meta.precedencia_classes deve ser lista.");
+  }
+  const precSet = new Set(meta.precedencia_classes);
+  if (
+    meta.precedencia_classes.length !== ALL_CONTROLADOS_CLASSES.length ||
+    precSet.size !== ALL_CONTROLADOS_CLASSES.length ||
+    !ALL_CONTROLADOS_CLASSES.every((c) => precSet.has(c))
+  ) {
+    throw new Error(
+      "controlados_antimicrobianos.meta.precedencia_classes deve conter exatamente as 10 classes sem duplicatas.",
+    );
+  }
+
+  const classes = tbl.classes;
+  if (!isStrictPlainObject(classes)) {
+    throw new Error("controlados_antimicrobianos.classes deve ser objeto simples.");
+  }
+  const clsKeys = getStrictStringKeys(classes, "controlados_antimicrobianos.classes");
+  if (
+    clsKeys.length !== ALL_CONTROLADOS_CLASSES.length ||
+    !ALL_CONTROLADOS_CLASSES.every((c) => Object.hasOwn(classes, c))
+  ) {
+    throw new Error("controlados_antimicrobianos.classes deve conter exatamente as 10 classes.");
+  }
+  for (const clsName of ALL_CONTROLADOS_CLASSES) {
+    const rule = classes[clsName];
+    if (!isStrictPlainObject(rule)) {
+      throw new Error(`Regra inválida para classe '${clsName}'.`);
+    }
+    const expectedBit = EXPECTED_CONTROLADOS_FLAG_BITS[clsName];
+    if (!Number.isInteger(rule.flag_bit) || rule.flag_bit !== expectedBit) {
+      throw new Error(`flag_bit inválido para classe '${clsName}': ${rule.flag_bit}.`);
+    }
+    if (typeof rule.retencao_receita !== "boolean") {
+      throw new Error(`retencao_receita deve ser booleano para classe '${clsName}'.`);
+    }
+    if (typeof rule.exigencia_documental !== "string" || !rule.exigencia_documental.trim()) {
+      throw new Error(`exigencia_documental inválida para classe '${clsName}'.`);
+    }
+    if (typeof rule.norma_base !== "string" || !rule.norma_base.trim()) {
+      throw new Error(`norma_base inválida para classe '${clsName}'.`);
+    }
+    if (
+      rule.tipo_receita_wbs52 !== null &&
+      rule.tipo_receita_wbs52 !== undefined &&
+      typeof rule.tipo_receita_wbs52 !== "string"
+    ) {
+      throw new Error(`tipo_receita_wbs52 inválido para classe '${clsName}'.`);
+    }
+    if (
+      rule.validade_dias !== null &&
+      rule.validade_dias !== undefined &&
+      (!Number.isInteger(rule.validade_dias) || rule.validade_dias < 1)
+    ) {
+      throw new Error(`validade_dias inválido para classe '${clsName}'.`);
+    }
+    if (
+      rule.observacoes_adendo !== undefined &&
+      (!Array.isArray(rule.observacoes_adendo) ||
+        !rule.observacoes_adendo.every((x) => typeof x === "string"))
+    ) {
+      throw new Error(`observacoes_adendo inválido para classe '${clsName}'.`);
+    }
+  }
+
+  const substancias = tbl.substancias;
+  if (!isStrictPlainObject(substancias)) {
+    throw new Error("controlados_antimicrobianos.substancias deve ser objeto simples.");
+  }
+  const subKeys = getStrictStringKeys(substancias, "controlados_antimicrobianos.substancias");
+  if (
+    subKeys.length !== ACTIVE_CONTROLADOS_CLASSES.length ||
+    !ACTIVE_CONTROLADOS_CLASSES.every((c) => Object.hasOwn(substancias, c))
+  ) {
+    throw new Error(
+      "controlados_antimicrobianos.substancias deve conter exatamente as 9 classes ativas.",
+    );
+  }
+  const subMap = new Map();
+  for (const clsName of ACTIVE_CONTROLADOS_CLASSES) {
+    const list = substancias[clsName];
+    if (!Array.isArray(list) || list.length === 0) {
+      throw new Error(`Lista de substâncias vazia ou inválida para '${clsName}'.`);
+    }
+    for (const dcb of list) {
+      if (typeof dcb !== "string" || !NORM_DCB_RE.test(dcb)) {
+        throw new Error(`DCB inválida em '${clsName}': '${String(dcb)}'.`);
+      }
+      if (subMap.has(dcb)) {
+        throw new Error(`Substância '${dcb}' duplicada no catálogo de controlados.`);
+      }
+      subMap.set(dcb, clsName);
+    }
+  }
+
+  return { tbl, meta, classes, subMap };
+}
+
+export function classificarReceitaMedicamento(paNorm, flags = 0, paramsBundle) {
+  const { meta, classes, subMap } = validateControladosTable(paramsBundle);
+  const detected = new Set();
+
+  for (const comp of splitDcbComponents(paNorm)) {
+    for (const form of candidateDcbForms(comp)) {
+      if (subMap.has(form)) {
+        detected.add(subMap.get(form));
+        break;
+      }
+    }
+  }
+
+  const numericFlags = Number(flags) || 0;
+  for (const clsName of ACTIVE_CONTROLADOS_CLASSES) {
+    const bit = EXPECTED_CONTROLADOS_FLAG_BITS[clsName];
+    if (bit && (numericFlags & bit) !== 0) {
+      detected.add(clsName);
+    }
+  }
+
+  const orderedDetected = meta.precedencia_classes.filter((c) => detected.has(c));
+  const primary = orderedDetected.length > 0 ? orderedDetected[0] : "isento_ou_simples";
+  const rule = classes[primary];
+
+  const observacoes = [];
+  let notaDispensacao;
+  if (orderedDetected.length > 0) {
+    for (const clsName of orderedDetected) {
+      for (const obs of classes[clsName].observacoes_adendo || []) {
+        if (!observacoes.includes(obs)) observacoes.push(obs);
+      }
+    }
+    if (orderedDetected.length > 1) {
+      notaDispensacao = `Associação medicamentosa detectada com múltiplas classes regulatórias (${orderedDetected.join(", ")}): prevalece a regra mais restritiva (${primary}). Confirme sempre a tarja, a bula e o registro na ANVISA.`;
+    } else {
+      notaDispensacao =
+        "Classificação regulatória/sanitária baseada na substância (DCB) e/ou bitflags do catálogo versionado. Confirme sempre a embalagem, a via de administração e o registro vigente na ANVISA.";
+    }
+  } else {
+    notaDispensacao = meta.nota_isento_ou_simples;
+  }
+
+  return {
+    classe_regulatoria: primary,
+    classes_detectadas: orderedDetected,
+    tipo_receita_wbs52: rule.tipo_receita_wbs52 ?? null,
+    validade_dias: rule.validade_dias ?? null,
+    retencao_receita: rule.retencao_receita,
+    exigencia_documental: rule.exigencia_documental,
+    norma_base: rule.norma_base,
+    versao_lista_regulatoria: meta.versao_lista,
+    data_atualizacao_lista: meta.data_atualizacao,
+    rota_validador_receitas: ROTA_VALIDADOR_RECEITAS,
+    nota_dispensacao: notaDispensacao,
+    observacoes_adendo: observacoes,
+  };
+}
+
 const MEDS_SHARD_CACHE = "saude-br-meds-shards-v1";
 const MEDS_SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MEDS_SHA256_RE = /^[0-9a-f]{64}$/;
@@ -243,6 +639,7 @@ export function consultarMedicamentoUnificado(
   if (!icmsInfo) {
     throw new Error(`UF inválida: '${uf}'.`);
   }
+  validateControladosTable(paramsBundle);
   const qNorm = foldText(rawInput.consulta);
   const limite = Math.min(30, Math.max(1, Number(rawInput.limite ?? 10)));
   const matches = searchMedsIndex(rawInput.consulta, indexItems, limite);
@@ -298,6 +695,7 @@ export function consultarMedicamentoUnificado(
       pmc_aliquota_usada: pmcAliq,
       pmvg_0_brl: pmvg0Brl,
       rename_componentes: renameComps,
+      classificacao_receita: classificarReceitaMedicamento(paNorm, flags, paramsBundle),
     };
   });
 
