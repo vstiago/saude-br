@@ -1804,46 +1804,73 @@
     <section id="panel-cesta-medicamentos" class="panel" hidden aria-label="Planejador de Cesta de Medicamentos">
       <h2>Planejador de Cesta de Medicamentos (SUS, Farmácia Popular e Genéricos)</h2>
       <p class="panel-lead">Compare até 25 medicamentos por UF com projeção financeira em centavos e roteiro de retirada. <strong>Privacidade total:</strong> a cesta fica apenas na memória da aba aberta e é descartada ao recarregar a página (nada é gravado no navegador).</p>
-      <div class="card-subtle">
-        <h3>Adicionar item à cesta em memória</h3>
-        <form id="form-cesta-add">
-          <div class="form-grid">
-            <div class="field">
-              <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
-              <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
-            </div>
-            <div class="field">
-              <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
-              <input id="cesta-item-caixas" type="number" min="1" max="30" value="1" required>
-            </div>
-            <div class="field">
-              <label for="cesta-item-preco">Preço pago unitário opcional (R$)</label>
-              <input id="cesta-item-preco" type="text" inputmode="decimal" placeholder="Ex.: 19,90">
-            </div>
-          </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-secondary">+ Adicionar item</button>
-            <button type="button" id="btn-cesta-limpar" class="btn-secondary btn-sm">Limpar cesta</button>
-          </div>
-        </form>
-        <div id="cesta-itens-lista" class="status-note" style="margin-top:0.75rem;">Nenhum item adicionado ainda.</div>
 
-        <form id="form-cesta-calcular" style="margin-top:1rem;">
-          <div class="form-grid">
-            <div class="field">
-              <label for="cesta-uf">UF (ICMS modal CMED)</label>
-              <select id="cesta-uf" name="uf"></select>
+      <div class="split-grid">
+        <div class="split-grid-form">
+          <div class="card-subtle">
+            <h3>Montar cesta em memória</h3>
+            <div class="preset-row" role="group" aria-label="Exemplos de cesta de medicamentos">
+              <span class="preset-row-label">Exemplos:</span>
+              <button type="button" class="preset-chip" aria-pressed="false" data-preset='{}' data-cesta-preset="hipertensao-diabetes">Exemplo: Hipertensão + Diabetes</button>
             </div>
-            <div class="field">
-              <label for="cesta-meses">Horizonte de projeção (meses, 1 a 24)</label>
-              <input id="cesta-meses" name="meses_projecao" type="number" min="1" max="24" value="12">
+            <form id="form-cesta-add">
+              <div class="form-grid">
+                <div class="field cesta-ac-wrap">
+                  <label for="cesta-item-consulta">Princípio ativo ou nome (inclua sal/concentração se souber)</label>
+                  <input id="cesta-item-consulta" type="text" required minlength="2" maxlength="120" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cesta-autocomplete-list" aria-expanded="false" data-no-persist="true" placeholder="Ex.: losartana potassica 50mg">
+                  <ul id="cesta-autocomplete-list" class="cesta-ac-list" role="listbox" aria-label="Sugestões de princípio ativo e sal" hidden></ul>
+                  <p id="cesta-autocomplete-status" class="status-note" role="status" aria-live="polite" hidden></p>
+                </div>
+                <div class="field">
+                  <label for="cesta-item-caixas">Caixas por mês (1 a 30)</label>
+                  <input id="cesta-item-caixas" type="number" min="1" max="30" value="1" required>
+                </div>
+                <div class="field">
+                  <label for="cesta-item-preco">Preço pago unitário opcional (R$)</label>
+                  <input id="cesta-item-preco" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 19,90">
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-primary">+ Adicionar item</button>
+                <button type="button" id="btn-cesta-limpar" class="btn-secondary btn-sm">Limpar cesta</button>
+              </div>
+            </form>
+
+            <div id="cesta-itens-lista" class="status-note" style="margin-top:0.75rem;">Nenhum item adicionado ainda (estado mantido somente em memória).</div>
+            <p id="cesta-inline-feedback" class="status-note" role="status" aria-live="polite" hidden></p>
+
+            <form id="form-cesta-calcular" data-result-target="result-cesta-medicamentos" style="margin-top:0.85rem;">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="cesta-uf">UF (ICMS modal CMED)</label>
+                  <select id="cesta-uf" name="uf"></select>
+                </div>
+                <div class="field">
+                  <label for="cesta-meses">Horizonte de projeção (meses, 1 a 24)</label>
+                  <input id="cesta-meses" name="meses_projecao" type="number" min="1" max="24" value="12">
+                </div>
+              </div>
+              <div class="actions-row">
+                <button type="submit" class="btn-secondary btn-sm">Recalcular cesta</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="result-sheet">
+          <div class="result-sheet-head">
+            <h3 class="result-sheet-title">Comparativo e roteiro de retirada</h3>
+            <p class="result-sheet-sub">Recálculo imediato ao adicionar, ajustar ou remover itens</p>
+          </div>
+          <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
+          <div class="result-sheet-body">
+            <div class="result-empty no-print">
+              <p class="result-empty-title">Adicione itens para comparar sua cesta</p>
+              <p class="result-empty-text">Adicione ao menos 1 medicamento ou clique em &ldquo;Exemplo: Hipertensão + Diabetes&rdquo; para ver economia estimada, canais SUS/Farmácia Popular/Genéricos e roteiro de retirada.</p>
             </div>
+            <div id="result-cesta-medicamentos" class="result-box" hidden aria-live="polite"></div>
           </div>
-          <div class="actions-row">
-            <button type="submit" class="btn-primary">Calcular cesta</button>
-          </div>
-        </form>
-        <div id="result-cesta-medicamentos" class="result-box" hidden aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
