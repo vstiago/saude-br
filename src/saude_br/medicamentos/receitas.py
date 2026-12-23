@@ -345,9 +345,9 @@ def validar_receita_administrativa(
         exige_assinatura_icp_brasil = True
         criterios.append(
             "Agonistas GLP-1 (semaglutida, liraglutida, dulaglutida, exenatida, tirzepatida, "
-            f"lixisenatida): receita em 2 vias com retenção da 2ª via e validade de {validade_dias} "
-            "dias a contar da emissão (RDC ANVISA nº 973/2025 e IN ANVISA nº 360/2025, "
-            "art. 2º, § 1º — em vigor desde 23/06/2025)."
+            "lixisenatida): receita em 2 vias com retenção da 2ª via e validade de "
+            f"{validade_dias} dias a contar da emissão (RDC ANVISA nº 973/2025 e "
+            "IN ANVISA nº 360/2025, art. 2º, § 1º — em vigor desde 23/06/2025)."
         )
         citacoes.append(
             LegalCitation(
