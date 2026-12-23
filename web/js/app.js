@@ -1399,11 +1399,17 @@ function openTool(
   }
   const handoff = consumePendingHandoff(moduleId);
   let effectiveRunInitial = runInitial;
+  let autoRunReason = "";
+  let forceAutoRun = false;
   if (handoff) {
     const handler = navState.handoffHandlers.get(moduleId);
     if (handler) {
       const outcome = handler(handoff);
       if (outcome?.skipInitialRun) effectiveRunInitial = false;
+      if (typeof outcome?.autoRunReason === "string" && outcome.autoRunReason) {
+        autoRunReason = outcome.autoRunReason;
+        forceAutoRun = Boolean(outcome.forceRun);
+      }
     }
   }
   renderSessionSyncBar();
@@ -1411,7 +1417,11 @@ function openTool(
   navState.jumpIndicator?.observePanel?.(activePanel);
   navState.suppressJumpUpdate = true;
   try {
-    navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: effectiveRunInitial });
+    const reactiveCtrl = navState.reactiveTools.get(moduleId);
+    reactiveCtrl?.activate?.({ runInitial: effectiveRunInitial });
+    if (autoRunReason) {
+      reactiveCtrl?.runNow?.(autoRunReason, { force: forceAutoRun });
+    }
   } finally {
     navState.suppressJumpUpdate = false;
   }
@@ -2557,8 +2567,7 @@ function wireCnes() {
     }
     chipGroup.sync(catSel?.value || "todas");
     if (handoff?.autoSearch !== false) {
-      cnesReactive.runNow("handoff", { force: true });
-      return { skipInitialRun: true };
+      return { skipInitialRun: true, autoRunReason: "handoff", forceRun: true };
     }
     return undefined;
   });
@@ -3247,6 +3256,18 @@ function wireSus() {
     }
     clearResultBox(outFalta);
     clearResultBox(outPcdt);
+  });
+
+  navState.handoffHandlers.set("falta-sus", (handoff) => {
+    const slug = String(handoff?.pcdt_slug || "").trim();
+    const compSel = document.getElementById("sus-componente");
+    const pcdtSel = document.getElementById("sus-pcdt-slug");
+    if (slug && pcdtSel && Array.from(pcdtSel.options || []).some((opt) => opt.value === slug)) {
+      if (compSel) compSel.value = "ceaf_especializado";
+      pcdtSel.value = slug;
+      faltaDisclosure.update();
+    }
+    return undefined;
   });
 }
 
@@ -4314,10 +4335,6 @@ function wireAns() {
       portPerdaChk.checked = Boolean(handoff.perda_vinculo_ou_extincao);
     }
     portDisclosure.update();
-    if (runtime.paramsBundle) {
-      portReactive.runNow("handoff", { force: false });
-      return { skipInitialRun: true };
-    }
     return undefined;
   });
 
@@ -5300,10 +5317,6 @@ function wireVacinas() {
     if (grupo && grupoSel && Array.from(grupoSel.options || []).some((opt) => opt.value === grupo)) {
       grupoSel.value = grupo;
       chipGroup.sync(grupo);
-      if (runtime.paramsBundle) {
-        reactive.runNow("handoff", { force: false });
-        return { skipInitialRun: true };
-      }
     }
     return undefined;
   });
@@ -5715,10 +5728,6 @@ function wireReceitas() {
     ) {
       recTipoEl.value = recTipo;
       disclosure.update();
-      if (runtime.paramsBundle) {
-        reactive.runNow("handoff", { force: false });
-        return { skipInitialRun: true };
-      }
     }
     return undefined;
   });
@@ -6761,9 +6770,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 const hasDias =
                   Object.hasOwn(fields, "rec-dias") &&
                   String(fields["rec-dias"] ?? "").trim() !== "";
-                if (hasData && !hasDias) {
+                // Prioriza rec-data mesmo quando rec-dias também vier no link (evita RangeError em D+1).
+                if (hasData) {
                   recSync.syncFromDate();
-                } else if (hasDias && !hasData) {
+                } else if (hasDias) {
                   recSync.syncFromDays();
                 }
               }
@@ -8656,19 +8666,6 @@ function wireConitecPcdts() {
   const limiteEl = document.getElementById("conitec-limite");
   const chipsEl = document.getElementById("conitec-quick-chips");
 
-  navState.handoffHandlers.set("falta-sus", (handoff) => {
-    const slug = String(handoff?.pcdt_slug || "").trim();
-    const compSel = document.getElementById("sus-componente");
-    const pcdtSel = document.getElementById("sus-pcdt-slug");
-    if (slug && pcdtSel && Array.from(pcdtSel.options || []).some((opt) => opt.value === slug)) {
-      if (compSel) compSel.value = "ceaf_especializado";
-      pcdtSel.value = slug;
-      navState.reactiveTools.get("falta-sus")?.runNow?.("handoff", { force: false });
-      return { skipInitialRun: true };
-    }
-    return undefined;
-  });
-
   const getChipKeyFromSelects = () => {
     const st = statusSel?.value || "todos";
     const tp = tipoSel?.value || "todos";
@@ -8918,8 +8915,7 @@ function wireConitecPcdts() {
     const consulta = String(handoff?.consulta || "").trim();
     if (consulta && consultaEl) {
       consultaEl.value = consulta;
-      conitecReactive.runNow("handoff", { force: true });
-      return { skipInitialRun: true };
+      return { skipInitialRun: true, autoRunReason: "handoff", forceRun: true };
     }
     return undefined;
   });
