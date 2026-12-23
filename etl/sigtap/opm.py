@@ -10,7 +10,9 @@ Suporta dois formatos de entrada:
 Políticas determinísticas e de segurança:
 - Filtra exclusivamente procedimentos do **Grupo 07** (``^07\\d{8}$`` — 10 dígitos ASCII).
 - Valores monetários em **centavos inteiros exatos** (zero ponto flutuante binário).
-- Detecção de encoding em passe único estrito (``utf-8-sig`` -> ``cp1252`` -> ``latin-1``).
+- Detecção de encoding em streaming estrito de memória limitada (passe 1 valida
+  ``utf-8-sig`` -> ``cp1252`` -> ``latin-1`` sobre todo o fluxo; passe 2 decodifica com
+  ``errors="strict"``, zero corrupção ``\\ufffd``).
 - Proteção ``_BoundedBinaryStream`` contra ZIP bombs ao ler entradas ``.zip``.
 - Deduplicação determinística por ``co_procedimento`` (primeiro registro válido prevalece).
 - Validação estrita de competência ``YYYY-MM`` (aceita também ``YYYYMM`` do DataSUS).
@@ -244,7 +246,11 @@ def parse_centavos_csv(raw: str) -> int:
 def _detect_encoding_from_stream_factory(
     open_bin: Any,
 ) -> str:
-    """Detecta encoding validando o stream inteiro (utf-8-sig -> cp1252 -> latin-1)."""
+    """Detecta encoding validando o fluxo inteiro com memória limitada (passe 1 de 2).
+
+    Ordem estrita: ``utf-8-sig`` -> ``cp1252`` -> ``latin-1``. O chamador relê o stream
+    com o encoding selecionado e ``errors="strict"`` (evita bufferizar arquivos grandes em RAM).
+    """
     candidates: list[tuple[str, codecs.IncrementalDecoder]] = [
         ("utf-8-sig", codecs.getincrementaldecoder("utf-8-sig")(errors="strict")),
         ("cp1252", codecs.getincrementaldecoder("cp1252")(errors="strict")),
@@ -357,15 +363,20 @@ def parse_sigtap_layout(
         if coluna in fields:
             raise ValueError(f"Coluna duplicada '{coluna}' no layout SIGTAP '{label}'.")
 
-        try:
-            tamanho = int(parts[1])
-            inicio = int(parts[2])
-            fim = int(parts[3])
-        except ValueError as exc:
-            raise ValueError(
-                f"Coordenadas numéricas inválidas na linha {line_no} do layout '{label}': "
-                f"{raw_line!r}."
-            ) from exc
+        for coord_label, coord_raw in (
+            ("Tamanho", parts[1]),
+            ("Inicio", parts[2]),
+            ("Fim", parts[3]),
+        ):
+            if not _FIXED_INT_RE.fullmatch(coord_raw):
+                raise ValueError(
+                    f"Coordenada '{coord_label}' inválida (exige dígitos ASCII estritos) "
+                    f"na linha {line_no} do layout '{label}': {coord_raw!r}."
+                )
+
+        tamanho = int(parts[1])
+        inicio = int(parts[2])
+        fim = int(parts[3])
 
         if tamanho <= 0 or inicio <= 0 or fim < inicio or (fim - inicio + 1) != tamanho:
             raise ValueError(
@@ -384,6 +395,15 @@ def parse_sigtap_layout(
 
     if not fields:
         raise ValueError(f"Layout SIGTAP '{label}' vazio ou sem campos válidos.")
+
+    ordered = sorted(fields.values(), key=lambda f: (f.inicio, f.fim, f.coluna))
+    for prev, cur in zip(ordered, ordered[1:], strict=False):
+        if prev.fim >= cur.inicio:
+            raise ValueError(
+                f"Sobreposição de colunas no layout SIGTAP '{label}': "
+                f"'{prev.coluna}' ({prev.inicio}-{prev.fim}) e "
+                f"'{cur.coluna}' ({cur.inicio}-{cur.fim})."
+            )
 
     missing = [col for col in required_columns if col not in fields]
     if missing:
@@ -769,9 +789,32 @@ def parse_sigtap_csv(
                 f"{csv_path.name}."
             )
 
+        present_cols = tuple(
+            c
+            for c in (
+                co_col,
+                no_col,
+                sa_col,
+                sh_col,
+                sp_col,
+                sa_cents_col,
+                sh_cents_col,
+                sp_cents_col,
+                comp_col,
+            )
+            if c is not None
+        )
+
         for raw_row in reader:
-            row = {str(k): (v or "") for k, v in raw_row.items() if k is not None}
             etl_stats.total_rows_read += 1
+            extra_cells = raw_row.get(None)
+            if extra_cells:
+                etl_stats.rejected_lines += 1
+                continue
+            if any(raw_row.get(col) is None for col in present_cols):
+                etl_stats.rejected_lines += 1
+                continue
+            row = {str(k): (v or "") for k, v in raw_row.items() if k is not None}
             co_proc = _get(row, co_col).strip()
             if not _ANY_10_DIGITS_RE.fullmatch(co_proc):
                 etl_stats.rejected_codes += 1
@@ -915,18 +958,6 @@ def build_sigtap_opm_artifacts(
             stats=stats,
         )
 
-    if sqlite_conn is not None:
-        with sqlite_conn:
-            _insert_sigtap_opm_sqlite(sqlite_conn, rows)
-            meta_tbl = sqlite_conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
-            ).fetchone()
-            if meta_tbl and competencia is not None:
-                sqlite_conn.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                    ("competencia_sigtap_opm", competencia),
-                )
-
     subgrupos = StrTable()
     formas = StrTable()
     modalidades_vocab = StrTable()
@@ -966,10 +997,23 @@ def build_sigtap_opm_artifacts(
     gz_path = sigtap_dir / SIGTAP_OPM_FILENAME
     sha, byte_size = write_gzip_json(gz_path, payload)
     if enforce_max_bytes and byte_size > max_gzip_bytes:
+        gz_path.unlink(missing_ok=True)
         raise ValueError(
             f"Artefato {SIGTAP_OPM_FILENAME} excedeu o orçamento compacto de "
             f"{max_gzip_bytes} bytes (obtido: {byte_size} bytes)."
         )
+
+    if sqlite_conn is not None:
+        with sqlite_conn:
+            _insert_sigtap_opm_sqlite(sqlite_conn, rows)
+            meta_tbl = sqlite_conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+            ).fetchone()
+            if meta_tbl and competencia is not None:
+                sqlite_conn.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                    ("competencia_sigtap_opm", competencia),
+                )
 
     generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     manifest: dict[str, Any] = {
