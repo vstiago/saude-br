@@ -30,6 +30,8 @@ HABILITACAO_FLAGS: tuple[tuple[int, str], ...] = (
 )
 
 HABILITACAO_BIT_BY_NAME: dict[str, int] = {label: bit for bit, label in HABILITACAO_FLAGS}
+# Hemocentro (tp_unidade == "69") é derivado do CNES base mesmo sem rlEstabSipac/rlEstabServClass.
+EXTERNAL_HABILITACOES_MASK = FLAG_CNES_CACON_UNACON | FLAG_CNES_CER | FLAG_CNES_CRIE
 
 _CODE_TO_CATEGORY: dict[int, str] = {
     1: "ubs",
@@ -184,7 +186,7 @@ def _query_shard(
     req_bit = HABILITACAO_BIT_BY_NAME.get(inp.habilitacao)
     has_geo = inp.latitude is not None and inp.longitude is not None
     has_rows = len(rows) > 0
-    has_any_habilitacoes = False
+    has_external_hab = False
 
     out: list[CnesUnidadeItem] = []
     for r in rows:
@@ -193,8 +195,8 @@ def _query_shard(
                 f"Linha de shard CNES inválida: esperado >= 13 elementos, recebido {len(r)}."
             )
         mask = _parse_habilitacoes_mask(r[13]) if len(r) >= 14 else 0
-        if mask != 0:
-            has_any_habilitacoes = True
+        if (mask & EXTERNAL_HABILITACOES_MASK) != 0:
+            has_external_hab = True
         cat_code = _parse_strict_cat_code(r[2])
         mun_name = _safe_str_index(municipios, r[6], "municipio")
         bairro_name = _safe_str_index(bairros, r[7], "bairro")
@@ -246,7 +248,12 @@ def _query_shard(
                 habilitacoes=_decode_habilitacoes(mask),
             )
         )
-    return out, has_rows, has_any_habilitacoes
+    explicit_flag = shard_data.get("has_habilitacoes")
+    if isinstance(explicit_flag, bool):
+        habilitacoes_layer_missing = not explicit_flag
+    else:
+        habilitacoes_layer_missing = has_rows and not has_external_hab
+    return out, has_rows, habilitacoes_layer_missing
 
 
 def _query_sqlite(
@@ -286,7 +293,10 @@ def _query_sqlite(
 
     conn = sqlite3.connect(str(sqlite_path))
     has_rows = False
-    has_any_habilitacoes = False
+    habilitacoes_layer_missing = False
+    is_external_hab_query = req_bit is not None and (req_bit & EXTERNAL_HABILITACOES_MASK) != 0
+    scope_sql = "atende_sus = 1 AND uf = ?" if inp.uf else "atende_sus = 1"
+    scope_params: tuple[Any, ...] = (inp.uf,) if inp.uf else ()
     try:
         cols = {
             str(info[1])
@@ -294,13 +304,15 @@ def _query_sqlite(
         }
         has_hab_col = "habilitacoes_mask" in cols
         if req_bit is not None and not has_hab_col:
-            has_rows = (
-                conn.execute(
-                    "SELECT 1 FROM cnes_estabelecimentos WHERE atende_sus = 1 LIMIT 1"
-                ).fetchone()
-                is not None
-            )
-            return [], has_rows, False
+            if is_external_hab_query:
+                has_rows = (
+                    conn.execute(
+                        f"SELECT 1 FROM cnes_estabelecimentos WHERE {scope_sql} LIMIT 1",
+                        scope_params,
+                    ).fetchone()
+                    is not None
+                )
+            return [], has_rows, has_rows if is_external_hab_query else False
         if req_bit is not None:
             clauses.append("(habilitacoes_mask & ?) != 0")
             params.append(req_bit)
@@ -315,20 +327,40 @@ def _query_sqlite(
             "ORDER BY municipio, nome_fantasia, co_cnes"
         )
         rows = conn.execute(sql, params).fetchall()
-        if req_bit is not None and not rows:
+        if rows:
+            has_rows = True
+        elif is_external_hab_query:
             has_rows = (
                 conn.execute(
-                    "SELECT 1 FROM cnes_estabelecimentos WHERE atende_sus = 1 LIMIT 1"
+                    f"SELECT 1 FROM cnes_estabelecimentos WHERE {scope_sql} LIMIT 1",
+                    scope_params,
                 ).fetchone()
                 is not None
             )
-            has_any_habilitacoes = (
-                conn.execute(
-                    "SELECT 1 FROM cnes_estabelecimentos "
-                    "WHERE atende_sus = 1 AND habilitacoes_mask != 0 LIMIT 1"
-                ).fetchone()
-                is not None
-            )
+            if has_rows:
+                has_meta_table = (
+                    conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta' LIMIT 1"
+                    ).fetchone()
+                    is not None
+                )
+                has_meta_source = (
+                    has_meta_table
+                    and conn.execute(
+                        "SELECT 1 FROM meta WHERE key = 'cnes_habilitacoes_source' LIMIT 1"
+                    ).fetchone()
+                    is not None
+                )
+                if not has_meta_source:
+                    has_ext_hab = (
+                        conn.execute(
+                            f"SELECT 1 FROM cnes_estabelecimentos "
+                            f"WHERE {scope_sql} AND (habilitacoes_mask & ?) != 0 LIMIT 1",
+                            (*scope_params, EXTERNAL_HABILITACOES_MASK),
+                        ).fetchone()
+                        is not None
+                    )
+                    habilitacoes_layer_missing = not has_ext_hab
     finally:
         conn.close()
 
@@ -374,8 +406,8 @@ def _query_sqlite(
         )
     if out:
         has_rows = True
-        has_any_habilitacoes = req_bit is not None
-    return out, has_rows, has_any_habilitacoes
+        habilitacoes_layer_missing = False
+    return out, has_rows, habilitacoes_layer_missing
 
 
 def buscar_unidades_sus_cnes(
@@ -386,13 +418,13 @@ def buscar_unidades_sus_cnes(
 ) -> CnesUnidadesResult:
     """Localiza unidades SUS ativas (incl. CACON/UNACON, CER, Hemocentro e CRIE) a 0,01°."""
     if shard_data is not None:
-        items, has_rows, has_any_habilitacoes = _query_shard(shard_data, inp)
+        items, has_rows, habilitacoes_layer_missing = _query_shard(shard_data, inp)
     elif sqlite_path is not None and sqlite_path.exists():
-        items, has_rows, has_any_habilitacoes = _query_sqlite(sqlite_path, inp)
+        items, has_rows, habilitacoes_layer_missing = _query_sqlite(sqlite_path, inp)
     else:
         items = []
         has_rows = False
-        has_any_habilitacoes = False
+        habilitacoes_layer_missing = False
 
     if inp.latitude is not None and inp.longitude is not None:
         items.sort(
@@ -420,12 +452,18 @@ def buscar_unidades_sus_cnes(
                 f"{total} unidade(s) SUS encontrada(s) (exibindo {len(limited)}, "
                 f"categoria '{inp.categoria}', habilitação '{inp.habilitacao}')."
             )
-    elif inp.habilitacao != "todas" and has_rows and not has_any_habilitacoes:
+    elif (
+        inp.habilitacao != "todas"
+        and (HABILITACAO_BIT_BY_NAME.get(inp.habilitacao, 0) & EXTERNAL_HABILITACOES_MASK) != 0
+        and has_rows
+        and habilitacoes_layer_missing
+    ):
         resumo = (
             f"Nenhuma unidade SUS localizada com habilitação '{inp.habilitacao}': "
-            "este snapshot CNES não inclui a camada opcional de habilitações "
-            "(rlEstabSipac — CACON/UNACON, CER, Hemocentro e CRIE). "
-            "Tente buscar com habilitação 'todas' ou filtrar por categoria/nome."
+            "este snapshot CNES não inclui a camada opcional de habilitações/serviços "
+            "(rlEstabSipac / rlEstabServClass — CACON/UNACON, CER e CRIE; "
+            "Hemocentros tipo 69 seguem disponíveis). "
+            "Tente buscar com habilitação 'todas', 'hemocentro' ou filtrar por categoria/nome."
         )
     else:
         resumo = (
@@ -448,6 +486,7 @@ def buscar_unidades_sus_cnes(
 
 
 __all__ = [
+    "EXTERNAL_HABILITACOES_MASK",
     "FLAG_CNES_CACON_UNACON",
     "FLAG_CNES_CER",
     "FLAG_CNES_CRIE",

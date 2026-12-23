@@ -9071,41 +9071,106 @@ def test_cnes_missing_habilitacoes_warning_parity() -> None:
             ]
         ],
     }
-    shard_with_hab: dict[str, Any] = {
+    shard_only_hemo: dict[str, Any] = {
+        **shard_no_hab,
+        "rows": [[*shard_no_hab["rows"][0][:13], 4]],
+    }
+    shard_with_ext: dict[str, Any] = {
         **shard_no_hab,
         "rows": [[*shard_no_hab["rows"][0][:13], 1]],
     }
+    shard_explicit_true: dict[str, Any] = {**shard_no_hab, "has_habilitacoes": True}
+    shard_explicit_false: dict[str, Any] = {**shard_with_ext, "has_habilitacoes": False}
+    shard_legacy_13: dict[str, Any] = {**shard_no_hab, "rows": [shard_no_hab["rows"][0][:13]]}
+    shard_empty: dict[str, Any] = {**shard_no_hab, "rows": []}
     script = r"""
 import fs from "node:fs";
 import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const missing = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, input.shardNoHab, {});
-const filtered = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "crie" }, input.shardWithHab, {});
+const hemoCer = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, input.shardOnlyHemo, {});
+const hemoOk = buscarUnidadesSusCnes(
+  { uf: "PI", habilitacao: "hemocentro" },
+  input.shardOnlyHemo,
+  {},
+);
+const filtered = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "crie" }, input.shardWithExt, {});
+const expTrue = buscarUnidadesSusCnes(
+  { uf: "PI", habilitacao: "crie" },
+  input.shardExplicitTrue,
+  {},
+);
+const expFalse = buscarUnidadesSusCnes(
+  { uf: "PI", habilitacao: "crie" },
+  input.shardExplicitFalse,
+  {},
+);
+const legacy13 = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, input.shardLegacy13, {});
+const emptyShard = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, input.shardEmpty, {});
 const noShard = buscarUnidadesSusCnes({ uf: "PI", habilitacao: "cer" }, null, {});
 console.log(JSON.stringify({
-  missing: missing.resumo,
+  hemoCer: hemoCer.resumo,
+  hemoOk: hemoOk.total_encontradas,
   filtered: filtered.resumo,
+  expTrue: expTrue.resumo,
+  expFalse: expFalse.resumo,
+  legacy13: legacy13.resumo,
+  emptyShard: emptyShard.resumo,
   noShard: noShard.resumo,
 }));
 """
     js = _run_node(
         script,
-        {"shardNoHab": shard_no_hab, "shardWithHab": shard_with_hab},
+        {
+            "shardOnlyHemo": shard_only_hemo,
+            "shardWithExt": shard_with_ext,
+            "shardExplicitTrue": shard_explicit_true,
+            "shardExplicitFalse": shard_explicit_false,
+            "shardLegacy13": shard_legacy_13,
+            "shardEmpty": shard_empty,
+        },
     )
-    py_missing = buscar_unidades_sus_cnes(
-        CnesUnidadesInput(uf="PI", habilitacao="cer"),
-        shard_data=shard_no_hab,
+    assert js["hemoCer"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="cer"),
+            shard_data=shard_only_hemo,
+        ).resumo
     )
-    py_filtered = buscar_unidades_sus_cnes(
-        CnesUnidadesInput(uf="PI", habilitacao="crie"),
-        shard_data=shard_with_hab,
+    assert "rlEstabSipac / rlEstabServClass" in js["hemoCer"]
+    assert js["hemoOk"] == 1
+    assert js["filtered"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="crie"),
+            shard_data=shard_with_ext,
+        ).resumo
     )
-    py_no_shard = buscar_unidades_sus_cnes(
-        CnesUnidadesInput(uf="PI", habilitacao="cer"),
-        shard_data=None,
+    assert js["expTrue"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="crie"),
+            shard_data=shard_explicit_true,
+        ).resumo
     )
-    assert js["missing"] == py_missing.resumo
-    assert "rlEstabSipac" in js["missing"]
-    assert js["filtered"] == py_filtered.resumo
-    assert js["noShard"] == py_no_shard.resumo
+    assert js["expFalse"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="crie"),
+            shard_data=shard_explicit_false,
+        ).resumo
+    )
+    assert js["legacy13"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="cer"),
+            shard_data=shard_legacy_13,
+        ).resumo
+    )
+    assert js["emptyShard"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="cer"),
+            shard_data=shard_empty,
+        ).resumo
+    )
+    assert js["noShard"] == (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao="cer"),
+            shard_data=None,
+        ).resumo
+    )

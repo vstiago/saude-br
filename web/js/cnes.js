@@ -54,6 +54,12 @@ const HABILITACAO_BIT_BY_NAME = Object.freeze({
   crie: 8,
 });
 
+// Hemocentro (tp_unidade == "69") é derivado do CNES base mesmo sem rlEstabSipac/rlEstabServClass.
+const EXTERNAL_HABILITACOES_MASK =
+  HABILITACAO_BIT_BY_NAME.cacon_unacon |
+  HABILITACAO_BIT_BY_NAME.cer |
+  HABILITACAO_BIT_BY_NAME.crie;
+
 export const VALID_HABILITACOES = Object.freeze([
   "todas",
   "cacon_unacon",
@@ -570,7 +576,7 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
     ? HABILITACAO_BIT_BY_NAME[habilitacao]
     : 0;
   const hasRows = rows.length > 0;
-  let hasAnyHabilitacoes = false;
+  let hasExternalHab = false;
   const out = [];
 
   for (const r of rows) {
@@ -580,7 +586,7 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       );
     }
     const mask = r.length >= 14 ? parseStrictHabilitacoesMask(r[13]) : 0;
-    if (mask !== 0) hasAnyHabilitacoes = true;
+    if ((mask & EXTERNAL_HABILITACOES_MASK) !== 0) hasExternalHab = true;
     const catCode = parseStrictSafeInt(r[2], "categoria_code", 1, Number.MAX_SAFE_INTEGER);
     const tipoIdx = parseStrictRowNonNegInt(r[4], "tipo");
     const munIdx = parseStrictRowNonNegInt(r[6], "municipio");
@@ -652,14 +658,27 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       ? "Em crise de saúde mental ou risco imediato, ligue CVV 188 (24h, gratuito e sigiloso) ou SAMU 192."
       : "Em emergência médica ou risco de vida, acione imediatamente o SAMU 192 ou Bombeiros 193.";
 
+  const hasExplicitHabFlag =
+    Boolean(shardData) &&
+    Object.hasOwn(shardData, "has_habilitacoes") &&
+    typeof shardData.has_habilitacoes === "boolean";
+  const habilitacoesLayerMissing = hasExplicitHabFlag
+    ? !shardData.has_habilitacoes
+    : hasRows && !hasExternalHab;
+
   let resumo;
   if (out.length > 0) {
     resumo =
       habilitacao === "todas"
         ? `${out.length} unidade(s) SUS encontrada(s) (exibindo ${limited.length}, categoria '${categoria}').`
         : `${out.length} unidade(s) SUS encontrada(s) (exibindo ${limited.length}, categoria '${categoria}', habilitação '${habilitacao}').`;
-  } else if (habilitacao !== "todas" && hasRows && !hasAnyHabilitacoes) {
-    resumo = `Nenhuma unidade SUS localizada com habilitação '${habilitacao}': este snapshot CNES não inclui a camada opcional de habilitações (rlEstabSipac — CACON/UNACON, CER, Hemocentro e CRIE). Tente buscar com habilitação 'todas' ou filtrar por categoria/nome.`;
+  } else if (
+    habilitacao !== "todas" &&
+    (reqBit & EXTERNAL_HABILITACOES_MASK) !== 0 &&
+    hasRows &&
+    habilitacoesLayerMissing
+  ) {
+    resumo = `Nenhuma unidade SUS localizada com habilitação '${habilitacao}': este snapshot CNES não inclui a camada opcional de habilitações/serviços (rlEstabSipac / rlEstabServClass — CACON/UNACON, CER e CRIE; Hemocentros tipo 69 seguem disponíveis). Tente buscar com habilitação 'todas', 'hemocentro' ou filtrar por categoria/nome.`;
   } else {
     resumo =
       "Nenhuma unidade SUS localizada para os filtros informados (verifique se o shard da UF ou catálogo offline CNES está carregado).";

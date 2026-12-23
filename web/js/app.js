@@ -574,14 +574,25 @@ async function loadInitialData() {
   if (cnesManifest) {
     runtime.cnesManifest = cnesManifest;
     if (cnesStatus) {
-      const habCounts =
+      let missingHabs = false;
+      if (typeof cnesManifest.has_habilitacoes === "boolean") {
+        missingHabs = !cnesManifest.has_habilitacoes;
+      } else if (
         cnesManifest.habilitacoes_counts &&
-        typeof cnesManifest.habilitacoes_counts === "object"
-          ? Object.values(cnesManifest.habilitacoes_counts)
-          : [];
-      const missingHabs = habCounts.length > 0 && habCounts.every((v) => Number(v) === 0);
+        typeof cnesManifest.habilitacoes_counts === "object" &&
+        !Array.isArray(cnesManifest.habilitacoes_counts)
+      ) {
+        const hc = cnesManifest.habilitacoes_counts;
+        missingHabs = ["cacon_unacon", "cer", "crie"].every(
+          (k) =>
+            Object.hasOwn(hc, k) &&
+            typeof hc[k] === "number" &&
+            Number.isFinite(hc[k]) &&
+            hc[k] === 0,
+        );
+      }
       cnesStatus.textContent = missingHabs
-        ? `Base CNES local pronta (snapshot ${cnesManifest.snapshot_tag || "atual"} — sem camada de habilitações rlEstabSipac neste snapshot).`
+        ? `Base CNES local pronta (snapshot ${cnesManifest.snapshot_tag || "atual"} — sem camada opcional de habilitações/serviços rlEstabSipac/rlEstabServClass; Hemocentros tipo 69 disponíveis).`
         : `Base CNES local pronta (snapshot ${cnesManifest.snapshot_tag || "atual"}).`;
     }
   } else if (cnesStatus) {

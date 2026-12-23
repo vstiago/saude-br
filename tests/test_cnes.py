@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
+from etl.cnes.build import build_cnes_artifacts
 from etl.common import init_saude_sqlite_schema
 from pydantic import ValidationError
 
@@ -452,7 +455,7 @@ def test_cnes_warns_when_habilitacoes_layer_is_missing(tmp_path: Path) -> None:
         "uf": "PI",
         "municipios": ["TERESINA"],
         "bairros": ["CENTRO"],
-        "tipos": ["UBS"],
+        "tipos": ["UBS", "Hemocentro"],
         "rows": [
             [
                 "1000001",
@@ -477,20 +480,74 @@ def test_cnes_warns_when_habilitacoes_layer_is_missing(tmp_path: Path) -> None:
         shard_data=shard_no_hab,
     )
     assert res_missing.total_encontradas == 0
-    assert "não inclui a camada opcional de habilitações" in res_missing.resumo
-    assert "rlEstabSipac" in res_missing.resumo
+    assert "não inclui a camada opcional de habilitações/serviços" in res_missing.resumo
+    assert "rlEstabSipac / rlEstabServClass" in res_missing.resumo
 
-    # Shard com alguma habilitação presente não deve dar falso positivo
-    shard_with_hab: dict[str, Any] = {
+    # habilitacao="todas" nunca deve disparar aviso
+    res_todas = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="todas"),
+        shard_data={**shard_no_hab, "rows": []},
+    )
+    assert res_todas.total_encontradas == 0
+    assert "Nenhuma unidade SUS localizada para os filtros informados" in res_todas.resumo
+
+    # Shard apenas com hemocentro tipo 69 (mask=4) ainda DEVE avisar para cer/cacon/crie
+    shard_only_hemo: dict[str, Any] = {
+        **shard_no_hab,
+        "rows": [[*shard_no_hab["rows"][0][:13], 4]],
+    }
+    res_hemo_cer = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data=shard_only_hemo,
+    )
+    assert res_hemo_cer.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações/serviços" in res_hemo_cer.resumo
+    res_hemo_ok = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="hemocentro"),
+        shard_data=shard_only_hemo,
+    )
+    assert res_hemo_ok.total_encontradas == 1
+
+    # Shard com alguma habilitação externa (ex.: cacon_unacon = 1) não deve dar falso positivo
+    shard_with_ext: dict[str, Any] = {
         **shard_no_hab,
         "rows": [[*shard_no_hab["rows"][0][:13], 1]],
     }
     res_filtered_out = buscar_unidades_sus_cnes(
         CnesUnidadesInput(uf="PI", habilitacao="crie"),
-        shard_data=shard_with_hab,
+        shard_data=shard_with_ext,
     )
     assert res_filtered_out.total_encontradas == 0
     assert "Nenhuma unidade SUS localizada para os filtros informados" in res_filtered_out.resumo
+
+    # Flag explícita has_habilitacoes=True evita falso positivo em UF sem unidades habilitadas
+    res_explicit_true = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="crie"),
+        shard_data={**shard_no_hab, "has_habilitacoes": True},
+    )
+    assert res_explicit_true.total_encontradas == 0
+    assert "Nenhuma unidade SUS localizada para os filtros informados" in res_explicit_true.resumo
+
+    # Flag explícita has_habilitacoes=False dispara aviso mesmo com mask externa presente
+    res_explicit_false = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="crie"),
+        shard_data={**shard_with_ext, "has_habilitacoes": False},
+    )
+    assert res_explicit_false.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações/serviços" in res_explicit_false.resumo
+
+    # Linha legada com 13 elementos (sem mask) e shard vazio
+    row_13 = shard_no_hab["rows"][0][:13]
+    res_legacy_row = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data={**shard_no_hab, "rows": [row_13]},
+    )
+    assert "não inclui a camada opcional de habilitações/serviços" in res_legacy_row.resumo
+    res_empty_shard = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", habilitacao="cer"),
+        shard_data={**shard_no_hab, "rows": []},
+    )
+    assert "verifique se o shard da UF" in res_empty_shard.resumo
 
     # Sem shard carregado mantém mensagem padrão
     res_no_shard = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI", habilitacao="cer"))
@@ -518,21 +575,94 @@ def test_cnes_warns_when_habilitacoes_layer_is_missing(tmp_path: Path) -> None:
         CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=legacy_db
     )
     assert res_legacy.total_encontradas == 0
-    assert "não inclui a camada opcional de habilitações" in res_legacy.resumo
+    assert "não inclui a camada opcional de habilitações/serviços" in res_legacy.resumo
 
-    # SQLite schema v2 com todas as máscaras = 0
-    zero_db = tmp_path / "zero_hab.sqlite"
-    zconn = sqlite3.connect(zero_db)
-    init_saude_sqlite_schema(zconn)
-    zconn.execute(
+    # SQLite schema v2 apenas com hemocentro (mask=4) -> avisa ao filtrar por cer
+    hemo_db = tmp_path / "hemo_only.sqlite"
+    hconn = sqlite3.connect(hemo_db)
+    init_saude_sqlite_schema(hconn)
+    hconn.execute(
         "INSERT INTO cnes_estabelecimentos VALUES ("
-        "'5000001','UBS ZERO','UBS ZERO','02','ubs','UBS','SP','355030','SAO PAULO',"
-        "'SE','RUA Z','1','01001000','11',1,-23.55,-46.63,0)"
+        "'5000001','HEMO SP','HEMO SP','69','hemocentro','Hemocentro','SP','355030',"
+        "'SAO PAULO','SE','RUA Z','1','01001000','11',1,-23.55,-46.63,4)"
     )
-    zconn.commit()
-    zconn.close()
-    res_zero = buscar_unidades_sus_cnes(
-        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=zero_db
+    hconn.commit()
+    hconn.close()
+    res_hemo_db = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=hemo_db
     )
-    assert res_zero.total_encontradas == 0
-    assert "não inclui a camada opcional de habilitações" in res_zero.resumo
+    assert res_hemo_db.total_encontradas == 0
+    assert "não inclui a camada opcional de habilitações/serviços" in res_hemo_db.resumo
+
+    # SQLite vazio e SQLite apenas com atende_sus=0 -> mensagem padrão
+    empty_db = tmp_path / "empty_hab.sqlite"
+    econn = sqlite3.connect(empty_db)
+    init_saude_sqlite_schema(econn)
+    econn.execute(
+        "INSERT INTO cnes_estabelecimentos VALUES ("
+        "'6000001','PRIVADO','PRIVADO','02','ubs','UBS','SP','355030','SAO PAULO',"
+        "'SE','RUA P','1','01001000','11',0,-23.55,-46.63,0)"
+    )
+    econn.commit()
+    econn.close()
+    res_non_sus = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=empty_db
+    )
+    assert "verifique se o shard da UF" in res_non_sus.resumo
+
+    # SQLite com CER presente mas filtro pós-SQL (municipio) zerando out -> sem falso positivo
+    cer_db = tmp_path / "cer_post_filter.sqlite"
+    cconn = sqlite3.connect(cer_db)
+    init_saude_sqlite_schema(cconn)
+    cconn.execute(
+        "INSERT INTO cnes_estabelecimentos VALUES ("
+        "'7000001','CER SP','CER SP','36','clinica_especializada','CER','SP','355030',"
+        "'SAO PAULO','SE','RUA C','1','01001000','11',1,-23.55,-46.63,2)"
+    )
+    cconn.commit()
+    cconn.close()
+    res_post = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer", municipio="INEXISTENTE"),
+        sqlite_path=cer_db,
+    )
+    assert res_post.total_encontradas == 0
+    assert "Nenhuma unidade SUS localizada para os filtros informados" in res_post.resumo
+
+
+def test_build_cnes_artifacts_without_hab_input_marks_hemocentro_properly(tmp_path: Path) -> None:
+    estab_csv = tmp_path / "cnes_estab.csv"
+    estab_csv.write_text(
+        "CO_CNES;NO_FANTASIA;NO_RAZAO_SOCIAL;TP_UNIDADE;SG_UF;CO_MUNICIPIO_GESTOR;"
+        "NO_MUNICIPIO;NO_BAIRRO;NO_LOGRADOURO;NU_ENDERECO;CO_CEP;NU_TELEFONE;"
+        "ST_ATENDIMENTO_SUS;CO_MOTIVO_DESAB;NU_LATITUDE;NU_LONGITUDE\n"
+        "1000001;HEMOCENTRO ESTADUAL;HEMOCENTRO;69;SP;355030;SAO PAULO;SE;RUA H;1;"
+        "01001000;11;S;;-23.55;-46.63\n",
+        encoding="latin-1",
+    )
+    out_dir = tmp_path / "out"
+    manifest = build_cnes_artifacts(
+        cnes_input=estab_csv,
+        output_dir=out_dir,
+        snapshot_tag="data-saude-test",
+        habilitacoes_input=None,
+    )
+    assert manifest["has_habilitacoes"] is False
+    assert manifest["habilitacoes_counts"]["hemocentro"] == 1
+    assert manifest["habilitacoes_counts"]["cer"] == 0
+
+    sp_shard = json.loads(gzip.decompress((out_dir / "cnes" / "cnes-SP.json.gz").read_bytes()))
+    assert sp_shard["has_habilitacoes"] is False
+    assert (
+        buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="SP", habilitacao="hemocentro"),
+            shard_data=sp_shard,
+        ).total_encontradas
+        == 1
+    )
+    for ext_hab in ("cacon_unacon", "cer", "crie"):
+        res = buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="SP", habilitacao=ext_hab),
+            shard_data=sp_shard,
+        )
+        assert res.total_encontradas == 0
+        assert "não inclui a camada opcional de habilitações/serviços" in res.resumo

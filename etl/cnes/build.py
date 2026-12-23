@@ -94,8 +94,9 @@ def build_cnes_artifacts(
     cnes_dir.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
+    has_habilitacoes_layer = habilitacoes_input is not None
     habilitacoes_map: dict[str, int] | None = None
-    if habilitacoes_input is not None:
+    if has_habilitacoes_layer and habilitacoes_input is not None:
         habilitacoes_map = parse_cnes_habilitacoes_input(
             habilitacoes_input,
             habilitacao_code_map=habilitacao_code_map,
@@ -166,6 +167,7 @@ def build_cnes_artifacts(
             "schema_version": SCHEMA_VERSION,
             "snapshot_tag": snapshot_tag,
             "uf": uf,
+            "has_habilitacoes": has_habilitacoes_layer,
             "municipios": tables["m"].items,
             "bairros": tables["b"].items,
             "tipos": tables["t"].items,
@@ -188,6 +190,7 @@ def build_cnes_artifacts(
         "total_unidades": total_count,
         "total_ufs": len(SORTED_UFS),
         "categories": CODE_TO_CATEGORY,
+        "has_habilitacoes": has_habilitacoes_layer,
         "habilitacoes_flags": HABILITACAO_FLAGS,
         "habilitacoes_counts": habilitacoes_counts,
         "ufs": ufs_manifest,
