@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+import math
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -27,6 +28,17 @@ CnesCategoria = Literal[
     "hospital",
     "pronto_socorro",
     "unidade_mista",
+    "hemocentro",
+    "clinica_especializada",
+    "servico_habilitado",
+]
+
+CnesHabilitacao = Literal[
+    "todas",
+    "cacon_unacon",
+    "cer",
+    "hemocentro",
+    "crie",
 ]
 
 
@@ -37,6 +49,7 @@ class CnesUnidadesInput(StrictZeroPIIModel):
     codigo_ibge: str | None = Field(default=None, pattern=r"^\d{6,7}$")
     municipio: str | None = Field(default=None, min_length=2, max_length=80)
     categoria: CnesCategoria = "todas"
+    habilitacao: CnesHabilitacao = "todas"
     busca_nome: str | None = Field(default=None, min_length=2, max_length=80)
     latitude: float | None = Field(default=None, ge=-34.5, le=6.0)
     longitude: float | None = Field(default=None, ge=-74.5, le=-32.0)
@@ -48,12 +61,43 @@ class CnesUnidadesInput(StrictZeroPIIModel):
     def _normalize_uf(cls, value: object) -> str | None:
         if value is None:
             return None
-        uf = str(value).strip().upper()
+        if not isinstance(value, str):
+            raise ValueError(f"UF inválida: '{value}'. Informe sigla brasileira em texto.")
+        uf = value.strip().upper()
         if not uf:
             return None
         if uf not in load_icms_uf().ufs:
             raise ValueError(f"UF inválida: '{value}'. Informe sigla brasileira válida.")
         return uf
+
+    @field_validator("limite", mode="before")
+    @classmethod
+    def _strict_limite(cls, value: object) -> int:
+        if isinstance(value, bool) or type(value) is not int:
+            raise ValueError("`limite` deve ser um número inteiro estrito entre 1 e 50.")
+        return value
+
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def _strict_optional_coord(cls, value: object) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Coordenadas devem ser numéricas (sem booleanos ou strings).")
+        fval = float(value)
+        if not math.isfinite(fval):
+            raise ValueError("Coordenadas devem ser números finitos.")
+        return fval
+
+    @field_validator("raio_km", mode="before")
+    @classmethod
+    def _strict_raio(cls, value: object) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("`raio_km` deve ser numérico (sem booleanos ou strings).")
+        fval = float(value)
+        if not math.isfinite(fval):
+            raise ValueError("`raio_km` deve ser um número finito.")
+        return fval
 
     @model_validator(mode="after")
     def _check_location_and_quantize(self) -> CnesUnidadesInput:
@@ -67,9 +111,11 @@ class CnesUnidadesInput(StrictZeroPIIModel):
                 "(`latitude`, `longitude`)."
             )
         if self.latitude is not None and self.longitude is not None:
-            # Quantização estrita Zero-PII: ~1,1 km de precisão
-            self.latitude = round(self.latitude, 2)
-            self.longitude = round(self.longitude, 2)
+            # Quantização estrita Zero-PII (~1,1 km) com ROUND_HALF_UP (paridade com JS)
+            q_lat = float(Decimal(str(self.latitude)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+            q_lon = float(Decimal(str(self.longitude)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+            self.latitude = 0.0 if q_lat == 0.0 else q_lat
+            self.longitude = 0.0 if q_lon == 0.0 else q_lon
         return self
 
 
@@ -91,6 +137,7 @@ class CnesUnidadeItem(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     distancia_km: Decimal | None = None
+    habilitacoes: list[str] = Field(default_factory=list)
 
 
 class CnesUnidadesResult(BaseModel):
@@ -99,6 +146,7 @@ class CnesUnidadesResult(BaseModel):
     unidades: list[CnesUnidadeItem]
     total_encontradas: int
     categoria_filtrada: CnesCategoria
+    habilitacao_filtrada: CnesHabilitacao = "todas"
     uf_filtrada: str | None = None
     codigo_ibge_filtrado: str | None = None
     precisao_coordenadas: str | None = None
@@ -113,6 +161,7 @@ class CnesUnidadesResult(BaseModel):
 
 __all__ = [
     "CnesCategoria",
+    "CnesHabilitacao",
     "CnesUnidadeItem",
     "CnesUnidadesInput",
     "CnesUnidadesResult",

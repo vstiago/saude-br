@@ -398,12 +398,14 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
             telefone_unidade TEXT NOT NULL,
             atende_sus INTEGER NOT NULL,
             latitude REAL,
-            longitude REAL
+            longitude REAL,
+            habilitacoes_mask INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE INDEX idx_cnes_uf_cat ON cnes_estabelecimentos(uf, categoria);
         CREATE INDEX idx_cnes_ibge_cat ON cnes_estabelecimentos(codigo_ibge, categoria);
         CREATE INDEX idx_cnes_lat_lon ON cnes_estabelecimentos(latitude, longitude);
+        CREATE INDEX idx_cnes_uf_hab ON cnes_estabelecimentos(uf, habilitacoes_mask);
 
         DROP TABLE IF EXISTS pfpb_farmacias;
         CREATE TABLE pfpb_farmacias (

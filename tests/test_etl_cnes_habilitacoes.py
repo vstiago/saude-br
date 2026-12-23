@@ -1,0 +1,333 @@
+"""Testes do ETL CNES estendido (WBS 7.1): habilitações especializadas, encoding e overhead."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import sqlite3
+import zipfile
+from pathlib import Path
+
+import etl.cnes.parse as cnes_parse
+import pytest
+from etl.cnes.build import CATEGORY_CODES, HABILITACAO_FLAGS, SORTED_UFS, build_cnes_artifacts
+from etl.cnes.parse import (
+    FLAG_CNES_CACON_UNACON,
+    FLAG_CNES_CER,
+    FLAG_CNES_CRIE,
+    FLAG_CNES_HEMOCENTRO,
+    normalize_cnes_key,
+    parse_cnes_habilitacoes_input,
+    parse_cnes_input,
+)
+from etl.common import init_saude_sqlite_schema, sha256_file, write_gzip_json
+
+_ESTAB_HEADER = (
+    "CO_CNES;NO_FANTASIA;NO_RAZAO_SOCIAL;TP_UNIDADE;SG_UF;CO_MUNICIPIO_GESTOR;"
+    "NO_MUNICIPIO;NO_BAIRRO;NO_LOGRADOURO;NU_ENDERECO;CO_CEP;NU_TELEFONE;"
+    "ST_ATENDIMENTO_SUS;CO_MOTIVO_DESAB;NU_LATITUDE;NU_LONGITUDE\n"
+)
+
+
+def test_normalize_cnes_key_variants() -> None:
+    assert normalize_cnes_key("0012345") == "0012345"
+    assert normalize_cnes_key("12345") == "0012345"
+    assert normalize_cnes_key("3550300012345", is_co_unidade=True) == "0012345"
+    assert normalize_cnes_key("3550300012345", is_co_unidade=False) is None
+    assert normalize_cnes_key("355030001234", is_co_unidade=True) is None
+    assert normalize_cnes_key("ABC1234") is None
+    assert normalize_cnes_key("12345678") is None
+    assert normalize_cnes_key("") is None
+    assert normalize_cnes_key("0") is None
+    assert normalize_cnes_key("0000000") is None
+    assert normalize_cnes_key("3550300000000", is_co_unidade=True) is None
+
+
+def test_parse_habilitacoes_all_four_flags_and_scope_exclusions(tmp_path: Path) -> None:
+    hab_csv = tmp_path / "rlEstabSipac.csv"
+    hab_csv.write_text(
+        "CO_UNIDADE;CO_CODIGO_GRUPO;COMPETENCIA_FINAL;CO_MOTIVO_DESAB;DT_DESABILITACAO;"
+        "CO_SERVICO;CO_CLASSIFICACAO_SERVICO;DS_HABILITACAO\n"
+        # CACON/UNACON (1706..1713) -> flag 1
+        "3550300000001;1706;;;;;;\n"
+        "3550300000002;1713;;;;;;\n"
+        # Escopo separado (1714..1716) -> IGNORADO mesmo com texto CACON
+        "3550300000003;1714;;;;;;CACON\n"
+        "3550300000003;1715;;;;;;UNACON\n"
+        "3550300000003;1716;;;;;;\n"
+        # CER II..IV + Oficina Ortopédica (2208..2211) -> flag 2
+        "3550300000004;2208;;;;;;\n"
+        "3550300000005;2211;;;;;;\n"
+        # Modalidade única (2201..2207) -> IGNORADO mesmo com texto CER II
+        "3550300000006;2201;;;;;;CER II\n"
+        "3550300000006;2207;;;;;;\n"
+        # Hemoterapia via código injetado + descrição oficial canônica -> flag 4
+        "3550300000007;1201;;;;;;\n"
+        "3550300000008;;;;;126;001;\n"
+        # CRIE via serviço/classificação injetado e texto canônico -> flag 8
+        "3550300000009;;;;;167;002;\n"
+        "3550300000010;;;;;;;CRIE - Imunobiológicos Especiais\n"
+        # Unidade combinando 1 | 2 | 4 | 8 = 15 (com sentinela 000000/00/00/0000/00/futuro)
+        "3550300000011;1712;000000;00;00/00/0000;;;\n"
+        "3550300000011;2210;209912;0;0000-00-00;;;\n"
+        "3550300000011;;2027-12;N/A;;;;HEMONUCLEO REGIONAL\n"
+        "3550300000011;;;NA;;167;002;\n"
+        # Linhas desabilitadas -> IGNORADAS
+        "3550300000012;1706;202412;;;;;\n"
+        "3550300000013;2208;;01;;;;\n"
+        "3550300000014;1712;;;20250101;;;\n"
+        # Chaves inválidas / toda zero -> IGNORADAS
+        "INVALIDO;1706;;;;;;\n"
+        "0;1706;;;;;;\n"
+        "3550300000000;1706;;;;;;\n"
+        "355030000001;1706;;;;;;\n"
+        # Falsos positivos textuais (verbo/marca/negação/localização) -> IGNORADOS
+        "3550300000020;;;;;;;CLINICA CRIE BEM\n"
+        "3550300000021;;;;;;;CRIE SAUDE INTEGRAL\n"
+        "3550300000022;;;;;;;CRIE SORRISOS ODONTOLOGIA\n"
+        "3550300000023;;;;;;;PROJETO CRIE VIDA\n"
+        "3550300000024;;;;;;;POSTO AO LADO DO HEMOCENTRO\n"
+        "3550300000025;;;;;;;ESTACIONAMENTO DO HEMOCENTRO\n"
+        "3550300000026;;;;;;;LABORATORIO DE HEMOTERAPIA PRIVADO\n"
+        "3550300000027;;;;;;;NAO E CACON\n"
+        "3550300000028;;;;;;;CLINICA PERTO DO CACON\n"
+        # CER-II com hífen -> ACEITO
+        "3550300000029;;;;;;;CER-II\n"
+        # COMPETENCIA_FINAL igual à referência (202612) -> ATIVA
+        "3550300000030;1706;202612;;;;;\n",
+        encoding="utf-8",
+    )
+
+    hmap = parse_cnes_habilitacoes_input(
+        hab_csv,
+        habilitacao_code_map={**cnes_parse.HABILITACAO_CODE_TO_FLAG, "1201": FLAG_CNES_HEMOCENTRO},
+        servico_class_map={
+            ("126", "001"): FLAG_CNES_HEMOCENTRO,
+            ("167", "002"): FLAG_CNES_CRIE,
+        },
+        reference_competencia="202612",
+    )
+    assert hmap == {
+        "0000001": FLAG_CNES_CACON_UNACON,
+        "0000002": FLAG_CNES_CACON_UNACON,
+        "0000004": FLAG_CNES_CER,
+        "0000005": FLAG_CNES_CER,
+        "0000007": FLAG_CNES_HEMOCENTRO,
+        "0000008": FLAG_CNES_HEMOCENTRO,
+        "0000009": FLAG_CNES_CRIE,
+        "0000010": FLAG_CNES_CRIE,
+        "0000011": 15,
+        "0000029": FLAG_CNES_CER,
+        "0000030": FLAG_CNES_CACON_UNACON,
+    }
+
+
+def test_build_keeps_type_69_and_habilitated_type_36_drops_unhabilitated_36(tmp_path: Path) -> None:
+    estab_csv = tmp_path / "tbEstabelecimento.csv"
+    estab_csv.write_text(
+        _ESTAB_HEADER
+        # Tipo 69 (Hemocentro) sem entrada no arquivo de habilitações -> flag 4 automática
+        + "0000100;HEMOCENTRO SP;ESTADO SP;69;SP;355030;SAO PAULO;CENTRO;RUA A;1;01001000;"
+        "1130000001;S;0;-23,55123;-46,63456\n"
+        # Tipo 36 habilitado (CER II) -> MANTIDO como clinica_especializada (código 11)
+         + "0000200;CER II LAPA;PREF SP;36;SP;355030;SAO PAULO;LAPA;RUA B;2;05001000;"
+        "1130000002;S;00;-23,52;-46,70\n"
+        # Tipo 36 SEM habilitação -> DESCARTADO
+         + "0000300;CLINICA GERAL;PREF SP;36;SP;355030;SAO PAULO;MOOCA;RUA C;3;03101000;"
+        "1130000003;S;;-23,56;-46,60\n"
+        # Tipo 22 (fora de target) habilitado CRIE -> MANTIDO como servico_habilitado (12)
+         + "0000400;POSTO CRIE;PREF SP;22;SP;355030;SAO PAULO;PINHEIROS;RUA D;4;05401000;"
+        "1130000004;S;;-23,57;-46,69\n"
+        # Hospital 05 CACON + CRIE (mask = 9)
+         + "0000500;HOSPITAL CACON;ESTADO SP;05;SP;355030;SAO PAULO;LIBERDADE;AV E;5;01501000;"
+        "1130000005;S;;-23,56;-46,64\n",
+        encoding="utf-8",
+    )
+
+    hab_zip = tmp_path / "habilitacoes.zip"
+    hab_content = (
+        "CO_UNIDADE;CO_CODIGO_GRUPO;DS_HABILITACAO\n"
+        "3550300000200;2208;\n"
+        "3550300000400;;CRIE\n"
+        "3550300000500;1712;\n"
+        "3550300000500;;CRIE\n"
+    )
+    with zipfile.ZipFile(hab_zip, "w") as zf:
+        zf.writestr("rlEstabSipac202612.csv", hab_content.encode("utf-8"))
+
+    out_dir = tmp_path / "out"
+    conn = sqlite3.connect(":memory:")
+    init_saude_sqlite_schema(conn)
+    manifest = build_cnes_artifacts(
+        cnes_input=estab_csv,
+        habilitacoes_input=hab_zip,
+        output_dir=out_dir,
+        snapshot_tag="data-saude-wbs71",
+        sqlite_conn=conn,
+        reference_competencia="202612",
+    )
+
+    assert manifest["total_unidades"] == 4
+    assert (
+        manifest["habilitacoes_flags"]
+        == HABILITACAO_FLAGS
+        == {
+            "1": "cacon_unacon",
+            "2": "cer",
+            "4": "hemocentro",
+            "8": "crie",
+        }
+    )
+    assert manifest["habilitacoes_counts"] == {
+        "cacon_unacon": 1,
+        "cer": 1,
+        "hemocentro": 1,
+        "crie": 2,
+    }
+    assert CATEGORY_CODES["hemocentro"] == 10
+    assert CATEGORY_CODES["clinica_especializada"] == 11
+    assert CATEGORY_CODES["servico_habilitado"] == 12
+
+    sp_meta = manifest["ufs"]["SP"]
+    sp_path = out_dir / "cnes" / sp_meta["filename"]
+    assert sha256_file(sp_path) == sp_meta["sha256"]
+    sp_shard = json.loads(gzip.decompress(sp_path.read_bytes()).decode("utf-8"))
+    by_cnes = {r[0]: r for r in sp_shard["rows"]}
+    assert set(by_cnes) == {"0000100", "0000200", "0000400", "0000500"}
+    assert len(by_cnes["0000100"]) == 14
+    assert by_cnes["0000100"][2] == 10
+    assert by_cnes["0000100"][13] == 4
+    assert by_cnes["0000200"][2] == 11
+    assert by_cnes["0000200"][13] == 2
+    assert by_cnes["0000400"][2] == CATEGORY_CODES["servico_habilitado"] == 12
+    assert by_cnes["0000400"][13] == 8
+    assert by_cnes["0000500"][13] == 9
+
+    db_rows = dict(
+        conn.execute("SELECT co_cnes, habilitacoes_mask FROM cnes_estabelecimentos").fetchall()
+    )
+    assert db_rows == {"0000100": 4, "0000200": 2, "0000400": 8, "0000500": 9}
+    conn.close()
+
+
+def test_parse_cnes_input_deduplicates_canonical_7_digits_and_co_unidade(tmp_path: Path) -> None:
+    # "12345" e "0012345" devem deduplicar para um único registro "0012345"
+    csv_dup = tmp_path / "dup.csv"
+    csv_dup.write_text(
+        _ESTAB_HEADER
+        + "12345;HOSP A;PREF;05;SP;355030;SAO PAULO;SE;RUA A;1;01001000;11;S;;-23,55;-46,63\n"
+        + "0012345;HOSP A ZERO;PREF;05;SP;355030;SAO PAULO;SE;RUA A;1;01001000;"
+        "11;S;;-23,55;-46,63\n"
+        + "0;ZERO INVALIDO;PREF;05;SP;355030;SAO PAULO;SE;RUA A;1;01001000;11;S;;-23,55;-46,63\n",
+        encoding="utf-8",
+    )
+    rows = list(parse_cnes_input(csv_dup, habilitacoes_map={"0012345": 1}))
+    assert [(r.co_cnes, r.nome_fantasia, r.habilitacoes_mask) for r in rows] == [
+        ("0012345", "HOSP A", 1)
+    ]
+
+    # Apenas CO_UNIDADE (13 dígitos) deve armazenar 7 dígitos em CnesRow.co_cnes
+    csv_unid = tmp_path / "unidade_only.csv"
+    csv_unid.write_text(
+        "CO_UNIDADE;NO_FANTASIA;TP_UNIDADE;SG_UF;CO_MUNICIPIO_GESTOR;NO_MUNICIPIO\n"
+        "3550300012345;HOSP UNID;05;SP;355030;SAO PAULO\n",
+        encoding="utf-8",
+    )
+    rows_u = list(parse_cnes_input(csv_unid))
+    assert [(r.co_cnes, r.nome_fantasia) for r in rows_u] == [("0012345", "HOSP UNID")]
+
+
+def test_strict_cp1252_and_latin1_encoding_past_64kb(tmp_path: Path) -> None:
+    # Garante byte cp1252 (0xe7 = 'ç', 0xe3 = 'ã') após 64 KB sem corrupção para '\ufffd'.
+    padding = "A" * 70_000
+    estab_csv = tmp_path / "cnes_cp1252.csv"
+    content = (
+        _ESTAB_HEADER + f"1000001;UBS {padding};PREF SP;02;SP;355030;SAO PAULO;SE;RUA A;1;01001000;"
+        "1100000000;S;;-23,55;-46,63\n"
+        + "1000002;CENTRO DE ATENÇÃO E REABILITAÇÃO;PREF SP;69;SP;355030;SÃO PAULO;"
+        "CONCEIÇÃO;AV BRIGADEIRO;2;01001000;1100000001;S;;-23,56;-46,64\n"
+    )
+    estab_csv.write_bytes(content.encode("cp1252"))
+    rows = list(parse_cnes_input(estab_csv))
+    assert len(rows) == 2
+    assert "ATENÇÃO" in rows[1].nome_fantasia
+    assert "REABILITAÇÃO" in rows[1].nome_fantasia
+    assert "\ufffd" not in rows[1].nome_fantasia
+
+    hab_csv = tmp_path / "hab_cp1252.csv"
+    hab_content = (
+        "CO_CNES;CO_CODIGO_GRUPO;DS_HABILITACAO\n"
+        + f"9000001;9999;{padding}\n"
+        + "1000002;;REABILITAÇÃO - CER-II\n"
+    )
+    hab_csv.write_bytes(hab_content.encode("cp1252"))
+    hmap = parse_cnes_habilitacoes_input(hab_csv)
+    assert hmap == {"1000002": FLAG_CNES_CER}
+
+    # Byte 0x81 após 64 KB não é válido em UTF-8 nem cp1252 -> deve selecionar latin-1
+    latin_csv = tmp_path / "hab_latin1.csv"
+    latin_csv.write_bytes(
+        b"CO_CNES;CO_CODIGO_GRUPO;DS_HABILITACAO\n"
+        + f"9000001;9999;{padding}\n".encode("ascii")
+        + b"1000003;1706;\x81\n"
+    )
+    hmap_latin = parse_cnes_habilitacoes_input(latin_csv)
+    assert hmap_latin == {"1000003": FLAG_CNES_CACON_UNACON}
+
+
+def test_zip_bounded_stream_rejects_oversized_habilitacoes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hab_zip = tmp_path / "bomb.zip"
+    with zipfile.ZipFile(hab_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("rlEstabSipac.csv", "CO_CNES;CO_CODIGO_GRUPO\n" + ("1000001;1706\n" * 500))
+
+    monkeypatch.setattr(cnes_parse, "MAX_ZIP_UNCOMPRESSED_BYTES", 128)
+    with pytest.raises(ValueError, match=r"excede|excedeu"):
+        parse_cnes_habilitacoes_input(hab_zip)
+
+
+def test_27_shard_gzip_size_overhead_is_minimal(tmp_path: Path) -> None:
+    # Compara 27 shards de 13 elementos vs 14 elementos com 500 unidades/UF (13.500 total).
+    legacy_total = 0
+    ext_total = 0
+    for uf_idx, uf in enumerate(SORTED_UFS):
+        rows_13 = [
+            [
+                f"{uf_idx + 1:02d}{i:05d}",
+                f"UNIDADE {uf} {i}",
+                10 if i % 20 == 0 else (7 if i % 10 == 0 else 1),
+                "69" if i % 20 == 0 else ("05" if i % 10 == 0 else "02"),
+                0,
+                f"{uf_idx + 11:02d}0001",
+                0,
+                0,
+                f"RUA {i}, 10",
+                "01001000",
+                "1133334444",
+                round(-23.5 + (i * 0.001), 2),
+                round(-46.6 + (i * 0.001), 2),
+            ]
+            for i in range(500)
+        ]
+        rows_14 = [[*r, 4 if r[3] == "69" else (1 if r[3] == "05" else 0)] for r in rows_13]
+        base_payload = {
+            "schema_version": 2,
+            "snapshot_tag": "bench",
+            "uf": uf,
+            "municipios": [f"MUN {uf}"],
+            "bairros": ["CENTRO"],
+            "tipos": ["UBS"],
+        }
+        _, sz_13 = write_gzip_json(
+            tmp_path / "l13" / f"cnes-{uf}.json.gz", {**base_payload, "rows": rows_13}
+        )
+        _, sz_14 = write_gzip_json(
+            tmp_path / "l14" / f"cnes-{uf}.json.gz", {**base_payload, "rows": rows_14}
+        )
+        legacy_total += sz_13
+        ext_total += sz_14
+
+    overhead_ratio = (ext_total - legacy_total) / legacy_total
+    # O 14º elemento inteiro 0..15 deve acrescentar sobrecarga mínima (< 5% gzip).
+    assert overhead_ratio < 0.05
