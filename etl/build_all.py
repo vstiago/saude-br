@@ -183,8 +183,11 @@ def build_all_snapshots(
                 ".csv" if urlparse(clean_sigtap_opm_url).path.lower().endswith(".csv") else ".zip"
             )
             resolved_sigtap_opm = tmp_dir / f"sigtap_opm{sigtap_ext}"
-            sigtap_opm_sha256 = download_file(clean_sigtap_opm_url, resolved_sigtap_opm)
-            sigtap_opm_origin = clean_sigtap_opm_url
+            sigtap_opm_origin, sigtap_opm_sha256, _sigtap_rows = fetch_sigtap_opm_live(
+                dest_path=resolved_sigtap_opm,
+                sigtap_url=clean_sigtap_opm_url,
+                default_competencia=sigtap_opm_competencia,
+            )
             sigtap_opm_status = "ok_url"
         elif auto_discover_sigtap:
             candidate_sigtap = tmp_dir / "sigtap_opm_live.zip"
@@ -217,16 +220,12 @@ def build_all_snapshots(
             conitec_origin = str(conitec_pcdts_file)
             conitec_status = "ok_file"
         elif clean_conitec_url:
-            conitec_ext = urlparse(clean_conitec_url).path.lower()
-            if conitec_ext.endswith(".json"):
-                suffix = ".json"
-            elif conitec_ext.endswith(".csv"):
-                suffix = ".csv"
-            else:
-                raise ValueError("URL CONITEC PCDTs deve apontar para arquivo '.json' ou '.csv'.")
-            resolved_conitec = tmp_dir / f"conitec_pcdts{suffix}"
-            conitec_sha256 = download_file(clean_conitec_url, resolved_conitec)
-            conitec_origin = clean_conitec_url
+            resolved_conitec, conitec_origin, conitec_sha256, _conitec_rows = (
+                fetch_conitec_pcdts_live(
+                    dest_dir=tmp_dir,
+                    conitec_url=clean_conitec_url,
+                )
+            )
             conitec_status = "ok_url"
         elif auto_discover_conitec:
             try:
