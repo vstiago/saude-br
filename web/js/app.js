@@ -187,8 +187,12 @@ function openCnesWithFilter({ categoria = "todas", habilitacao = "todas", uf = "
       : "";
   if (openTool("unidades-sus", { hash })) return;
   const catSel = document.getElementById("cnes-categoria");
-  if (catSel && Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
-    catSel.value = safeCat;
+  if (catSel) {
+    if (safeCat === "todas") {
+      catSel.value = "todas";
+    } else if (Array.from(catSel.options || []).some((opt) => opt.value === safeCat)) {
+      catSel.value = safeCat;
+    }
   }
   const sel = document.getElementById("cnes-habilitacao");
   if (sel && Array.from(sel.options || []).some((opt) => opt.value === safeHab)) {
@@ -5290,18 +5294,19 @@ function wireProntuarioLme() {
       try {
         const perfil = document.getElementById("pront-perfil")?.value || "proprio_paciente";
         const isTerceiro = perfil === "terceiro_sem_procuracao";
+        const outPront = outEl;
         const anosVal = readOptionalNonNegIntInput(
-          "pront-anos",
-          "Anos desde o último registro",
-          0,
+            "pront-anos",
+            "Anos desde o último registro",
+            0,
         );
         const diasVal = isTerceiro
           ? 0
           : readOptionalNonNegIntInput(
-              "pront-dias",
-              "Dias corridos desde o pedido formal",
-              0,
-            );
+            "pront-dias",
+            "Dias corridos desde o pedido formal",
+            0,
+          );
         const recusaVal = isTerceiro
           ? false
           : Boolean(document.getElementById("pront-recusa")?.checked);
@@ -5325,19 +5330,19 @@ function wireProntuarioLme() {
             : res.status === "fora_prazo_guarda"
               ? "warn"
               : "alert";
-        clearAndShow(outEl, tone, { notifyJump });
+        clearAndShow(outPront, tone, { notifyJump });
         if (retencaoVal) {
           appendAlertBanner(
-            outEl,
+            outPront,
             "Recusa grave: é vedada a retenção de prontuário, laudos ou exames por dívida ou inadimplência financeira.",
           );
         } else if (res.status === "prazo_excedido") {
           appendAlertBanner(
-            outEl,
+            outPront,
             `Prazo LGPD excedido (${diasVal} de ${res.lgpd_prazo_dias} dias para declaração completa — art. 19, II).`,
           );
         }
-        outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        outPront.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
         const acessoLabel =
           res.status === "direito_assegurado"
             ? "Assegurado"
@@ -5348,7 +5353,7 @@ function wireProntuarioLme() {
                 : res.status === "negado_sigilo"
                   ? "Negado (sigilo)"
                   : "Recusa irregular";
-        appendAnsKpiGrid(outEl, [
+        appendAnsKpiGrid(outPront, [
           { label: "Situação", value: acessoLabel, tone },
           {
             label: "Guarda mínima",
@@ -5362,22 +5367,22 @@ function wireProntuarioLme() {
           },
         ]);
         appendList(
-          outEl,
+          outPront,
           "Critérios atendidos",
           (res.criterios_atendidos || []).map(formatPacienteText),
         );
-        appendList(outEl, "Alertas", (res.alertas || []).map(formatPacienteText));
-        appendList(outEl, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
+        appendList(outPront, "Alertas", (res.alertas || []).map(formatPacienteText));
+        appendList(outPront, "Passos práticos", (res.passos_praticos || []).map(formatPacienteText));
         if (res.acesso_garantido) {
           appendAnsRequerimentoCta(
-            outEl,
+            outPront,
             "Gerar requerimento de cópia de prontuário (LGPD) →",
             "copia_prontuario_lgpd",
           );
         }
-        appendCitations(outEl, res.citacoes);
-        appendNormativeNote(outEl, res.nota_monitoramento_normativo);
-        appendVersionNote(outEl, res);
+        appendCitations(outPront, res.citacoes);
+        appendNormativeNote(outPront, res.nota_monitoramento_normativo);
+        appendVersionNote(outPront, res);
       } catch (err) {
         renderError(outEl, err);
       }
@@ -5439,7 +5444,9 @@ function wireProntuarioLme() {
           { warn: true },
         );
       }
-      outLme.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+      outLme.appendChild(
+        el("p", { class: "result-title" }, formatPctPtBr(formatCitizenText(res.resumo))),
+      );
       const kpis = [];
       if (res.data_limite_protocolo_iso) {
         kpis.push({
@@ -5628,10 +5635,10 @@ function wireGestanteRaps() {
         const isInvol = modalidade === "involuntaria";
         const horas = isInvol
           ? readOptionalNonNegIntInput(
-              "raps-horas",
-              "Horas desde internação involuntária",
-              0,
-            )
+            "raps-horas",
+            "Horas desde internação involuntária",
+            0,
+          )
           : 0;
         const mpComunicado = isInvol
           ? Boolean(document.getElementById("raps-mp-comunicado")?.checked)
