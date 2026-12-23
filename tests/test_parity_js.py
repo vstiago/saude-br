@@ -12733,3 +12733,120 @@ console.log(
     assert "R$ 1.250,00" in js["formatted"]
     for val in js["cmpValuesA"]:
         assert "[" not in val and "]" not in val, val
+
+
+def test_wbs96_round3_surgical_regressions() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. #vac-grupo mantém .sr-only e tabindex="-1", sem aria-hidden="true"
+    vac_html = html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    vac_sel_tag = vac_html.split('<select id="vac-grupo"')[1].split(">")[0]
+    assert 'tabindex="-1"' in vac_sel_tag
+    assert "aria-hidden" not in vac_sel_tag
+
+    # 2. Text hooks dos 5 minor fixes
+    assert '.replace(/\\bshard da UF\\b/gi, "base da UF")' in app_js
+    assert "/\\b(\\d{4})-(0[1-9]|1[0-2])\\b/g" in app_js
+    assert "formatDecimalPtBr(res.distancia_km)" in app_js
+    assert 'modal === "aereo"' in app_js
+    assert "Elegibilidade pendente de documentação — confira as pendências abaixo." in app_js
+
+    # Verificações comportamentais em Node: collectPanelFieldValues + findMatchingLmeSlug + atual
+    norm_src = app_js[
+        app_js.index("function normalizeCatalogText(") : app_js.index(
+            "function resolvePfpbIndicacaoForMedItem("
+        )
+    ]
+    find_lme_src = app_js[
+        app_js.index("const findMatchingLmeSlug =") : app_js.index(
+            "const renderLmeShortcutsFallback ="
+        )
+    ]
+    fmt_pct_src = app_js[
+        app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
+    ]
+
+    script = r"""
+import { readFileSync } from "node:fs";
+import { collectPanelFieldValues } from "./web/js/report.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const params = JSON.parse(readFileSync("./web/data/params.json", "utf-8"));
+
+// A) collectPanelFieldValues inclui vac-grupo="gestante" dentro de div.sr-only sem aria-hidden
+const srDiv = {
+  hidden: false,
+  parentElement: null,
+  style: {},
+  getAttribute: () => null,
+};
+const vacSel = {
+  id: "vac-grupo",
+  tagName: "SELECT",
+  type: "select-one",
+  value: "gestante",
+  disabled: false,
+  hidden: false,
+  parentElement: srDiv,
+  style: {},
+  getAttribute: (name) => (name === "tabindex" ? "-1" : null),
+  matches: () => false,
+};
+const panelVac = {
+  id: "panel-vacinas",
+  hidden: false,
+  style: {},
+  getAttribute: () => null,
+  querySelectorAll: (sel) => (sel.includes("select") ? [vacSel] : []),
+};
+srDiv.parentElement = panelVac;
+const collected = collectPanelFieldValues(panelVac);
+
+// B) findMatchingLmeSlug() em UPPERCASE sem fallback cego para tipo 2
+const helpers = new Function(
+  "runtime",
+  `${input.normSrc}\n${input.findLmeSrc}\n${input.fmtPctSrc}\n` +
+    "return { findMatchingLmeSlug, formatPctPtBr };",
+)({ paramsBundle: params });
+
+const lmeMatches = {
+  t1: helpers.findMatchingLmeSlug({ titulo: "Diabetes mellitus tipo 1" }),
+  t2: helpers.findMatchingLmeSlug({ titulo: "Diabetes mellitus tipo 2" }),
+  dpoc: helpers.findMatchingLmeSlug({ titulo: "DPOC" }),
+  alzheimer: helpers.findMatchingLmeSlug({ titulo: "Doença de Alzheimer" }),
+  parkinson: helpers.findMatchingLmeSlug({ titulo: "Doença de Parkinson" }),
+  gestacional: helpers.findMatchingLmeSlug({ titulo: "Diabetes gestacional" }),
+  insipidus: helpers.findMatchingLmeSlug({ titulo: "Diabetes insipidus" }),
+};
+
+// C) formatPctPtBr "(atual: 1.5)" -> "(atual: 1,5)"
+const atualFormatted = helpers.formatPctPtBr(
+  "Permanência mínima exigida: 2 ano(s) (atual: 1.5).",
+);
+
+console.log(JSON.stringify({ collected, lmeMatches, atualFormatted }));
+"""
+    js = _run_node(
+        script,
+        {
+            "normSrc": norm_src,
+            "findLmeSrc": find_lme_src,
+            "fmtPctSrc": fmt_pct_src,
+        },
+    )
+
+    assert js["collected"].get("vac-grupo") == "gestante"
+    assert js["lmeMatches"] == {
+        "t1": "diabetes_melito_tipo_1",
+        "t2": "diabetes_melito_tipo_2",
+        "dpoc": "dpoc",
+        "alzheimer": "doenca_de_alzheimer",
+        "parkinson": "doenca_de_parkinson",
+        "gestacional": "",
+        "insipidus": "",
+    }
+    assert js["atualFormatted"] == "Permanência mínima exigida: 2 ano(s) (atual: 1,5)."

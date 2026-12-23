@@ -440,10 +440,12 @@ function formatPctPtBr(raw) {
   if (/^-?\d+\.\d+$/.test(s)) {
     return s.replace(".", ",");
   }
-  return s.replace(
-    /(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto|km\b|ano\(s\)|anos?\b|>=))/gi,
-    "$1,$2",
-  );
+  return s
+    .replace(
+      /(?<!\d)(\d+)\.(\d{1,2})(?=\s*(?:%|×|x\b|p\.p\.|ponto|km\b|ano\(s\)|anos?\b|>=))/gi,
+      "$1,$2",
+    )
+    .replace(/\(atual:\s*(\d+)\.(\d+)\)/gi, "(atual: $1,$2)");
 }
 
 function formatDecimalPtBr(raw) {
@@ -2445,6 +2447,7 @@ function wireCnes() {
         ? `Nenhuma unidade SUS localizada com essa habilitação neste pacote local. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou por categoria/nome.`
         : formatPacienteText(
             cnesResumo
+              .replace(/\bshard da UF\b/gi, "base da UF")
               .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
                 formatEnumLabel("cnes_habilitacao", k),
               )
@@ -5796,7 +5799,7 @@ function wireTfd() {
           },
           runtime.paramsBundle,
         );
-        const distFmt = Number(distRaw).toFixed(2).replace(".", ",");
+        const distFmt = formatDecimalPtBr(res.distancia_km);
         const tone = res.elegivel
           ? "ok"
           : res.status === "requer_documentacao"
@@ -5820,7 +5823,9 @@ function wireTfd() {
               "Distância inferior ao mínimo federal (>= 50 km): confirme alternativas locais de transporte sanitário na SMS.";
           } else if (tone === "warn") {
             bannerMsg =
-              "Elegibilidade pendente de documentação ou autorização prévia — confira as pendências abaixo.";
+              modal === "aereo"
+                ? "Elegibilidade pendente de documentação ou autorização prévia — confira as pendências abaixo."
+                : "Elegibilidade pendente de documentação — confira as pendências abaixo.";
           }
           appendAlertBanner(outEl, bannerMsg, { warn: tone === "warn" });
         }
@@ -7408,7 +7413,10 @@ function wireOperadorasAns() {
       const opResumoUi =
         res.fonte_dados === "catalogo_nao_baixado"
           ? "Catálogo local indisponível"
-          : formatPacienteText(res.resumo);
+          : formatPacienteText(res.resumo).replace(
+              /\b(\d{4})-(0[1-9]|1[0-2])\b/g,
+              "$2/$1",
+            );
       out.appendChild(el("p", { class: "result-title" }, opResumoUi));
       if (res.fonte_dados === "catalogo_nao_baixado") {
         const notice = el("div", { class: "alert-box is-warn", role: "note" });
@@ -8822,23 +8830,23 @@ function wireConitecPcdts() {
     const hay = normalizeCatalogText(
       `${registro.titulo || ""} ${registro.tecnologia_ou_condicao || ""}`,
     )
-      .replace(/\bdiabetes\b/g, "diabete")
-      .replace(/\bmellitus\b/g, "melito");
+      .replace(/\bDIABETES\b/g, "DIABETE")
+      .replace(/\bMELLITUS\b/g, "MELITO");
     if (!hay) return "";
     for (const p of pcdts) {
       const titleNorm = normalizeCatalogText(p.titulo || "")
-        .replace(/\bdiabetes\b/g, "diabete")
-        .replace(/\bmellitus\b/g, "melito");
+        .replace(/\bDIABETES\b/g, "DIABETE")
+        .replace(/\bMELLITUS\b/g, "MELITO");
       if (titleNorm && hay.includes(titleNorm)) return p.slug;
     }
-    if (hay.includes("diabete")) {
-      if (/tipo\s*1\b/.test(hay)) return "diabetes_melito_tipo_1";
-      if (/tipo\s*2\b/.test(hay)) return "diabetes_melito_tipo_2";
-      return "diabetes_melito_tipo_2";
+    if (hay.includes("DIABETE")) {
+      if (/TIPO\s*1\b/.test(hay)) return "diabetes_melito_tipo_1";
+      if (/TIPO\s*2\b/.test(hay)) return "diabetes_melito_tipo_2";
+      return "";
     }
-    if (/\bdpoc\b/.test(hay)) return "dpoc";
-    if (hay.includes("alzheimer")) return "doenca_de_alzheimer";
-    if (hay.includes("parkinson")) return "doenca_de_parkinson";
+    if (/\bDPOC\b/.test(hay)) return "dpoc";
+    if (hay.includes("ALZHEIMER")) return "doenca_de_alzheimer";
+    if (hay.includes("PARKINSON")) return "doenca_de_parkinson";
     return "";
   };
 
