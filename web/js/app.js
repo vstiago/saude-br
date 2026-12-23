@@ -2464,6 +2464,7 @@ function wireCnes() {
         ? `Nenhuma unidade SUS localizada com essa habilitação neste pacote local. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou por categoria/nome.`
         : formatPacienteText(
             cnesResumo
+              .replace(/\bo shard da UF\b/gi, "a base da UF")
               .replace(/\bshard da UF\b/gi, "base da UF")
               .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
                 formatEnumLabel("cnes_habilitacao", k),
