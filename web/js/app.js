@@ -11,6 +11,7 @@ import {
 } from "../vendor/ecobr/eco-shell.js";
 import { initEcoPrefs } from "../vendor/ecobr/prefs.js";
 import { copyTextToClipboard } from "../vendor/ecobr/report-core.js";
+import { createSharedStateStore } from "../vendor/ecobr/shared-state-core.js";
 import {
   auditarFaixasEtariasAns,
   auditarReajustePlanoSaude,
@@ -26,7 +27,7 @@ import {
 } from "./ans.js";
 import { MODULE_IDS, TOOL_MAP, TOOLS_CATALOG } from "./catalog.js";
 import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
-import { formatIsoToBrDate, parseBrDateToIso } from "./core.js";
+import { ALLOWED_NON_PII_KEYS, formatIsoToBrDate, parseBrDateToIso } from "./core.js";
 import {
   auditarPrecoCmed,
   avaliarImportacaoExcepcionalPf,
@@ -51,6 +52,13 @@ import {
   parseIncomingShareHash,
   resolveFormForFields,
 } from "./report.js";
+import {
+  captureReportToolbarAnchor,
+  createJumpResultIndicator,
+  createMemoryStorageAdapter,
+  mountResultSheet,
+  restoreReportToolbar,
+} from "./shell.js";
 import {
   avaliarAcessoRenameEFaltaSus,
   avaliarFarmaciaPopular,
@@ -174,6 +182,15 @@ function clearAndShow(container, tone = "neutral") {
   if (tone === "ok") container.classList.add("is-ok");
   if (tone === "warn") container.classList.add("is-warn");
   if (tone === "alert") container.classList.add("is-alert");
+  const sheet = container.closest?.(".result-sheet");
+  const emptyEl = sheet?.querySelector?.(".result-empty");
+  if (emptyEl) emptyEl.hidden = true;
+  if (navState.activeTool) {
+    const activePanel = document.getElementById(`panel-${navState.activeTool}`);
+    if (activePanel?.contains?.(container)) {
+      navState.jumpIndicator?.markUpdated();
+    }
+  }
 }
 
 function appendList(container, heading, items) {
@@ -420,12 +437,250 @@ function populateUfSelects() {
   }
 }
 
+const SESSION_FIELD_LINKS = Object.freeze({
+  uf: {
+    type: "uf",
+    label: "UF",
+    controls: ["med-uf", "cmed-uf", "cnes-uf", "pfpb-uf", "cesta-uf", "op-ans-uf"],
+  },
+  idade: {
+    type: "int",
+    label: "Idade",
+    controls: ["pfpb-idade", "ans-idade", "ans-faixas-idade", "doacao-idade"],
+  },
+  renda_familiar: {
+    type: "money",
+    label: "Renda familiar",
+    controls: ["pfpb-renda"],
+  },
+  membros_familia: {
+    type: "int",
+    label: "Membros",
+    controls: ["pfpb-membros"],
+  },
+  tipo_plano: {
+    type: "enum",
+    label: "Tipo de plano",
+    controls: ["ans-tipo", "ans-inad-contrato"],
+  },
+});
+
+const SESSION_TIPO_PLANO_SET = new Set([
+  "individual_familiar",
+  "coletivo_empresarial",
+  "coletivo_adesao",
+]);
+
+const SESSION_TIPO_PLANO_LABELS = Object.freeze({
+  individual_familiar: "Individual / familiar",
+  coletivo_empresarial: "Coletivo empresarial",
+  coletivo_adesao: "Coletivo por adesão",
+});
+
+const SESSION_CONTROL_IDS = Object.freeze(
+  Object.values(SESSION_FIELD_LINKS).flatMap((spec) => spec.controls),
+);
+
+const sessionMemoryStorage = createMemoryStorageAdapter();
+const sessionStore = createSharedStateStore({
+  storageKey: "saude_br_session_v1",
+  fieldLinks: SESSION_FIELD_LINKS,
+  storage: sessionMemoryStorage,
+  piiOptions: {
+    allowedKeys: ALLOWED_NON_PII_KEYS,
+    extraForbiddenKeys: ["cro", "coren", "nome_paciente"],
+  },
+});
+
+let isApplyingSessionPrefill = false;
+
+function normalizeSessionControlValue(key, rawValue) {
+  if (key === "renda_familiar") {
+    try {
+      const normalized = parseBrDecimal(rawValue);
+      return normalized || null;
+    } catch {
+      return null;
+    }
+  }
+  if (key === "tipo_plano") {
+    const clean = String(rawValue ?? "").trim();
+    return SESSION_TIPO_PLANO_SET.has(clean) ? clean : null;
+  }
+  return rawValue;
+}
+
+function formatSessionChipDisplay(chip) {
+  if (chip.key === "tipo_plano") {
+    return SESSION_TIPO_PLANO_LABELS[chip.value] || chip.display;
+  }
+  return chip.display;
+}
+
+function renderSessionSyncBar() {
+  const bar = document.getElementById("session-sync-bar");
+  const chipsEl = document.getElementById("session-sync-chips");
+  const chk = document.getElementById("chk-session-sync");
+  if (!bar) return;
+  if (!navState.activeTool) {
+    bar.hidden = true;
+    return;
+  }
+  const chips = sessionStore.getSummaryChips();
+  bar.hidden = false;
+  bar.classList.toggle("is-empty", chips.length === 0);
+  if (chk) chk.checked = sessionStore.isSyncEnabled();
+  if (chipsEl) {
+    chipsEl.textContent = "";
+    for (const chip of chips) {
+      chipsEl.appendChild(
+        el("span", { class: "session-sync-chip" }, `${chip.label}: ${formatSessionChipDisplay(chip)}`),
+      );
+    }
+  }
+}
+
+function applySessionPrefillForPanel(panelEl) {
+  if (!panelEl || !sessionStore.isSyncEnabled()) return;
+  const controlIds = SESSION_CONTROL_IDS.filter((id) => {
+    const ctrl = document.getElementById(id);
+    return Boolean(ctrl && panelEl.contains(ctrl));
+  });
+  if (controlIds.length === 0) return;
+  const updates = sessionStore.computePanelPrefill(controlIds);
+  if (updates.length === 0) return;
+  isApplyingSessionPrefill = true;
+  try {
+    for (const upd of updates) {
+      const ctrl = document.getElementById(upd.controlId);
+      if (!ctrl) continue;
+      const strVal = String(upd.value);
+      if (ctrl.tagName === "SELECT") {
+        const hasOpt = Array.from(ctrl.options || []).some((opt) => opt.value === strVal);
+        if (hasOpt && ctrl.value !== strVal) ctrl.value = strVal;
+      } else if (ctrl.type === "number") {
+        const num = Number(strVal);
+        if (ctrl.min !== "" && Number.isFinite(num) && num < Number(ctrl.min)) continue;
+        if (ctrl.max !== "" && Number.isFinite(num) && num > Number(ctrl.max)) continue;
+        if (ctrl.value !== strVal) ctrl.value = strVal;
+      } else if (ctrl.value !== strVal) {
+        ctrl.value = strVal;
+      }
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function resetSessionLinkedControls() {
+  isApplyingSessionPrefill = true;
+  try {
+    for (const [key, spec] of Object.entries(SESSION_FIELD_LINKS)) {
+      for (const id of spec.controls) {
+        const ctrl = document.getElementById(id);
+        if (!ctrl) continue;
+        if (ctrl.tagName === "SELECT") {
+          const opts = Array.from(ctrl.options || []);
+          const defOpt =
+            opts.find((opt) => opt.defaultSelected) ||
+            (key === "uf" && id !== "op-ans-uf" ? opts.find((opt) => opt.value === "SP") : null) ||
+            opts[0];
+          if (defOpt) ctrl.value = defOpt.value;
+        } else if (ctrl.type === "checkbox" || ctrl.type === "radio") {
+          ctrl.checked = Boolean(ctrl.defaultChecked);
+        } else {
+          ctrl.value = ctrl.defaultValue || "";
+        }
+      }
+    }
+  } finally {
+    isApplyingSessionPrefill = false;
+  }
+}
+
+function setupSessionSyncBindings() {
+  const chk = document.getElementById("chk-session-sync");
+  const clearBtn = document.getElementById("btn-new-session");
+
+  chk?.addEventListener("change", () => {
+    sessionStore.setSyncEnabled(Boolean(chk.checked));
+    if (sessionStore.isSyncEnabled() && navState.activeTool) {
+      applySessionPrefillForPanel(document.getElementById(`panel-${navState.activeTool}`));
+    }
+    renderSessionSyncBar();
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    sessionStore.clear();
+    resetSessionLinkedControls();
+    if (navState.activeTool) {
+      const panel = document.getElementById(`panel-${navState.activeTool}`);
+      if (panel) {
+        for (const box of panel.querySelectorAll(".result-box")) {
+          box.hidden = true;
+          box.textContent = "";
+        }
+        const emptyEl = panel.querySelector(".result-empty");
+        if (emptyEl) emptyEl.hidden = false;
+      }
+      const reactive = navState.reactiveTools.get(navState.activeTool);
+      reactive?.cancel?.();
+    }
+    navState.jumpIndicator?.clear();
+    renderSessionSyncBar();
+    const prev = clearBtn.dataset.defaultLabel || clearBtn.textContent;
+    clearBtn.dataset.defaultLabel = prev;
+    clearBtn.textContent = "Sessão limpa!";
+    window.clearTimeout(Number(clearBtn.dataset.flashTimer || 0));
+    clearBtn.dataset.flashTimer = String(
+      window.setTimeout(() => {
+        clearBtn.textContent = prev;
+      }, 2000),
+    );
+  });
+
+  document.addEventListener(
+    "input",
+    (ev) => {
+      if (isApplyingSessionPrefill) return;
+      const target = ev.target;
+      if (!(target instanceof Element) || !target.id) return;
+      if (sessionStore.findKeyForControl(target.id)) {
+        sessionStore.markEdited(target.id);
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "change",
+    (ev) => {
+      if (isApplyingSessionPrefill) return;
+      const target = ev.target;
+      if (!(target instanceof Element) || !target.id) return;
+      const key = sessionStore.findKeyForControl(target.id);
+      if (!key) return;
+      sessionStore.markEdited(target.id);
+      if (target.validity?.badInput) return;
+      const rawVal = target.type === "checkbox" ? Boolean(target.checked) : target.value;
+      const normalized = normalizeSessionControlValue(key, rawVal);
+      if (normalized === null) return;
+      sessionStore.capture(target.id, normalized);
+      renderSessionSyncBar();
+    },
+    true,
+  );
+}
+
 const navState = {
   activeTool: null,
   activeCategory: "all",
   reportCtrl: null,
   activeFormByPanel: new Map(),
   routeSeq: 0,
+  toolbarAnchor: null,
+  jumpIndicator: null,
+  reactiveTools: new Map(),
 };
 
 function getCompetenciaLabel() {
@@ -449,12 +704,19 @@ function isOnStaticSubpage() {
   return path !== rootPath && path !== `${rootPath}index.html`;
 }
 
+function deactivateAllReactiveTools() {
+  for (const ctrl of navState.reactiveTools.values()) {
+    ctrl?.deactivate?.();
+  }
+}
+
 function showHub({ updateHash = true, scrollTop = true } = {}) {
   navState.routeSeq += 1;
   if (updateHash && isOnStaticSubpage()) {
     window.location.assign(ROOT_URL.toString());
     return;
   }
+  deactivateAllReactiveTools();
   navState.activeTool = null;
   document.body.dataset.activeModule = "";
   document.body.classList.remove("is-tool-mode");
@@ -463,12 +725,17 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
   const reportToolbar = document.getElementById("active-report-toolbar");
   if (hubView) hubView.hidden = false;
   if (activeBar) activeBar.hidden = true;
-  if (reportToolbar) reportToolbar.hidden = true;
+  if (reportToolbar) {
+    restoreReportToolbar(reportToolbar, navState.toolbarAnchor);
+    reportToolbar.hidden = true;
+  }
   for (const id of MODULE_IDS) {
     const panel = document.getElementById(`panel-${id}`);
     if (panel) panel.hidden = true;
   }
   navState.reportCtrl?.clearDossier();
+  navState.jumpIndicator?.clear();
+  renderSessionSyncBar();
   document.title = DEFAULT_PAGE_TITLE;
   if (updateHash && window.location.hash) {
     window.history.replaceState(null, "", window.location.pathname);
@@ -481,7 +748,13 @@ function showHub({ updateHash = true, scrollTop = true } = {}) {
 
 function openTool(
   moduleId,
-  { updateHash = true, scrollTop = true, hash = "", preserveRouteSeq = false } = {},
+  {
+    updateHash = true,
+    scrollTop = true,
+    hash = "",
+    preserveRouteSeq = false,
+    skipPrefill = false,
+  } = {},
 ) {
   if (!preserveRouteSeq) {
     navState.routeSeq += 1;
@@ -497,6 +770,7 @@ function openTool(
     window.location.assign(`${rootAssetUrl(`${moduleId}/`)}${suffix}`);
     return true;
   }
+  deactivateAllReactiveTools();
   const meta = TOOL_MAP[moduleId];
   navState.activeTool = moduleId;
   document.body.dataset.activeModule = moduleId;
@@ -510,10 +784,6 @@ function openTool(
 
   if (hubView) hubView.hidden = true;
   if (activeBar) activeBar.hidden = false;
-  if (reportToolbar) {
-    reportToolbar.hidden = false;
-    navState.reportCtrl?.renderToolbar();
-  }
   if (crumb && meta) {
     const shortCat = meta.categoryShortLabel || meta.categoryLabel;
     crumb.textContent = `${shortCat} › ${meta.shortTitle}`;
@@ -532,6 +802,21 @@ function openTool(
       if (isTarget) activePanel = panel;
     }
   }
+
+  if (reportToolbar) {
+    mountResultSheet(activePanel, {
+      toolbarEl: reportToolbar,
+      toolbarAnchor: navState.toolbarAnchor,
+    });
+    reportToolbar.hidden = false;
+    navState.reportCtrl?.renderToolbar();
+  }
+  if (!skipPrefill) {
+    applySessionPrefillForPanel(activePanel);
+  }
+  renderSessionSyncBar();
+  navState.jumpIndicator?.clear();
+  navState.reactiveTools.get(moduleId)?.activate?.({ runInitial: true });
 
   if (updateHash) {
     const nextUrl = `${window.location.pathname}#${moduleId}`;
@@ -666,7 +951,12 @@ function setupNavigationBindings() {
   const cmdBtn = document.getElementById("btn-cmd-palette");
   if (cmdBtn) {
     const label = formatShortcutLabel();
-    cmdBtn.textContent = `Buscar (${label})`;
+    const longSpan = cmdBtn.querySelector(".cmd-label-long");
+    if (longSpan) {
+      longSpan.textContent = ` (${label})`;
+    } else {
+      cmdBtn.textContent = `Buscar (${label})`;
+    }
     cmdBtn.title = `Busca rápida (${label})`;
     cmdBtn.setAttribute("aria-label", `Buscar ferramenta (${label})`);
   }
@@ -698,17 +988,25 @@ function setupNavigationBindings() {
     if (MODULE_IDS.includes(slug)) openTool(slug);
   });
 
-  document.getElementById("btn-jump-result")?.addEventListener("click", () => {
+  const jumpBtn = document.getElementById("btn-jump-result");
+  navState.jumpIndicator = createJumpResultIndicator(jumpBtn);
+  jumpBtn?.addEventListener("click", () => {
     const slug = navState.activeTool;
     if (!slug) return;
     const panel = document.getElementById(`panel-${slug}`);
     if (!panel) return;
+    navState.jumpIndicator?.clear();
     const visibleResult = panel.querySelector(".result-box:not([hidden])");
     if (visibleResult) {
       visibleResult.scrollIntoView({ behavior: "smooth", block: "center" });
     } else {
-      const submitBtn = panel.querySelector('button[type="submit"]');
-      submitBtn?.focus();
+      const sheet = panel.querySelector(".result-sheet");
+      if (sheet) {
+        sheet.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        const submitBtn = panel.querySelector('button[type="submit"]');
+        submitBtn?.focus();
+      }
     }
   });
 
@@ -2895,6 +3193,9 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener(evtName, (ev) => recordActiveForm(ev.target), true);
   }
 
+  navState.toolbarAnchor = captureReportToolbarAnchor(
+    document.getElementById("active-report-toolbar"),
+  );
   navState.reportCtrl = createReportController({
     toolbarHost: document.getElementById("active-report-toolbar"),
     printHeaderEl: document.getElementById("print-dossier-header"),
@@ -2908,6 +3209,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   setupHubFiltering();
   setupNavigationBindings();
+  setupSessionSyncBindings();
 
   const triggerAutoCalculate = (panelEl, formEl) => {
     if (!panelEl || !formEl) return;
@@ -2931,6 +3233,7 @@ document.addEventListener("DOMContentLoaded", () => {
           scrollTop,
           hash: isShareableSlug(shared.slug) ? rawHash : "",
           preserveRouteSeq: true,
+          skipPrefill: true,
         })
       ) {
         return true;
@@ -2942,19 +3245,24 @@ document.addEventListener("DOMContentLoaded", () => {
       const fields = shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {
         // Sincroniza #ans-demanda antes de hidratar para desbloquear os 4 checkboxes ADI 7.265 extra-rol.
-        if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
-          const demSel = document.getElementById("ans-demanda");
-          const targetDem = String(fields["ans-demanda"] ?? "");
-          if (
-            demSel &&
-            panel.contains(demSel) &&
-            Array.from(demSel.options).some((opt) => opt.value === targetDem)
-          ) {
-            demSel.value = targetDem;
-            demSel.dispatchEvent(new Event("change", { bubbles: true }));
+        isApplyingSessionPrefill = true;
+        try {
+          if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
+            const demSel = document.getElementById("ans-demanda");
+            const targetDem = String(fields["ans-demanda"] ?? "");
+            if (
+              demSel &&
+              panel.contains(demSel) &&
+              Array.from(demSel.options).some((opt) => opt.value === targetDem)
+            ) {
+              demSel.value = targetDem;
+              demSel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
           }
+          hydratePanelFields(panel, fields);
+        } finally {
+          isApplyingSessionPrefill = false;
         }
-        hydratePanelFields(panel, fields);
         const initialForm = resolveFormForFields(panel, fields);
         if (initialForm) navState.activeFormByPanel.set(panel.id, initialForm);
         const editedIds = new Set();

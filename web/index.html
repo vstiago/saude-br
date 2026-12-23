@@ -230,6 +230,19 @@
       <p class="disclaimer-body"><strong>Aviso importante:</strong> esta ferramenta <strong>não é serviço médico</strong> — não faz diagnóstico, não avalia sintomas e não recomenda posologia ou tratamento. Nenhum dado pessoal sai do seu aparelho; não informe CPF, CNS, nome, carteirinha, prontuário ou CID.</p>
     </details>
 
+    <div id="session-sync-bar" class="session-sync-bar no-print is-empty" hidden role="region" aria-label="Dados anônimos reaproveitados nesta sessão">
+      <div class="session-sync-main">
+        <span class="session-sync-title">Reaproveitados nesta aba:</span>
+        <div id="session-sync-chips" class="session-sync-chips" aria-live="polite"></div>
+      </div>
+      <div class="session-sync-actions">
+        <label class="session-sync-toggle">
+          <input id="chk-session-sync" type="checkbox" checked> Reaproveitar entre ferramentas
+        </label>
+        <button type="button" id="btn-new-session" class="btn-secondary btn-sm">Novo atendimento (limpar tudo)</button>
+      </div>
+    </div>
+
     <div id="active-report-toolbar" class="no-print" hidden></div>
 
     <section id="hub-view" class="hub-view no-print" aria-label="Catálogo de ferramentas saude-br">
