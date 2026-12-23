@@ -431,3 +431,105 @@ def test_wbs91_p0_controls_lazy_boot_no_jargon_and_clean_print() -> None:
     assert "Partição PFPB" not in app_js
     assert "<code>cer</code>" not in html_src
     assert "filtro 'cer'" not in app_js
+
+
+def test_wbs92_shell_dom_privacy_and_mobile_invariants() -> None:
+    from html.parser import HTMLParser
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (root / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+
+    # Zero <input type="date"> e zero persistência proibida em app.js e shell.js
+    assert 'type="date"' not in html_src.lower()
+    for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
+        assert "localStorage" not in src, f"localStorage encontrado em {fname}"
+        assert "sessionStorage" not in src, f"sessionStorage encontrado em {fname}"
+
+    class _ShellParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.elements_by_id: dict[str, dict[str, str]] = {}
+            self.disclaimer_attrs: dict[str, str] | None = None
+            self.disclaimer_has_open = False
+            self._in_req_panel = False
+            self.req_first_card_classes: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            raw = dict(attrs)
+            amap = {k: (v or "") for k, v in attrs}
+            if amap.get("id"):
+                self.elements_by_id[amap["id"]] = amap
+            if tag == "details" and "disclaimer-banner" in amap.get("class", "").split():
+                self.disclaimer_attrs = amap
+                self.disclaimer_has_open = "open" in raw
+            if tag == "section" and amap.get("id") == "panel-requerimentos":
+                self._in_req_panel = True
+            elif self._in_req_panel and not self.req_first_card_classes and tag == "div":
+                classes = amap.get("class", "").split()
+                if "card-subtle" in classes:
+                    self.req_first_card_classes = classes
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "section" and self._in_req_panel:
+                self._in_req_panel = False
+
+    parsed = _ShellParser()
+    parsed.feed(html_src)
+
+    # <details class="disclaimer-banner"> recolhido por padrão
+    assert parsed.disclaimer_attrs is not None
+    assert parsed.disclaimer_attrs.get("role") == "note"
+    assert not parsed.disclaimer_has_open
+
+    # #session-sync-bar presente e inicialmente oculta no Hub
+    assert "session-sync-bar" in parsed.elements_by_id
+    assert "hidden" in parsed.elements_by_id["session-sync-bar"]
+    for el_id in ("session-sync-chips", "chk-session-sync", "btn-new-session"):
+        assert el_id in parsed.elements_by_id
+
+    # #active-report-toolbar preservado em index.html para build_web_pages.py
+    assert '<div id="active-report-toolbar" class="no-print" hidden></div>' in html_src
+
+    # Campos clínicos / termos de busca marcados com data-no-persist="true"
+    for field_id in (
+        "sus-pcdt-slug",
+        "sus-medicamento",
+        "pcdt-slug",
+        "pcdt-consulta",
+        "lme-pcdt-slug",
+        "pfpb-indicacao",
+        "pac-etapa",
+        "raps-publico",
+        "raps-modalidade",
+        "med-consulta",
+        "cmed-consulta",
+        "ans-rol-consulta",
+        "ans-prazos-tuss",
+        "opm-consulta",
+        "conitec-consulta",
+    ):
+        assert field_id in parsed.elements_by_id, f"Ausente: {field_id}"
+        assert parsed.elements_by_id[field_id].get("data-no-persist") == "true", field_id
+
+    # Card externo de #panel-requerimentos não imprime vazio antes de gerar modelo
+    assert "no-print" in parsed.req_first_card_classes
+    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" in styles_css
+
+    # Primitivas CSS do shell reativo e chrome mobile compacto
+    for token in (
+        ".split-grid",
+        ".result-sheet",
+        ".preset-row",
+        ".preset-chip",
+        ".session-sync-bar",
+        ".session-sync-chip",
+        ".badge-status-dot",
+        "@media (min-width: 960px)",
+        "@media (max-width: 959px)",
+        "body.is-tool-mode .eco-header-inner",
+        "body.is-tool-mode .eco-microbar-inner",
+    ):
+        assert token in styles_css, f"Token CSS ausente: {token}"
