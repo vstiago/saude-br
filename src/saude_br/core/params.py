@@ -218,6 +218,68 @@ class ImportacaoPfParams(_FrozenStrictModel):
         return value
 
 
+class FilasRegulacaoParams(_FrozenStrictModel):
+    prazo_lai_dias: StrictInt = Field(gt=0)
+    prorrogacao_lai_dias: StrictInt = Field(ge=0)
+    prazo_ouvsus_dias: StrictInt = Field(gt=0)
+    prorrogacao_ouvsus_dias: StrictInt = Field(ge=0)
+    legal_basis: str
+
+    @field_validator("legal_basis")
+    @classmethod
+    def _validate_non_empty_legal_basis(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("legal_basis não pode ser vazia.")
+        return value
+
+
+class DoacaoSangueMedulaParams(_FrozenStrictModel):
+    intervalo_sangue_masculino_dias: StrictInt = Field(gt=0)
+    max_doacoes_ano_masculino: StrictInt = Field(gt=0)
+    intervalo_sangue_feminino_dias: StrictInt = Field(gt=0)
+    max_doacoes_ano_feminino: StrictInt = Field(gt=0)
+    idade_minima_sangue_anos: StrictInt = Field(ge=0)
+    idade_maxima_primeira_doacao_anos: StrictInt = Field(gt=0)
+    idade_maxima_sangue_anos: StrictInt = Field(gt=0)
+    idade_minima_redome_anos: StrictInt = Field(ge=0)
+    idade_maxima_cadastro_redome_anos: StrictInt = Field(gt=0)
+    idade_permanencia_redome_anos: StrictInt = Field(gt=0)
+    folga_clt_dias_por_12_meses: StrictInt = Field(gt=0)
+    folga_servidor_federal_dias: StrictInt = Field(gt=0)
+    legal_basis: str
+
+    @field_validator("legal_basis")
+    @classmethod
+    def _validate_non_empty_legal_basis(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("legal_basis não pode ser vazia.")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_cross_fields(self) -> DoacaoSangueMedulaParams:
+        if self.intervalo_sangue_masculino_dias > self.intervalo_sangue_feminino_dias:
+            raise ValueError(
+                "intervalo_sangue_masculino_dias deve ser <= intervalo_sangue_feminino_dias."
+            )
+        if not (
+            self.idade_minima_sangue_anos
+            < self.idade_maxima_primeira_doacao_anos
+            <= self.idade_maxima_sangue_anos
+        ):
+            raise ValueError(
+                "Idades de sangue inválidas: exige idade_minima < maxima_primeira_doacao <= maxima."
+            )
+        if not (
+            self.idade_minima_redome_anos
+            <= self.idade_maxima_cadastro_redome_anos
+            <= self.idade_permanencia_redome_anos
+        ):
+            raise ValueError(
+                "Idades REDOME inválidas: exige idade_minima <= maxima_cadastro <= permanencia."
+            )
+        return self
+
+
 class SaudeParams(_FrozenStrictModel):
     meta: MetaParams
     salario_minimo: SalarioMinimoParams
@@ -230,6 +292,8 @@ class SaudeParams(_FrozenStrictModel):
     prontuario: ProntuarioParams
     gestante_raps: GestanteRapsParams
     importacao_pf: ImportacaoPfParams
+    filas_regulacao: FilasRegulacaoParams
+    doacao_sangue_medula: DoacaoSangueMedulaParams
 
 
 class IcmsMeta(_FrozenStrictModel):
@@ -586,9 +650,11 @@ __all__ = [
     "ClasseRegulatoriaControlado",
     "ControladosAntimicrobianosTable",
     "ControladosMeta",
+    "DoacaoSangueMedulaParams",
     "FaltaSusParams",
     "FarmaciaPopularElenco",
     "FarmaciaPopularParams",
+    "FilasRegulacaoParams",
     "GestanteRapsParams",
     "IcmsMeta",
     "IcmsUfEntry",

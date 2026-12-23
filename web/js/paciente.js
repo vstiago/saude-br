@@ -2099,3 +2099,968 @@ export function gerarRequerimentoAdministrativo(
     aviso_legal: avisoLegal,
   };
 }
+
+// =============================================================================
+// WBS 7.4: Filas de Regulação SUS (LAI/OuvSUS/PMAE) e Direitos de Doação
+// Paridade exata com src/saude_br/paciente/filas_doacao.py
+// =============================================================================
+
+const WBS74_CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f\ufeff]/;
+const WBS74_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const WBS74_BR_DATE_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const WBS74_MIN_SAFE_YEAR = 1900;
+const WBS74_MAX_SAFE_YEAR = 9998;
+const WBS74_MS_PER_DAY = 86400000;
+const WBS74_MAIORIDADE_CIVIL_ANOS = 18;
+const WBS74_DOACAO_JANELA_12_MESES_DIAS = 365;
+
+const WBS74_FILAS_PARAM_KEYS = new Set([
+  "prazo_lai_dias",
+  "prorrogacao_lai_dias",
+  "prazo_ouvsus_dias",
+  "prorrogacao_ouvsus_dias",
+  "legal_basis",
+]);
+const WBS74_DOACAO_PARAM_KEYS = new Set([
+  "intervalo_sangue_masculino_dias",
+  "max_doacoes_ano_masculino",
+  "intervalo_sangue_feminino_dias",
+  "max_doacoes_ano_feminino",
+  "idade_minima_sangue_anos",
+  "idade_maxima_primeira_doacao_anos",
+  "idade_maxima_sangue_anos",
+  "idade_minima_redome_anos",
+  "idade_maxima_cadastro_redome_anos",
+  "idade_permanencia_redome_anos",
+  "folga_clt_dias_por_12_meses",
+  "folga_servidor_federal_dias",
+  "legal_basis",
+]);
+const WBS74_CANAL_EMERG_KEYS = new Set(["servico", "numero", "descricao", "url_oficial"]);
+
+function fmtDiasWbs74(n) {
+  return n === 1 ? `${n} dia` : `${n} dias`;
+}
+
+function assertExactKeysWbs74(obj, allowedKeys, label) {
+  for (const key of Reflect.ownKeys(obj)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Chave Symbol não permitida em '${label}'.`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(obj, key);
+    if (!desc || !desc.enumerable) {
+      throw new TypeError(`Chave não enumerável não permitida em '${label}': '${key}'.`);
+    }
+    if (!allowedKeys.has(key)) {
+      throw new Error(`Chave desconhecida em '${label}': '${key}'.`);
+    }
+  }
+}
+
+const WBS74_AVISO_ZERO_PII_FILAS =
+  "Política Zero-PII: não informe nome, CPF, CNS, RG, telefone, e-mail, número de protocolo da fila ou qualquer dado clínico. Todo o cálculo de prazos é puramente administrativo.";
+const WBS74_AVISO_NAO_MEDICO_FILAS =
+  "Orientação estritamente administrativa sobre transparência e prazos legais de resposta (LAI, OuvSUS 136 e PMAE). Não constitui diagnóstico, triagem de sintomas ou priorização clínica de fila; em urgência ou emergência médica, procure atendimento imediato ou ligue 192.";
+const WBS74_AVISO_ZERO_PII_DOACAO =
+  "Política Zero-PII: nenhum dado pessoal identificável ou histórico clínico é coletado, processado ou armazenado. A data da última doação serve apenas para aritmética local de intervalo administrativo.";
+const WBS74_AVISO_NAO_MEDICO_DOACAO =
+  "ZERO triagem clínica: este módulo exibe apenas parâmetros administrativos objetivos (faixa etária, intervalos mínimos, limites anuais e direitos trabalhistas/REDOME). Ele NÃO avalia aptidão médica para doação; confirme sempre elegibilidade clínica e critérios vigentes na triagem presencial do hemocentro.";
+const WBS74_NOTA_ADI_5543 =
+  "STF ADI 5.543 (maio/2020): a triagem em hemocentros deve basear-se exclusivamente em condutas de risco individuais, sendo vedada qualquer discriminação por orientação sexual ou identidade de gênero.";
+const WBS74_NOTA_TRANSICAO_2026 =
+  "Portaria GM/MS nº 11.685, de 02/07/2026 (DOU 03/07/2026, Ed. 123-D), atualizou o Anexo IV-B da Portaria de Consolidação GM/MS nº 5/2017. Os parâmetros aqui exibidos são administrativos e devem ser confirmados junto ao hemocentro antes da doação.";
+
+const WBS74_URL_LAI = "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12527.htm";
+const WBS74_URL_FALABR = "https://falabr.cgu.gov.br/";
+const WBS74_URL_LEI_13460 =
+  "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2017/lei/l13460.htm";
+const WBS74_URL_OUVSUS =
+  "https://www.gov.br/pt-br/servicos/cadastrar-manifestacao-na-ouvidoria-geral-do-sus-ouvsus";
+const WBS74_URL_MS = "https://www.gov.br/saude/pt-br";
+const WBS74_URL_MS_SANGUE = "https://www.gov.br/saude/pt-br/composicao/saes/sangue";
+const WBS74_URL_LEI_13896 =
+  "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13896.htm";
+const WBS74_URL_LEI_12732 =
+  "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12732.htm";
+const WBS74_URL_CLT = "https://www.planalto.gov.br/ccivil_03/decreto-lei/del5452.htm";
+const WBS74_URL_LEI_8112 = "https://www.planalto.gov.br/ccivil_03/leis/l8112cons.htm";
+const WBS74_URL_LEI_13656 =
+  "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13656.htm";
+const WBS74_URL_STF = "https://portal.stf.jus.br/";
+
+const WBS74_FILA_ALLOWED_KEYS = new Set([
+  "competencia",
+  "tipo_demanda",
+  "data_solicitacao_fila",
+  "data_protocolo_pedido_info",
+  "canal_pedido",
+  "houve_prorrogacao_justificada",
+  "data_referencia",
+]);
+const WBS74_DEMANDAS = new Set([
+  "consulta_especializada",
+  "exame_diagnostico",
+  "cirurgia_eletiva",
+  "oncologia_suspeita_ou_confirmada",
+]);
+const WBS74_CANAIS = new Set(["nenhum", "lai_esic", "ouvsus_136"]);
+
+const WBS74_DOACAO_ALLOWED_KEYS = new Set([
+  "competencia",
+  "categoria_intervalo",
+  "idade_anos",
+  "ja_doou_sangue_antes",
+  "data_ultima_doacao_sangue",
+  "doacoes_sangue_ultimos_12_meses",
+  "vinculo_trabalhista",
+  "ja_cadastrado_redome",
+  "data_referencia",
+]);
+const WBS74_CATEGORIAS_DOACAO = new Set(["masculino", "feminino"]);
+const WBS74_VINCULOS = new Set(["clt", "servidor_federal", "outro_regime"]);
+
+function isPlainObjectWbs74(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function snapshotAndValidateInputWbs74(rawInput, allowedKeys, fnName) {
+  if (!isPlainObjectWbs74(rawInput)) {
+    throw new TypeError(`Entrada inválida para ${fnName}: esperado objeto simples.`);
+  }
+  // Snapshot de leitura única com protótipo nulo para evitar TOCTOU e bypass via __proto__.
+  const snap = Object.create(null);
+  for (const key of Reflect.ownKeys(rawInput)) {
+    if (typeof key === "symbol") {
+      throw new TypeError(`Campo Symbol não permitido em ${fnName}: ${String(key)}.`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(rawInput, key);
+    if (!desc || !desc.enumerable) {
+      throw new TypeError(`Campo não enumerável não permitido em ${fnName}: '${key}'.`);
+    }
+    const val = rawInput[key];
+    snap[key] = val;
+  }
+  assertZeroPii(snap);
+  for (const key of Reflect.ownKeys(snap)) {
+    if (!allowedKeys.has(key)) {
+      throw new Error(`Campo desconhecido em ${fnName}: '${key}'.`);
+    }
+    const val = snap[key];
+    if (typeof val === "string" && WBS74_CONTROL_CHARS_RE.test(val)) {
+      throw new Error(`Campo '${key}' contém caractere de controle não permitido.`);
+    }
+  }
+  return snap;
+}
+
+function parseStrictCalendarDateWbs74(raw, fieldName) {
+  if (typeof raw !== "string") {
+    throw new TypeError(
+      `'${fieldName}' deve ser string de data (YYYY-MM-DD ou DD/MM/AAAA).`,
+    );
+  }
+  if (WBS74_CONTROL_CHARS_RE.test(raw)) {
+    throw new Error(`Campo '${fieldName}' contém caractere de controle não permitido.`);
+  }
+  const trimmed = raw.trim();
+  const isoMatch = WBS74_ISO_DATE_RE.exec(trimmed);
+  const brMatch = WBS74_BR_DATE_RE.exec(trimmed);
+  let y;
+  let m;
+  let d;
+  if (isoMatch) {
+    y = Number(isoMatch[1]);
+    m = Number(isoMatch[2]);
+    d = Number(isoMatch[3]);
+  } else if (brMatch) {
+    d = Number(brMatch[1]);
+    m = Number(brMatch[2]);
+    y = Number(brMatch[3]);
+  } else {
+    throw new RangeError(`Data inválida em '${fieldName}': use YYYY-MM-DD ou DD/MM/AAAA.`);
+  }
+  if (y < WBS74_MIN_SAFE_YEAR || y > WBS74_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `Ano fora da faixa segura em '${fieldName}' (${WBS74_MIN_SAFE_YEAR}-${WBS74_MAX_SAFE_YEAR}).`,
+    );
+  }
+  const utcMs = Date.UTC(y, m - 1, d);
+  const dt = new Date(utcMs);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${trimmed}'.`);
+  }
+  const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return { iso, epochDays: Math.floor(utcMs / WBS74_MS_PER_DAY) };
+}
+
+function parseStrictUnpaddedIsoDateWbs74(raw, fieldName) {
+  if (typeof raw !== "string") {
+    throw new TypeError(`'${fieldName}' deve ser string ISO estrita YYYY-MM-DD.`);
+  }
+  if (WBS74_CONTROL_CHARS_RE.test(raw)) {
+    throw new Error(`Campo '${fieldName}' contém caractere de controle não permitido.`);
+  }
+  const isoMatch = WBS74_ISO_DATE_RE.exec(raw);
+  if (!isoMatch) {
+    throw new RangeError(`'${fieldName}' deve estar no formato ISO estrito YYYY-MM-DD sem espaços.`);
+  }
+  const y = Number(isoMatch[1]);
+  const m = Number(isoMatch[2]);
+  const d = Number(isoMatch[3]);
+  if (y < WBS74_MIN_SAFE_YEAR || y > WBS74_MAX_SAFE_YEAR) {
+    throw new RangeError(
+      `Ano fora da faixa segura em '${fieldName}' (${WBS74_MIN_SAFE_YEAR}-${WBS74_MAX_SAFE_YEAR}).`,
+    );
+  }
+  const utcMs = Date.UTC(y, m - 1, d);
+  const dt = new Date(utcMs);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    throw new RangeError(`Data inexistente no calendário em '${fieldName}': '${raw}'.`);
+  }
+  return raw;
+}
+
+function addDaysFromEpochWbs74(epochDays, deltaDays) {
+  const dt = new Date((epochDays + deltaDays) * WBS74_MS_PER_DAY);
+  const y = String(dt.getUTCFullYear()).padStart(4, "0");
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseStrictIntWbs74(obj, fieldName, minVal, maxVal, required, fallback) {
+  if (!Object.hasOwn(obj, fieldName) || obj[fieldName] === undefined) {
+    if (required) {
+      throw new TypeError(`Campo obrigatório ausente: '${fieldName}'.`);
+    }
+    return fallback;
+  }
+  const value = obj[fieldName];
+  if (typeof value !== "number") {
+    throw new TypeError(`'${fieldName}' deve ser inteiro seguro.`);
+  }
+  if (Object.is(value, -0)) {
+    throw new RangeError(`'${fieldName}' não aceita -0.`);
+  }
+  if (!Number.isFinite(value) || !Number.isSafeInteger(value)) {
+    throw new RangeError(`'${fieldName}' deve ser inteiro seguro.`);
+  }
+  if (value < minVal || value > maxVal) {
+    throw new RangeError(`'${fieldName}' deve estar entre ${minVal} e ${maxVal}.`);
+  }
+  return value;
+}
+
+function parseStrictBoolWbs74(obj, fieldName, fallback) {
+  if (!Object.hasOwn(obj, fieldName) || obj[fieldName] === undefined) {
+    return fallback;
+  }
+  const value = obj[fieldName];
+  if (typeof value !== "boolean") {
+    throw new TypeError(`'${fieldName}' deve ser booleano.`);
+  }
+  return value;
+}
+
+function parseOptionalCompetenciaWbs74(snap) {
+  if (!Object.hasOwn(snap, "competencia") || snap.competencia === undefined || snap.competencia === null) {
+    return null;
+  }
+  if (typeof snap.competencia !== "string") {
+    throw new TypeError("'competencia' deve ser string ou null.");
+  }
+  if (WBS74_CONTROL_CHARS_RE.test(snap.competencia)) {
+    throw new Error("Campo 'competencia' contém caractere de controle não permitido.");
+  }
+  const trimmed = snap.competencia.trim();
+  if (!trimmed.length) {
+    throw new RangeError("competencia não pode ser string vazia.");
+  }
+  return trimmed;
+}
+
+function parseNonNegSafeIntParamWbs74(obj, fieldName, label, allowZero) {
+  if (!Object.hasOwn(obj, fieldName)) {
+    throw new RangeError(`'${label}.${fieldName}' ausente.`);
+  }
+  const val = obj[fieldName];
+  if (
+    typeof val !== "number" ||
+    Object.is(val, -0) ||
+    !Number.isFinite(val) ||
+    !Number.isSafeInteger(val) ||
+    (allowZero ? val < 0 : val <= 0)
+  ) {
+    throw new RangeError(
+      `'${label}.${fieldName}' deve ser inteiro seguro ${allowZero ? ">= 0" : "> 0"}.`,
+    );
+  }
+  return val;
+}
+
+function parseNonEmptyStrParamWbs74(obj, fieldName, label) {
+  if (!Object.hasOwn(obj, fieldName) || typeof obj[fieldName] !== "string" || !obj[fieldName].trim()) {
+    throw new TypeError(`'${label}.${fieldName}' deve ser string não vazia.`);
+  }
+  return obj[fieldName];
+}
+
+function validateAndResolveParamsWbs74(paramsBundle, competencia, refDateIso, fnName) {
+  if (!isPlainObjectWbs74(paramsBundle)) {
+    throw new TypeError(`Pacote de parâmetros normativos inválido em ${fnName}.`);
+  }
+  if (!Object.hasOwn(paramsBundle, "parametros") || !isPlainObjectWbs74(paramsBundle.parametros)) {
+    throw new TypeError(`Pacote de parâmetros normativos inválido em ${fnName}: 'parametros' ausente.`);
+  }
+  const paramMap = paramsBundle.parametros;
+  const versions = Object.keys(paramMap);
+  if (versions.length === 0) {
+    throw new TypeError(`Pacote de parâmetros normativos vazio em ${fnName}.`);
+  }
+  for (const ver of versions) {
+    const entry = paramMap[ver];
+    if (!isPlainObjectWbs74(entry) || !Object.hasOwn(entry, "meta") || !isPlainObjectWbs74(entry.meta)) {
+      throw new TypeError(`Entrada de competência inválida em 'parametros.${ver}'.`);
+    }
+    parseStrictUnpaddedIsoDateWbs74(
+      entry.meta.effective_from,
+      `parametros.${ver}.meta.effective_from`,
+    );
+    if (
+      Object.hasOwn(entry.meta, "effective_to") &&
+      entry.meta.effective_to !== undefined &&
+      entry.meta.effective_to !== null
+    ) {
+      parseStrictUnpaddedIsoDateWbs74(
+        entry.meta.effective_to,
+        `parametros.${ver}.meta.effective_to`,
+      );
+    }
+  }
+  if (
+    Object.hasOwn(paramsBundle, "default_competencia") &&
+    paramsBundle.default_competencia !== undefined &&
+    paramsBundle.default_competencia !== null
+  ) {
+    if (
+      typeof paramsBundle.default_competencia !== "string" ||
+      !paramsBundle.default_competencia.trim() ||
+      !Object.hasOwn(paramMap, paramsBundle.default_competencia)
+    ) {
+      throw new RangeError("Competência padrão inválida em 'paramsBundle.default_competencia'.");
+    }
+  }
+  if (competencia !== null && !Object.hasOwn(paramMap, competencia)) {
+    throw new RangeError(`Competência normativa inválida: '${competencia}'.`);
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "canais_emergencia") ||
+    !Array.isArray(paramsBundle.canais_emergencia) ||
+    paramsBundle.canais_emergencia.length === 0
+  ) {
+    throw new TypeError("'paramsBundle.canais_emergencia' deve ser array não vazio.");
+  }
+  const canaisSanitizados = [];
+  for (let idx = 0; idx < paramsBundle.canais_emergencia.length; idx += 1) {
+    const ch = paramsBundle.canais_emergencia[idx];
+    if (!isPlainObjectWbs74(ch)) {
+      throw new TypeError("Canal de emergência inválido em 'paramsBundle.canais_emergencia'.");
+    }
+    assertExactKeysWbs74(ch, WBS74_CANAL_EMERG_KEYS, `canais_emergencia[${idx}]`);
+    const cleanCh = Object.create(null);
+    for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
+      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+        throw new TypeError(`Campo '${key}' ausente ou inválido em 'canais_emergencia'.`);
+      }
+      cleanCh[key] = ch[key];
+    }
+    assertZeroPii(cleanCh, `canais_emergencia[${idx}]`);
+    canaisSanitizados.push({
+      servico: cleanCh.servico,
+      numero: cleanCh.numero,
+      descricao: cleanCh.descricao,
+      url_oficial: cleanCh.url_oficial,
+    });
+  }
+  if (
+    !Object.hasOwn(paramsBundle, "aviso_legal") ||
+    typeof paramsBundle.aviso_legal !== "string" ||
+    !paramsBundle.aviso_legal.trim()
+  ) {
+    throw new TypeError("'paramsBundle.aviso_legal' deve ser string não vazia.");
+  }
+
+  const { params } = resolveParams(paramsBundle, competencia, refDateIso);
+  if (!isPlainObjectWbs74(params) || !isPlainObjectWbs74(params.meta)) {
+    throw new TypeError(`Parâmetros resolvidos inválidos em ${fnName}.`);
+  }
+  const version = parseNonEmptyStrParamWbs74(params.meta, "version", "params.meta");
+  if (!Object.hasOwn(params.meta, "provisional") || typeof params.meta.provisional !== "boolean") {
+    throw new TypeError("'params.meta.provisional' deve ser booleano.");
+  }
+  return {
+    params,
+    version,
+    provisional: params.meta.provisional,
+    canaisEmergencia: canaisSanitizados,
+    avisoLegal: paramsBundle.aviso_legal,
+  };
+}
+
+export function avaliarFilaRegulacaoSus(rawInput = {}, paramsBundle = {}) {
+  const snap = snapshotAndValidateInputWbs74(
+    rawInput,
+    WBS74_FILA_ALLOWED_KEYS,
+    "avaliarFilaRegulacaoSus",
+  );
+  const competencia = parseOptionalCompetenciaWbs74(snap);
+  if (typeof snap.tipo_demanda !== "string" || !WBS74_DEMANDAS.has(snap.tipo_demanda)) {
+    throw new Error(`'tipo_demanda' inválido.`);
+  }
+  const tipoDemanda = snap.tipo_demanda;
+
+  let canalPedido = "nenhum";
+  if (Object.hasOwn(snap, "canal_pedido") && snap.canal_pedido !== undefined) {
+    if (typeof snap.canal_pedido !== "string" || !WBS74_CANAIS.has(snap.canal_pedido)) {
+      throw new Error(`'canal_pedido' inválido.`);
+    }
+    canalPedido = snap.canal_pedido;
+  }
+  const houveProrrogacao = parseStrictBoolWbs74(
+    snap,
+    "houve_prorrogacao_justificada",
+    false,
+  );
+  if (!Object.hasOwn(snap, "data_referencia") || snap.data_referencia === undefined) {
+    throw new TypeError("Campo obrigatório ausente: 'data_referencia'.");
+  }
+  const dRef = parseStrictCalendarDateWbs74(snap.data_referencia, "data_referencia");
+
+  let dSol = null;
+  if (
+    Object.hasOwn(snap, "data_solicitacao_fila") &&
+    snap.data_solicitacao_fila !== undefined &&
+    snap.data_solicitacao_fila !== null
+  ) {
+    dSol = parseStrictCalendarDateWbs74(snap.data_solicitacao_fila, "data_solicitacao_fila");
+  }
+
+  let dProt = null;
+  if (
+    Object.hasOwn(snap, "data_protocolo_pedido_info") &&
+    snap.data_protocolo_pedido_info !== undefined &&
+    snap.data_protocolo_pedido_info !== null
+  ) {
+    dProt = parseStrictCalendarDateWbs74(
+      snap.data_protocolo_pedido_info,
+      "data_protocolo_pedido_info",
+    );
+  }
+
+  if (canalPedido === "nenhum") {
+    if (houveProrrogacao) {
+      throw new Error(
+        "houve_prorrogacao_justificada requer canal_pedido 'lai_esic' ou 'ouvsus_136'.",
+      );
+    }
+    if (dProt !== null) {
+      throw new Error(
+        "data_protocolo_pedido_info requer canal_pedido 'lai_esic' ou 'ouvsus_136'.",
+      );
+    }
+  } else if (dProt === null) {
+    throw new Error(
+      "data_protocolo_pedido_info é obrigatório quando canal_pedido é 'lai_esic' ou 'ouvsus_136'.",
+    );
+  }
+  if (dSol !== null && dSol.epochDays > dRef.epochDays) {
+    throw new RangeError("data_solicitacao_fila não pode ser posterior a data_referencia.");
+  }
+  if (dProt !== null && dProt.epochDays > dRef.epochDays) {
+    throw new RangeError("data_protocolo_pedido_info não pode ser posterior a data_referencia.");
+  }
+
+  const { params, version, provisional, canaisEmergencia, avisoLegal } =
+    validateAndResolveParamsWbs74(paramsBundle, competencia, dRef.iso, "avaliarFilaRegulacaoSus");
+
+  if (!Object.hasOwn(params, "filas_regulacao") || !isPlainObjectWbs74(params.filas_regulacao)) {
+    throw new TypeError("Seção 'params.filas_regulacao' ausente ou inválida.");
+  }
+  if (!Object.hasOwn(params, "falta_sus") || !isPlainObjectWbs74(params.falta_sus)) {
+    throw new TypeError("Seção 'params.falta_sus' ausente ou inválida.");
+  }
+  const fr = params.filas_regulacao;
+  const fs = params.falta_sus;
+  assertExactKeysWbs74(fr, WBS74_FILAS_PARAM_KEYS, "params.filas_regulacao");
+  const prazoLaiDias = parseNonNegSafeIntParamWbs74(fr, "prazo_lai_dias", "filas_regulacao", false);
+  const prorrogacaoLaiDias = parseNonNegSafeIntParamWbs74(
+    fr,
+    "prorrogacao_lai_dias",
+    "filas_regulacao",
+    true,
+  );
+  const prazoOuvsusDias = parseNonNegSafeIntParamWbs74(
+    fr,
+    "prazo_ouvsus_dias",
+    "filas_regulacao",
+    false,
+  );
+  const prorrogacaoOuvsusDias = parseNonNegSafeIntParamWbs74(
+    fr,
+    "prorrogacao_ouvsus_dias",
+    "filas_regulacao",
+    true,
+  );
+  const legalBasis = parseNonEmptyStrParamWbs74(fr, "legal_basis", "filas_regulacao");
+  const ouvidoriaTel = parseNonEmptyStrParamWbs74(fs, "ouvidoria_sus_telefone", "falta_sus");
+  const prazoOncoDiag = parseNonNegSafeIntParamWbs74(
+    fs,
+    "oncologia_prazo_diagnostico_dias",
+    "falta_sus",
+    false,
+  );
+  const prazoOncoTrat = parseNonNegSafeIntParamWbs74(
+    fs,
+    "oncologia_prazo_inicio_tratamento_dias",
+    "falta_sus",
+    false,
+  );
+
+  const diasNaFila = dSol !== null ? dRef.epochDays - dSol.epochDays : null;
+
+  const prazoLaiMaximo = prazoLaiDias + prorrogacaoLaiDias;
+  let prazoLaiTotal = null;
+  let dataLimiteLai = null;
+  let diasAtrasoLai = null;
+  let statusLai = "nao_aplicavel";
+  if (canalPedido === "lai_esic" && dProt !== null) {
+    prazoLaiTotal = prazoLaiDias + (houveProrrogacao ? prorrogacaoLaiDias : 0);
+    dataLimiteLai = addDaysFromEpochWbs74(dProt.epochDays, prazoLaiTotal);
+    const diasDecorridos = dRef.epochDays - dProt.epochDays;
+    diasAtrasoLai = Math.max(0, diasDecorridos - prazoLaiTotal);
+    statusLai = diasDecorridos > prazoLaiTotal ? "vencido" : "no_prazo";
+  }
+
+  const prazoOuvsusMaximo = prazoOuvsusDias + prorrogacaoOuvsusDias;
+  let prazoOuvsusTotal = null;
+  let dataLimiteOuvsus = null;
+  let diasAtrasoOuvsus = null;
+  let statusOuvsus = "nao_aplicavel";
+  if (canalPedido === "ouvsus_136" && dProt !== null) {
+    prazoOuvsusTotal = prazoOuvsusDias + (houveProrrogacao ? prorrogacaoOuvsusDias : 0);
+    dataLimiteOuvsus = addDaysFromEpochWbs74(dProt.epochDays, prazoOuvsusTotal);
+    const diasDecorridos = dRef.epochDays - dProt.epochDays;
+    diasAtrasoOuvsus = Math.max(0, diasDecorridos - prazoOuvsusTotal);
+    statusOuvsus = diasDecorridos > prazoOuvsusTotal ? "vencido" : "no_prazo";
+  }
+
+  const escalonamento = [
+    {
+      ordem: 1,
+      canal: "UBS / Central de Regulação Municipal (SMS) ou Estadual (SES)",
+      acao: "Solicite comprovante formal de inserção na fila com data, classificação de prioridade, posição estimada e tempo médio de espera (diretrizes de transparência do PMAE).",
+      documentos_sugeridos: [
+        "Documento de identificação (apresentar apenas presencialmente).",
+        "Cartão Nacional de Saúde (apresentar apenas presencialmente).",
+        "Encaminhamento ou guia de regulação (guardar via própria).",
+      ],
+      url_oficial: WBS74_URL_MS,
+    },
+    {
+      ordem: 2,
+      canal: "Pedido LAI (e-SIC / Fala.BR)",
+      acao: `Registre pedido de acesso à informação solicitando posição atual na fila, critérios objetivos de priorização e tempo médio de espera do procedimento (prazo de ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por +${fmtDiasWbs74(prorrogacaoLaiDias)} com justificativa expressa).`,
+      documentos_sugeridos: ["Data da solicitação na regulação e município/estado responsável."],
+      url_oficial: WBS74_URL_FALABR,
+    },
+    {
+      ordem: 3,
+      canal: `OuvSUS ${ouvidoriaTel}`,
+      acao: `Caso não haja resposta satisfatória ou o prazo LAI seja descumprido, registre manifestação no Disque Saúde / OuvSUS ${ouvidoriaTel} (prazo de ${fmtDiasWbs74(prazoOuvsusDias)}, prorrogável por +${fmtDiasWbs74(prorrogacaoOuvsusDias)}).`,
+      documentos_sugeridos: [
+        "Comprovante e data do pedido anterior (guardar fora de canais públicos).",
+      ],
+      url_oficial: WBS74_URL_OUVSUS,
+    },
+    {
+      ordem: 4,
+      canal: "Ministério Público / Defensoria Pública",
+      acao: "Persistindo demora excessiva, ausência de transparência ou prazo legal vencido, procure a Defensoria Pública (DPE/DPU) ou o Ministério Público para apuração administrativa ou medidas cabíveis.",
+      documentos_sugeridos: ["Histórico datado de encaminhamentos e comprovantes de reclamação."],
+      url_oficial: null,
+    },
+  ];
+
+  let alertaOncologia = null;
+  if (tipoDemanda === "oncologia_suspeita_ou_confirmada") {
+    alertaOncologia = {
+      prazo_diagnostico_dias: prazoOncoDiag,
+      prazo_inicio_tratamento_dias: prazoOncoTrat,
+      base_legal: "Lei nº 13.896/2019 e Lei nº 12.732/2012",
+      filtro_cnes_recomendado: "cacon_unacon",
+      mensagem: `Demanda oncológica possui prazos legais específicos no SUS: até ${prazoOncoDiag} dias corridos para exames diagnósticos em caso de suspeita (Lei nº 13.896/2019) e até ${prazoOncoTrat} dias corridos para início do primeiro tratamento após laudo confirmatório (Lei nº 12.732/2012). Busque unidades habilitadas como CACON/UNACON.`,
+    };
+  }
+
+  const direitosTransparencia = [
+    "Direito de conhecer a posição na fila, os critérios objetivos de classificação de risco e o tempo médio estimado de espera para consultas, exames e cirurgias eletivas (PMAE — Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024).",
+    `Prazo legal de resposta via LAI (e-SIC / Fala.BR): ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoLaiDias)} mediante justificativa expressa (Lei nº 12.527/2011, art. 11, §§ 1º e 2º).`,
+    `Prazo legal de resposta conclusiva via OuvSUS ${ouvidoriaTel}: ${fmtDiasWbs74(prazoOuvsusDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoOuvsusDias)} mediante justificativa expressa (Lei nº 13.460/2017, art. 16).`,
+    "A transparência de filas não deve expor publicamente dados pessoais identificáveis de outros usuários do SUS, sendo vedada a violação de sigilo médico ou LGPD.",
+  ];
+
+  const citacoes = [
+    {
+      norma: "Lei nº 12.527/2011 (LAI)",
+      dispositivo: "Art. 11, §§ 1º e 2º",
+      url_oficial: WBS74_URL_LAI,
+      resumo: `Estabelece prazo de resposta de ${fmtDiasWbs74(prazoLaiDias)}, prorrogável por mais ${fmtDiasWbs74(prorrogacaoLaiDias)} mediante justificativa expressa.`,
+    },
+    {
+      norma: "Lei nº 13.460/2017",
+      dispositivo: `Art. 16 (OuvSUS ${ouvidoriaTel})`,
+      url_oficial: WBS74_URL_LEI_13460,
+      resumo: `Fixa prazo de ${fmtDiasWbs74(prazoOuvsusDias)} para resposta conclusiva da ouvidoria pública, prorrogável por até +${fmtDiasWbs74(prorrogacaoOuvsusDias)}.`,
+    },
+    {
+      norma: "Portaria GM/MS nº 3.492/2024 e Portaria SAES/MS nº 1.640/2024 (PMAE)",
+      dispositivo: "Diretrizes de transparência e regulação de filas",
+      url_oficial: WBS74_URL_MS,
+      resumo:
+        "Institui e regulamenta o Programa Mais Acesso a Especialistas (PMAE), reforçando transparência e acompanhamento do tempo de espera na atenção especializada.",
+    },
+  ];
+  if (alertaOncologia !== null) {
+    citacoes.push(
+      {
+        norma: "Lei nº 13.896/2019",
+        dispositivo: "Art. 2º, § 3º",
+        url_oficial: WBS74_URL_LEI_13896,
+        resumo: `Prazo máximo de ${alertaOncologia.prazo_diagnostico_dias} dias corridos no SUS para exames diagnósticos em suspeita de neoplasia maligna.`,
+      },
+      {
+        norma: "Lei nº 12.732/2012",
+        dispositivo: "Art. 2º",
+        url_oficial: WBS74_URL_LEI_12732,
+        resumo: `Prazo máximo de ${alertaOncologia.prazo_inicio_tratamento_dias} dias corridos no SUS para início do tratamento oncológico após laudo.`,
+      },
+    );
+  }
+
+  return {
+    competencia: version,
+    provisional,
+    tipo_demanda: tipoDemanda,
+    canal_pedido: canalPedido,
+    data_referencia_iso: dRef.iso,
+    dias_na_fila: diasNaFila,
+    prazo_lai_dias: prazoLaiDias,
+    prorrogacao_lai_dias: prorrogacaoLaiDias,
+    prazo_lai_maximo_dias: prazoLaiMaximo,
+    prazo_lai_total_dias: prazoLaiTotal,
+    data_limite_lai: dataLimiteLai,
+    dias_atraso_lai: diasAtrasoLai,
+    status_lai: statusLai,
+    prazo_ouvsus_dias: prazoOuvsusDias,
+    prorrogacao_ouvsus_dias: prorrogacaoOuvsusDias,
+    prazo_ouvsus_maximo_dias: prazoOuvsusMaximo,
+    prazo_ouvsus_total_dias: prazoOuvsusTotal,
+    data_limite_ouvsus: dataLimiteOuvsus,
+    dias_atraso_ouvsus: diasAtrasoOuvsus,
+    status_ouvsus: statusOuvsus,
+    escalonamento_administrativo: escalonamento,
+    alerta_oncologia_sus: alertaOncologia,
+    direitos_transparencia: direitosTransparencia,
+    base_legal: legalBasis,
+    citacoes,
+    aviso_nao_medico: WBS74_AVISO_NAO_MEDICO_FILAS,
+    aviso_zero_pii: WBS74_AVISO_ZERO_PII_FILAS,
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
+  };
+}
+
+export function avaliarDireitosDoacaoSangueMedula(rawInput = {}, paramsBundle = {}) {
+  const snap = snapshotAndValidateInputWbs74(
+    rawInput,
+    WBS74_DOACAO_ALLOWED_KEYS,
+    "avaliarDireitosDoacaoSangueMedula",
+  );
+  const competencia = parseOptionalCompetenciaWbs74(snap);
+  if (
+    typeof snap.categoria_intervalo !== "string" ||
+    !WBS74_CATEGORIAS_DOACAO.has(snap.categoria_intervalo)
+  ) {
+    throw new Error("'categoria_intervalo' inválido.");
+  }
+  const categoria = snap.categoria_intervalo;
+  const idade = parseStrictIntWbs74(snap, "idade_anos", 0, 120, true, 0);
+  const jaDoouAntes = parseStrictBoolWbs74(snap, "ja_doou_sangue_antes", false);
+  const doacoes12m = parseStrictIntWbs74(
+    snap,
+    "doacoes_sangue_ultimos_12_meses",
+    0,
+    20,
+    false,
+    0,
+  );
+  let vinculo = "clt";
+  if (Object.hasOwn(snap, "vinculo_trabalhista") && snap.vinculo_trabalhista !== undefined) {
+    if (
+      typeof snap.vinculo_trabalhista !== "string" ||
+      !WBS74_VINCULOS.has(snap.vinculo_trabalhista)
+    ) {
+      throw new Error("'vinculo_trabalhista' inválido.");
+    }
+    vinculo = snap.vinculo_trabalhista;
+  }
+  const jaCadastradoRedome = parseStrictBoolWbs74(snap, "ja_cadastrado_redome", false);
+  if (!Object.hasOwn(snap, "data_referencia") || snap.data_referencia === undefined) {
+    throw new TypeError("Campo obrigatório ausente: 'data_referencia'.");
+  }
+  const dRef = parseStrictCalendarDateWbs74(snap.data_referencia, "data_referencia");
+
+  let dUlt = null;
+  if (
+    Object.hasOwn(snap, "data_ultima_doacao_sangue") &&
+    snap.data_ultima_doacao_sangue !== undefined &&
+    snap.data_ultima_doacao_sangue !== null
+  ) {
+    dUlt = parseStrictCalendarDateWbs74(
+      snap.data_ultima_doacao_sangue,
+      "data_ultima_doacao_sangue",
+    );
+  }
+
+  if (!jaDoouAntes) {
+    if (dUlt !== null) {
+      throw new Error(
+        "data_ultima_doacao_sangue não deve ser informada quando ja_doou_sangue_antes=False.",
+      );
+    }
+    if (doacoes12m > 0) {
+      throw new Error(
+        "doacoes_sangue_ultimos_12_meses deve ser 0 quando ja_doou_sangue_antes=False.",
+      );
+    }
+  }
+  if (dUlt !== null && dUlt.epochDays > dRef.epochDays) {
+    throw new RangeError(
+      "data_ultima_doacao_sangue não pode ser posterior a data_referencia.",
+    );
+  }
+  if (
+    dUlt !== null &&
+    dRef.epochDays - dUlt.epochDays < WBS74_DOACAO_JANELA_12_MESES_DIAS &&
+    doacoes12m === 0
+  ) {
+    throw new RangeError(
+      "doacoes_sangue_ultimos_12_meses deve ser >= 1 quando data_ultima_doacao_sangue estiver nos últimos 365 dias.",
+    );
+  }
+
+  const { params, version, provisional, canaisEmergencia, avisoLegal } =
+    validateAndResolveParamsWbs74(
+      paramsBundle,
+      competencia,
+      dRef.iso,
+      "avaliarDireitosDoacaoSangueMedula",
+    );
+  if (
+    !Object.hasOwn(params, "doacao_sangue_medula") ||
+    !isPlainObjectWbs74(params.doacao_sangue_medula)
+  ) {
+    throw new TypeError("Seção 'params.doacao_sangue_medula' ausente ou inválida.");
+  }
+  const ds = params.doacao_sangue_medula;
+  const lbl = "doacao_sangue_medula";
+  assertExactKeysWbs74(ds, WBS74_DOACAO_PARAM_KEYS, "params.doacao_sangue_medula");
+  const intervaloMasc = parseNonNegSafeIntParamWbs74(ds, "intervalo_sangue_masculino_dias", lbl, false);
+  const maxMasc = parseNonNegSafeIntParamWbs74(ds, "max_doacoes_ano_masculino", lbl, false);
+  const intervaloFem = parseNonNegSafeIntParamWbs74(ds, "intervalo_sangue_feminino_dias", lbl, false);
+  const maxFem = parseNonNegSafeIntParamWbs74(ds, "max_doacoes_ano_feminino", lbl, false);
+  const idadeMinSangue = parseNonNegSafeIntParamWbs74(ds, "idade_minima_sangue_anos", lbl, true);
+  const idadeMaxPrimDoacao = parseNonNegSafeIntParamWbs74(
+    ds,
+    "idade_maxima_primeira_doacao_anos",
+    lbl,
+    false,
+  );
+  const idadeMaxSangue = parseNonNegSafeIntParamWbs74(ds, "idade_maxima_sangue_anos", lbl, false);
+  const idadeMinRedome = parseNonNegSafeIntParamWbs74(ds, "idade_minima_redome_anos", lbl, true);
+  const idadeMaxCadRedome = parseNonNegSafeIntParamWbs74(
+    ds,
+    "idade_maxima_cadastro_redome_anos",
+    lbl,
+    false,
+  );
+  const idadePermRedome = parseNonNegSafeIntParamWbs74(
+    ds,
+    "idade_permanencia_redome_anos",
+    lbl,
+    false,
+  );
+  const folgaClt = parseNonNegSafeIntParamWbs74(ds, "folga_clt_dias_por_12_meses", lbl, false);
+  const folgaServ = parseNonNegSafeIntParamWbs74(ds, "folga_servidor_federal_dias", lbl, false);
+  const legalBasis = parseNonEmptyStrParamWbs74(ds, "legal_basis", lbl);
+
+  if (intervaloMasc > intervaloFem) {
+    throw new RangeError(
+      "intervalo_sangue_masculino_dias deve ser <= intervalo_sangue_feminino_dias.",
+    );
+  }
+  if (!(idadeMinSangue < idadeMaxPrimDoacao && idadeMaxPrimDoacao <= idadeMaxSangue)) {
+    throw new RangeError(
+      "Idades de sangue inválidas: exige idade_minima < maxima_primeira_doacao <= maxima.",
+    );
+  }
+  if (!(idadeMinRedome <= idadeMaxCadRedome && idadeMaxCadRedome <= idadePermRedome)) {
+    throw new RangeError(
+      "Idades REDOME inválidas: exige idade_minima <= maxima_cadastro <= permanencia.",
+    );
+  }
+
+  const intervaloDias = categoria === "masculino" ? intervaloMasc : intervaloFem;
+  const maxDoacoesAno = categoria === "masculino" ? maxMasc : maxFem;
+
+  let enquadramentoSangue;
+  if (idade < idadeMinSangue) {
+    enquadramentoSangue = "menor_idade_administrativa";
+  } else if (idade > idadeMaxSangue) {
+    enquadramentoSangue = "acima_idade_maxima_administrativa";
+  } else if (idade > idadeMaxPrimDoacao && !jaDoouAntes) {
+    enquadramentoSangue = "primeira_doacao_acima_limite_etaria";
+  } else {
+    enquadramentoSangue = "elegivel_etariamente";
+  }
+
+  const requerAutorizacao = idade >= idadeMinSangue && idade < WBS74_MAIORIDADE_CIVIL_ANOS;
+
+  const elegivelSangue = enquadramentoSangue === "elegivel_etariamente";
+  let dataProximaJanela = null;
+  let janelaLiberada = null;
+  if (elegivelSangue && dUlt !== null) {
+    dataProximaJanela = addDaysFromEpochWbs74(dUlt.epochDays, intervaloDias);
+    janelaLiberada = dRef.epochDays - dUlt.epochDays >= intervaloDias;
+  }
+
+  const doacoesRestantes = elegivelSangue ? Math.max(0, maxDoacoesAno - doacoes12m) : 0;
+  const limiteAnualAtingido = doacoes12m >= maxDoacoesAno;
+
+  let enquadramentoRedome;
+  if (jaCadastradoRedome && idade >= idadeMinRedome && idade <= idadePermRedome) {
+    enquadramentoRedome = "permanencia_ativa";
+  } else if (!jaCadastradoRedome && idade >= idadeMinRedome && idade <= idadeMaxCadRedome) {
+    enquadramentoRedome = "elegivel_cadastro";
+  } else {
+    enquadramentoRedome = "fora_faixa_etaria_cadastro";
+  }
+
+  let direitosTrab;
+  if (vinculo === "clt") {
+    direitosTrab = {
+      vinculo_trabalhista: "clt",
+      folga_dias_por_12_meses: folgaClt,
+      base_legal_folga: "CLT (Decreto-Lei nº 5.452/1943), art. 473, IV",
+      observacao: `Direito a ${fmtDiasWbs74(folgaClt)} de falta justificada (remunerada) a cada 12 meses de trabalho, mediante comprovação emitida pelo hemocentro.`,
+    };
+  } else if (vinculo === "servidor_federal") {
+    direitosTrab = {
+      vinculo_trabalhista: "servidor_federal",
+      folga_dias_por_12_meses: folgaServ,
+      base_legal_folga: "Lei nº 8.112/1990, art. 97, I",
+      observacao: `Concessão de ${fmtDiasWbs74(folgaServ)} de ausência justificada ao servidor público federal para doação de sangue, mediante comprovação.`,
+    };
+  } else {
+    direitosTrab = {
+      vinculo_trabalhista: "outro_regime",
+      folga_dias_por_12_meses: null,
+      base_legal_folga: "Estatuto local, acordo ou convenção coletiva (ACT/CCT)",
+      observacao:
+        "Para servidores estaduais/municipais ou outros vínculos, consulte o estatuto funcional aplicável ou norma coletiva (ACT/CCT) da categoria.",
+    };
+  }
+
+  const isencaoConcurso =
+    "Lei nº 13.656/2018, art. 1º, II: assegura isenção de taxa de inscrição em concursos públicos federais para doadores de medula óssea em entidades reconhecidas pelo Ministério da Saúde (REDOME), exigindo cadastro prévio e comprovação nos termos do edital.";
+
+  const citacoes = [
+    {
+      norma:
+        "Portaria de Consolidação GM/MS nº 5/2017 (atualizada pela Portaria GM/MS nº 11.685/2026)",
+      dispositivo: "Anexo IV-B — Hemoterapia",
+      url_oficial: WBS74_URL_MS_SANGUE,
+      resumo:
+        "Define parâmetros administrativos de idade e intervalos entre doações de sangue (sem substituir a triagem presencial no hemocentro).",
+    },
+    {
+      norma: "STF ADI 5.543 (maio/2020)",
+      dispositivo: "Não discriminação na triagem de doadores",
+      url_oficial: WBS74_URL_STF,
+      resumo:
+        "Veda discriminação por orientação sexual ou identidade de gênero na doação de sangue; a triagem é individualizada por conduta de risco.",
+    },
+    {
+      norma: "CLT (Decreto-Lei nº 5.452/1943)",
+      dispositivo: "Art. 473, IV",
+      url_oficial: WBS74_URL_CLT,
+      resumo: `Garante ${fmtDiasWbs74(folgaClt)} de folga remunerada a cada 12 meses em caso de doação voluntária de sangue devidamente comprovada.`,
+    },
+    {
+      norma: "Lei nº 8.112/1990",
+      dispositivo: "Art. 97, I",
+      url_oficial: WBS74_URL_LEI_8112,
+      resumo: `Permite ao servidor público federal ausentar-se por ${fmtDiasWbs74(folgaServ)} para doação de sangue comprovada.`,
+    },
+    {
+      norma: "Portaria GM/MS nº 685/2021 (REDOME)",
+      dispositivo: "Faixa etária de cadastro e permanência",
+      url_oficial: WBS74_URL_MS,
+      resumo: `Cadastro de novos doadores entre ${idadeMinRedome} e ${idadeMaxCadRedome} anos, com permanência até ${idadePermRedome} anos.`,
+    },
+    {
+      norma: "Lei nº 13.656/2018",
+      dispositivo: "Art. 1º, II",
+      url_oficial: WBS74_URL_LEI_13656,
+      resumo:
+        "Isenção de taxa de inscrição em concursos federais para doador de medula óssea cadastrado no REDOME, conforme comprovação exigida em edital.",
+    },
+  ];
+
+  return {
+    competencia: version,
+    provisional,
+    data_referencia_iso: dRef.iso,
+    sangue: {
+      enquadramento_etaria_administrativo: enquadramentoSangue,
+      requer_autorizacao_responsavel: requerAutorizacao,
+      intervalo_minimo_dias: intervaloDias,
+      max_doacoes_12_meses: maxDoacoesAno,
+      doacoes_restantes_12_meses: doacoesRestantes,
+      data_proxima_janela_administrativa: dataProximaJanela,
+      janela_intervalo_liberada: janelaLiberada,
+      limite_anual_atingido: limiteAnualAtingido,
+    },
+    medula_ossea_redome: {
+      enquadramento_etaria_cadastro: enquadramentoRedome,
+      idade_minima_cadastro_anos: idadeMinRedome,
+      idade_maxima_cadastro_anos: idadeMaxCadRedome,
+      idade_permanencia_anos: idadePermRedome,
+      isencao_concurso_federal_referencia: isencaoConcurso,
+    },
+    direitos_trabalhistas: direitosTrab,
+    filtro_cnes_recomendado: "hemocentro",
+    nota_nao_discriminacao_adi_5543: WBS74_NOTA_ADI_5543,
+    nota_transicao_normativa_2026: WBS74_NOTA_TRANSICAO_2026,
+    base_legal: legalBasis,
+    citacoes,
+    aviso_nao_medico: WBS74_AVISO_NAO_MEDICO_DOACAO,
+    aviso_zero_pii: WBS74_AVISO_ZERO_PII_DOACAO,
+    canais_emergencia: canaisEmergencia,
+    aviso_legal: avisoLegal,
+  };
+}

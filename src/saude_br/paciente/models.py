@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from saude_br.core.citations import (
     AVISO_LEGAL_SAUDE,
     CANAIS_EMERGENCIA,
+    ActionStep,
     EmergencyChannel,
     LegalCitation,
 )
@@ -229,17 +241,331 @@ class GerarRequerimentoResult(_OutModel):
     aviso_legal: str = AVISO_LEGAL_SAUDE
 
 
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ufeff]")
+_STRICT_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_STRICT_BR_DATE_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+_MIN_SAFE_YEAR = 1900
+_MAX_SAFE_YEAR = 9998
+_DOACAO_JANELA_12_MESES_DIAS = 365
+
+
+def _reject_control_chars_in_mapping(data: Any) -> Any:
+    if isinstance(data, Mapping):
+        for k, v in data.items():
+            if isinstance(v, str) and _CONTROL_CHARS_RE.search(v):
+                raise ValueError(f"Campo '{k}' contém caractere de controle não permitido.")
+    return data
+
+
+def _parse_strict_calendar_date(raw: str, field_name: str) -> date:
+    if _CONTROL_CHARS_RE.search(raw):
+        raise ValueError(f"Campo '{field_name}' contém caractere de controle não permitido.")
+    iso_match = _STRICT_ISO_DATE_RE.fullmatch(raw)
+    br_match = _STRICT_BR_DATE_RE.fullmatch(raw)
+    if iso_match:
+        y, m, d = int(iso_match.group(1)), int(iso_match.group(2)), int(iso_match.group(3))
+    elif br_match:
+        d, m, y = int(br_match.group(1)), int(br_match.group(2)), int(br_match.group(3))
+    else:
+        raise ValueError(f"Data inválida em '{field_name}': use YYYY-MM-DD ou DD/MM/AAAA.")
+    if y < _MIN_SAFE_YEAR or y > _MAX_SAFE_YEAR:
+        raise ValueError(
+            f"Ano fora da faixa segura em '{field_name}' ({_MIN_SAFE_YEAR}-{_MAX_SAFE_YEAR})."
+        )
+    try:
+        return date(y, m, d)
+    except ValueError as exc:
+        raise ValueError(f"Data inexistente no calendário em '{field_name}': '{raw}'.") from exc
+
+
+TipoDemandaRegulacao = Literal[
+    "consulta_especializada",
+    "exame_diagnostico",
+    "cirurgia_eletiva",
+    "oncologia_suspeita_ou_confirmada",
+]
+CanalPedidoRegulacao = Literal["nenhum", "lai_esic", "ouvsus_136"]
+StatusPrazoRegulacao = Literal["nao_aplicavel", "no_prazo", "vencido"]
+
+
+class FilaRegulacaoSusInput(StrictZeroPIIModel):
+    """Entrada anônima para prazos de transparência em filas de regulação do SUS."""
+
+    competencia: StrictStr | None = None
+    tipo_demanda: TipoDemandaRegulacao
+    data_solicitacao_fila: StrictStr | None = None
+    data_protocolo_pedido_info: StrictStr | None = None
+    canal_pedido: CanalPedidoRegulacao = "nenhum"
+    houve_prorrogacao_justificada: StrictBool = False
+    data_referencia: StrictStr
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw_control_chars(cls, data: Any) -> Any:
+        return _reject_control_chars_in_mapping(data)
+
+    @field_validator("competencia")
+    @classmethod
+    def _validate_competencia(cls, value: str | None) -> str | None:
+        if value is not None and not value:
+            raise ValueError("competencia não pode ser string vazia.")
+        return value
+
+    @field_validator("data_referencia")
+    @classmethod
+    def _validate_data_referencia(cls, value: str) -> str:
+        _parse_strict_calendar_date(value, "data_referencia")
+        return value
+
+    @field_validator("data_solicitacao_fila", "data_protocolo_pedido_info")
+    @classmethod
+    def _validate_optional_dates(cls, value: str | None, info: Any) -> str | None:
+        if value is not None:
+            _parse_strict_calendar_date(value, str(info.field_name))
+        return value
+
+    @model_validator(mode="after")
+    def _validate_consistency(self) -> FilaRegulacaoSusInput:
+        ref = _parse_strict_calendar_date(self.data_referencia, "data_referencia")
+        if self.canal_pedido == "nenhum":
+            if self.houve_prorrogacao_justificada:
+                raise ValueError(
+                    "houve_prorrogacao_justificada requer canal_pedido 'lai_esic' ou 'ouvsus_136'."
+                )
+            if self.data_protocolo_pedido_info is not None:
+                raise ValueError(
+                    "data_protocolo_pedido_info requer canal_pedido 'lai_esic' ou 'ouvsus_136'."
+                )
+        elif self.data_protocolo_pedido_info is None:
+            raise ValueError(
+                "data_protocolo_pedido_info é obrigatório quando canal_pedido "
+                "é 'lai_esic' ou 'ouvsus_136'."
+            )
+        if self.data_solicitacao_fila is not None:
+            sol = _parse_strict_calendar_date(self.data_solicitacao_fila, "data_solicitacao_fila")
+            if sol > ref:
+                raise ValueError("data_solicitacao_fila não pode ser posterior a data_referencia.")
+        if self.data_protocolo_pedido_info is not None:
+            prot = _parse_strict_calendar_date(
+                self.data_protocolo_pedido_info, "data_protocolo_pedido_info"
+            )
+            if prot > ref:
+                raise ValueError(
+                    "data_protocolo_pedido_info não pode ser posterior a data_referencia."
+                )
+            # Nota: permite-se data_protocolo_pedido_info < data_solicitacao_fila para
+            # pedidos gerais de transparência da fila protocolados antes de um encaminhamento.
+        return self
+
+
+class AlertaOncologiaSus(_OutModel):
+    """Referência normativa oncológica (Leis nº 13.896/2019 e nº 12.732/2012)."""
+
+    prazo_diagnostico_dias: int
+    prazo_inicio_tratamento_dias: int
+    base_legal: str
+    filtro_cnes_recomendado: str
+    mensagem: str
+
+
+class FilaRegulacaoSusResult(_OutModel):
+    """Saída determinística de transparência, prazos LAI/OuvSUS e escalonamento no SUS."""
+
+    competencia: str
+    provisional: bool
+    tipo_demanda: TipoDemandaRegulacao
+    canal_pedido: CanalPedidoRegulacao
+    data_referencia_iso: str
+    dias_na_fila: int | None
+    prazo_lai_dias: int
+    prorrogacao_lai_dias: int
+    prazo_lai_maximo_dias: int
+    prazo_lai_total_dias: int | None
+    data_limite_lai: str | None
+    dias_atraso_lai: int | None
+    status_lai: StatusPrazoRegulacao
+    prazo_ouvsus_dias: int
+    prorrogacao_ouvsus_dias: int
+    prazo_ouvsus_maximo_dias: int
+    prazo_ouvsus_total_dias: int | None
+    data_limite_ouvsus: str | None
+    dias_atraso_ouvsus: int | None
+    status_ouvsus: StatusPrazoRegulacao
+    escalonamento_administrativo: list[ActionStep]
+    alerta_oncologia_sus: AlertaOncologiaSus | None
+    direitos_transparencia: list[str]
+    base_legal: str
+    citacoes: list[LegalCitation]
+    aviso_nao_medico: str
+    aviso_zero_pii: str
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
+CategoriaIntervaloDoacao = Literal["masculino", "feminino"]
+VinculoTrabalhistaDoacao = Literal["clt", "servidor_federal", "outro_regime"]
+EnquadramentoEtariaSangue = Literal[
+    "elegivel_etariamente",
+    "menor_idade_administrativa",
+    "primeira_doacao_acima_limite_etaria",
+    "acima_idade_maxima_administrativa",
+]
+EnquadramentoEtariaRedome = Literal[
+    "elegivel_cadastro",
+    "permanencia_ativa",
+    "fora_faixa_etaria_cadastro",
+]
+
+
+class DoacaoSangueMedulaInput(StrictZeroPIIModel):
+    """Entrada estritamente administrativa para intervalos e direitos de doação."""
+
+    competencia: StrictStr | None = None
+    categoria_intervalo: CategoriaIntervaloDoacao
+    idade_anos: StrictInt = Field(ge=0, le=120)
+    ja_doou_sangue_antes: StrictBool = False
+    data_ultima_doacao_sangue: StrictStr | None = None
+    doacoes_sangue_ultimos_12_meses: StrictInt = Field(default=0, ge=0, le=20)
+    vinculo_trabalhista: VinculoTrabalhistaDoacao = "clt"
+    ja_cadastrado_redome: StrictBool = False
+    data_referencia: StrictStr
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw_control_chars(cls, data: Any) -> Any:
+        return _reject_control_chars_in_mapping(data)
+
+    @field_validator("competencia")
+    @classmethod
+    def _validate_competencia(cls, value: str | None) -> str | None:
+        if value is not None and not value:
+            raise ValueError("competencia não pode ser string vazia.")
+        return value
+
+    @field_validator("data_referencia")
+    @classmethod
+    def _validate_data_referencia(cls, value: str) -> str:
+        _parse_strict_calendar_date(value, "data_referencia")
+        return value
+
+    @field_validator("data_ultima_doacao_sangue")
+    @classmethod
+    def _validate_ultima_doacao(cls, value: str | None) -> str | None:
+        if value is not None:
+            _parse_strict_calendar_date(value, "data_ultima_doacao_sangue")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_consistency(self) -> DoacaoSangueMedulaInput:
+        ref = _parse_strict_calendar_date(self.data_referencia, "data_referencia")
+        if not self.ja_doou_sangue_antes:
+            if self.data_ultima_doacao_sangue is not None:
+                raise ValueError(
+                    "data_ultima_doacao_sangue não deve ser informada quando "
+                    "ja_doou_sangue_antes=False."
+                )
+            if self.doacoes_sangue_ultimos_12_meses > 0:
+                raise ValueError(
+                    "doacoes_sangue_ultimos_12_meses deve ser 0 quando ja_doou_sangue_antes=False."
+                )
+        if self.data_ultima_doacao_sangue is not None:
+            ult = _parse_strict_calendar_date(
+                self.data_ultima_doacao_sangue, "data_ultima_doacao_sangue"
+            )
+            if ult > ref:
+                raise ValueError(
+                    "data_ultima_doacao_sangue não pode ser posterior a data_referencia."
+                )
+            # Fronteira estrita de calendário UTC: 0 <= (ref - ult).days < 365
+            # exige ao menos 1 doação registrada nos últimos 12 meses.
+            if (ref - ult).days < _DOACAO_JANELA_12_MESES_DIAS and (
+                self.doacoes_sangue_ultimos_12_meses == 0
+            ):
+                raise ValueError(
+                    "doacoes_sangue_ultimos_12_meses deve ser >= 1 quando "
+                    "data_ultima_doacao_sangue estiver nos últimos 365 dias."
+                )
+        return self
+
+
+class SangueAdministrativoResult(_OutModel):
+    """Parâmetros administrativos de intervalo e idade para doação de sangue."""
+
+    enquadramento_etaria_administrativo: EnquadramentoEtariaSangue
+    requer_autorizacao_responsavel: bool
+    intervalo_minimo_dias: int
+    max_doacoes_12_meses: int
+    doacoes_restantes_12_meses: int
+    data_proxima_janela_administrativa: str | None
+    janela_intervalo_liberada: bool | None
+    limite_anual_atingido: bool
+
+
+class MedulaRedomeResult(_OutModel):
+    """Parâmetros etários administrativos do REDOME e isenção em concursos federais."""
+
+    enquadramento_etaria_cadastro: EnquadramentoEtariaRedome
+    idade_minima_cadastro_anos: int
+    idade_maxima_cadastro_anos: int
+    idade_permanencia_anos: int
+    isencao_concurso_federal_referencia: str
+
+
+class DireitosTrabalhistasDoacaoResult(_OutModel):
+    """Direito administrativo de folga remunerada para doação voluntária de sangue."""
+
+    vinculo_trabalhista: VinculoTrabalhistaDoacao
+    folga_dias_por_12_meses: int | None
+    base_legal_folga: str
+    observacao: str
+
+
+class DoacaoSangueMedulaResult(_OutModel):
+    """Saída determinística administrativa sobre doação de sangue e medula (zero triagem)."""
+
+    competencia: str
+    provisional: bool
+    data_referencia_iso: str
+    sangue: SangueAdministrativoResult
+    medula_ossea_redome: MedulaRedomeResult
+    direitos_trabalhistas: DireitosTrabalhistasDoacaoResult
+    filtro_cnes_recomendado: str
+    nota_nao_discriminacao_adi_5543: str
+    nota_transicao_normativa_2026: str
+    base_legal: str
+    citacoes: list[LegalCitation]
+    aviso_nao_medico: str
+    aviso_zero_pii: str
+    canais_emergencia: list[EmergencyChannel] = Field(
+        default_factory=lambda: list(CANAIS_EMERGENCIA)
+    )
+    aviso_legal: str = AVISO_LEGAL_SAUDE
+
+
 __all__ = [
     "AcessoProntuarioInput",
     "AcessoProntuarioResult",
+    "AlertaOncologiaSus",
     "AvaliarGestanteRapsInput",
     "AvaliarGestanteRapsResult",
+    "CanalPedidoRegulacao",
+    "CategoriaIntervaloDoacao",
     "DireitosPacienteInput",
     "DireitosPacienteResult",
+    "DireitosTrabalhistasDoacaoResult",
+    "DoacaoSangueMedulaInput",
+    "DoacaoSangueMedulaResult",
+    "EnquadramentoEtariaRedome",
+    "EnquadramentoEtariaSangue",
     "EtapaGestacao",
     "EtapaOncologia",
+    "FilaRegulacaoSusInput",
+    "FilaRegulacaoSusResult",
     "GerarRequerimentoInput",
     "GerarRequerimentoResult",
+    "MedulaRedomeResult",
     "ModalidadeInternacaoRaps",
     "ModoDireitosPaciente",
     "ModoGestanteRaps",
@@ -247,10 +573,14 @@ __all__ = [
     "PerfilSolicitanteProntuario",
     "PublicoRaps",
     "RedeAtendimentoOncologia",
+    "SangueAdministrativoResult",
     "StatusAcessoProntuario",
     "StatusDireitosPaciente",
     "StatusGestanteRaps",
+    "StatusPrazoRegulacao",
+    "TipoDemandaRegulacao",
     "TipoModeloRequerimento",
     "TipoServicoAcompanhante",
     "TipoServicoProntuario",
+    "VinculoTrabalhistaDoacao",
 ]
