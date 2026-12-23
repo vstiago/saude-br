@@ -273,8 +273,12 @@ function buildStaticHandoffHash(target, payload = {}) {
     }
     if (target === "carencias-portabilidade-ans" && payload.modo) {
       const fields = { "ans-modo": String(payload.modo) };
-      if (payload.descredenciamento_hospital_rn585) fields["ans-descred"] = true;
-      if (payload.perda_vinculo_ou_extincao) fields["ans-perda"] = true;
+      if (Object.hasOwn(payload, "descredenciamento_hospital_rn585")) {
+        fields["ans-descred"] = Boolean(payload.descredenciamento_hospital_rn585);
+      }
+      if (Object.hasOwn(payload, "perda_vinculo_ou_extincao")) {
+        fields["ans-perda"] = Boolean(payload.perda_vinculo_ou_extincao);
+      }
       return buildToolShareHash(ROOT_URL.toString(), target, fields);
     }
   }
@@ -1619,11 +1623,17 @@ const MODULE_MANIFESTS = Object.freeze({
 });
 
 const manifestPromises = new Map();
+const absentManifests = new Set();
 
 function ensureManifestLoaded(key) {
   const spec = CATALOG_MANIFEST_SPECS[key];
   if (!spec) return Promise.resolve(null);
   if (runtime[spec.runtimeKey]) return Promise.resolve(runtime[spec.runtimeKey]);
+  if (absentManifests.has(key)) {
+    const statusEl = document.getElementById(spec.statusId);
+    if (statusEl) statusEl.textContent = spec.missingText;
+    return Promise.resolve(null);
+  }
   if (manifestPromises.has(key)) return manifestPromises.get(key);
 
   const pending = (async () => {
@@ -1636,9 +1646,13 @@ function ensureManifestLoaded(key) {
       );
       if (isValidObj) {
         runtime[spec.runtimeKey] = manifest;
+        absentManifests.delete(key);
         loaded = true;
         if (statusEl) statusEl.textContent = spec.formatReady(manifest);
         return manifest;
+      }
+      if (key === "rol-ans") {
+        absentManifests.add(key);
       }
       if (statusEl) statusEl.textContent = spec.missingText;
       return null;
@@ -3395,6 +3409,10 @@ function wireAns() {
       planoReactive.runNow("preset", { force: false });
     },
   });
+  navState.handoffHandlers.set("plano-saude-sync-paste", () => {
+    updateBandLabels();
+    syncPasteFromBands();
+  });
   navState.resetHooks.set("plano-saude", () => {
     planoDisclosure.update();
     updateBandLabels();
@@ -3681,17 +3699,25 @@ function wireAns() {
       void runAnsPrazos({ isStale, reason });
     },
   });
+  let rolLookupReactive = null;
   navState.reactiveTools.set("prazos-rol-ans", {
     activate: ({ runInitial = true } = {}) => {
       syncAdiFieldsetState();
       prazosReactive.activate({ runInitial });
+      rolLookupReactive?.activate?.({ runInitial: false });
     },
-    deactivate: () => prazosReactive.deactivate(),
+    deactivate: () => {
+      prazosReactive.deactivate();
+      rolLookupReactive?.deactivate?.();
+    },
     runNow: (reason, opts) => {
       syncAdiFieldsetState();
       prazosReactive.runNow(reason, opts);
     },
-    cancel: () => prazosReactive.cancel(),
+    cancel: () => {
+      prazosReactive.cancel();
+      rolLookupReactive?.cancel?.();
+    },
   });
   bindPresetButtons(panelPrazos, {
     onApply: () => {
@@ -3701,6 +3727,7 @@ function wireAns() {
   });
   navState.resetHooks.set("prazos-rol-ans", () => {
     syncAdiFieldsetState();
+    rolLookupReactive?.cancel?.();
     for (const chip of panelPrazos?.querySelectorAll?.("[data-preset]") || []) {
       chip.classList.remove("is-active");
       chip.setAttribute("aria-pressed", "false");
@@ -3831,12 +3858,12 @@ function wireAns() {
       if (!isStale()) renderError(outRol, err);
     }
   };
-  registerReactiveTool({
+  rolLookupReactive = registerReactiveTool({
     slug: "prazos-rol-ans-lookup",
     mode: "debounced",
     formEl: formRol,
     debounceMs: 300,
-    startActive: true,
+    startActive: false,
     guard: () => (document.getElementById("ans-rol-consulta")?.value || "").trim().length >= 2,
     onClear: () => clearResultBox(outRol),
     onRun: ({ reason, isStale }) => {
@@ -5331,6 +5358,24 @@ document.addEventListener("DOMContentLoaded", () => {
     return rule.defaultTarget;
   };
 
+  const applyTriggerControl = (panel, trigId, rawVal) => {
+    const trigEl = document.getElementById(trigId);
+    if (!trigEl || !panel?.contains?.(trigEl)) return false;
+    if (trigEl.type === "checkbox") {
+      trigEl.checked = rawVal === true;
+      trigEl.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }
+    const targetVal = String(rawVal ?? "");
+    if (trigEl.tagName === "SELECT") {
+      const hasOpt = Array.from(trigEl.options || []).some((opt) => opt.value === targetVal);
+      if (!hasOpt) return false;
+    }
+    trigEl.value = targetVal;
+    trigEl.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+
   const applyRouteFromHash = (rawHash, { scrollTop = false } = {}) => {
     const seq = ++navState.routeSeq;
     const shared = parseIncomingShareHash(rawHash);
@@ -5339,7 +5384,8 @@ document.addEventListener("DOMContentLoaded", () => {
       : null;
     if (resolvedSharedSlug && MODULE_IDS.includes(resolvedSharedSlug)) {
       const isLegacyRedirect = resolvedSharedSlug !== shared.slug;
-      const safeRedirectFields = {};
+      const targetPanel = document.getElementById(`panel-${resolvedSharedSlug}`);
+      const safeRedirectFields = Object.create(null);
       if (isLegacyRedirect && shared.payload?.fields && typeof shared.payload.fields === "object") {
         for (const [k, v] of Object.entries(shared.payload.fields)) {
           const ctrl = document.getElementById(k);
@@ -5350,13 +5396,17 @@ document.addEventListener("DOMContentLoaded", () => {
           ) {
             continue;
           }
+          if (targetPanel && ctrl && !targetPanel.contains(ctrl)) {
+            continue;
+          }
           safeRedirectFields[k] = v;
         }
       }
+      const hasSafeRedirectFields = Object.keys(safeRedirectFields).length > 0;
       const targetHash = isLegacyRedirect
-        ? isShareableSlug(resolvedSharedSlug)
+        ? isShareableSlug(resolvedSharedSlug) && hasSafeRedirectFields
           ? buildToolShareHash(ROOT_URL.toString(), resolvedSharedSlug, safeRedirectFields)
-          : ""
+          : `#${resolvedSharedSlug}`
         : isShareableSlug(shared.slug)
           ? rawHash
           : "";
@@ -5386,11 +5436,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!isShareableSlug(resolvedSharedSlug)) {
         return true;
       }
-      const panel = document.getElementById(`panel-${resolvedSharedSlug}`);
-      const fields = shared.payload?.fields;
+      const panel = targetPanel;
+      const fields = isLegacyRedirect ? safeRedirectFields : shared.payload?.fields;
       if (panel && fields && typeof fields === "object") {
         // Sincroniza controles que destravam campos condicionais antes de hidratar.
+        const reactiveToPause = navState.reactiveTools.get(resolvedSharedSlug);
         isApplyingSessionPrefill = true;
+        navState.suppressJumpUpdate = true;
+        reactiveToPause?.deactivate?.();
         try {
           if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda")) {
             const demSel = document.getElementById("ans-demanda");
@@ -5406,7 +5459,10 @@ document.addEventListener("DOMContentLoaded", () => {
           }
           if (resolvedSharedSlug === "plano-saude") {
             const normalizedFields = { ...fields };
-            if (Object.hasOwn(normalizedFields, "ans-faixas-idade") && !Object.hasOwn(normalizedFields, "ans-idade")) {
+            if (
+              Object.hasOwn(normalizedFields, "ans-faixas-idade") &&
+              !Object.hasOwn(normalizedFields, "ans-idade")
+            ) {
               normalizedFields["ans-idade"] = normalizedFields["ans-faixas-idade"];
             }
             if (
@@ -5423,12 +5479,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             for (const trigId of ["ans-plano-mode", "ans-tipo", "ans-reaj-idade", "ans-faixas-regime"]) {
               if (Object.hasOwn(normalizedFields, trigId)) {
-                const trigEl = document.getElementById(trigId);
-                if (trigEl) {
-                  if (trigEl.type === "checkbox") trigEl.checked = normalizedFields[trigId] === true;
-                  else trigEl.value = String(normalizedFields[trigId] ?? "");
-                  trigEl.dispatchEvent(new Event("change", { bubbles: true }));
-                }
+                applyTriggerControl(panel, trigId, normalizedFields[trigId]);
               }
             }
             if (
@@ -5436,12 +5487,13 @@ document.addEventListener("DOMContentLoaded", () => {
               !Object.hasOwn(normalizedFields, "ans-band-1")
             ) {
               const pasteEl = document.getElementById("ans-faixas-valores");
-              if (pasteEl) {
+              if (pasteEl && panel.contains(pasteEl)) {
                 pasteEl.value = String(normalizedFields["ans-faixas-valores"] ?? "");
                 pasteEl.dispatchEvent(new Event("change", { bubbles: true }));
               }
             }
             hydratePanelFields(panel, normalizedFields);
+            navState.handoffHandlers.get("plano-saude-sync-paste")?.();
           } else {
             for (const trigId of [
               "ans-inad-notif",
@@ -5453,17 +5505,14 @@ document.addEventListener("DOMContentLoaded", () => {
               "ans-urg-motivo",
             ]) {
               if (Object.hasOwn(fields, trigId)) {
-                const trigEl = document.getElementById(trigId);
-                if (trigEl && panel.contains(trigEl)) {
-                  if (trigEl.type === "checkbox") trigEl.checked = fields[trigId] === true;
-                  else trigEl.value = String(fields[trigId] ?? "");
-                  trigEl.dispatchEvent(new Event("change", { bubbles: true }));
-                }
+                applyTriggerControl(panel, trigId, fields[trigId]);
               }
             }
             hydratePanelFields(panel, fields);
           }
         } finally {
+          reactiveToPause?.activate?.({ runInitial: false });
+          navState.suppressJumpUpdate = false;
           isApplyingSessionPrefill = false;
         }
         const initialForm = resolveFormForFields(panel, fields);
@@ -5518,15 +5567,20 @@ document.addEventListener("DOMContentLoaded", () => {
               }
             }
             if (!runtime.paramsBundle) return;
-            const reactiveCtrl = navState.reactiveTools.get(resolvedSharedSlug);
-            if (reactiveCtrl) {
-              reactiveCtrl.runNow("share", { force: false });
-            } else {
-              const targetForm = resolveFormForFields(panel, fields);
-              if (targetForm) {
-                navState.activeFormByPanel.set(panel.id, targetForm);
-                triggerAutoCalculate(panel, targetForm);
+            navState.suppressJumpUpdate = true;
+            try {
+              const reactiveCtrl = navState.reactiveTools.get(resolvedSharedSlug);
+              if (reactiveCtrl) {
+                reactiveCtrl.runNow("share", { force: false });
+              } else {
+                const targetForm = resolveFormForFields(panel, fields);
+                if (targetForm) {
+                  navState.activeFormByPanel.set(panel.id, targetForm);
+                  triggerAutoCalculate(panel, targetForm);
+                }
               }
+            } finally {
+              navState.suppressJumpUpdate = false;
             }
           } catch {
             // Falha ao carregar dados opcionais não deve gerar rejeição não tratada no boot.
