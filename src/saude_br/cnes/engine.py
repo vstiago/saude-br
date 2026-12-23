@@ -16,6 +16,21 @@ from saude_br.cnes.models import (
 )
 from saude_br.core.citations import LegalCitation
 
+FLAG_CNES_CACON_UNACON = 1
+FLAG_CNES_CER = 2
+FLAG_CNES_HEMOCENTRO = 4
+FLAG_CNES_CRIE = 8
+MAX_HABILITACOES_MASK = 15
+
+HABILITACAO_FLAGS: tuple[tuple[int, str], ...] = (
+    (FLAG_CNES_CACON_UNACON, "cacon_unacon"),
+    (FLAG_CNES_CER, "cer"),
+    (FLAG_CNES_HEMOCENTRO, "hemocentro"),
+    (FLAG_CNES_CRIE, "crie"),
+)
+
+HABILITACAO_BIT_BY_NAME: dict[str, int] = {label: bit for bit, label in HABILITACAO_FLAGS}
+
 _CODE_TO_CATEGORY: dict[int, str] = {
     1: "ubs",
     2: "upa",
@@ -26,6 +41,8 @@ _CODE_TO_CATEGORY: dict[int, str] = {
     7: "hospital",
     8: "pronto_socorro",
     9: "unidade_mista",
+    10: "hemocentro",
+    11: "clinica_especializada",
 }
 
 _CNES_CITATIONS: list[LegalCitation] = [
@@ -34,8 +51,33 @@ _CNES_CITATIONS: list[LegalCitation] = [
         dispositivo="Cadastro Nacional de Estabelecimentos de Saúde (SUS)",
         url_oficial="https://cnes.datasus.gov.br/",
         resumo=(
-            "Relação pública de UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas e Hospitais."
+            "Relação pública de UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas, "
+            "Hospitais, Hemocentros e clínicas especializadas habilitadas."
         ),
+    ),
+    LegalCitation(
+        norma="Leis nº 12.732/2012 e nº 13.896/2019",
+        dispositivo="Atenção oncológica no SUS (CACON/UNACON — prazos de 30 e 60 dias)",
+        url_oficial="https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12732.htm",
+        resumo="Base legal para diagnóstico e início do tratamento oncológico na rede habilitada.",
+    ),
+    LegalCitation(
+        norma="PRC GM/MS nº 3/2017",
+        dispositivo="Rede de Cuidados à Pessoa com Deficiência (CER II–IV e Oficina Ortopédica)",
+        url_oficial="https://www.gov.br/saude/pt-br",
+        resumo="Consolidação das normas sobre redes de atenção, incluindo reabilitação CER.",
+    ),
+    LegalCitation(
+        norma="Hemorrede Nacional / PRC GM/MS nº 5/2017",
+        dispositivo="Política Nacional de Sangue, Componentes e Hemoderivados",
+        url_oficial="https://www.gov.br/saude/pt-br",
+        resumo="Organização dos hemocentros e serviços de hemoterapia/hematologia (tipo 69).",
+    ),
+    LegalCitation(
+        norma="PNI / Ministério da Saúde",
+        dispositivo="Centros de Referência para Imunobiológicos Especiais (CRIE)",
+        url_oficial="https://www.gov.br/saude/pt-br",
+        resumo="Rede pública de imunobiológicos especiais vinculada ao Programa Nacional de Imunizações.",
     ),
 ]
 
@@ -44,6 +86,27 @@ def _fold(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
     ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
     return " ".join(ascii_only.upper().split())
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _parse_habilitacoes_mask(raw: Any) -> int:
+    if type(raw) is not int:
+        raise ValueError(
+            f"Máscara de habilitações CNES inválida: {raw!r}. "
+            "Esperado inteiro estrito entre 0 e 15."
+        )
+    if raw < 0 or raw > MAX_HABILITACOES_MASK:
+        raise ValueError(
+            f"Máscara de habilitações CNES fora da faixa de 4 bits (0..15): {raw}."
+        )
+    return raw
+
+
+def _decode_habilitacoes(mask: int) -> list[str]:
+    return [label for bit, label in HABILITACAO_FLAGS if mask & bit]
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -78,10 +141,19 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
     mun_filter = _fold(inp.municipio) if inp.municipio else ""
     nome_filter = _fold(inp.busca_nome) if inp.busca_nome else ""
     ibge_prefix = inp.codigo_ibge[:6] if inp.codigo_ibge else ""
+    req_bit = HABILITACAO_BIT_BY_NAME.get(inp.habilitacao)
     has_geo = inp.latitude is not None and inp.longitude is not None
 
     out: list[CnesUnidadeItem] = []
     for r in rows:
+        if len(r) < 13:
+            raise ValueError(
+                f"Linha de shard CNES inválida: esperado >= 13 elementos, recebido {len(r)}."
+            )
+        mask = _parse_habilitacoes_mask(r[13]) if len(r) >= 14 else 0
+        if req_bit is not None and (mask & req_bit) == 0:
+            continue
+
         cat = _CODE_TO_CATEGORY.get(int(r[2]), "ubs")
         if inp.categoria != "todas" and cat != inp.categoria:
             continue
@@ -127,12 +199,14 @@ def _query_shard(shard_data: dict[str, Any], inp: CnesUnidadesInput) -> list[Cne
                 latitude=lat,
                 longitude=lon,
                 distancia_km=dist_dec,
+                habilitacoes=_decode_habilitacoes(mask),
             )
         )
     return out
 
 
 def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidadeItem]:
+    req_bit = HABILITACAO_BIT_BY_NAME.get(inp.habilitacao)
     clauses: list[str] = ["atende_sus = 1"]
     params: list[Any] = []
     if inp.uf:
@@ -145,8 +219,8 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
         clauses.append("categoria = ?")
         params.append(inp.categoria)
     if inp.busca_nome:
-        clauses.append("nome_norm LIKE ?")
-        params.append(f"%{_fold(inp.busca_nome)}%")
+        clauses.append("nome_norm LIKE ? ESCAPE '\\'")
+        params.append(f"%{_escape_like(_fold(inp.busca_nome))}%")
 
     mun_filter = _fold(inp.municipio) if inp.municipio else ""
     has_geo = inp.latitude is not None and inp.longitude is not None
@@ -164,19 +238,34 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
             ]
         )
 
-    sql = (
-        "SELECT co_cnes, nome_fantasia, categoria, tp_unidade, descricao_tipo, uf, codigo_ibge, "
-        "municipio, bairro, logradouro, numero, cep_unidade, telefone_unidade, latitude, longitude "
-        f"FROM cnes_estabelecimentos WHERE {' AND '.join(clauses)} LIMIT 1500"
-    )
     conn = sqlite3.connect(str(sqlite_path))
     try:
+        cols = {
+            str(info[1])
+            for info in conn.execute("PRAGMA table_info(cnes_estabelecimentos)").fetchall()
+        }
+        has_hab_col = "habilitacoes_mask" in cols
+        if req_bit is not None:
+            if not has_hab_col:
+                return []
+            clauses.append("(habilitacoes_mask & ?) != 0")
+            params.append(req_bit)
+
+        hab_select = ", habilitacoes_mask" if has_hab_col else ""
+        sql = (
+            "SELECT co_cnes, nome_fantasia, categoria, tp_unidade, descricao_tipo, uf, "
+            "codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, telefone_unidade, "
+            f"latitude, longitude{hab_select} "
+            f"FROM cnes_estabelecimentos WHERE {' AND '.join(clauses)} "
+            "ORDER BY municipio, nome_fantasia, co_cnes LIMIT 1500"
+        )
         rows = conn.execute(sql, params).fetchall()
     finally:
         conn.close()
 
     out: list[CnesUnidadeItem] = []
     for r in rows:
+        mask = _parse_habilitacoes_mask(r[15]) if has_hab_col else 0
         mun_name = str(r[7])
         if mun_filter and mun_filter not in _fold(mun_name):
             continue
@@ -211,6 +300,7 @@ def _query_sqlite(sqlite_path: Path, inp: CnesUnidadesInput) -> list[CnesUnidade
                 latitude=lat,
                 longitude=lon,
                 distancia_km=dist_dec,
+                habilitacoes=_decode_habilitacoes(mask),
             )
         )
     return out
@@ -222,7 +312,7 @@ def buscar_unidades_sus_cnes(
     shard_data: dict[str, Any] | None = None,
     sqlite_path: Path | None = None,
 ) -> CnesUnidadesResult:
-    """Localiza unidades SUS ativas (UBS, UPA, CAPS, CEO, Farmácia SUS) com privacidade 0,01°."""
+    """Localiza unidades SUS ativas (incl. CACON/UNACON, CER, Hemocentro e CRIE) a 0,01°."""
     if shard_data is not None:
         items = _query_shard(shard_data, inp)
     elif sqlite_path is not None and sqlite_path.exists():
@@ -235,28 +325,38 @@ def buscar_unidades_sus_cnes(
             key=lambda u: (
                 u.distancia_km if u.distancia_km is not None else Decimal("99999"),
                 u.nome_fantasia,
+                u.co_cnes,
             )
         )
         precisao: str | None = "0.01 grau (~1,1 km) — localização aproximada sem dados pessoais"
     else:
-        items.sort(key=lambda u: (u.municipio, u.nome_fantasia))
+        items.sort(key=lambda u: (u.municipio, u.nome_fantasia, u.co_cnes))
         precisao = None
 
     total = len(items)
     limited = items[: inp.limite]
-    resumo = (
-        f"{total} unidade(s) SUS encontrada(s) (exibindo {len(limited)}, "
-        f"categoria '{inp.categoria}')."
-        if total > 0
-        else (
+    if total > 0:
+        if inp.habilitacao == "todas":
+            resumo = (
+                f"{total} unidade(s) SUS encontrada(s) (exibindo {len(limited)}, "
+                f"categoria '{inp.categoria}')."
+            )
+        else:
+            resumo = (
+                f"{total} unidade(s) SUS encontrada(s) (exibindo {len(limited)}, "
+                f"categoria '{inp.categoria}', habilitação '{inp.habilitacao}')."
+            )
+    else:
+        resumo = (
             "Nenhuma unidade SUS localizada para os filtros informados "
             "(verifique se o shard da UF ou catálogo offline CNES está carregado)."
         )
-    )
+
     return CnesUnidadesResult(
         unidades=limited,
         total_encontradas=total,
         categoria_filtrada=inp.categoria,
+        habilitacao_filtrada=inp.habilitacao,
         uf_filtrada=inp.uf,
         codigo_ibge_filtrado=inp.codigo_ibge[:6] if inp.codigo_ibge else None,
         precisao_coordenadas=precisao,
@@ -266,4 +366,14 @@ def buscar_unidades_sus_cnes(
     )
 
 
-__all__ = ["buscar_unidades_sus_cnes", "haversine_km"]
+__all__ = [
+    "FLAG_CNES_CACON_UNACON",
+    "FLAG_CNES_CER",
+    "FLAG_CNES_CRIE",
+    "FLAG_CNES_HEMOCENTRO",
+    "HABILITACAO_BIT_BY_NAME",
+    "HABILITACAO_FLAGS",
+    "MAX_HABILITACOES_MASK",
+    "buscar_unidades_sus_cnes",
+    "haversine_km",
+]
