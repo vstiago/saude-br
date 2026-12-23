@@ -232,3 +232,103 @@ def test_ui_has_no_date_input_no_storage_persistence_and_no_zero_pii_seo() -> No
         assert "Zero-PII" not in spec.description
 
     assert "Zero-PII" not in index_html.split('type="application/ld+json"')[1].split("</script>")[0]
+
+
+def test_wbs74_zero_pii_and_non_clinical_boundaries() -> None:
+    from pydantic import ValidationError
+
+    from saude_br.paciente import (
+        DoacaoSangueMedulaInput,
+        FilaRegulacaoSusInput,
+        avaliar_direitos_doacao_sangue_medula,
+        avaliar_fila_regulacao_sus,
+    )
+
+    forbidden_clinical_or_pii_keys = {
+        "nome",
+        "cpf",
+        "cns",
+        "rg",
+        "email",
+        "telefone",
+        "protocolo",
+        "numero_protocolo",
+        "prontuario",
+        "doenca",
+        "diagnostico",
+        "medicamento",
+        "medicacao",
+        "peso",
+        "orientacao_sexual",
+        "identidade_genero",
+        "comportamento",
+        "sorologia",
+        "exame",
+    }
+
+    fila_fields = set(FilaRegulacaoSusInput.model_fields.keys())
+    doacao_fields = set(DoacaoSangueMedulaInput.model_fields.keys())
+    assert not (fila_fields & forbidden_clinical_or_pii_keys)
+    assert not (doacao_fields & forbidden_clinical_or_pii_keys)
+
+    res_fila = avaliar_fila_regulacao_sus(
+        FilaRegulacaoSusInput(
+            tipo_demanda="consulta_especializada",
+            canal_pedido="lai_esic",
+            data_protocolo_pedido_info="2026-10-01",
+            data_referencia="2026-10-15",
+        )
+    )
+    res_doacao = avaliar_direitos_doacao_sangue_medula(
+        DoacaoSangueMedulaInput(
+            categoria_intervalo="masculino",
+            idade_anos=28,
+            data_referencia="2026-10-15",
+        )
+    )
+
+    for res in (res_fila, res_doacao):
+        dumped = res.model_dump(mode="json")
+        assert not (set(dumped.keys()) & forbidden_clinical_or_pii_keys)
+        assert "NÃO é ferramenta médica" in dumped["aviso_legal"]
+        assert "Zero-PII" in dumped["aviso_zero_pii"]
+        assert dumped["aviso_nao_medico"]
+        numbers = {c["numero"] for c in dumped["canais_emergencia"]}
+        assert EXPECTED_EMERGENCY_NUMBERS.issubset(numbers)
+
+    assert "ADI 5.543" in res_doacao.nota_nao_discriminacao_adi_5543
+    assert "ZERO triagem clínica" in res_doacao.aviso_nao_medico
+    assert res_doacao.filtro_cnes_recomendado == "hemocentro"
+
+    for pii_key, pii_val in FORBIDDEN_PII_FIELDS:
+        with pytest.raises(ValidationError, match="Zero-PII"):
+            FilaRegulacaoSusInput.model_validate(
+                {
+                    "tipo_demanda": "cirurgia_eletiva",
+                    "data_referencia": "2026-10-15",
+                    pii_key: pii_val,
+                }
+            )
+        with pytest.raises(ValidationError, match="Zero-PII"):
+            DoacaoSangueMedulaInput.model_validate(
+                {
+                    "categoria_intervalo": "feminino",
+                    "idade_anos": 28,
+                    "data_referencia": "2026-10-15",
+                    pii_key: pii_val,
+                }
+            )
+
+    for pii_text in INLINE_PII_STRINGS:
+        with pytest.raises(ValidationError, match="Zero-PII"):
+            FilaRegulacaoSusInput.model_validate(
+                {"tipo_demanda": "cirurgia_eletiva", "data_referencia": pii_text}
+            )
+        with pytest.raises(ValidationError, match="Zero-PII"):
+            DoacaoSangueMedulaInput.model_validate(
+                {
+                    "categoria_intervalo": "feminino",
+                    "idade_anos": 28,
+                    "data_referencia": pii_text,
+                }
+            )

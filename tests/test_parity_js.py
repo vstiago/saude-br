@@ -7559,3 +7559,296 @@ process.stdout.write(JSON.stringify({
     assert js["deletionsAfterCorrupt"] == 1
     assert js["badUrlsAllRejected"] is True
     assert js["badManifestsAllRejected"] is True
+
+
+def test_python_js_parity_wbs74_filas_doacao() -> None:
+    from saude_br.paciente import (
+        DoacaoSangueMedulaInput,
+        FilaRegulacaoSusInput,
+        avaliar_direitos_doacao_sangue_medula,
+        avaliar_fila_regulacao_sus,
+    )
+
+    fila_cases: list[dict[str, Any]] = [
+        {
+            "competencia": "2026-10",
+            "tipo_demanda": "consulta_especializada",
+            "data_solicitacao_fila": "2026-09-01",
+            "data_protocolo_pedido_info": "2026-10-01",
+            "canal_pedido": "lai_esic",
+            "houve_prorrogacao_justificada": False,
+            "data_referencia": "2026-10-21",
+        },
+        {
+            "competencia": "2026-10",
+            "tipo_demanda": "exame_diagnostico",
+            "data_solicitacao_fila": "01/09/2026",
+            "data_protocolo_pedido_info": "01/10/2026",
+            "canal_pedido": "lai_esic",
+            "houve_prorrogacao_justificada": True,
+            "data_referencia": "01/11/2026",
+        },
+        {
+            "competencia": "2026-10",
+            "tipo_demanda": "cirurgia_eletiva",
+            "data_protocolo_pedido_info": "2026-10-01",
+            "canal_pedido": "ouvsus_136",
+            "houve_prorrogacao_justificada": False,
+            "data_referencia": "2026-11-01",
+        },
+        {
+            "tipo_demanda": "oncologia_suspeita_ou_confirmada",
+            "data_solicitacao_fila": "2026-12-01",
+            "data_protocolo_pedido_info": "2026-12-05",
+            "canal_pedido": "ouvsus_136",
+            "houve_prorrogacao_justificada": True,
+            "data_referencia": "2027-01-15",
+        },
+        {
+            "competencia": "2026-10",
+            "tipo_demanda": "exame_diagnostico",
+            "data_solicitacao_fila": "29/02/2024",
+            "data_protocolo_pedido_info": "29/02/2024",
+            "canal_pedido": "lai_esic",
+            "data_referencia": "20/03/2024",
+        },
+        {
+            "tipo_demanda": "cirurgia_eletiva",
+            "canal_pedido": "nenhum",
+            "data_referencia": "2026-10-15",
+        },
+    ]
+    doacao_cases: list[dict[str, Any]] = [
+        {
+            "competencia": "2026-10",
+            "categoria_intervalo": "masculino",
+            "idade_anos": 16,
+            "ja_doou_sangue_antes": False,
+            "vinculo_trabalhista": "clt",
+            "ja_cadastrado_redome": False,
+            "data_referencia": "2026-10-15",
+        },
+        {
+            "competencia": "2026-10",
+            "categoria_intervalo": "masculino",
+            "idade_anos": 61,
+            "ja_doou_sangue_antes": True,
+            "data_ultima_doacao_sangue": "2026-08-01",
+            "doacoes_sangue_ultimos_12_meses": 4,
+            "vinculo_trabalhista": "servidor_federal",
+            "ja_cadastrado_redome": True,
+            "data_referencia": "2026-09-30",
+        },
+        {
+            "competencia": "2026-10",
+            "categoria_intervalo": "feminino",
+            "idade_anos": 61,
+            "ja_doou_sangue_antes": False,
+            "vinculo_trabalhista": "outro_regime",
+            "ja_cadastrado_redome": False,
+            "data_referencia": "2026-10-15",
+        },
+        {
+            "categoria_intervalo": "feminino",
+            "idade_anos": 35,
+            "ja_doou_sangue_antes": True,
+            "data_ultima_doacao_sangue": "01/07/2026",
+            "doacoes_sangue_ultimos_12_meses": 2,
+            "vinculo_trabalhista": "clt",
+            "ja_cadastrado_redome": False,
+            "data_referencia": "29/09/2026",
+        },
+        {
+            "categoria_intervalo": "masculino",
+            "idade_anos": 28,
+            "ja_doou_sangue_antes": True,
+            "data_ultima_doacao_sangue": "2024-01-01",
+            "doacoes_sangue_ultimos_12_meses": 1,
+            "vinculo_trabalhista": "clt",
+            "ja_cadastrado_redome": True,
+            "data_referencia": "2024-03-01",
+        },
+        {
+            "categoria_intervalo": "masculino",
+            "idade_anos": 70,
+            "ja_doou_sangue_antes": True,
+            "vinculo_trabalhista": "servidor_federal",
+            "ja_cadastrado_redome": True,
+            "data_referencia": "2027-01-15",
+        },
+    ]
+
+    py_filas = [
+        avaliar_fila_regulacao_sus(FilaRegulacaoSusInput.model_validate(c)).model_dump(mode="json")
+        for c in fila_cases
+    ]
+    py_doacoes = [
+        avaliar_direitos_doacao_sangue_medula(DoacaoSangueMedulaInput.model_validate(c)).model_dump(
+            mode="json"
+        )
+        for c in doacao_cases
+    ]
+
+    script = r"""
+import fs from "node:fs";
+import {
+  avaliarDireitosDoacaoSangueMedula,
+  avaliarFilaRegulacaoSus,
+} from "./web/js/paciente.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const filas = input.filaCases.map((c) => avaliarFilaRegulacaoSus(c, params));
+const doacoes = input.doacaoCases.map((c) => avaliarDireitosDoacaoSangueMedula(c, params));
+
+function mustThrow(fn, label) {
+  let threw = false;
+  try {
+    fn();
+  } catch (_e) {
+    threw = true;
+  }
+  if (!threw) {
+    throw new Error(`Esperava rejeição em: ${label}`);
+  }
+  return true;
+}
+
+// TOCTOU getter hostility: first read returns safe value, second returns PII/invalid
+let getterCalls = 0;
+const toctouFila = {};
+Object.defineProperty(toctouFila, "tipo_demanda", {
+  enumerable: true,
+  get() {
+    getterCalls += 1;
+    return getterCalls === 1 ? "cirurgia_eletiva" : "oncologia_suspeita_ou_confirmada";
+  },
+});
+toctouFila.data_referencia = "2026-10-15";
+const toctouRes = avaliarFilaRegulacaoSus(toctouFila, params);
+const toctouSingleRead = getterCalls === 1 && toctouRes.tipo_demanda === "cirurgia_eletiva";
+
+// JSON.parse __proto__ PII bypass
+const protoPiiFila = JSON.parse(
+  '{"tipo_demanda":"cirurgia_eletiva","data_referencia":"2026-10-15","__proto__":{"cpf":"123.456.789-01"}}',
+);
+const protoPiiDoacao = JSON.parse(
+  '{"categoria_intervalo":"masculino","idade_anos":30,"data_referencia":"2026-10-15","__proto__":{"cpf":"123.456.789-01"}}',
+);
+
+// Symbol key & non-enumerable key & custom prototype
+const symFila = {
+  tipo_demanda: "cirurgia_eletiva",
+  data_referencia: "2026-10-15",
+  [Symbol("x")]: 1,
+};
+const nonEnumDoacao = {
+  categoria_intervalo: "masculino",
+  idade_anos: 30,
+  data_referencia: "2026-10-15",
+};
+Object.defineProperty(nonEnumDoacao, "hidden", { value: "secret", enumerable: false });
+class CustomInput {
+  constructor() {
+    this.tipo_demanda = "cirurgia_eletiva";
+    this.data_referencia = "2026-10-15";
+  }
+}
+
+const checks = [
+  mustThrow(() => avaliarFilaRegulacaoSus(protoPiiFila, params), "protoPiiFila"),
+  mustThrow(() => avaliarDireitosDoacaoSangueMedula(protoPiiDoacao, params), "protoPiiDoacao"),
+  mustThrow(() => avaliarFilaRegulacaoSus(symFila, params), "symFila"),
+  mustThrow(() => avaliarDireitosDoacaoSangueMedula(nonEnumDoacao, params), "nonEnumDoacao"),
+  mustThrow(() => avaliarFilaRegulacaoSus(new CustomInput(), params), "CustomInput"),
+  mustThrow(() => avaliarFilaRegulacaoSus([], params), "arrayInput"),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: -0, data_referencia: "2026-10-15" },
+      params,
+    ),
+    "negativeZeroAge",
+  ),
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15\x85" },
+      params,
+    ),
+    "controlCharC1Fila",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "2026-10-15\x85" },
+      params,
+    ),
+    "controlCharC1Doacao",
+  ),
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      { tipo_demanda: "cirurgia_eletiva", data_referencia: "31/02/2026" },
+      params,
+    ),
+    "invalidBrDate",
+  ),
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      { competencia: "2099-01", tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+      params,
+    ),
+    "unknownCompetenciaFila",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      {
+        competencia: "2099-01",
+        categoria_intervalo: "masculino",
+        idade_anos: 30,
+        data_referencia: "2026-10-15",
+      },
+      params,
+    ),
+    "unknownCompetenciaDoacao",
+  ),
+  mustThrow(
+    () => avaliarFilaRegulacaoSus(
+      { tipo_demanda: "cirurgia_eletiva", data_referencia: "2026-10-15" },
+      {},
+    ),
+    "emptyBundleFila",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: 30, data_referencia: "2026-10-15" },
+      { parametros: {} },
+    ),
+    "emptyBundleDoacao",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: true, data_referencia: "2026-10-15" },
+      params,
+    ),
+    "boolAge",
+  ),
+  mustThrow(
+    () => avaliarDireitosDoacaoSangueMedula(
+      { categoria_intervalo: "masculino", idade_anos: 30.5, data_referencia: "2026-10-15" },
+      params,
+    ),
+    "floatAge",
+  ),
+];
+
+process.stdout.write(JSON.stringify({
+  filas,
+  doacoes,
+  toctouSingleRead,
+  allRejected: checks.every(Boolean),
+}));
+"""
+    js = _run_node(script, {"filaCases": fila_cases, "doacaoCases": doacao_cases})
+    assert js["filas"] == py_filas
+    assert js["doacoes"] == py_doacoes
+    assert js["toctouSingleRead"] is True
+    assert js["allRejected"] is True
