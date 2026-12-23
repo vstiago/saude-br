@@ -6,7 +6,7 @@ import re
 import sqlite3
 import unicodedata
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,7 @@ _VALID_STATUSES: frozenset[str] = frozenset(
     {"incorporado", "nao_incorporado", "em_analise", "excluido", "vigente"}
 )
 
-_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$")
 _ISO_DATE_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
 _DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -94,15 +94,16 @@ _CONITEC_CITATIONS: tuple[LegalCitation, ...] = (
     ),
     LegalCitation(
         norma="STF Súmulas Vinculantes nº 60 e nº 61",
-        dispositivo="Temas 1.234 e 6 — judicialização de medicamentos no SUS",
+        dispositivo="Temas 1.234 (RE 1.366.243) e 6 (RE 566.471) — medicamentos no SUS",
         url_oficial=_URL_STF_T1234,
         resumo=(
-            "Define competência jurisdicional (União >= 210 SM anuais) e requisitos cumulativos "
-            "para pedido excepcional de tecnologias não incorporadas ao SUS."
+            "Define competência jurisdicional (União >= 210 SM anuais — Tema 1.234/SV 60) e os "
+            "requisitos cumulativos para pedido excepcional de medicamentos registrados na ANVISA "
+            "e não incorporados ao SUS (Tema 6/SV 61)."
         ),
     ),
     LegalCitation(
-        norma="STF ADI 7.265",
+        norma="Lei nº 14.454/2022 e STF ADI 7.265",
         dispositivo="Rol ANS e relevância de negativa expressa / PAR pendente",
         url_oficial=_URL_STF_ADI7265,
         resumo=(
@@ -166,11 +167,12 @@ def _is_valid_iso_date(raw: str) -> bool:
 
 
 def _is_valid_official_url(raw: str) -> bool:
-    if _CTRL_CHAR_RE.search(raw):
-        return False
-    if not raw or raw != raw.strip() or "\\" in raw or any(ch.isspace() for ch in raw):
+    if not raw or _CTRL_CHAR_RE.search(raw) or any(ch.isspace() for ch in raw) or "\\" in raw:
         return False
     if not raw.lower().startswith("https://"):
+        return False
+    raw_authority = re.split(r"[/?#]", raw[len("https://") :], maxsplit=1)[0]
+    if not raw_authority or "@" in raw_authority:
         return False
     try:
         parsed = urllib.parse.urlsplit(raw)
@@ -178,18 +180,21 @@ def _is_valid_official_url(raw: str) -> bool:
         return False
     if parsed.scheme.lower() != "https":
         return False
-    if parsed.username or parsed.password or "@" in parsed.netloc.split(":")[0]:
+    if parsed.username or parsed.password or "@" in parsed.netloc:
         return False
+    if ":" in raw_authority:
+        raw_host_part, raw_port_part = raw_authority.split(":", 1)
+        if ":" in raw_port_part or raw_port_part != "443":
+            return False
+    else:
+        raw_host_part = raw_authority
     host = parsed.hostname
     if not host:
         return False
     host_l = host.lower()
     if host_l.startswith(".") or host_l.endswith("."):
         return False
-    netloc_host = parsed.netloc.rsplit("@", 1)[-1].split(":", 1)[0].lower()
-    if netloc_host != host_l:
-        return False
-    if parsed.port is not None and parsed.port != 443:
+    if raw_host_part.lower() != host_l:
         return False
     labels = host_l.split(".")
     if any(not _DNS_LABEL_RE.fullmatch(lbl) for lbl in labels):
@@ -541,6 +546,7 @@ def _match_token_boundary(q_norm: str, target_norm: str, pattern: re.Pattern[str
 def match_conitec_para_rename(
     query: str,
     *,
+    extra_queries: Sequence[str] = (),
     conitec_payload: Mapping[str, Any] | None = None,
     sqlite_path: Path | None = None,
     limite: int = 5,
@@ -548,10 +554,18 @@ def match_conitec_para_rename(
     """Busca exata/por fronteira de token no índice CONITEC para apoio ao roteador RENAME.
 
     Retorna ``(matches, fonte_consultada)``. Nunca realiza match fuzzy ou substring solto
-    (ex.: ``"asma"`` jamais corresponde a ``"plasmocitoma"``).
+    (ex.: ``"asma"`` jamais corresponde a ``"plasmaférese"``).
     """
     if conitec_payload is None and sqlite_path is None:
         return [], False
+
+    folded_queries: list[str] = []
+    seen_q: set[str] = set()
+    for raw_q in (query, *extra_queries):
+        q_norm = _fold(raw_q)
+        if len(q_norm) >= 2 and q_norm not in seen_q:
+            seen_q.add(q_norm)
+            folded_queries.append(q_norm)
 
     candidates: list[ConitecPcdtItem]
     if conitec_payload is not None:
@@ -569,16 +583,22 @@ def match_conitec_para_rename(
             ).fetchone()
             if not exists:
                 return [], False
-            q_norm_pre = _fold(query)
-            if len(q_norm_pre) < 2:
+            if not folded_queries:
                 return [], True
-            like_pat = f"%{_escape_like(q_norm_pre)}%"
+            like_clauses: list[str] = []
+            like_params: list[str] = []
+            for q_norm in folded_queries:
+                like_pat = f"%{_escape_like(q_norm)}%"
+                like_clauses.append(
+                    "(titulo_norm LIKE ? ESCAPE '\\' OR tecnologia_norm LIKE ? ESCAPE '\\')"
+                )
+                like_params.extend([like_pat, like_pat])
+            where_sql = " OR ".join(like_clauses)
             rows = conn.execute(
                 "SELECT id_registro, titulo, tipo_documento, portaria_vigente, "
                 "data_publicacao, status_recomendacao, tecnologia_ou_condicao, url_oficial "
-                "FROM conitec_pcdts "
-                "WHERE titulo_norm LIKE ? ESCAPE '\\' OR tecnologia_norm LIKE ? ESCAPE '\\'",
-                (like_pat, like_pat),
+                f"FROM conitec_pcdts WHERE {where_sql}",
+                like_params,
             ).fetchall()
         finally:
             conn.close()
@@ -587,13 +607,15 @@ def match_conitec_para_rename(
             tipo_val = str(r[2])
             status_val = str(r[5])
             if tipo_val not in _VALID_TIPOS or status_val not in _VALID_STATUSES:
-                continue
+                raise ValueError("Registro SQLite CONITEC inválido: enum fora do domínio permitido.")
             data_pub = str(r[4]) if r[4] is not None and str(r[4]) != "" else None
             if data_pub is not None and not _is_valid_iso_date(data_pub):
-                continue
+                raise ValueError(
+                    f"Registro SQLite CONITEC inválido: data_publicacao ({data_pub!r})."
+                )
             url_val = str(r[7])
             if not _is_valid_official_url(url_val):
-                continue
+                raise ValueError(f"Registro SQLite CONITEC inválido: url_oficial ({url_val!r}).")
             candidates.append(
                 ConitecPcdtItem(
                     id_registro=str(r[0]),
@@ -608,22 +630,24 @@ def match_conitec_para_rename(
             )
         fonte_ok = True
 
-    q_norm = _fold(query)
-    if len(q_norm) < 2:
+    if not folded_queries:
         return [], fonte_ok
 
-    pattern = re.compile(rf"(?:^|[^A-Z0-9]){re.escape(q_norm)}(?:$|[^A-Z0-9])")
+    patterns = [
+        (q_norm, re.compile(rf"(?:^|[^A-Z0-9]){re.escape(q_norm)}(?:$|[^A-Z0-9])"))
+        for q_norm in folded_queries
+    ]
     ranked: list[tuple[tuple[int, int, int, str], ConitecPcdtItem]] = []
     for item in candidates:
-        r_tit = _match_token_boundary(q_norm, _fold(item.titulo), pattern)
-        r_tec = _match_token_boundary(q_norm, _fold(item.tecnologia_ou_condicao), pattern)
-        best: int | None
-        if r_tit is not None and r_tec is not None:
-            best = min(r_tit, r_tec)
-        elif r_tit is not None:
-            best = r_tit
-        else:
-            best = r_tec
+        tit_norm = _fold(item.titulo)
+        tec_norm = _fold(item.tecnologia_ou_condicao)
+        best: int | None = None
+        for q_norm, pattern in patterns:
+            r_tit = _match_token_boundary(q_norm, tit_norm, pattern)
+            r_tec = _match_token_boundary(q_norm, tec_norm, pattern)
+            for cand_rank in (r_tit, r_tec):
+                if cand_rank is not None and (best is None or cand_rank < best):
+                    best = cand_rank
         if best is None:
             continue
         ranked.append((_sort_key_conitec(item, best == 0), item))

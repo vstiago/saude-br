@@ -152,7 +152,7 @@ class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
             raise ValueError("medicamento_ou_tecnologia deve ser string ou nulo.")
         if _CONITEC_CONTROL_CHARS_RE.search(value):
             raise ValueError("medicamento_ou_tecnologia não aceita caracteres de controle ASCII.")
-        if len(value.strip()) > 120:
+        if len(value) > 120:
             raise ValueError("medicamento_ou_tecnologia excede o limite de 120 caracteres.")
         return value
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import unicodedata
 import urllib.parse
@@ -587,16 +588,26 @@ def avaliar_acesso_rename_e_falta_sus(
     conitec_matches: list[ConitecPcdtItem] = []
     nota_conitec: str | None = None
     conitec_query: str | None = None
+    conitec_extra_queries: list[str] = []
     if inp.medicamento_ou_tecnologia and inp.medicamento_ou_tecnologia.strip():
         conitec_query = inp.medicamento_ou_tecnologia.strip()
     elif checklist_titulo:
         conitec_query = checklist_titulo
+        m_paren = re.fullmatch(r"^(.*?)\s*\(([^()]+)\)\s*$", checklist_titulo.strip())
+        if m_paren:
+            base_title = m_paren.group(1).strip()
+            acronym = m_paren.group(2).strip()
+            if len(base_title) >= 2:
+                conitec_extra_queries.append(base_title)
+            if len(acronym) >= 2:
+                conitec_extra_queries.append(acronym)
     elif inp.pcdt_slug and inp.pcdt_slug.strip():
         conitec_query = inp.pcdt_slug.strip().replace("_", " ")
 
     if conitec_query and (conitec_payload is not None or sqlite_path is not None):
         conitec_matches, fonte_conitec = match_conitec_para_rename(
             conitec_query,
+            extra_queries=conitec_extra_queries,
             conitec_payload=conitec_payload,
             sqlite_path=sqlite_path,
             limite=5,
