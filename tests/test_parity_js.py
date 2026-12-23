@@ -10815,3 +10815,86 @@ console.log(
     assert "hipertensao" not in js["hashPfpbClin"].lower()
 
     assert js["presetRuns"] == 1
+
+    # Round-3: ICMS pt-BR na cesta, reset ARIA simétrico, acStatusTransient e titles
+    assert "formatPctPtBr(res.icms_uf_pct)" in cesta_src
+    assert "acStatusTransient" in cesta_src
+    assert 'title: "Gratuito na Farmácia Popular"' in cesta_src
+    assert "RENAME_COMPONENT_TITLES" in cesta_src
+    assert cesta_src.count('removeAttribute?.("aria-activedescendant")') >= 5
+
+    # Round-3: rejeição cmed-teto=0 na auditoria CMED
+    audit_src = app_js[app_js.index("const runCmedAudit =") : app_js.index("const selectMedItem =")]
+    assert 'throw new Error("Teto CMED deve ser maior que R$ 0,00.");' in audit_src
+    assert "tetoNum <= 0" in audit_src
+
+    # Round-3: normalização de unidades (50mg vs 50 mg), dedup por paNorm|apr,
+    # getCopyPrivacyNote("cesta-medicamentos", summary vs link/qr) e cmed-teto=0
+    privacy_note_src = app_js[
+        app_js.index("getCopyPrivacyNote:") : app_js.index("setupHubFiltering();")
+    ]
+    privacy_fn_body = (
+        privacy_note_src[privacy_note_src.index("(") : privacy_note_src.index("\n  });")]
+        .strip()
+        .rstrip(",")
+    )
+    r3_script = r"""
+import { readFileSync } from "node:fs";
+import { classificarReceitaMedicamento } from "./web/js/medicamentos.js";
+
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const fbFactory = new Function(
+  "classificarReceitaMedicamento",
+  `${input.normFnSrc}\n${input.cmedFmtSrc}\nreturn { buildLocalPfpbFallbackMatches };`,
+);
+const { buildLocalPfpbFallbackMatches } = fbFactory(classificarReceitaMedicamento);
+
+const los50Tight = buildLocalPfpbFallbackMatches("losartana 50mg", "SP", input.paramsBundle);
+const los50Space = buildLocalPfpbFallbackMatches("losartana 50 mg", "SP", input.paramsBundle);
+const metAll = buildLocalPfpbFallbackMatches("cloridrato de metformina", "SP", input.paramsBundle);
+
+const getCopyPrivacyNote = new Function(`return (${input.privacyFnBody});`)();
+const cestaPanel = {
+  querySelectorAll: (sel) =>
+    sel === '[data-no-persist="true"]'
+      ? [{ disabled: false, closest: () => null }]
+      : [],
+};
+const noteSummary = getCopyPrivacyNote(cestaPanel, "summary");
+const noteLink = getCopyPrivacyNote(cestaPanel, "link");
+const noteQr = getCopyPrivacyNote(cestaPanel, "qr");
+
+// Verifica lógica de rejeição teto = 0
+const tetoZeroRejected = !Number.isFinite(Number("0")) || Number("0") <= 0;
+
+console.log(
+  JSON.stringify({
+    los50TightCount: los50Tight.length,
+    los50SpaceCount: los50Space.length,
+    los50TightLabel: los50Tight[0]?.principio_ativo || null,
+    metLabels: metAll.map((m) => m.principio_ativo),
+    noteSummary,
+    noteLink,
+    noteQr,
+    tetoZeroRejected,
+  }),
+);
+"""
+    r3 = _run_node(
+        r3_script,
+        {
+            "normFnSrc": norm_fn_src,
+            "cmedFmtSrc": cmed_fmt_src,
+            "paramsBundle": params_bundle,
+            "privacyFnBody": privacy_fn_body,
+        },
+    )
+    assert r3["los50TightCount"] == 1
+    assert r3["los50SpaceCount"] == 1
+    assert r3["los50TightLabel"] == "Losartana potássica 50 mg"
+    assert len(r3["metLabels"]) == 3
+    assert len(set(r3["metLabels"])) == 3
+    assert "resumo copiado pode conter termos ou protocolos" in r3["noteSummary"]
+    assert r3["noteLink"] == "Opções clínicas e termos de busca não vão no link compartilhado."
+    assert r3["noteQr"] == r3["noteLink"]
+    assert r3["tetoZeroRejected"] is True

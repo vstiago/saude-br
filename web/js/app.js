@@ -385,16 +385,20 @@ function formatCmedAuditDisplay(res) {
 function buildLocalPfpbFallbackMatches(consulta, uf, paramsBundle) {
   const itens = paramsBundle?.farmacia_popular_elenco?.itens;
   if (!Array.isArray(itens) || !consulta) return [];
-  const tokens = normalizeCatalogText(consulta).split(" ").filter((t) => t.length >= 2);
+  const normWithUnits = (s) =>
+    normalizeCatalogText(s).replace(/(\d)\s+(MG|MCG|G|ML|UI)\b/g, "$1$2");
+  const tokens = normWithUnits(consulta).split(" ").filter((t) => t.length >= 2);
   if (tokens.length === 0) return [];
-  const byPa = new Map();
+  const byPaApr = new Map();
   for (const entry of itens) {
     const pa = String(entry?.principio_ativo || "").trim();
     const paNorm = normalizeCatalogText(entry?.principio_ativo_norm || pa);
     const apr = String(entry?.apresentacao || "").trim();
-    const haystack = `${paNorm} ${normalizeCatalogText(apr)}`;
+    const aprNorm = normalizeCatalogText(apr);
+    const haystack = normWithUnits(`${paNorm} ${aprNorm}`);
     if (!tokens.every((t) => haystack.includes(t))) continue;
-    if (!byPa.has(paNorm)) {
+    const dedupKey = `${paNorm}|${aprNorm}`;
+    if (!byPaApr.has(dedupKey)) {
       let cr = null;
       try {
         if (typeof classificarReceitaMedicamento === "function") {
@@ -403,7 +407,7 @@ function buildLocalPfpbFallbackMatches(consulta, uf, paramsBundle) {
       } catch {
         cr = null;
       }
-      byPa.set(paNorm, {
+      byPaApr.set(dedupKey, {
         principio_ativo: apr ? `${pa} ${apr}` : pa,
         principio_ativo_norm: paNorm,
         farmacia_popular_gratuito: true,
@@ -416,7 +420,7 @@ function buildLocalPfpbFallbackMatches(consulta, uf, paramsBundle) {
       });
     }
   }
-  return Array.from(byPa.values()).slice(0, 10);
+  return Array.from(byPaApr.values()).slice(0, 10);
 }
 
 const RENAME_COMPONENT_TITLES = Object.freeze({
@@ -4645,6 +4649,7 @@ function wireCestaMedicamentos() {
   let acSeq = 0;
   let acActiveIdx = -1;
   let acOptionItems = [];
+  let acStatusTransient = false;
   let cestaReactive = null;
 
   const setInlineFeedback = (msg = "") => {
@@ -4697,9 +4702,10 @@ function wireCestaMedicamentos() {
       consultaEl.setAttribute("aria-expanded", "false");
       consultaEl.removeAttribute?.("aria-activedescendant");
     }
-    if (clearStatus && acStatusEl) {
+    if ((clearStatus || acStatusTransient) && acStatusEl) {
       acStatusEl.textContent = "";
       acStatusEl.hidden = true;
+      acStatusTransient = false;
     }
   };
 
@@ -4775,7 +4781,7 @@ function wireCestaMedicamentos() {
         el(
           "p",
           { class: "status-note" },
-          `UF: ${res.uf} (ICMS modal ${res.icms_uf_pct}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${formatEnumLabel("base_calculo_economia", res.base_calculo_economia)}.`,
+          `UF: ${res.uf} (ICMS modal ${formatPctPtBr(res.icms_uf_pct)}%) · Projeção: ${res.meses_projecao} mês(es) · Base: ${formatEnumLabel("base_calculo_economia", res.base_calculo_economia)}.`,
         ),
       );
 
@@ -4997,12 +5003,16 @@ function wireCestaMedicamentos() {
       if (!runtime.medsManifest) {
         acListEl.textContent = "";
         acListEl.hidden = true;
+        acOptionItems = [];
+        acActiveIdx = -1;
         consultaEl.setAttribute("aria-expanded", "false");
+        consultaEl.removeAttribute?.("aria-activedescendant");
         if (acStatusEl) {
           acStatusEl.textContent =
             "Catálogo completo ANVISA/CMED não publicado neste ambiente — você pode digitar o princípio ativo/sal manualmente (ex.: losartana potassica 50mg).";
           acStatusEl.hidden = false;
         }
+        acStatusTransient = false;
         return;
       }
       await ensureMedsShardsForQuery(runtime, query, 8);
@@ -5017,18 +5027,23 @@ function wireCestaMedicamentos() {
       acListEl.textContent = "";
       if (!Array.isArray(res.resultados) || res.resultados.length === 0) {
         acListEl.hidden = true;
+        acOptionItems = [];
+        acActiveIdx = -1;
         consultaEl.setAttribute("aria-expanded", "false");
+        consultaEl.removeAttribute?.("aria-activedescendant");
         if (acStatusEl) {
           acStatusEl.textContent =
             "Nenhuma sugestão exata no catálogo local — você pode adicionar o texto digitado manualmente.";
           acStatusEl.hidden = false;
         }
+        acStatusTransient = false;
         return;
       }
       if (acStatusEl) {
         acStatusEl.textContent = `${res.resultados.length} sugestão(ões) encontrada(s). Use ↑/↓ e Enter ou clique para preencher o sal exato.`;
         acStatusEl.hidden = false;
       }
+      acStatusTransient = true;
       acOptionItems = [];
       acActiveIdx = -1;
       for (const item of res.resultados) {
@@ -5044,11 +5059,27 @@ function wireCestaMedicamentos() {
         });
         optLi.appendChild(el("strong", {}, label));
         if (item.farmacia_popular_gratuito) {
-          optLi.appendChild(el("span", { class: "badge badge-green" }, "PFPB"));
+          optLi.appendChild(
+            el(
+              "span",
+              { class: "badge badge-green", title: "Gratuito na Farmácia Popular" },
+              "PFPB",
+            ),
+          );
         }
         if (item.rename_componentes?.length) {
+          const renameTitle = item.rename_componentes
+            .map((c) => {
+              const key = String(c).toUpperCase();
+              return RENAME_COMPONENT_TITLES[key] ? `${key}: ${RENAME_COMPONENT_TITLES[key]}` : key;
+            })
+            .join(" · ");
           optLi.appendChild(
-            el("span", { class: "badge badge-accent" }, item.rename_componentes.join("/")),
+            el(
+              "span",
+              { class: "badge badge-accent", title: renameTitle },
+              item.rename_componentes.join("/"),
+            ),
           );
         }
         optLi.addEventListener("pointerdown", (ev) => {
@@ -5074,6 +5105,7 @@ function wireCestaMedicamentos() {
             "Sugestões automáticas indisponíveis agora — digite o princípio ativo/sal manualmente.";
           acStatusEl.hidden = false;
         }
+        acStatusTransient = false;
       }
     }
   };
