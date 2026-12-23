@@ -189,6 +189,89 @@ function renderError(container, err) {
   container.appendChild(el("p", {}, err instanceof Error ? err.message : String(err)));
 }
 
+const ENUM_LABELS = Object.freeze({
+  classe_regulatoria: {
+    lista_c3: "Lista C3 (talidomida / lenalidomida)",
+    lista_a: "Lista A — Notificação amarela",
+    lista_b2: "Lista B2 — Notificação azul (anorexígenos)",
+    lista_b1: "Lista B1 — Notificação azul",
+    lista_c2: "Lista C2 — Retinoides (notificação especial)",
+    lista_c5: "Lista C5 — Anabolizantes (2 vias, guarda 5 anos)",
+    lista_c1: "Lista C1 — Controle especial (2 vias)",
+    retencao_glp1: "Agonista GLP-1 (retenção 90 dias)",
+    antimicrobiano: "Antimicrobiano (retenção 10 dias)",
+    isento_ou_simples: "Isento ou receita simples",
+  },
+  status_lai: {
+    nao_aplicavel: "Não informado / não aplicável",
+    no_prazo: "Dentro do prazo legal",
+    vencido: "Prazo legal vencido",
+  },
+  status_ouvsus: {
+    nao_aplicavel: "Não informado / não aplicável",
+    no_prazo: "Dentro do prazo legal",
+    vencido: "Prazo legal vencido",
+  },
+  status_autorizacao_cannabis: {
+    nao_aplicavel: "Não aplicável",
+    vigente: "Vigente",
+    expirada: "Expirada",
+    sem_data_emissao: "Data de emissão não informada",
+    ausente: "Ausente",
+  },
+  enquadramento_etaria_administrativo: {
+    menor_idade_administrativa: "Abaixo da idade mínima administrativa",
+    acima_idade_maxima_administrativa: "Acima da idade máxima administrativa",
+    primeira_doacao_acima_limite_etaria: "Primeira doação acima do limite etário",
+    elegivel_etariamente: "Dentro da faixa etária administrativa",
+  },
+  enquadramento_etaria_cadastro: {
+    permanencia_ativa: "Em faixa de permanência ativa",
+    elegivel_cadastro: "Elegível para novo cadastro",
+    fora_faixa_etaria_cadastro: "Fora da faixa etária de cadastro",
+  },
+  componente_rename: {
+    cbaf: "Componente Básico (CBAF — UBS / Farmácia Municipal)",
+    cesaf: "Componente Estratégico (CESAF)",
+    ceaf: "Componente Especializado (CEAF / Alto Custo)",
+    ceaf_1a: "Componente Especializado — Grupo 1A (CEAF)",
+    ceaf_1b: "Componente Especializado — Grupo 1B (CEAF)",
+    ceaf_2: "Componente Especializado — Grupo 2 (CEAF)",
+    ceaf_3: "Componente Especializado — Grupo 3 (CEAF / Atenção Básica)",
+    oncologia_cacon_unacon: "Assistência Oncológica (CACON / UNACON)",
+    hospitalar_aih: "Assistência Hospitalar (AIH)",
+    nao_incorporado_conitec: "Não incorporado na RENAME / CONITEC",
+  },
+});
+
+function formatEnumLabel(group, value) {
+  const key = String(value ?? "").trim();
+  if (!key) return "-";
+  const table = ENUM_LABELS[group];
+  if (table && Object.hasOwn(table, key)) {
+    return table[key];
+  }
+  return key.replaceAll("_", " ");
+}
+
+function appendConsolidatedResultFooter(container, notes) {
+  const seen = new Set();
+  const clean = [];
+  for (const raw of notes) {
+    if (typeof raw !== "string") continue;
+    const text = raw.trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    clean.push(text);
+  }
+  if (clean.length === 0) return;
+  const box = el("div", { class: "result-footer-notes", role: "note" });
+  for (const line of clean) {
+    box.appendChild(el("p", {}, line));
+  }
+  container.appendChild(box);
+}
+
 function parseBrDecimal(raw) {
   if (raw === null || raw === undefined) return "";
   if (typeof raw !== "string" && typeof raw !== "number") {
@@ -556,9 +639,9 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
     path: "data/meds/meds-manifest.json",
     runtimeKey: "medsManifest",
     statusId: "meds-catalog-status",
-    formatReady: (m) => `Catálogo local pronto (snapshot ${m.snapshot_tag || "atual"}).`,
+    formatReady: (m) => `Catálogo local pronto (referência ${m.snapshot_tag || "atual"}).`,
     missingText:
-      "Base completa ANVISA/CMED ainda não baixada neste ambiente — consulta usando regras oficiais locais (Farmácia Popular 41 itens e RENAME).",
+      "Base completa ANVISA/CMED ainda não está disponível neste ambiente — consulta usando regras oficiais locais (Farmácia Popular 41 itens e RENAME).",
   },
   cnes: {
     path: "data/cnes/cnes-manifest.json",
@@ -583,20 +666,20 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
         );
       }
       return missingHabs
-        ? `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"} — sem camada opcional de habilitações/serviços rlEstabSipac/rlEstabServClass; Hemocentros tipo 69 disponíveis).`
-        : `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"}).`;
+        ? `Base CNES local pronta (snapshot ${m.snapshot_tag || "atual"} — camada opcional de habilitações especializadas ainda não está disponível neste snapshot; Hemocentros continuam disponíveis).`
+        : `Base CNES local pronta (referência ${m.snapshot_tag || "atual"}).`;
     },
     missingText:
-      "Partições CNES por UF serão baixadas automaticamente quando o snapshot mensal estiver publicado.",
+      "Dados CNES por UF ainda não estão disponíveis neste ambiente; serão carregados automaticamente quando publicados.",
   },
   pfpb: {
     path: "data/pfpb/pfpb-manifest.json",
     runtimeKey: "pfpbManifest",
     statusId: "pfpb-catalog-status",
     formatReady: (m) =>
-      `Base PFPB local pronta (snapshot ${m.snapshot_tag || "atual"} — ${m.total_farmacias ?? 0} farmácias).`,
+      `Base Farmácia Popular local pronta (referência ${m.snapshot_tag || "atual"} — ${m.total_farmacias ?? 0} farmácias).`,
     missingText:
-      "Partições PFPB por UF serão carregadas sob demanda quando publicadas no snapshot mensal.",
+      "A lista de farmácias credenciadas por UF ainda não está disponível neste ambiente; será carregada automaticamente quando publicada.",
   },
   "rol-ans": {
     path: "data/ans/rol-ans-manifest.json",
@@ -605,7 +688,7 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
     formatReady: (m) =>
       `Índice offline do Rol ANS pronto (${m.versao_rol || "vigente"} — ${m.total_procedimentos ?? 0} procedimentos).`,
     missingText:
-      "O índice offline do Rol ANS/TUSS será carregado sob demanda quando publicado no snapshot.",
+      "O índice offline do Rol ANS/TUSS ainda não está disponível neste ambiente; será carregado automaticamente quando publicado.",
   },
   "operadoras-ans": {
     path: "data/ans/operadoras-ans-manifest.json",
@@ -617,7 +700,7 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
       return `Base local de operadoras ANS pronta (${m.record_count ?? 0} registros · IDSS: ${m.ano_base_idss || "n/d"} · IGR: ${igrComp} · NIP: ${nipComp}).`;
     },
     missingText:
-      "Base offline de operadoras ANS (operadoras-ans.json.gz) ainda não está no pacote local; ao publicar o snapshot mensal, será carregada sob demanda.",
+      "Base offline de operadoras ANS ainda não está disponível neste ambiente; será carregada automaticamente quando publicada.",
   },
   "opm-sigtap": {
     path: "data/sigtap/opm-sigtap-manifest.json",
@@ -626,7 +709,7 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
     formatReady: (m) =>
       `Catálogo local SIGTAP OPM pronto (${m.record_count ?? 0} procedimentos · competência ${m.competencia || "atual"}).`,
     missingText:
-      "Catálogo offline SIGTAP Grupo 07 (opm-sigtap.json.gz) indisponível neste snapshot; o roteiro administrativo SUS e os atalhos CNES continuam disponíveis.",
+      "Catálogo offline SIGTAP Grupo 07 ainda não está disponível neste ambiente; o roteiro administrativo SUS e os atalhos CNES continuam disponíveis.",
   },
   "conitec-pcdts": {
     path: "data/conitec/conitec-pcdts-manifest.json",
@@ -635,7 +718,7 @@ const CATALOG_MANIFEST_SPECS = Object.freeze({
     formatReady: (m) =>
       `Índice local CONITEC/PCDTs pronto (${m.record_count ?? 0} registros · atualização ${m.data_atualizacao || "n/d"}).`,
     missingText:
-      "Índice offline CONITEC/PCDTs (conitec-pcdts.json.gz) indisponível neste snapshot; consulte também o checklist LME/PCDT ou o portal oficial gov.br.",
+      "Índice offline CONITEC/PCDTs ainda não está disponível neste ambiente; consulte o checklist LME/PCDT ou o portal oficial gov.br.",
   },
 });
 
@@ -750,7 +833,11 @@ function wireMedicamentos() {
             const badgeTone = cr.retencao_receita ? "badge badge-accent" : "badge badge-blue";
             const valLabel = cr.validade_dias ? ` · validade ${cr.validade_dias}d` : "";
             li.appendChild(
-              el("span", { class: badgeTone }, `Receita: ${cr.classe_regulatoria}${valLabel}`),
+              el(
+                "span",
+                { class: badgeTone },
+                `Receita: ${formatEnumLabel("classe_regulatoria", cr.classe_regulatoria)}${valLabel}`,
+              ),
             );
             const metaDiv = el("div", { class: "status-note", style: "margin-top:0.25rem;" });
             metaDiv.appendChild(
@@ -785,7 +872,7 @@ function wireMedicamentos() {
           el(
             "p",
             {},
-            "Nenhum registro encontrado no índice local. Confira a aba Farmácia Popular ou baixe o catálogo completo via CLI (`uvx saude-br data sync`).",
+            "Nenhum registro encontrado na base local. Confira a aba Farmácia Popular, a lista RENAME ou consulte os portais oficiais em gov.br.",
           ),
         );
       }
@@ -865,13 +952,11 @@ function wireCnes() {
       }
       const res = buscarUnidadesSusCnes(payload, shard, runtime.paramsBundle || {});
       clearAndShow(out, res.total_encontradas > 0 ? "ok" : "warn");
-      out.appendChild(
-        el(
-          "p",
-          { class: "result-title" },
-          res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`,
-        ),
-      );
+      const cnesResumo = String(res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`);
+      const cnesResumoUi = cnesResumo.includes("rlEstab")
+        ? `Nenhuma unidade SUS localizada com essa habilitação: a camada opcional de habilitações especializadas (CACON/UNACON, CER e CRIE) ainda não está disponível neste snapshot; Hemocentros continuam disponíveis. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou categoria/nome.`
+        : cnesResumo;
+      out.appendChild(el("p", { class: "result-title" }, cnesResumoUi));
       if (habilitacao === "cer") {
         out.appendChild(
           el(
@@ -1086,11 +1171,14 @@ function wireSus() {
       );
       clearAndShow(outFalta, res.pendencias?.length ? "warn" : "ok");
       outFalta.appendChild(el("p", { class: "result-title" }, res.resumo || res.nome_componente || res.status));
+      const componenteLabel = res.componente_rename
+        ? formatEnumLabel("componente_rename", res.componente_rename)
+        : res.nome_componente || "-";
       outFalta.appendChild(
         el(
           "p",
           {},
-          `Componente: ${res.nome_componente || res.componente_rename} · Ente financiador: ${res.ente_financiador || "-"} · Retirada: ${res.local_retirada || "-"}`,
+          `Componente: ${componenteLabel} · Ente financiador: ${res.ente_financiador || "-"} · Retirada: ${res.local_retirada || "-"}`,
         ),
       );
       appendList(outFalta, "Documentos exigidos", res.documentos_exigidos || []);
@@ -1436,7 +1524,11 @@ function wireAns() {
         runtime.paramsBundle,
       );
       clearAndShow(outRol, res.total_encontrados > 0 ? "ok" : "warn");
-      outRol.appendChild(el("p", { class: "result-title" }, res.resumo));
+      const rolResumoUi =
+        res.fonte_dados === "catalogo_nao_baixado"
+          ? "Índice offline do Rol ANS/TUSS ainda não está disponível neste ambiente. Consulte o Rol oficial no portal da ANS em gov.br ou avalie os critérios da ADI 7.265."
+          : res.resumo;
+      outRol.appendChild(el("p", { class: "result-title" }, rolResumoUi));
       if (res.procedimentos?.length) {
         const wrap = el("div", { class: "table-wrap" });
         const table = el("table");
@@ -2603,7 +2695,11 @@ function wireOperadorasAns() {
       });
 
       clearAndShow(out, res.total_encontrado > 0 ? "ok" : "warn");
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      const opResumoUi =
+        res.fonte_dados === "catalogo_nao_baixado"
+          ? "Base offline de operadoras ANS ainda não está disponível neste ambiente. Consulte a situação cadastral e indicadores diretamente no portal da ANS em gov.br."
+          : res.resumo;
+      out.appendChild(el("p", { class: "result-title" }, opResumoUi));
       out.appendChild(
         el(
           "p",
@@ -2672,13 +2768,11 @@ function wireOperadorasAns() {
         wrap.appendChild(table);
         out.appendChild(wrap);
       }
-      appendNormativeNote(out, res.nota_fiscalizacao_ans);
-      if (res.aviso_nao_comercial) {
-        out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_comercial));
-      }
-      if (res.aviso_legal) {
-        out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
-      }
+      appendConsolidatedResultFooter(out, [
+        res.nota_fiscalizacao_ans,
+        res.aviso_nao_comercial,
+        res.aviso_legal,
+      ]);
     } catch (err) {
       renderError(out, err);
     }
@@ -2863,9 +2957,11 @@ function wireCestaMedicamentos() {
           ),
         );
       }
-      out.appendChild(el("p", { class: "status-note" }, res.nota_economia));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_substituicao));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [
+        res.nota_economia,
+        res.aviso_nao_substituicao,
+        res.aviso_legal,
+      ]);
     } catch (err) {
       renderError(out, err);
     }
@@ -2928,7 +3024,7 @@ function wireImportacaoPf() {
           el(
             "p",
             { class: "status-note" },
-            `Autorização RDC 660/2022 (${res.status_autorizacao_cannabis}): validade até ${brVal} (${prazoTexto}).`,
+            `Autorização RDC 660/2022 (${formatEnumLabel("status_autorizacao_cannabis", res.status_autorizacao_cannabis)}): validade até ${brVal} (${prazoTexto}).`,
           ),
         );
       }
@@ -2940,9 +3036,11 @@ function wireImportacaoPf() {
         (res.passos_administrativos || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
       );
       appendList(out, "Alertas regulatórios e aduaneiros", res.alertas);
-      appendNormativeNote(out, res.nota_monitoramento_normativo);
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [
+        res.nota_monitoramento_normativo,
+        res.aviso_etico,
+        res.aviso_legal,
+      ]);
     } catch (err) {
       renderError(out, err);
     }
@@ -3028,10 +3126,12 @@ function wireOpmSigtap() {
       );
       out.appendChild(cnesLinkP);
       appendList(out, "Checklist documental (apresentar presencialmente)", res.checklist_documental);
-      appendNormativeNote(out, res.nota_monitoramento_normativo);
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_valores_sigtap));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_clinico));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [
+        res.nota_monitoramento_normativo,
+        res.aviso_valores_sigtap,
+        res.aviso_nao_clinico,
+        res.aviso_legal,
+      ]);
     } catch (err) {
       renderError(out, err);
     }
@@ -3109,8 +3209,7 @@ function wireConitecPcdts() {
         wrap.appendChild(table);
         out.appendChild(wrap);
       }
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_clinico));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [res.aviso_nao_clinico, res.aviso_legal]);
     } catch (err) {
       renderError(out, err);
     }
@@ -3158,7 +3257,7 @@ function wireFilasRegulacao() {
         el(
           "p",
           { class: "result-title" },
-          `Transparência em filas — LAI: ${res.status_lai} · OuvSUS 136: ${res.status_ouvsus}`,
+          `Transparência em filas — LAI: ${formatEnumLabel("status_lai", res.status_lai)} · OuvSUS 136: ${formatEnumLabel("status_ouvsus", res.status_ouvsus)}`,
         ),
       );
       if (res.dias_na_fila !== null && res.dias_na_fila !== undefined) {
@@ -3200,8 +3299,7 @@ function wireFilasRegulacao() {
         "Escalonamento administrativo",
         (res.escalonamento_administrativo || []).map((p) => `${p.ordem}. ${p.canal}: ${p.acao}`),
       );
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_medico));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [res.aviso_nao_medico, res.aviso_legal]);
     } catch (err) {
       renderError(out, err);
     }
@@ -3265,7 +3363,7 @@ function wireDoacaoSangueMedula() {
         el(
           "p",
           { class: "result-title" },
-          `Doação de sangue (${s.enquadramento_etaria_administrativo}) · REDOME (${m.enquadramento_etaria_cadastro})`,
+          `Doação de sangue (${formatEnumLabel("enquadramento_etaria_administrativo", s.enquadramento_etaria_administrativo)}) · REDOME (${formatEnumLabel("enquadramento_etaria_cadastro", m.enquadramento_etaria_cadastro)})`,
         ),
       );
       out.appendChild(
@@ -3295,10 +3393,12 @@ function wireDoacaoSangueMedula() {
         ),
       );
       out.appendChild(hemoP);
-      out.appendChild(el("p", { class: "status-note" }, res.nota_nao_discriminacao_adi_5543));
-      out.appendChild(el("p", { class: "status-note" }, res.nota_transicao_normativa_2026));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_nao_medico));
-      out.appendChild(el("p", { class: "status-note" }, res.aviso_legal));
+      appendConsolidatedResultFooter(out, [
+        res.nota_nao_discriminacao_adi_5543,
+        res.nota_transicao_normativa_2026,
+        res.aviso_nao_medico,
+        res.aviso_legal,
+      ]);
     } catch (err) {
       renderError(out, err);
     }

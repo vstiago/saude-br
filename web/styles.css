@@ -930,6 +930,23 @@ th {
   margin: 0.5rem 0 0;
 }
 
+.result-footer-notes {
+  margin-top: 0.85rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.result-footer-notes p {
+  margin: 0;
+}
+
+.result-footer-notes p + p {
+  margin-top: 0.3rem;
+}
+
 /* Diálogo QR Code */
 .eco-qr-dialog {
   max-width: 390px;
