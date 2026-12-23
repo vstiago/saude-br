@@ -7,6 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.error import HTTPError, URLError
 
 import click
 from pydantic import ValidationError
@@ -83,6 +84,33 @@ from saude_br.sus import (
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
 
 _STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class _DecimalParamType(click.ParamType):
+    name = "decimal"
+
+    def convert(
+        self,
+        value: Any,
+        param: click.Parameter | None,
+        ctx: click.Context | None,
+    ) -> Decimal:
+        if isinstance(value, bool):
+            self.fail(f"{value!r} não é um número decimal válido.", param, ctx)
+        if isinstance(value, Decimal):
+            parsed = value
+        else:
+            try:
+                parsed = Decimal(str(value).strip())
+            except (InvalidOperation, ValueError):
+                self.fail(f"{value!r} não é um número decimal válido.", param, ctx)
+        if not parsed.is_finite():
+            self.fail(f"{value!r} deve ser um número decimal finito.", param, ctx)
+        return parsed
+
+
+DECIMAL_TYPE = _DecimalParamType()
 
 
 def _parse_strict_iso_date_opt(raw: str, flag_name: str) -> date:
@@ -168,9 +196,17 @@ def data_status_cmd(as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Saída JSON estruturada.")
 def data_sync_cmd(tag: str, base_url: str | None, as_json: bool) -> None:
     """Baixa e valida (SHA-256) o catálogo SQLite offline."""
+    if (
+        not tag.strip()
+        or ".." in tag
+        or "/" in tag
+        or "\\" in tag
+        or _CONTROL_CHAR_RE.search(tag)
+    ):
+        raise click.ClickException(f"Tag de snapshot inválida/insegura: '{tag}'.")
     try:
         result = sync_catalog(tag=tag, base_url=base_url)
-    except (ValidationError, ValueError) as exc:
+    except (ValidationError, ValueError, HTTPError, URLError) as exc:
         raise click.ClickException(str(exc)) from exc
     if as_json:
         click.echo(json.dumps(result, ensure_ascii=False, indent=2))
@@ -198,9 +234,11 @@ def medicamentos_cmd(consulta: str, uf: str, limite: int, as_json: bool) -> None
 
 @main.command("cmed")
 @click.argument("consulta")
-@click.option("--preco", required=True, type=Decimal, help="Valor cobrado em R$.")
+@click.option("--preco", required=True, type=DECIMAL_TYPE, help="Valor cobrado em R$.")
 @click.option("--uf", default="SP", show_default=True)
-@click.option("--teto", default=None, type=Decimal, help="Override opcional do teto CMED em R$.")
+@click.option(
+    "--teto", default=None, type=DECIMAL_TYPE, help="Override opcional do teto CMED em R$."
+)
 @click.option("--pmvg", is_flag=True, help="Auditar contra PMVG (compra pública).")
 @click.option("--json", "as_json", is_flag=True)
 def cmed_cmd(
@@ -326,7 +364,7 @@ def farmacias_pfpb_cmd(
 @click.option("--componente", default="nao_sei")
 @click.option("--grupo-ceaf", default="nao_informado")
 @click.option("--falta", is_flag=True)
-@click.option("--custo-anual", default=Decimal("0"), type=Decimal)
+@click.option("--custo-anual", default=Decimal("0"), type=DECIMAL_TYPE)
 @click.option(
     "--medicamento",
     default=None,
@@ -396,7 +434,7 @@ def pcdt_cmd(
 @main.command("ans-reajuste")
 @click.option("--tipo-plano", default="individual_familiar")
 @click.option("--periodo", default="2026-2027")
-@click.option("--percentual", required=True, type=Decimal)
+@click.option("--percentual", required=True, type=DECIMAL_TYPE)
 @click.option("--json", "as_json", is_flag=True)
 def ans_reajuste_cmd(
     tipo_plano: str,
@@ -650,13 +688,13 @@ def ans_dependentes_urgencia_cmd(
     show_default=True,
 )
 @click.option("--motivo-reembolso", default="livre_escolha_contratual", show_default=True)
-@click.option("--valor-pago", default=None, type=Decimal)
-@click.option("--valor-us", default=None, type=Decimal)
-@click.option("--multiplo", default=None, type=Decimal)
-@click.option("--qtd-us", default=None, type=Decimal)
+@click.option("--valor-pago", default=None, type=DECIMAL_TYPE)
+@click.option("--valor-us", default=None, type=DECIMAL_TYPE)
+@click.option("--multiplo", default=None, type=DECIMAL_TYPE)
+@click.option("--qtd-us", default=None, type=DECIMAL_TYPE)
 @click.option("--dias-protocolo", default=0, type=int)
-@click.option("--valor-procedimento", default=None, type=Decimal)
-@click.option("--valor-coparticipacao", default=None, type=Decimal)
+@click.option("--valor-procedimento", default=None, type=DECIMAL_TYPE)
+@click.option("--valor-coparticipacao", default=None, type=DECIMAL_TYPE)
 @click.option("--sem-teto-claro", is_flag=True)
 @click.option("--internacao-percentual", is_flag=True)
 @click.option("--dias-aviso-previo", default=30, type=int)
@@ -791,7 +829,7 @@ def direitos_paciente_cmd(
 
 
 @main.command("tfd")
-@click.option("--distancia", required=True, type=Decimal, help="Distância em km (0..10000).")
+@click.option("--distancia", required=True, type=DECIMAL_TYPE, help="Distância em km (0..10000).")
 @click.option(
     "--meios-nao-esgotados",
     is_flag=True,
