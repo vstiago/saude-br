@@ -132,7 +132,7 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         assert f"/{removed}/" not in llms
     assert "30 tools" in llms
     assert "30 tools" in llms_full
-    assert "`0.8.0`" in llms_full
+    assert "`0.9.0`" in llms_full
     for tool_name in (
         "consultar_operadora_ans",
         "planejar_cesta_medicamentos",
@@ -156,7 +156,7 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert "32 ferramentas" in root_types["WebApplication"]["description"]
     assert len(root_types["WebApplication"]["featureList"]) == 32
 
-    # #quick-calc-select deve listar os 32 MODULE_SPECS com optgroups (8), (6), (18)
+    # #quick-calc-select deve listar os 32 MODULE_SPECS com optgroups (8), (7), (6), (6), (5)
     from html.parser import HTMLParser
 
     class _QuickSelectParser(HTMLParser):
@@ -182,9 +182,11 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     parser = _QuickSelectParser()
     parser.feed(root_html)
     assert parser.optgroups == [
-        "Medicamentos & Acesso (8)",
-        "Rede Pública SUS & Prevenção (6)",
-        "Planos de Saúde & Direitos (18)",
+        "Medicamentos & Farmácia (8)",
+        "Rede SUS & Prevenção (7)",
+        "Planos ANS: Cobertura & Preços (6)",
+        "Planos ANS: Contrato & Emergências (6)",
+        "Direitos do Paciente & Ouvidoria (5)",
     ]
     assert set(parser.values) == {s.slug for s in MODULE_SPECS}
     assert len(parser.values) == 32
@@ -939,9 +941,11 @@ def test_wbs94_ans_integration_split_dom_and_privacy() -> None:
     for slug in ans_slugs:
         assert f'slug: "{slug}"' in catalog_js, slug
     assert "Mapa das 32 ferramentas" in html_src
-    assert "Medicamentos &amp; Acesso (8)" in html_src
-    assert "Rede SUS &amp; Prevenção (6)" in html_src
-    assert "Planos &amp; Direitos (18)" in html_src
+    assert "Medicamentos &amp; Farmácia (8)" in html_src
+    assert "Rede SUS &amp; Prevenção (7)" in html_src
+    assert "Planos ANS: Cobertura &amp; Preços (6)" in html_src
+    assert "Planos ANS: Contrato &amp; Emergências (6)" in html_src
+    assert "Direitos do Paciente &amp; Ouvidoria (5)" in html_src
     assert "Todas (32)" in html_src
 
 
@@ -983,3 +987,123 @@ def test_wbs95_paciente_split_requerimentos_filas_dom() -> None:
     assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" in styles_css
     assert 'class="no-print" data-result-target="result-requerimentos"' in req_block
     assert 'type="date"' not in html_src.lower()
+
+
+def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
+    import shutil
+    import subprocess
+    from collections import Counter
+
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+
+    expected_categories = [
+        ("medicamentos-farmacia", "Medicamentos & Farmácia", 8),
+        ("sus-prevencao", "Rede SUS & Prevenção", 7),
+        ("ans-cobertura-precos", "Planos ANS: Cobertura & Preços", 6),
+        ("ans-contrato-emergencias", "Planos ANS: Contrato & Emergências", 6),
+        ("direitos-paciente-ouvidoria", "Direitos do Paciente & Ouvidoria", 5),
+    ]
+    expected_triage_titles = [
+        "Quero saber se o remédio é grátis ou se está caro demais",
+        "Faltou remédio, exame ou cirurgia no SUS",
+        "Meu plano negou, atrasou ou aumentou demais",
+        "Estou grávida, tive bebê ou adotei",
+        "Preciso de apoio emocional / CAPS / emergência",
+        "Preciso de uma carta pronta ou cópia de prontuário",
+    ]
+
+    # 1. MODULE_SPECS distribuído em 5 categorias balanceadas (8/7/6/6/5)
+    assert len(MODULE_SPECS) == 32
+    spec_counts = Counter(spec.category for spec in MODULE_SPECS)
+    assert spec_counts == {label: count for _cid, label, count in expected_categories}
+    for spec in MODULE_SPECS:
+        assert "Zero-PII" not in spec.title
+        assert "Zero-PII" not in spec.description
+
+    # 2. Zero categorias legadas / data-triage-category / Zero-PII / <input type="date">
+    assert "medicamentos-acesso" not in html_src
+    assert "planos-direitos" not in html_src
+    assert "data-triage-category" not in html_src
+    assert 'type="date"' not in html_src.lower()
+    assert "Zero-PII" not in html_src
+    assert '<div id="active-report-toolbar" class="no-print" hidden></div>' in html_src
+    assert "Exibindo 32 de 32 ferramentas" in html_src
+
+    # 3. 6 chips (Todas + 5 categorias), 5 hub-groups (32 cards), 5 grupos no rodapé
+    chip_cats = re.findall(
+        r'<button[^>]*class="hub-filter-chip[^"]*"[^>]*data-filter-category="([^"]+)"',
+        html_src,
+    )
+    assert chip_cats == ["all", *[cid for cid, _lbl, _cnt in expected_categories]]
+
+    hub_groups = re.findall(r'<div class="hub-group" data-category="([^"]+)">', html_src)
+    assert hub_groups == [cid for cid, _lbl, _cnt in expected_categories]
+
+    hub_cards = re.findall(
+        r'<a class="hub-card" href="\./[^/]+/" data-tool="([^"]+)" data-category="([^"]+)">',
+        html_src,
+    )
+    assert len(hub_cards) == 32
+    assert {slug for slug, _cat in hub_cards} == {spec.slug for spec in MODULE_SPECS}
+    card_counts = Counter(cat for _slug, cat in hub_cards)
+    assert card_counts == {cid: cnt for cid, _lbl, cnt in expected_categories}
+
+    footer_html = html_src.split('aria-label="Mapa das 32 ferramentas"')[1].split("</nav>")[0]
+    footer_headings = re.findall(r"<h3>(.*?)</h3>", footer_html)
+    assert footer_headings == [
+        f"{lbl.replace('&', '&amp;')} ({cnt})" for _cid, lbl, cnt in expected_categories
+    ]
+    footer_slugs = re.findall(r'data-tool="([^"]+)"', footer_html)
+    assert len(footer_slugs) == 32
+    assert set(footer_slugs) == {spec.slug for spec in MODULE_SPECS}
+
+    # 4. 6 atalhos de triagem orientada à dor em #hub-triage sincronizados com catalog.js
+    triage_html = html_src.split('id="hub-triage"')[1].split("</details>")[0]
+    triage_btns = re.findall(
+        r'<button type="button" class="triage-btn" data-triage-group="([^"]+)"'
+        r' aria-pressed="false">\s*<span class="triage-btn-title">(.*?)</span>',
+        triage_html,
+        re.S,
+    )
+    assert len(triage_btns) == 6
+    assert [title for _gid, title in triage_btns] == expected_triage_titles
+    assert triage_html.count('class="triage-tag"') >= 6
+    assert "CVV 188" in triage_html
+    assert "SAMU 192" in triage_html
+
+    # CSS responsivo 3x2 / 2x3 / 1-col
+    assert "grid-template-columns: repeat(3, minmax(0, 1fr));" in styles_css
+    assert ".triage-tags" in styles_css
+
+    # 5. Paridade direta com web/js/catalog.js via Node
+    if shutil.which("node") is not None:
+        proc = subprocess.run(
+            [
+                "node",
+                "-e",
+                (
+                    'import("./web/js/catalog.js").then(m => '
+                    "console.log(JSON.stringify({"
+                    "cats: m.TOOL_CATEGORIES.map(c => "
+                    "[c.id, c.label, m.TOOLS_CATALOG.filter(t => t.categoryId === c.id).length]),"
+                    "triage: m.TRIAGE_OPTIONS.map(o => "
+                    "({id: o.id, title: o.title, tools: o.tools})),"
+                    "byTool: Object.fromEntries(m.TOOLS_CATALOG.map(t => [t.slug, t.triageGroups]))"
+                    "})));"
+                ),
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        cat_data: dict[str, Any] = json.loads(proc.stdout)
+        assert [tuple(c) for c in cat_data["cats"]] == expected_categories
+        assert len(cat_data["triage"]) == 6
+        assert [t["id"] for t in cat_data["triage"]] == [gid for gid, _title in triage_btns]
+        assert [t["title"] for t in cat_data["triage"]] == expected_triage_titles
+        for opt in cat_data["triage"]:
+            matched = sorted(slug for slug, grps in cat_data["byTool"].items() if opt["id"] in grps)
+            assert matched == sorted(opt["tools"]), opt["id"]

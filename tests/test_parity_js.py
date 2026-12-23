@@ -6555,7 +6555,7 @@ process.stdout.write(JSON.stringify(out));
 
 def test_sw_v080_shard_caches_and_app_relative_data_urls() -> None:
     sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_src
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_src
     for cache_name in (
         "saude-br-meds-shards-v1",
         "saude-br-cnes-shards-v1",
@@ -10016,7 +10016,7 @@ def test_wbs92_round1_session_pii_bounds_mask_cursor_and_disclosure() -> None:
         pytest.skip("node não disponível")
 
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
         encoding="utf-8"
     )
     assert "runInitial: false," in app_js.split("const applyRouteFromHash =")[1]
@@ -11533,7 +11533,7 @@ def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
 
     # Invariantes globais WBS 9.5
     assert 'type="date"' not in html_src.lower()
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
     for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
         assert "localStorage" not in src, fname
         assert "sessionStorage" not in src, fname
@@ -12058,7 +12058,7 @@ def test_wbs96_modernized_tools_regressions() -> None:
         assert forbidden not in app_js, forbidden
         assert forbidden not in shell_js, forbidden
     assert '"./vendor/ecobr/compare-core.js"' in sw_js
-    assert 'CACHE_NAME = "saude-br-v0.8.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
     assert "absentManifests.add(key);" in app_js
     assert 'if (key === "rol-ans") {\n        absentManifests.add(key);' not in app_js
 
@@ -12851,3 +12851,47 @@ console.log(JSON.stringify({ collected, lmeMatches, atualFormatted }));
         "insipidus": "",
     }
     assert js["atualFormatted"] == "Permanência mínima exigida: 2 ano(s) (atual: 1,5)."
+
+
+def test_wbs97_triage_filter_cnes_phrasing_and_ans_modo() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+
+    # 1. PR #116 follow-up: gênero feminino em cnesResumoUi antes do fallback genérico
+    pos_o_shard = app_js.index('.replace(/\\bo shard da UF\\b/gi, "a base da UF")')
+    pos_shard = app_js.index('.replace(/\\bshard da UF\\b/gi, "base da UF")')
+    assert pos_o_shard < pos_shard
+
+    # Verifica resultado real da substituição em Node
+    js = _run_node(
+        """
+const msg = "Nenhuma unidade SUS localizada para os filtros informados "
+  + "(verifique se o shard da UF ou catálogo offline CNES está carregado).";
+const out = msg
+  .replace(/\\bo shard da UF\\b/gi, "a base da UF")
+  .replace(/\\bshard da UF\\b/gi, "base da UF");
+console.log(JSON.stringify({ out }));
+""",
+        {},
+    )
+    assert "verifique se a base da UF ou catálogo offline CNES está carregado" in js["out"]
+
+    # 2. PR #116 follow-up: #ans-modo ocupa largura total no .split-grid
+    assert (
+        '<div class="field field-full">\n                  <label for="ans-modo">Modo</label>'
+        in html_src
+    )
+
+    # 3. Filtragem do Hub por data-triage-group + aria-pressed + reset
+    hub_fn = app_js.split("function setupHubFiltering()")[1].split(
+        "function setupNavigationBindings()"
+    )[0]
+    assert "data-triage-group" in hub_fn
+    assert "data-triage-category" not in hub_fn
+    assert "activeTriageGroup" in hub_fn
+    assert 'btn.setAttribute("aria-pressed", active ? "true" : "false")' in hub_fn
+    assert "navState.activeTriageGroup = null;" in hub_fn
+    assert "firstVisibleGroup?.scrollIntoView" in hub_fn
