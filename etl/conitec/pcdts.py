@@ -76,7 +76,7 @@ STATUS_RECOMENDACAO_VALUES: tuple[str, ...] = (
     "vigente",
 )
 
-_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$")
 _ISO_DATE_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
 _BR_DATE_RE = re.compile(r"^([0-9]{2})/([0-9]{2})/([0-9]{4})$")
@@ -326,39 +326,41 @@ def normalize_data_publicacao(raw: str) -> str | None:
 
 def validate_official_conitec_url(raw: str) -> str | None:
     """Valida ``https://`` estrito em domínio oficial ``gov.br`` sem credenciais/controle."""
-    if _has_ctrl(raw):
+    if not raw or _has_ctrl(raw) or any(ch.isspace() for ch in raw) or "\\" in raw:
         return None
-    clean = raw.strip()
-    if not clean or "\\" in clean or any(ch.isspace() for ch in clean):
+    if not raw.lower().startswith("https://"):
         return None
-    if not clean.lower().startswith("https://"):
+    raw_authority = re.split(r"[/?#]", raw[len("https://") :], maxsplit=1)[0]
+    if not raw_authority or "@" in raw_authority:
         return None
     try:
-        parsed = urllib.parse.urlsplit(clean)
+        parsed = urllib.parse.urlsplit(raw)
     except ValueError:
         return None
     if parsed.scheme.lower() != "https":
         return None
-    if parsed.username or parsed.password or "@" in parsed.netloc.split(":")[0]:
+    if parsed.username or parsed.password or "@" in parsed.netloc:
         return None
+    if ":" in raw_authority:
+        raw_host_part, raw_port_part = raw_authority.split(":", 1)
+        if ":" in raw_port_part or raw_port_part != "443":
+            return None
+    else:
+        raw_host_part = raw_authority
     host = parsed.hostname
     if not host:
         return None
     host_l = host.lower()
     if host_l.endswith(".") or host_l.startswith("."):
         return None
-    # Valida também netloc bruto para rejeitar trailing dot/credenciais mascaradas.
-    netloc_host = parsed.netloc.rsplit("@", 1)[-1].split(":", 1)[0].lower()
-    if netloc_host != host_l:
-        return None
-    if parsed.port is not None and parsed.port != 443:
+    if raw_host_part.lower() != host_l:
         return None
     labels = host_l.split(".")
     if any(not _DNS_LABEL_RE.fullmatch(lbl) for lbl in labels):
         return None
     if host_l != "gov.br" and not host_l.endswith(".gov.br"):
         return None
-    return clean
+    return raw
 
 
 def _derive_deterministic_id(
@@ -367,15 +369,21 @@ def _derive_deterministic_id(
     tecnologia_ou_condicao: str,
     portaria_vigente: str,
     data_publicacao: str | None,
+    status_recomendacao: str,
+    url_oficial: str,
 ) -> str:
-    canonical = "|".join(
+    canonical = json.dumps(
         [
             tipo_documento,
             normalize_text(titulo),
             normalize_text(tecnologia_ou_condicao),
             normalize_text(portaria_vigente),
-            data_publicacao or "",
-        ]
+            data_publicacao,
+            status_recomendacao,
+            url_oficial,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
     return f"conitec-{digest}"
@@ -385,16 +393,22 @@ def _detect_encoding_from_stream_factory(open_bin: Any) -> str:
     """Detecta encoding validando o fluxo inteiro com memória limitada (passe 1 de 2).
 
     Ordem estrita: ``utf-8-sig`` -> ``cp1252`` -> ``latin-1``.
+    Rejeita BOM UTF-8 (``\\xef\\xbb\\xbf``) combinado com bytes UTF-8 inválidos.
     """
     candidates: list[tuple[str, codecs.IncrementalDecoder]] = [
         ("utf-8-sig", codecs.getincrementaldecoder("utf-8-sig")(errors="strict")),
         ("cp1252", codecs.getincrementaldecoder("cp1252")(errors="strict")),
     ]
+    starts_with_utf8_bom = False
+    first_chunk = True
     with open_bin() as bin_stream:
         while True:
             chunk = bin_stream.read(65_536)
             if not chunk:
                 break
+            if first_chunk:
+                starts_with_utf8_bom = chunk.startswith(b"\xef\xbb\xbf")
+                first_chunk = False
             alive: list[tuple[str, codecs.IncrementalDecoder]] = []
             for enc, decoder in candidates:
                 try:
@@ -404,14 +418,24 @@ def _detect_encoding_from_stream_factory(open_bin: Any) -> str:
                     continue
             candidates = alive
             if not candidates:
+                if starts_with_utf8_bom:
+                    raise ValueError(
+                        "Encoding inconsistente: BOM UTF-8 detectado com bytes inválidos em UTF-8."
+                    )
                 return "latin-1"
 
     for enc, decoder in candidates:
         try:
             decoder.decode(b"", final=True)
+            if starts_with_utf8_bom and enc != "utf-8-sig":
+                raise ValueError(
+                    "Encoding inconsistente: BOM UTF-8 detectado com bytes inválidos em UTF-8."
+                )
             return enc
         except UnicodeDecodeError:
             continue
+    if starts_with_utf8_bom:
+        raise ValueError("Encoding inconsistente: BOM UTF-8 detectado com bytes inválidos em UTF-8.")
     return "latin-1"
 
 
@@ -489,7 +513,15 @@ def _validate_and_build_row(
             stats.rejected_ids += 1
             return
     else:
-        id_reg = _derive_deterministic_id(tipo, titulo, tecnologia, portaria, data_pub)
+        id_reg = _derive_deterministic_id(
+            tipo,
+            titulo,
+            tecnologia,
+            portaria,
+            data_pub,
+            status,
+            url_oficial,
+        )
         stats.generated_ids += 1
 
     if id_reg in seen:
