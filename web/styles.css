@@ -1479,18 +1479,6 @@ pre.req-template-text {
   border-color: var(--accent);
 }
 
-@media (max-width: 959px) {
-  .triage-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 639px) {
-  .triage-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* Chips de filtro por categoria */
 .hub-category-filters {
   display: flex;
@@ -2745,9 +2733,17 @@ th {
   .split-grid.split-grid-wide-form {
     grid-template-columns: 1fr;
   }
+
+  .triage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
+  .triage-grid {
+    grid-template-columns: 1fr;
+  }
+
   .cnes-filter-row-1 {
     grid-template-columns: 1fr;
   }
