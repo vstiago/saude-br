@@ -165,14 +165,14 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="manutencao-demitido-aposentado-ans",
-        title="Manutenção do Plano — Demitidos e Aposentados (Arts. 30–31) — saude-br",
+        title="Manutenção do Plano — Demitidos e Aposentados (Arts. 30-31) — saude-br",
         short_title="Demitidos & Aposentados ANS",
         category="Planos & Direitos",
         description=(
             "Calcule o prazo de permanência e a janela de 30 dias para manutenção do plano "
             "empresarial por demitidos sem justa causa ou aposentados (Lei 9.656/98 e RN 488)."
         ),
-        pills=("Arts. 30–31", "RN 488/2022", "Prazo 30 dias"),
+        pills=("Arts. 30-31", "RN 488/2022", "Prazo 30 dias"),
     ),
     ModulePageSpec(
         slug="inadimplencia-rescisao-ans",
@@ -191,8 +191,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Cancelamento ANS",
         category="Planos & Direitos",
         description=(
-            "Confira as regras de cancelamento imediato a pedido (RN 561/2022), vedação à exigência "
-            "de quitação prévia e prazo de 10 dias úteis para comprovante definitivo."
+            "Confira as regras de cancelamento imediato a pedido (RN 561/2022), vedação à "
+            "exigência de quitação prévia e prazo de 10 dias úteis para comprovante definitivo."
         ),
         pills=("RN 561/2022", "Efeito imediato", "Sem quitação prévia"),
     ),
@@ -213,8 +213,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Urgência em Carência ANS",
         category="Planos & Direitos",
         description=(
-            "Confira o teto de 24h para urgência e emergência (Súmula 597 STJ), limite ambulatorial "
-            "de 12h e remoção segura ao SUS durante carência ou CPT (CONSU 13 e art. 35-C)."
+            "Confira o teto de 24h para urgência e emergência (Súmula 597 STJ), limite "
+            "ambulatorial de 12h e remoção segura ao SUS na carência ou CPT (CONSU 13 e art. 35-C)."
         ),
         pills=("24h urgência", "CONSU 13", "Súmula 597 STJ"),
     ),
@@ -246,8 +246,8 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
         short_title="Descredenciamento ANS",
         category="Planos & Direitos",
         description=(
-            "Verifique aviso prévio mínimo de 30 dias, obrigação de hospital substituto equivalente, "
-            "manutenção de internação até alta médica e portabilidade especial de 180 dias (RN 585)."
+            "Verifique aviso prévio de 30 dias, hospital substituto equivalente, manutenção "
+            "de internação até alta médica e portabilidade especial de 180 dias (RN 585)."
         ),
         pills=("Art. 17", "RN 585/2023", "Portabilidade 180d"),
     ),

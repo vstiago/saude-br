@@ -5196,21 +5196,31 @@ document.addEventListener("DOMContentLoaded", () => {
           safeRedirectFields[k] = v;
         }
       }
-      const targetHash = isShareableSlug(resolvedSharedSlug)
-        ? isLegacyRedirect
+      const targetHash = isLegacyRedirect
+        ? isShareableSlug(resolvedSharedSlug)
           ? buildToolShareHash(ROOT_URL.toString(), resolvedSharedSlug, safeRedirectFields)
-          : rawHash
-        : "";
-      if (
-        openTool(resolvedSharedSlug, {
-          updateHash: false,
-          scrollTop,
-          hash: targetHash,
-          preserveRouteSeq: true,
-          skipPrefill: true,
-          runInitial: false,
-        })
-      ) {
+          : ""
+        : isShareableSlug(shared.slug)
+          ? rawHash
+          : "";
+      const redirected = isLegacyRedirect
+        ? openTool(resolvedSharedSlug, {
+            updateHash: false,
+            scrollTop,
+            hash: targetHash,
+            preserveRouteSeq: true,
+            skipPrefill: true,
+            runInitial: false,
+          })
+        : openTool(shared.slug, {
+            updateHash: false,
+            scrollTop,
+            hash: isShareableSlug(shared.slug) ? rawHash : "",
+            preserveRouteSeq: true,
+            skipPrefill: true,
+            runInitial: false,
+          });
+      if (redirected) {
         return true;
       }
       if (isLegacyRedirect && targetHash) {
