@@ -482,6 +482,28 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
         );
 
         CREATE INDEX idx_anvisa_ctrl_classe ON anvisa_controlados(classe_regulatoria);
+
+        DROP TABLE IF EXISTS sigtap_opm;
+        CREATE TABLE sigtap_opm (
+            co_procedimento TEXT PRIMARY KEY,
+            no_procedimento TEXT NOT NULL,
+            no_procedimento_norm TEXT NOT NULL,
+            subgrupo TEXT NOT NULL,
+            no_subgrupo TEXT NOT NULL,
+            no_subgrupo_norm TEXT NOT NULL,
+            co_forma_organizacao TEXT NOT NULL,
+            no_forma_organizacao TEXT NOT NULL,
+            no_forma_organizacao_norm TEXT NOT NULL,
+            modalidades TEXT NOT NULL,
+            valor_sa_centavos INTEGER NOT NULL DEFAULT 0,
+            valor_sh_centavos INTEGER NOT NULL DEFAULT 0,
+            valor_sp_centavos INTEGER NOT NULL DEFAULT 0,
+            competencia TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_sigtap_opm_subgrupo ON sigtap_opm(subgrupo);
+        CREATE INDEX idx_sigtap_opm_proc_norm ON sigtap_opm(no_procedimento_norm);
+        CREATE INDEX idx_sigtap_opm_forma_norm ON sigtap_opm(no_forma_organizacao_norm);
         """
     )
     conn.commit()
