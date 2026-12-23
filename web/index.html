@@ -678,7 +678,7 @@
                     <option value="hospital">Hospital</option>
                     <option value="pronto_socorro">Pronto-Socorro</option>
                     <option value="unidade_mista">Unidade Mista</option>
-                    <option value="hemocentro">Hemocentro / Hemoterapia (tipo 69)</option>
+                    <option value="hemocentro">Hemocentro / Hemoterapia</option>
                     <option value="policlinica">Policlínica</option>
                     <option value="clinica_especializada">Clínica especializada</option>
                     <option value="servico_habilitado">Serviço habilitado</option>
@@ -698,7 +698,7 @@
               <div class="cnes-filter-row-2">
                 <div class="field">
                   <label for="cnes-municipio">Município ou IBGE (opcional)</label>
-                  <input id="cnes-municipio" name="municipio" type="text" list="cnes-municipios-list" autocomplete="off" placeholder="Ex.: Recife, Manaus, 35">
+                  <input id="cnes-municipio" name="municipio" type="text" list="cnes-municipios-list" autocomplete="off" placeholder="Ex.: Recife, Manaus, 3550308">
                   <datalist id="cnes-municipios-list"></datalist>
                 </div>
                 <div class="field">
@@ -2569,7 +2569,7 @@
             <h3>Buscar e comparar operadoras</h3>
             <form id="form-operadoras-ans" data-result-target="result-operadoras-ans">
               <div class="form-grid">
-                <div class="field">
+                <div class="field field-full">
                   <label for="op-ans-consulta">Nome fantasia, razão social ou registro ANS (6 dígitos)</label>
                   <input id="op-ans-consulta" name="consulta" type="text" required minlength="2" maxlength="120" data-no-persist="true" autocomplete="off" placeholder="Ex.: Unimed, Bradesco ou 326305">
                 </div>
@@ -2609,8 +2609,8 @@
           </div>
           <div class="result-sheet-toolbar no-print" data-result-sheet-toolbar="true"></div>
           <div class="result-sheet-body">
-            <div id="op-ans-compare-bar" class="op-ans-compare-bar no-print" data-report-ignore="true" hidden></div>
-            <div id="op-ans-compare-table" class="op-ans-compare-box" data-report-ignore="true" hidden></div>
+            <div id="op-ans-compare-bar" class="op-ans-compare-bar no-print" role="status" aria-live="polite" data-report-ignore="true" hidden></div>
+            <div id="op-ans-compare-table" class="op-ans-compare-box" role="region" aria-label="Comparação lado a lado de operadoras ANS" data-report-ignore="true" hidden></div>
             <div class="result-empty no-print">
               <p class="result-empty-title">Aguardando parâmetros locais</p>
               <p class="result-empty-text">Digite ao menos 2 caracteres (nome ou registro ANS de 6 dígitos) para buscar operadoras.</p>
@@ -2819,7 +2819,7 @@
             </div>
             <form id="form-opm-sigtap" data-result-target="result-opm-sigtap">
               <div class="form-grid">
-                <div class="field">
+                <div class="field field-full">
                   <label for="opm-consulta">Termo ou código SIGTAP (10 dígitos)</label>
                   <input id="opm-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: cadeira de rodas, prótese, ostomia, 0701010010">
                 </div>
@@ -2900,7 +2900,7 @@
             </div>
             <form id="form-conitec-pcdts" data-result-target="result-conitec-pcdts">
               <div class="form-grid">
-                <div class="field">
+                <div class="field field-full">
                   <label for="conitec-consulta">Condição, tecnologia, título ou portaria</label>
                   <input id="conitec-consulta" name="consulta" type="text" minlength="2" maxlength="120" required data-no-persist="true" autocomplete="off" placeholder="Ex.: asma, diabetes, DPOC, Portaria Conjunta">
                 </div>

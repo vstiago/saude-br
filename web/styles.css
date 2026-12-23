@@ -2468,6 +2468,10 @@ th {
   margin-top: 0.65rem;
 }
 
+.field.field-full {
+  grid-column: 1 / -1;
+}
+
 .quick-chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -2547,9 +2551,9 @@ th {
 }
 
 .op-ans-comp-badge.is-nip {
-  border-color: var(--civic-amber-border, var(--border-strong));
-  background: var(--civic-amber-bg, var(--bg-subtle));
-  color: var(--civic-amber-text, var(--ink-primary));
+  border-color: var(--civic-amber-border);
+  background: var(--civic-amber-soft);
+  color: var(--civic-amber);
 }
 
 .op-ans-compare-bar {
@@ -2593,10 +2597,13 @@ th {
   color: var(--ink-muted);
   cursor: pointer;
   padding: 0 0.15rem;
-  font-size: 0.9rem;
+  font-size: 1rem;
   line-height: 1;
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .op-ans-compare-box {
@@ -2620,10 +2627,18 @@ th {
   max-width: 100%;
 }
 
+.op-ans-compare-box .eco-compare-table {
+  min-width: 560px;
+}
+
 .op-ans-compare-box .eco-compare-table th,
 .op-ans-compare-box .eco-compare-table td {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.op-ans-compare-legend {
+  margin: 0 0 0.45rem;
 }
 
 .op-ans-compare-toggle {
@@ -2795,6 +2810,7 @@ th {
   .session-sync-bar,
   .preset-row,
   .quick-chip-row,
+  .legal-details,
   .advanced-details,
   .op-ans-compare-bar,
   .btn-jump-result,
