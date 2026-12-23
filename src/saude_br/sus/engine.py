@@ -603,9 +603,7 @@ def avaliar_acesso_rename_e_falta_sus(
         )
         if fonte_conitec:
             if conitec_matches:
-                statuses_str = ", ".join(
-                    sorted({m.status_recomendacao for m in conitec_matches})
-                )
+                statuses_str = ", ".join(sorted({m.status_recomendacao for m in conitec_matches}))
                 prioridade_txt = (
                     " O checklist detalhado de LME acima permanece como referência prioritária "
                     "para abertura/renovação no CEAF."

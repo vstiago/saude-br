@@ -13,7 +13,8 @@ Políticas determinísticas e de segurança:
   zero corrupção ``\\ufffd``).
 - Enums normalizados estritos:
   - ``tipo_documento`` ∈ ``{"pcdt", "ddt", "protocolo_uso", "diretriz", "recomendacao_tecnologia"}``
-  - ``status_recomendacao`` ∈ ``{"incorporado", "nao_incorporado", "em_analise", "excluido", "vigente"}``
+  - ``status_recomendacao`` ∈ ``{"incorporado", "nao_incorporado", "em_analise",
+    "excluido", "vigente"}``
 - Datas ``data_publicacao`` (aceita ``YYYY-MM-DD`` e ``dd/mm/aaaa``, normalizando para ISO
   estrito; anulável quando ausente/em análise) e ``data_atualizacao`` (ISO estrito) validadas
   contra calendário gregoriano real.
@@ -739,7 +740,9 @@ def _parse_json_with_meta(
         ok_tec, raw_tec = _extract_json_str(entry, tec_key, allow_none=False)
         ok_url, raw_url = _extract_json_str(entry, url_key, allow_none=False)
 
-        if not (ok_id and ok_tit and ok_tipo and ok_port and ok_data and ok_stat and ok_tec and ok_url):
+        if not (
+            ok_id and ok_tit and ok_tipo and ok_port and ok_data and ok_stat and ok_tec and ok_url
+        ):
             stats.rejected_lines += 1
             continue
 

@@ -63,14 +63,14 @@ def _sample_conitec_payload() -> dict[str, Any]:
                 "https://www.gov.br/conitec/pt-br/tezepelumabe",
             ],
             [
-                "DDT-PLASMO",
-                "DDT de Plasmocitoma",
+                "DDT-PLASMA",
+                "DDT de Plasmaférese",
                 1,
                 "Portaria SAS/MS nº 100/2025",
                 "2025-11-20",
                 0,
-                "Plasmocitoma solitário",
-                "https://www.gov.br/conitec/pt-br/plasmocitoma",
+                "Plasmaférese terapêutica",
+                "https://www.gov.br/conitec/pt-br/plasmaferese",
             ],
             [
                 "REC-AMIDIP",
@@ -107,7 +107,7 @@ def test_search_filters_empty_fold_and_deterministic_sort() -> None:
     assert [r.id_registro for r in res.registros] == [
         "PCDT-ASMA-01",
         "PCDT-ASMA-02",
-        "DDT-PLASMO",
+        "DDT-PLASMA",
         "REC-ASMA-NULL",
     ]
     assert res.aviso_nao_clinico == AVISO_NAO_CLINICO_CONITEC
@@ -257,7 +257,7 @@ def test_rename_integration_token_boundary_and_backwards_compat(tmp_path: Path) 
 
     # Com conitec_payload e pcdt_slug="asma":
     # - checklist_pcdt detalhado permanece como prioridade
-    # - DDT de Plasmocitoma NÃO pode dar falso positivo!
+    # - DDT de Plasmaférese (contém substring "asma") NÃO pode dar falso positivo!
     asma_res = avaliar_acesso_rename_e_falta_sus(
         AcessoRenameFaltaSusInput(componente_suspeito="ceaf_especializado", pcdt_slug="asma"),
         conitec_payload=payload,
@@ -268,7 +268,7 @@ def test_rename_integration_token_boundary_and_backwards_compat(tmp_path: Path) 
         "PCDT-ASMA-02",
         "REC-ASMA-NULL",
     ]
-    assert "DDT-PLASMO" not in [m.id_registro for m in asma_res.conitec_matches]
+    assert "DDT-PLASMA" not in [m.id_registro for m in asma_res.conitec_matches]
     assert asma_res.nota_conitec is not None
     assert "prioritária" in asma_res.nota_conitec
 

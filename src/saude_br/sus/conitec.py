@@ -19,8 +19,6 @@ from saude_br.core.citations import (
 )
 from saude_br.sus.models import (
     ConitecPcdtItem,
-    ConitecStatusRecomendacao,
-    ConitecTipoDocumento,
     ConsultarConitecPcdtsInput,
     ConsultarConitecPcdtsResult,
 )
@@ -237,9 +235,7 @@ def validate_conitec_pcdts_payload(payload: Any) -> tuple[list[ConitecPcdtItem],
             CONITEC_PCDTS_SCHEMA_VERSION,
         )
     if "dataset" in payload and payload["dataset"] != CONITEC_PCDTS_DATASET:
-        raise ValueError(
-            f"Payload CONITEC inválido: 'dataset' deve ser '{CONITEC_PCDTS_DATASET}'."
-        )
+        raise ValueError(f"Payload CONITEC inválido: 'dataset' deve ser '{CONITEC_PCDTS_DATASET}'.")
     if "snapshot_tag" in payload and not isinstance(payload["snapshot_tag"], str):
         raise ValueError("Payload CONITEC inválido: 'snapshot_tag' deve ser string.")
 
@@ -247,9 +243,7 @@ def validate_conitec_pcdts_payload(payload: Any) -> tuple[list[ConitecPcdtItem],
     if "data_atualizacao" in payload and payload["data_atualizacao"] is not None:
         raw_da = payload["data_atualizacao"]
         if not isinstance(raw_da, str) or not _is_valid_iso_date(raw_da):
-            raise ValueError(
-                f"Payload CONITEC inválido: 'data_atualizacao' inválida ({raw_da!r})."
-            )
+            raise ValueError(f"Payload CONITEC inválido: 'data_atualizacao' inválida ({raw_da!r}).")
         data_atualizacao = raw_da
 
     for req_key in ("tipos_documento", "statuses_recomendacao", "rows"):

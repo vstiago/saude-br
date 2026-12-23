@@ -520,7 +520,8 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
             url_oficial TEXT NOT NULL
         );
 
-        CREATE INDEX idx_conitec_pcdts_status_tipo ON conitec_pcdts(status_recomendacao, tipo_documento);
+        CREATE INDEX idx_conitec_pcdts_status_tipo
+            ON conitec_pcdts(status_recomendacao, tipo_documento);
         CREATE INDEX idx_conitec_pcdts_data ON conitec_pcdts(data_publicacao);
         CREATE INDEX idx_conitec_pcdts_titulo_norm ON conitec_pcdts(titulo_norm);
         CREATE INDEX idx_conitec_pcdts_tec_norm ON conitec_pcdts(tecnologia_norm);

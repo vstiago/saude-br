@@ -7136,14 +7136,14 @@ def _sample_conitec_payload() -> dict[str, Any]:
                 "https://www.gov.br/conitec/pt-br/tezepelumabe",
             ],
             [
-                "DDT-PLASMO",
-                "DDT de Plasmocitoma",
+                "DDT-PLASMA",
+                "DDT de Plasmaférese",
                 1,
                 "Portaria SAS/MS nº 100/2025",
                 "2025-11-20",
                 0,
-                "Plasmocitoma solitário",
-                "https://www.gov.br/conitec/pt-br/plasmocitoma",
+                "Plasmaférese terapêutica",
+                "https://www.gov.br/conitec/pt-br/plasmaferese",
             ],
             [
                 "REC-AMIDIP",
@@ -7171,7 +7171,7 @@ def test_parity_conitec_pcdts_engine_and_rename_integration() -> None:
         {"consulta": "asma", "limite": 2},
         {"consulta": "portaria conjunta saes/sctie/ms n 43"},
         {"consulta": "€€"},
-        {"consulta": "  plasmocitoma  "},
+        {"consulta": "  plasmaferese  "},
     ]
 
     rename_cases: list[dict[str, Any]] = [
@@ -7242,7 +7242,9 @@ const badInputs = [
   () => consultarConitecPcdts({ consulta: 'a' }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'asma', cpf: '000.000.000-00' }, payload, paramsBundle),
   () => consultarConitecPcdts({ consulta: 'asma' }, payload, {}),
-  () => consultarConitecPcdts({ consulta: 'asma' }, payload, { aviso_legal: 'ok', canais_emergencia: [] }),
+  () => consultarConitecPcdts(
+    { consulta: 'asma' }, payload, { aviso_legal: 'ok', canais_emergencia: [] },
+  ),
   () => consultarConitecPcdts(
     { consulta: 'asma' },
     payload,
@@ -7463,4 +7465,3 @@ process.stdout.write(JSON.stringify({
     assert js["deletionsAfterCorrupt"] == 1
     assert js["badUrlsAllRejected"] is True
     assert js["badManifestsAllRejected"] is True
-
