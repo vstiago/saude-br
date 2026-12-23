@@ -627,6 +627,127 @@ body.is-tool-mode .privacy-pill {
   color: var(--ink-muted);
 }
 
+.split-grid-form {
+  min-width: 0;
+}
+
+.split-grid-form .card-subtle,
+.result-sheet-body > .card-subtle {
+  margin-top: 0;
+}
+
+.med-results-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.65rem 0 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.med-result-item {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 0.55rem 0.65rem;
+}
+
+.med-result-item.is-selected {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.med-result-select {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 0;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.med-result-select:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.med-result-price {
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.result-actions-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.85rem;
+  align-items: center;
+  margin-top: 0.35rem;
+}
+
+.handoff-link-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0.15rem 0;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.handoff-link-btn:hover,
+.handoff-link-btn:focus-visible {
+  color: var(--accent);
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.cmed-audit-inline {
+  margin-top: 0.85rem;
+}
+
+.cmed-audit-inline h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.96rem;
+}
+
+.cmed-manual-disclosure {
+  margin-top: 0.65rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-surface);
+}
+
+.cmed-manual-disclosure > summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.cmed-manual-disclosure[open] > summary {
+  margin-bottom: 0.55rem;
+}
+
+.result-sheet-body > .result-empty + .result-box,
+.result-sheet-body > .result-empty:not([hidden]) + .result-box[hidden] + .cmed-audit-inline {
+  margin-top: 0.75rem;
+}
+
 .preset-row {
   display: flex;
   flex-wrap: wrap;
@@ -1735,6 +1856,10 @@ th {
   .btn-jump-result,
   .result-empty {
     display: none !important;
+  }
+
+  .split-grid {
+    display: block;
   }
 
   .result-sheet {

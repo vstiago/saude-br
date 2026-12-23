@@ -62,6 +62,14 @@ function isHiddenWithin(el, boundary) {
 
 function findResultBoxForForm(panelEl, formEl) {
   if (!panelEl || !formEl) return null;
+  const targetId = formEl.getAttribute?.("data-result-target") || "";
+  if (targetId) {
+    const doc = panelEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const targeted = doc?.getElementById?.(targetId) || null;
+    if (targeted && panelEl.contains?.(targeted) && targeted.classList?.contains("result-box")) {
+      return !targeted.hidden && !isHiddenWithin(targeted, panelEl) ? targeted : null;
+    }
+  }
   let sib = formEl.nextElementSibling;
   while (sib) {
     if (sib.tagName === "FORM") break;
@@ -80,6 +88,16 @@ function findResultBoxForForm(panelEl, formEl) {
       (b) => !b.hidden && !isHiddenWithin(b, panelEl),
     );
     if (boxes.length === 1) return boxes[0];
+  }
+  const sheet = panelEl.querySelector?.(".result-sheet");
+  if (sheet && typeof sheet.querySelectorAll === "function") {
+    const sheetBoxes = Array.from(sheet.querySelectorAll(".result-box")).filter(
+      (b) =>
+        !b.hidden &&
+        !isHiddenWithin(b, panelEl) &&
+        !b.closest?.('[data-report-ignore="true"]'),
+    );
+    if (sheetBoxes.length > 0) return sheetBoxes[0];
   }
   return null;
 }
