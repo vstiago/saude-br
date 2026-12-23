@@ -29,7 +29,7 @@ export const FORBIDDEN_PII_KEYS = new Set([...ECO_FORBIDDEN_PII_KEYS, ...HEALTH_
 // Padrões adicionais além dos cobertos por `vendor/ecobr/pii-guard.js`.
 const HEALTH_EXTRA_PATTERNS = Object.freeze([
   ["CNS (15 dígitos)", /\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b/],
-  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/],
+  ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]{0,3}9?\d{4}[-\s]?\d{4}\b/],
   ["código CID", /\bCID[-_\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d{1,2})?\b/i],
 ]);
 
@@ -260,3 +260,126 @@ export async function decompressGzipJson(uint8Bytes) {
   const ab = await abPromise;
   return JSON.parse(new TextDecoder("utf-8").decode(ab));
 }
+
+const DATA_URL_CTRL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u200b\ufeff]/;
+const DATA_URL_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const DATA_URL_PARENT_SEG_RE = /(?:^|\/)\.\.(?:\/|$)/;
+const DATA_URL_DOT_SEG_RE = /(?:^|\/)\.\.?(?:\/|$)/;
+
+/**
+ * Decodifica percent-encoding iterativamente com limite fixo de passadas,
+ * falhando fechado em sequências inválidas ou aninhamento excessivo.
+ */
+export function decodeUrlIteratively(raw, label = "baseUrl", maxPasses = 5) {
+  let current = raw;
+  for (let pass = 0; pass < maxPasses; pass += 1) {
+    let next;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      throw new Error(`'${label}' contém codificação percentual inválida: '${raw}'.`);
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  throw new Error(`'${label}' contém codificação percentual aninhada excessiva.`);
+}
+
+/**
+ * Valida `baseUrl` para datasets offline (HTTPS estrito ou caminho relativo seguro).
+ * Bloqueia protocol-relative (`//`), traversal (`.`/`..`), esquemas inseguros,
+ * backslashes, credenciais embutidas, query/fragment, caracteres de controle e
+ * variantes percent-encoded (inclusive duplamente codificadas).
+ */
+export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) {
+  if (typeof rawUrl !== "string" || rawUrl.trim() === "") {
+    throw new TypeError("'baseUrl' deve ser string não vazia.");
+  }
+  if (DATA_URL_CTRL_CHAR_RE.test(rawUrl)) {
+    throw new Error("'baseUrl' não pode conter caracteres de controle.");
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed !== rawUrl) {
+    throw new Error("'baseUrl' não pode conter espaços nas extremidades.");
+  }
+  if (trimmed.includes("\\")) {
+    throw new Error("'baseUrl' não pode conter barra invertida ('\\').");
+  }
+  if (trimmed.includes("?") || trimmed.includes("#")) {
+    throw new Error("'baseUrl' não pode conter query string ('?') ou fragmento ('#').");
+  }
+  const decoded = decodeUrlIteratively(trimmed, "baseUrl");
+  if (
+    decoded.includes("\\") ||
+    decoded.includes("?") ||
+    decoded.includes("#") ||
+    DATA_URL_CTRL_CHAR_RE.test(decoded) ||
+    decoded !== decoded.trim()
+  ) {
+    throw new Error("'baseUrl' contém sequência de caminho insegura.");
+  }
+
+  if (DATA_URL_SCHEME_RE.test(trimmed) || DATA_URL_SCHEME_RE.test(decoded)) {
+    if (!trimmed.toLowerCase().startsWith("https://")) {
+      throw new Error(`'baseUrl' deve usar exclusivamente HTTPS (recebido: '${trimmed}').`);
+    }
+    const rawAuthority = trimmed.slice("https://".length).split(/[/?#]/, 1)[0];
+    if (!rawAuthority || rawAuthority.includes("@")) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
+    }
+    const decodedAuthority = decodeUrlIteratively(rawAuthority, "baseUrl");
+    if (decodedAuthority.includes("@")) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
+    }
+    const rawPortMatch = /:(\d+)$/.exec(rawAuthority);
+    const decodedPortMatch = /:(\d+)$/.exec(decodedAuthority);
+    if (
+      (rawPortMatch && rawPortMatch[1].startsWith("0")) ||
+      (decodedPortMatch && decodedPortMatch[1].startsWith("0"))
+    ) {
+      throw new Error("'baseUrl' HTTPS não pode conter porta com zero à esquerda.");
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(`'baseUrl' HTTPS inválida: '${trimmed}'.`);
+    }
+    if (parsed.protocol !== "https:" || !parsed.hostname) {
+      throw new Error(`'baseUrl' HTTPS inválida (host ausente): '${trimmed}'.`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("'baseUrl' não pode conter credenciais embutidas.");
+    }
+    const rawPathPart = trimmed.slice("https://".length).split("/").slice(1).join("/");
+    const decodedPathPart = decodeUrlIteratively(rawPathPart, "baseUrl");
+    if (
+      DATA_URL_DOT_SEG_RE.test(rawPathPart) ||
+      DATA_URL_DOT_SEG_RE.test(parsed.pathname) ||
+      DATA_URL_DOT_SEG_RE.test(decodedPathPart)
+    ) {
+      throw new Error("'baseUrl' não pode conter segmento '.' ou '..'.");
+    }
+  } else {
+    if (trimmed.startsWith("//") || decoded.startsWith("//")) {
+      throw new Error("'baseUrl' protocol-relative não é permitido; use HTTPS ou caminho relativo.");
+    }
+    if (DATA_URL_PARENT_SEG_RE.test(trimmed) || DATA_URL_PARENT_SEG_RE.test(decoded)) {
+      throw new Error("'baseUrl' relativa não pode conter segmento '..'.");
+    }
+    // Permite apenas um prefixo literal "./" no início; demais segmentos "." (ou "%2e") são rejeitados.
+    const rawRest = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+    const decodedRest = decodeUrlIteratively(rawRest, "baseUrl");
+    if (DATA_URL_DOT_SEG_RE.test(rawRest) || DATA_URL_DOT_SEG_RE.test(decodedRest)) {
+      throw new Error("'baseUrl' relativa não pode conter segmento '.' ou '..'.");
+    }
+  }
+  const normalized = trimmed.replace(/\/+$/, "");
+  if (normalized === "" || normalized === ".") {
+    throw new Error(`'baseUrl' relativa degenerada não é permitida: '${rawUrl}'.`);
+  }
+  return trailingSlash ? `${normalized}/` : normalized;
+}
+

@@ -2473,10 +2473,14 @@ function validateAndResolveParamsWbs74(paramsBundle, competencia, refDateIso, fn
     assertExactKeysWbs74(ch, WBS74_CANAL_EMERG_KEYS, `canais_emergencia[${idx}]`);
     const cleanCh = Object.create(null);
     for (const key of ["servico", "numero", "descricao", "url_oficial"]) {
-      if (!Object.hasOwn(ch, key) || typeof ch[key] !== "string" || !ch[key].trim()) {
+      if (!Object.hasOwn(ch, key)) {
         throw new TypeError(`Campo '${key}' ausente ou inválido em 'canais_emergencia'.`);
       }
-      cleanCh[key] = ch[key];
+      const val = ch[key];
+      if (typeof val !== "string" || !val.trim()) {
+        throw new TypeError(`Campo '${key}' ausente ou inválido em 'canais_emergencia'.`);
+      }
+      cleanCh[key] = val;
     }
     assertZeroPii(cleanCh, `canais_emergencia[${idx}]`);
     canaisSanitizados.push({

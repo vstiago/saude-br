@@ -694,3 +694,51 @@ def test_mcp_server_registers_30_tools_5_resources_4_prompts() -> None:
         assert prompt_res.messages
 
     asyncio.run(_run())
+
+
+def test_cli_uniform_click_exception_no_traceback() -> None:
+    runner = CliRunner()
+    cases = [
+        ["rename-sus", "--componente", "invalido_xyz", "--json"],
+        ["params", "--competencia", "2099-99"],
+        ["medicamentos", "123.456.789-01", "--json"],
+        ["cmed", "losartana", "--preco", "-1", "--json"],
+        ["cnes", "--uf", "ZZ", "--json"],
+        ["farmacia-popular", "--indicacao", "invalida_xyz", "--json"],
+        ["farmacias-pfpb", "--uf", "ZZ", "--json"],
+        ["pcdt", "--slug", "CID-10: E11.9", "--json"],
+        ["ans-reajuste", "--tipo-plano", "invalido_xyz", "--percentual", "5", "--json"],
+        ["rol-ans", "--consulta", "11-3456-7890", "--json"],
+        ["vacinas", "--grupo", "invalido_xyz", "--json"],
+        ["direitos-paciente", "--modo", "invalido_xyz", "--json"],
+    ]
+    for args in cases:
+        res = runner.invoke(main, args)
+        assert res.exit_code == 1, f"{args}: esperado exit_code=1, obtido {res.exit_code}"
+        assert res.exception is None or isinstance(res.exception, SystemExit)
+        assert "Traceback" not in res.output
+        assert "Error:" in res.output
+
+    # Opções Decimal inválidas ou não finitas devem retornar erro de uso Click (exit_code=2)
+    decimal_bad_cases = [
+        ["cmed", "losartana", "--preco", "abc", "--json"],
+        ["cmed", "losartana", "--preco", "10", "--teto", "NaN", "--json"],
+        ["cmed", "losartana", "--preco", "Infinity", "--json"],
+        ["cmed", "losartana", "--preco", "sNaN", "--json"],
+        ["ans-reajuste", "--percentual", "abc", "--json"],
+        ["tfd", "--distancia", "abc", "--json"],
+        ["rename-sus", "--custo-anual", "abc", "--json"],
+        ["ans-reembolso-rede", "--valor-pago", "abc", "--json"],
+    ]
+    for args in decimal_bad_cases:
+        res = runner.invoke(main, args)
+        assert res.exit_code == 2, f"{args}: esperado exit_code=2, obtido {res.exit_code}"
+        assert res.exception is None or isinstance(res.exception, SystemExit)
+        assert "Traceback" not in res.output
+
+    # Tag insegura em data sync deve falhar com ClickException limpa (exit_code=1)
+    for bad_tag in ("../bad", "a/b", "a\\b", " "):
+        res = runner.invoke(main, ["data", "sync", "--tag", bad_tag])
+        assert res.exit_code == 1, f"{bad_tag!r}: esperado exit_code=1, obtido {res.exit_code}"
+        assert "Traceback" not in res.output
+        assert "Error:" in res.output
