@@ -453,8 +453,9 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
             nota_idss TEXT,
             ano_base_idss TEXT,
             igr TEXT,
-            resolutividade_nip_pct TEXT,
             competencia_igr TEXT,
+            resolutividade_nip_pct TEXT,
+            competencia_nip TEXT,
             data_registro_ans TEXT,
             data_cancelamento TEXT
         );
