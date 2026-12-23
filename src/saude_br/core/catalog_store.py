@@ -191,6 +191,7 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
             "ans_operadoras",
             "anvisa_controlados",
             "sigtap_opm",
+            "conitec_pcdts",
         ):
             opt_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
