@@ -3,6 +3,25 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.9.0] — 2026-12-23
+
+### Adicionado
+- **Hub de 5 Categorias (32 ferramentas), Triagem Orientada à Dor & SEO Estático (`WBS 9.7`, `#110`):**
+  - Reorganização do Hub, `#quick-calc-select`, diretório de rodapé, `web/js/catalog.js` e `MODULE_SPECS` em 5 categorias balanceadas (`8/7/6/6/5`): **Medicamentos & Farmácia (8)**, **Rede SUS & Prevenção (7)**, **Planos ANS: Cobertura & Preços (6)**, **Planos ANS: Contrato & Emergências (6)** e **Direitos do Paciente & Ouvidoria (5)**.
+  - Substituição dos 3 atalhos genéricos por **6 atalhos de triagem rápida orientada à situação** com tags de ferramentas, `aria-pressed`, filtragem por `triageGroups` e grade responsiva (`3×2` desktop / `2×3` tablet / `1` coluna mobile).
+  - Service Worker atualizado para `saude-br-v0.9.0-hub1` preservando todos os `SHARD_CACHES` e `./vendor/ecobr/compare-core.js`, `sitemap.xml` regenerado para `2026-12-23` e bump coordenado para `0.9.0` (`pyproject.toml`, `uv.lock`, `__init__.py`, `catalog_store.py`, `server.json`, `llms-full.txt`, `README.md`).
+- **Shell Reativo `.split-grid` & Barra de Sessão em Memória (`WBS 9.2`):** layout responsivo `.split-grid` / `.result-sheet` / `.preset-row`, chrome mobile compacto, `data-show-when`, máscara `dd/mm/aaaa` (zero `<input type="date">`), `session-sync-bar` estritamente em memória (`Map` adapter, zero `localStorage`/`sessionStorage`) e bloqueio `data-no-persist="true"` em campos clínicos/termos de busca.
+- **Desmembramento e Modernização Completa das 32 Rotas (`WBS 9.3`–`WBS 9.6`):**
+  - **Medicamentos (`WBS 9.3`):** busca + auditoria CMED unificadas, divulgação progressiva na Farmácia Popular, RENAME/Falta SUS + checklist LME/PCDT unificados (impressão isolada) e cesta em memória com autocomplete WAI-ARIA 1.2.
+  - **Planos ANS (`WBS 9.4`):** grade de 10/7 faixas etárias em `plano-saude`, Rol TUSS sob demanda + ADI 7.265 em `prazos-rol-ans` e desmembramento de 3 rotas legadas em 8 rotas focadas (`24 → 29`) cobertas por `LEGACY_HASH_MAP`.
+  - **Paciente, Gestante, RAPS, LME, Requerimentos e Filas (`WBS 9.5`):** desmembramento de 3 rotas legadas em 6 rotas focadas (`29 → 32`) — `oncologia-prazos`, `direito-acompanhante`, `acesso-prontuario`, `calendario-lme`, `gestante-neonatal` e `saude-mental-raps` — além de modernização de `requerimentos` e `filas-regulacao`.
+  - **10 Ferramentas Mantidas & `compare-core.js` (`WBS 9.6`):** modernização de 6 calculadores puros (`validador-receitas`, `importacao-pf`, `vacinas`, `tfd-sus`, `doacao-sangue-medula`, `carencias-portabilidade-ans`) e 4 catálogos (`unidades-sus`, `conitec-pcdts`, `opm-sigtap`, `operadoras-ans`) com comparador local via `vendor/ecobr/compare-core.js`.
+
+### Corrigido / Melhorado
+- **Correções P0, ADI 7.265 e Privacidade (`WBS 9.1`):** controles completos RN 566/ADI 7.265 em `prazos-rol-ans`, carregamento lazy de manifestos no boot, remoção de jargão técnico da UI, impressão limpa em `requerimentos` e saneamento de chaves clínicas em links compartilháveis.
+- **Polimento pós-revisão:** concordância de gênero em `cnesResumoUi` (`"a base da UF"`) e largura total (`field-full`) em `#ans-modo` (`carencias-portabilidade-ans`).
+- Paridade `30/30` de schema MCP ↔ WebMCP preservada em todas as 30 ferramentas `readOnlyHint=True`.
+
 ## [0.8.0] — 2026-12-23
 
 ### Adicionado

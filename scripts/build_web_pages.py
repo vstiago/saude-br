@@ -36,7 +36,7 @@ from ecobr_kit.web_builder import (
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 BASE_URL: Final[str] = "https://vstiago.github.io/saude-br"
-SITEMAP_LASTMOD: Final[str] = "2026-12-22"
+SITEMAP_LASTMOD: Final[str] = "2026-12-23"
 ACCENT_HEX: Final[str] = "#b4233d"
 ACCENT_SOFT_HEX: Final[str] = "#fdecef"
 ACCENT_INK_HEX: Final[str] = "#6e1022"

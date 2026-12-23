@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "saude-br"
-version = "0.8.0"
+version = "0.9.0"
 description = "Ferramentas determinísticas, 100% offline-first (PWA) e Zero-PII para acesso à saúde no Brasil: medicamentos (ANVISA/CMED/RENAME/Farmácia Popular), rede SUS (CNES), planos de saúde (ANS) e vacinação (PNI)."
 readme = "README.md"
 requires-python = ">=3.12"
