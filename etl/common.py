@@ -22,8 +22,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Callable
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -296,9 +298,7 @@ def download_file(
             ConnectionError,
         ) as exc:
             tmp_path.unlink(missing_ok=True)
-            if isinstance(exc, urllib.error.URLError) and isinstance(
-                exc.reason, ssl.SSLCertVerificationError
-            ):
+            if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLError):
                 raise
             if attempt >= attempts:
                 raise
@@ -319,22 +319,68 @@ OFFICIAL_GOV_HOST_SUFFIXES: tuple[str, ...] = ("gov.br",)
 DEFAULT_MAX_REDIRECTS = 5
 DEFAULT_MAX_ZIP_MEMBERS = 256
 DEFAULT_MAX_ZIP_RATIO = 100
-_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ufeff\u200b-\u200f\u202a-\u202e\u2060-\u206f]")
 _DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
-_HTML_SNIFF_RE = re.compile(rb"^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|<title\b)", re.I)
+_HTML_SNIFF_RE = re.compile(rb"^(?:<!doctype\s+html|<html\b|<head\b|<body\b|<title\b)", re.I)
+_HTML_LEADING_WS = b" \t\r\n\f\v"
+_UTF8_BOM = b"\xef\xbb\xbf"
 _STREAM_CHUNK_BYTES = 65_536
 _ZIP_RATIO_MIN_BYTES = 4096
+_CROSS_ORIGIN_SENSITIVE_HEADERS: frozenset[str] = frozenset({"authorization", "cookie"})
 
 
 class LiveSourceError(RuntimeError):
     """Erro tipado para falha limpa em conectores ETL live (sem dados sintéticos)."""
 
 
+class _HrefCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        for key, value in attrs:
+            if key.lower() == "href" and value is not None:
+                cleaned = value.strip()
+                if cleaned:
+                    self.hrefs.append(cleaned)
+
+
+def extract_html_hrefs(page_text: str) -> list[str]:
+    """Extrai valores ``href`` de tags ``<a>`` preservando query strings sem aspas."""
+    parser = _HrefCollector()
+    parser.feed(page_text)
+    parser.close()
+    return parser.hrefs
+
+
 def looks_like_html_payload(sample: bytes) -> bool:
-    """Detecta página HTML de erro/portal disfarçada de CSV, JSON ou ZIP."""
-    head = sample.lstrip(b"\xef\xbb\xbf")[:512]
+    """Detecta página HTML de erro/portal (mesmo com BOM após whitespace ou comentários)."""
+    head = sample[:1024]
+    while head:
+        prev = head
+        head = head.lstrip(_HTML_LEADING_WS)
+        if head.startswith(_UTF8_BOM):
+            head = head[len(_UTF8_BOM) :]
+            continue
+        if head.startswith(b"<!--"):
+            end_idx = head.find(b"-->", 4)
+            if end_idx == -1:
+                return True
+            head = head[end_idx + 3 :]
+            continue
+        if head == prev:
+            break
     return bool(_HTML_SNIFF_RE.search(head))
+
+
+def _has_unsafe_url_char(url: str) -> bool:
+    if _CTRL_CHAR_RE.search(url):
+        return True
+    return any(ch.isspace() or ch == "\\" or unicodedata.category(ch) in {"Cc", "Cf"} for ch in url)
 
 
 def _normalize_host_suffixes(suffixes: tuple[str, ...]) -> tuple[str, ...]:
@@ -359,7 +405,7 @@ def validate_safe_remote_url(
     allow_http_hosts: frozenset[str] = frozenset(),
 ) -> str:
     """Valida esquema, host allowlist (fronteira de ponto), porta, credenciais e IP literal."""
-    if not url or _CTRL_CHAR_RE.search(url) or any(ch.isspace() for ch in url) or "\\" in url:
+    if not url or _has_unsafe_url_char(url):
         raise LiveSourceError(f"URL remota inválida ou com caracteres inseguros: {url!r}.")
     try:
         parsed = urllib.parse.urlsplit(url)
@@ -372,8 +418,8 @@ def validate_safe_remote_url(
             f"Esquema de URL não permitido: {parsed.scheme!r}. Use exclusivamente HTTPS."
         )
 
-    scheme_prefix = f"{parsed.scheme}://"
-    if not url.startswith(scheme_prefix):
+    scheme_prefix = f"{scheme}://"
+    if not url.lower().startswith(scheme_prefix):
         raise LiveSourceError(f"URL remota malformada: {url!r}.")
     raw_authority = re.split(r"[/?#]", url[len(scheme_prefix) :], maxsplit=1)[0]
     if not raw_authority or "@" in raw_authority:
@@ -471,7 +517,26 @@ class _SafeAllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
             allowed_host_suffixes=self._allowed_host_suffixes,
             allow_http_hosts=self._allow_http_hosts,
         )
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            orig_parsed = urllib.parse.urlsplit(req.full_url)
+            new_parsed = urllib.parse.urlsplit(newurl)
+            orig_origin = (
+                orig_parsed.scheme.lower(),
+                (orig_parsed.hostname or "").lower(),
+                orig_parsed.port or (443 if orig_parsed.scheme.lower() == "https" else 80),
+            )
+            new_origin = (
+                new_parsed.scheme.lower(),
+                (new_parsed.hostname or "").lower(),
+                new_parsed.port or (443 if new_parsed.scheme.lower() == "https" else 80),
+            )
+            if new_origin != orig_origin:
+                for hdr_dict in (new_req.headers, new_req.unredirected_hdrs):
+                    for key in list(hdr_dict):
+                        if key.lower() in _CROSS_ORIGIN_SENSITIVE_HEADERS:
+                            hdr_dict.pop(key, None)
+        return new_req
 
 
 def _stream_url_resilient(
@@ -572,9 +637,7 @@ def _stream_url_resilient(
             ConnectionError,
         ) as exc:
             reset_sink()
-            if isinstance(exc, urllib.error.URLError) and isinstance(
-                exc.reason, ssl.SSLCertVerificationError
-            ):
+            if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLError):
                 raise LiveSourceError(
                     f"Erro de verificação TLS ao consultar {url}: {exc.reason}."
                 ) from exc
@@ -721,6 +784,7 @@ def validate_zip_archive(
 ) -> list[zipfile.ZipInfo]:
     """Valida metadados de ZIP contra ZIP-slip, symlinks, cifragem e bombas de descompressão."""
     try:
+        archive_size = zip_path.stat().st_size
         zf_ctx = zipfile.ZipFile(zip_path, "r")
     except (zipfile.BadZipFile, OSError) as exc:
         raise LiveSourceError(f"Arquivo ZIP inválido ou corrompido: {zip_path.name}.") from exc
@@ -734,6 +798,7 @@ def validate_zip_archive(
                 f"Arquivo ZIP excedeu o limite de membros ({len(infos)} > {max_members})."
             )
         total_declared = 0
+        total_compressed = 0
         for info in infos:
             _validate_zip_member_name(info.filename)
             if info.flag_bits & 0x1:
@@ -748,6 +813,15 @@ def validate_zip_archive(
                 )
             if info.file_size < 0 or info.compress_size < 0:
                 raise LiveSourceError(f"Tamanhos inválidos no membro ZIP: {info.filename!r}.")
+            if info.compress_size > archive_size:
+                raise LiveSourceError(
+                    f"Tamanho comprimido declarado excede o arquivo ZIP em '{info.filename}'."
+                )
+            total_compressed += info.compress_size
+            if total_compressed > archive_size:
+                raise LiveSourceError(
+                    f"Soma de tamanhos comprimidos excede o arquivo ZIP: {zip_path.name}."
+                )
             if info.file_size > max_member_bytes:
                 raise LiveSourceError(
                     f"Membro ZIP '{info.filename}' excede o limite de {max_member_bytes} bytes."
@@ -758,12 +832,19 @@ def validate_zip_archive(
                     f"ZIP excede o limite total descomprimido de "
                     f"{max_total_uncompressed_bytes} bytes."
                 )
+            effective_compress = min(info.compress_size, archive_size)
             if info.file_size > _ZIP_RATIO_MIN_BYTES and (
-                info.compress_size <= 0 or info.file_size > info.compress_size * max_ratio
+                effective_compress <= 0 or info.file_size > effective_compress * max_ratio
             ):
                 raise LiveSourceError(
                     f"Taxa de compressão suspeita (possível ZIP bomb) em '{info.filename}'."
                 )
+        if total_declared > _ZIP_RATIO_MIN_BYTES and total_declared > (
+            max(1, archive_size) * max_ratio
+        ):
+            raise LiveSourceError(
+                f"Taxa global de compressão suspeita (possível ZIP bomb) em {zip_path.name}."
+            )
         return infos
 
 
@@ -784,54 +865,71 @@ def safe_extract_zip(
         max_total_uncompressed_bytes=max_total_uncompressed_bytes,
         max_ratio=max_ratio,
     )
+    try:
+        archive_size = zip_path.stat().st_size
+    except OSError as exc:
+        raise LiveSourceError(f"Arquivo ZIP inacessível: {zip_path.name}.") from exc
+
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_root = dest_dir.resolve()
     extracted: list[Path] = []
     total_written = 0
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        for info in zf.infolist():
-            rel = _validate_zip_member_name(info.filename)
-            target = (dest_root / Path(*rel.parts)).resolve()
-            if target != dest_root and not target.is_relative_to(dest_root):
-                raise LiveSourceError(
-                    f"Path traversal bloqueado ao extrair membro ZIP: {info.filename!r}."
-                )
-            if info.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            member_written = 0
-            try:
-                with zf.open(info, "r") as src_fh, target.open("wb") as dst_fh:
-                    while True:
-                        chunk = src_fh.read(_STREAM_CHUNK_BYTES)
-                        if not chunk:
-                            break
-                        member_written += len(chunk)
-                        total_written += len(chunk)
-                        if member_written > max_member_bytes:
-                            raise LiveSourceError(
-                                f"Membro ZIP '{info.filename}' excedeu o limite real de "
-                                f"{max_member_bytes} bytes descomprimidos."
-                            )
-                        if total_written > max_total_uncompressed_bytes:
-                            raise LiveSourceError(
-                                f"Extração ZIP excedeu o limite real total de "
-                                f"{max_total_uncompressed_bytes} bytes."
-                            )
-                        if member_written > _ZIP_RATIO_MIN_BYTES and (
-                            info.compress_size <= 0
-                            or member_written > info.compress_size * max_ratio
-                        ):
-                            raise LiveSourceError(
-                                f"Taxa real de compressão suspeita em '{info.filename}'."
-                            )
-                        dst_fh.write(chunk)
-            except Exception:
-                target.unlink(missing_ok=True)
-                raise
-            extracted.append(target)
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for info in zf.infolist():
+                rel = _validate_zip_member_name(info.filename)
+                target = (dest_root / Path(*rel.parts)).resolve()
+                if target != dest_root and not target.is_relative_to(dest_root):
+                    raise LiveSourceError(
+                        f"Path traversal bloqueado ao extrair membro ZIP: {info.filename!r}."
+                    )
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                member_written = 0
+                effective_compress = min(info.compress_size, archive_size)
+                try:
+                    with zf.open(info, "r") as src_fh, target.open("wb") as dst_fh:
+                        while True:
+                            chunk = src_fh.read(_STREAM_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            member_written += len(chunk)
+                            total_written += len(chunk)
+                            if member_written > max_member_bytes:
+                                raise LiveSourceError(
+                                    f"Membro ZIP '{info.filename}' excedeu o limite real de "
+                                    f"{max_member_bytes} bytes descomprimidos."
+                                )
+                            if total_written > max_total_uncompressed_bytes:
+                                raise LiveSourceError(
+                                    f"Extração ZIP excedeu o limite real total de "
+                                    f"{max_total_uncompressed_bytes} bytes."
+                                )
+                            if member_written > _ZIP_RATIO_MIN_BYTES and (
+                                effective_compress <= 0
+                                or member_written > effective_compress * max_ratio
+                            ):
+                                raise LiveSourceError(
+                                    f"Taxa real de compressão suspeita em '{info.filename}'."
+                                )
+                            if total_written > _ZIP_RATIO_MIN_BYTES and total_written > (
+                                max(1, archive_size) * max_ratio
+                            ):
+                                raise LiveSourceError(
+                                    f"Taxa real global de compressão suspeita em {zip_path.name}."
+                                )
+                            dst_fh.write(chunk)
+                except Exception:
+                    target.unlink(missing_ok=True)
+                    raise
+                extracted.append(target)
+    except LiveSourceError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, OSError, EOFError) as exc:
+        raise LiveSourceError(f"Falha ao extrair arquivo ZIP '{zip_path.name}': {exc}") from exc
     return extracted
 
 
@@ -1067,6 +1165,7 @@ __all__ = [
     "detect_encoding_and_delimiter",
     "download_file",
     "download_url_resilient",
+    "extract_html_hrefs",
     "fetch_url_resilient",
     "init_saude_sqlite_schema",
     "looks_like_html_payload",
