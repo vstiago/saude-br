@@ -1,13 +1,18 @@
-"""Testes do localizador offline CNES (shards, CEO tipo 40, quantização 0,01° e Zero-PII)."""
+"""Testes do localizador offline CNES (shards, CEO, habilitações, 0,01° e Zero-PII)."""
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+from typing import Any
+
 import pytest
+from etl.common import init_saude_sqlite_schema
 from pydantic import ValidationError
 
 from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
 
-_SHARD_PI = {
+_SHARD_PI: dict[str, Any] = {
     "uf": "PI",
     "municipios": ["TERESINA", "PARNAIBA"],
     "bairros": ["CENTRO", "FATIMA"],
@@ -65,6 +70,84 @@ _SHARD_PI = {
     ],
 }
 
+_SHARD_PI_HAB: dict[str, Any] = {
+    "uf": "PI",
+    "municipios": ["TERESINA"],
+    "bairros": ["CENTRO"],
+    "tipos": [
+        "Hospital Geral",
+        "Clínica / Centro de Especialidade",
+        "Centro de Atenção Hemoterapia e/ou Hematológica",
+        "Policlínica",
+    ],
+    "rows": [
+        [
+            "2000001",
+            "HOSPITAL ONCO",
+            7,
+            "05",
+            0,
+            "221100",
+            0,
+            0,
+            "RUA 1, 10",
+            "64000000",
+            "8633330101",
+            -5.09,
+            -42.80,
+            1,  # cacon_unacon
+        ],
+        [
+            "2000002",
+            "CER II ESTADUAL",
+            11,
+            "36",
+            1,
+            "221100",
+            0,
+            0,
+            "RUA 2, 20",
+            "64000000",
+            "8633330102",
+            -5.09,
+            -42.81,
+            2,  # cer
+        ],
+        [
+            "2000003",
+            "HEMOPI",
+            10,
+            "69",
+            2,
+            "221100",
+            0,
+            0,
+            "RUA 3, 30",
+            "64000000",
+            "8633330103",
+            -5.08,
+            -42.80,
+            4,  # hemocentro
+        ],
+        [
+            "2000004",
+            "CRIE TERESINA",
+            6,
+            "04",
+            3,
+            "221100",
+            0,
+            0,
+            "RUA 4, 40",
+            "64000000",
+            "8633330104",
+            -5.10,
+            -42.80,
+            9,  # cacon_unacon | crie
+        ],
+    ],
+}
+
 
 def test_cnes_quantizes_coords_to_0_01_deg() -> None:
     inp = CnesUnidadesInput(uf="PI", latitude=-5.089432, longitude=-42.804981, raio_km=5.0)
@@ -74,6 +157,7 @@ def test_cnes_quantizes_coords_to_0_01_deg() -> None:
     res = buscar_unidades_sus_cnes(inp, shard_data=_SHARD_PI)
     assert res.total_encontradas == 3
     assert res.unidades[0].co_cnes == "1000001"
+    assert res.unidades[0].habilitacoes == []
     assert res.precisao_coordenadas is not None
 
 
@@ -94,8 +178,154 @@ def test_cnes_filter_ceo_and_caps_cvv_alert() -> None:
     assert "CVV 188" in caps.alerta_emergencia
 
 
+def test_cnes_filter_habilitacoes_and_citations() -> None:
+    res_all = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=_SHARD_PI_HAB)
+    assert res_all.total_encontradas == 4
+    assert res_all.habilitacao_filtrada == "todas"
+    normas = " | ".join(c.norma for c in res_all.citacoes)
+    assert "CNES / DataSUS" in normas
+    assert "12.732/2012" in normas and "13.896/2019" in normas
+    assert "3/2017" in normas
+    assert "5/2017" in normas
+    assert "PNI" in normas
+
+    expected = {
+        "cacon_unacon": ["2000004", "2000001"],
+        "cer": ["2000002"],
+        "hemocentro": ["2000003"],
+        "crie": ["2000004"],
+    }
+    for hab, codes in expected.items():
+        res = buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao=hab),  # type: ignore[arg-type]
+            shard_data=_SHARD_PI_HAB,
+        )
+        assert res.habilitacao_filtrada == hab
+        assert [u.co_cnes for u in res.unidades] == codes
+        assert all(hab in u.habilitacoes for u in res.unidades)
+
+    hemo_cat = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", categoria="hemocentro"), shard_data=_SHARD_PI_HAB
+    )
+    assert [u.co_cnes for u in hemo_cat.unidades] == ["2000003"]
+
+
+@pytest.mark.parametrize("bad_mask", [True, False, 1.5, "4", -1, 16, None])
+def test_cnes_rejects_invalid_4bit_mask_in_shard(bad_mask: Any) -> None:
+    bad_shard = {
+        **_SHARD_PI_HAB,
+        "rows": [[*_SHARD_PI_HAB["rows"][0][:13], bad_mask]],
+    }
+    with pytest.raises(ValueError, match="Máscara de habilitações"):
+        buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=bad_shard)
+
+
+def test_cnes_sqlite_habilitacoes_like_escape_and_legacy_db(tmp_path: Path) -> None:
+    db_path = tmp_path / "saude.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    conn.executemany(
+        "INSERT INTO cnes_estabelecimentos ("
+        "co_cnes, nome_fantasia, nome_norm, tp_unidade, categoria, descricao_tipo, "
+        "uf, codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, "
+        "telefone_unidade, atende_sus, latitude, longitude, habilitacoes_mask"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                "3000001",
+                "UNIDADE 100% SUS",
+                "UNIDADE 100% SUS",
+                "05",
+                "hospital",
+                "Hospital Geral",
+                "SP",
+                "355030",
+                "SAO PAULO",
+                "SE",
+                "RUA A",
+                "1",
+                "01001000",
+                "11",
+                1,
+                -23.55,
+                -46.63,
+                1,
+            ),
+            (
+                "3000002",
+                "UNIDADE 100X SUS",
+                "UNIDADE 100X SUS",
+                "69",
+                "hemocentro",
+                "Hemocentro",
+                "SP",
+                "355030",
+                "SAO PAULO",
+                "SE",
+                "RUA B",
+                "2",
+                "01001000",
+                "11",
+                1,
+                -23.56,
+                -46.64,
+                4,
+            ),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    # LIKE deve escapar '%' literalmente
+    pct_res = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", busca_nome="100%"), sqlite_path=db_path
+    )
+    assert [u.co_cnes for u in pct_res.unidades] == ["3000001"]
+
+    hemo_res = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="hemocentro"), sqlite_path=db_path
+    )
+    assert [u.co_cnes for u in hemo_res.unidades] == ["3000002"]
+
+    # SQLite legado sem coluna habilitacoes_mask
+    legacy_db = tmp_path / "legacy.sqlite"
+    lconn = sqlite3.connect(legacy_db)
+    lconn.execute(
+        "CREATE TABLE cnes_estabelecimentos ("
+        "co_cnes TEXT PRIMARY KEY, nome_fantasia TEXT, nome_norm TEXT, tp_unidade TEXT, "
+        "categoria TEXT, descricao_tipo TEXT, uf TEXT, codigo_ibge TEXT, municipio TEXT, "
+        "bairro TEXT, logradouro TEXT, numero TEXT, cep_unidade TEXT, telefone_unidade TEXT, "
+        "atende_sus INTEGER, latitude REAL, longitude REAL)"
+    )
+    lconn.execute(
+        "INSERT INTO cnes_estabelecimentos VALUES ("
+        "'4000001','UBS LEGADA','UBS LEGADA','02','ubs','UBS','SP','355030','SAO PAULO',"
+        "'SE','RUA L','1','01001000','11',1,-23.55,-46.63)"
+    )
+    lconn.commit()
+    lconn.close()
+
+    leg_all = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="SP"), sqlite_path=legacy_db)
+    assert leg_all.total_encontradas == 1
+    assert leg_all.unidades[0].habilitacoes == []
+    leg_cer = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="SP", habilitacao="cer"), sqlite_path=legacy_db
+    )
+    assert leg_cer.total_encontradas == 0
+
+
 def test_cnes_validation_and_zero_pii() -> None:
     with pytest.raises(ValidationError, match="juntas"):
         CnesUnidadesInput(uf="PI", latitude=-5.09)
     with pytest.raises(ValidationError, match="Zero-PII"):
         CnesUnidadesInput.model_validate({"uf": "PI", "endereco": "Rua X"})
+    with pytest.raises(ValidationError):
+        CnesUnidadesInput.model_validate({"uf": "PI", "limite": True})
+    with pytest.raises(ValidationError):
+        CnesUnidadesInput.model_validate({"uf": "PI", "raio_km": True})
+    with pytest.raises(ValidationError):
+        CnesUnidadesInput.model_validate({"uf": "PI", "raio_km": float("inf")})
+    with pytest.raises(ValidationError):
+        CnesUnidadesInput.model_validate({"uf": True})
+    with pytest.raises(ValidationError):
+        CnesUnidadesInput.model_validate({"uf": "PI", "habilitacao": "invalida"})

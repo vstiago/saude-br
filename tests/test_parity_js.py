@@ -6409,3 +6409,232 @@ process.stdout.write(JSON.stringify({
         "cestaPaid": "R$ 1.234,56",
         "rejectedEvil": True,
     }
+
+
+def test_python_js_parity_cnes_habilitacoes() -> None:
+    shard_14: dict[str, Any] = {
+        "uf": "PI",
+        "municipios": ["TERESINA"],
+        "bairros": ["CENTRO"],
+        "tipos": [
+            "Hospital Geral",
+            "Clínica / Centro de Especialidade",
+            "Centro de Atenção Hemoterapia e/ou Hematológica",
+            "Policlínica",
+        ],
+        "rows": [
+            [
+                "2000001",
+                "HOSPITAL ONCO",
+                7,
+                "05",
+                0,
+                "221100",
+                0,
+                0,
+                "RUA 1, 10",
+                "64000000",
+                "8633330101",
+                -5.09,
+                -42.80,
+                1,
+            ],
+            [
+                "2000002",
+                "CER II ESTADUAL",
+                11,
+                "36",
+                1,
+                "221100",
+                0,
+                0,
+                "RUA 2, 20",
+                "64000000",
+                "8633330102",
+                -5.09,
+                -42.81,
+                2,
+            ],
+            [
+                "2000003",
+                "HEMOPI",
+                10,
+                "69",
+                2,
+                "221100",
+                0,
+                0,
+                "RUA 3, 30",
+                "64000000",
+                "8633330103",
+                -5.08,
+                -42.80,
+                4,
+            ],
+            [
+                "2000004",
+                "POLI CRIE ONCO",
+                6,
+                "04",
+                3,
+                "221100",
+                0,
+                0,
+                "RUA 4, 40",
+                "64000000",
+                "8633330104",
+                -5.10,
+                -42.80,
+                13,
+            ],
+        ],
+    }
+
+    script = r"""
+import fs from "node:fs";
+import { buscarUnidadesSusCnes, loadCnesUf } from "./web/js/cnes.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const params = JSON.parse(fs.readFileSync("./web/data/params.json", "utf8"));
+
+const habs = ["todas", "cacon_unacon", "cer", "hemocentro", "crie"];
+const byHab = Object.fromEntries(
+  habs.map((h) => [h, buscarUnidadesSusCnes({ uf: "PI", habilitacao: h }, input.shard14, params)]),
+);
+const hemoCat = buscarUnidadesSusCnes({ uf: "PI", categoria: "hemocentro" }, input.shard14, params);
+const legacy = buscarUnidadesSusCnes({ uf: "PI" }, input.legacyShard, params);
+const legacyFiltered = buscarUnidadesSusCnes(
+  { uf: "PI", habilitacao: "cer" },
+  input.legacyShard,
+  params,
+);
+
+const badMasksAllThrew = [true, false, 1.5, "1", -0, -1, 16, null, undefined].every((bad) => {
+  const s = { ...input.shard14, rows: [[...input.shard14.rows[0].slice(0, 13), bad]] };
+  try {
+    buscarUnidadesSusCnes({ uf: "PI" }, s, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+
+const nullProto = Object.create(null);
+nullProto.uf = "PI";
+class CustomProto { constructor() { this.uf = "PI"; } }
+const symInput = { uf: "PI", [Symbol("s")]: 1 };
+
+const badInputsAllThrew = [
+  nullProto,
+  new CustomProto(),
+  symInput,
+  { uf: "PI", extra_key: 1 },
+  { uf: "PI", habilitacao: "invalida" },
+  { uf: "PI", categoria: "invalida" },
+  { uf: "PI", limite: true },
+  { uf: "PI", limite: -0 },
+  { uf: "PI", limite: "10" },
+  { uf: "PI", raio_km: -0 },
+  { uf: "PI", raio_km: "10" },
+  { uf: "PI", latitude: -0, longitude: -42.8 },
+  { uf: "PI", latitude: -5.09, longitude: -0 },
+  { uf: "PI", latitude: -5.09 },
+].every((bad) => {
+  try {
+    buscarUnidadesSusCnes(bad, input.shard14, params);
+    return false;
+  } catch {
+    return true;
+  }
+});
+
+const sha = "a".repeat(64);
+const badBaseUrls = [
+  "http://example.test/data/cnes",
+  "//example.test/data/cnes",
+  "javascript:alert(1)",
+  "data:text/plain,abc",
+  "",
+  "https://example.test/\nbad",
+  123,
+];
+const baseUrlResults = [];
+for (const b of badBaseUrls) {
+  try {
+    await loadCnesUf(
+      "PI",
+      { ufs: { PI: { filename: "cnes-PI.json.gz", sha256: sha } } },
+      { baseUrl: b },
+    );
+    baseUrlResults.push(false);
+  } catch {
+    baseUrlResults.push(true);
+  }
+}
+const nullOpts = Object.create(null);
+nullOpts.baseUrl = "./data/cnes";
+let badOptsThrew = false;
+try {
+  await loadCnesUf("PI", { ufs: { PI: { filename: "cnes-PI.json.gz", sha256: sha } } }, nullOpts);
+} catch {
+  badOptsThrew = true;
+}
+let symOptsThrew = false;
+try {
+  await loadCnesUf(
+    "PI",
+    { ufs: { PI: { filename: "cnes-PI.json.gz", sha256: sha } } },
+    { [Symbol("opt")]: 1 },
+  );
+} catch {
+  symOptsThrew = true;
+}
+
+process.stdout.write(JSON.stringify({
+  byHab,
+  hemoCat,
+  legacy,
+  legacyFiltered,
+  badMasksAllThrew,
+  badInputsAllThrew,
+  badBaseUrlsAllThrew: baseUrlResults.every(Boolean),
+  badOptsThrew,
+  symOptsThrew,
+}));
+"""
+    js = _run_node(script, {"shard14": shard_14, "legacyShard": _CNES_SHARD_PI})
+
+    for hab in ("todas", "cacon_unacon", "cer", "hemocentro", "crie"):
+        py_res = buscar_unidades_sus_cnes(
+            CnesUnidadesInput(uf="PI", habilitacao=hab),
+            shard_data=shard_14,
+        )
+        j = js["byHab"][hab]
+        assert j["total_encontradas"] == py_res.total_encontradas
+        assert j["habilitacao_filtrada"] == py_res.habilitacao_filtrada
+        assert j["resumo"] == py_res.resumo
+        assert j["alerta_emergencia"] == py_res.alerta_emergencia
+        assert j["uf_filtrada"] == py_res.uf_filtrada
+        assert j["citacoes"] == [c.model_dump() for c in py_res.citacoes]
+        assert [u["co_cnes"] for u in j["unidades"]] == [u.co_cnes for u in py_res.unidades]
+        assert [u["habilitacoes"] for u in j["unidades"]] == [
+            u.habilitacoes for u in py_res.unidades
+        ]
+
+    py_hemo = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", categoria="hemocentro"), shard_data=shard_14
+    )
+    assert [u["co_cnes"] for u in js["hemoCat"]["unidades"]] == [
+        u.co_cnes for u in py_hemo.unidades
+    ]
+
+    py_leg = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=_CNES_SHARD_PI)
+    assert js["legacy"]["total_encontradas"] == py_leg.total_encontradas
+    assert all(u["habilitacoes"] == [] for u in js["legacy"]["unidades"])
+    assert js["legacyFiltered"]["total_encontradas"] == 0
+
+    assert js["badMasksAllThrew"] is True
+    assert js["badInputsAllThrew"] is True
+    assert js["badBaseUrlsAllThrew"] is True
+    assert js["badOptsThrew"] is True
+    assert js["symOptsThrew"] is True
