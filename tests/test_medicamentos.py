@@ -175,3 +175,24 @@ def test_consultar_medicamento_unificado_classificacao_receita() -> None:
     ).resultados[0]
     assert r_combo.classificacao_receita.classe_regulatoria == "lista_b1"
     assert r_combo.classificacao_receita.classes_detectadas == ["lista_b1", "antimicrobiano"]
+
+
+@pytest.mark.parametrize(
+    "bad_flags",
+    [-1, -64, True, False, 64.9, "128", [256], {}, None, 32768, 2**32 + 64],
+)
+def test_flags_strict_validation_rejects_invalid_values(bad_flags: object) -> None:
+    from saude_br.medicamentos.controlados import (
+        classes_from_flags,
+        classificar_receita_medicamento,
+    )
+
+    with pytest.raises(ValueError, match="flags"):
+        classes_from_flags(bad_flags)
+    with pytest.raises(ValueError, match="flags"):
+        classificar_receita_medicamento("LOSARTANA POTASSICA", bad_flags)
+    with pytest.raises(ValueError, match="flags"):
+        consultar_medicamento_unificado(
+            ConsultarMedicamentoInput(consulta="losartana", uf="SP"),
+            index_items=[["LOSARTANA POTASSICA", "Losartana", [], "L", bad_flags]],
+        )

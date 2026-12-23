@@ -79,6 +79,14 @@ def test_regulatory_metadata_and_non_revocation_in_244() -> None:
     assert "FENOBARBITAL" in tbl.substancias["lista_c1"]
     assert "PREGABALINA" in tbl.substancias["lista_c1"]
     assert "CICLOBENZAPRINA" not in tbl.substancias["lista_c1"]
+    # CARBONATO DE LITIO redundante removido (coberto por LITIO + prefixo CARBONATO DE)
+    assert "CARBONATO DE LITIO" not in tbl.substancias["lista_c1"]
+    assert "LITIO" in tbl.substancias["lista_c1"]
+    # Lista C5: exige CPF, CRM/CRO, endereço, telefone, CID e retenção por 5 anos (Lei 9.965/2000)
+    c5_rule = tbl.classes["lista_c5"]
+    assert c5_rule.tipo_receita_wbs52 is None
+    for term in ("9.965/2000", "art. 1º, parágrafo único", "CPF", "CRM/CRO", "CID", "5 anos"):
+        assert term in c5_rule.exigencia_documental
 
 
 @pytest.mark.parametrize(
@@ -95,7 +103,7 @@ def test_regulatory_metadata_and_non_revocation_in_244() -> None:
         ("PREGABALINA", "lista_c1", FLAG_CONTROLADO_LISTA_C1, "controle_especial_c1", 30, True),
         ("ISOTRETINOINA", "lista_c2", FLAG_CONTROLADO_LISTA_C2, "retinoide_c2", 30, True),
         ("TALIDOMIDA", "lista_c3", FLAG_CONTROLADO_LISTA_C3, None, 20, True),
-        ("TESTOSTERONA", "lista_c5", FLAG_CONTROLADO_LISTA_C5, "controle_especial_c1", 30, True),
+        ("TESTOSTERONA", "lista_c5", FLAG_CONTROLADO_LISTA_C5, None, 30, True),
         ("AMOXICILINA", "antimicrobiano", FLAG_ANTIMICROBIANO, "antimicrobiano", 10, True),
         ("SEMAGLUTIDA", "retencao_glp1", FLAG_RETENCAO_GLP1, None, 90, True),
         ("TIRZEPATIDA", "retencao_glp1", FLAG_RETENCAO_GLP1, None, 90, True),
@@ -135,10 +143,69 @@ def test_classify_dcb_all_classes(
         ("VALPROATO DE SODIO", "lista_c1"),
         ("CARBONATO DE LITIO", "lista_c1"),
         ("SULFATO DE MORFINA", "lista_a"),
+        # Todos os 15 probes reais ANVISA/CMED apontados na revisão do PR #84
+        ("CEFTRIAXONA DISSODICA", "antimicrobiano"),
+        ("CEFTRIAXONA DISSODICA HEMIEPTAHIDRATADA", "antimicrobiano"),
+        ("CEFTRIAXONA DISSODICA HEMIEPTAIDRATADA", "antimicrobiano"),
+        ("CEFTAZIDIMA PENTAIDRATADA", "antimicrobiano"),
+        ("CEFTAZIDIMA PENTA-HIDRATADA", "antimicrobiano"),
+        ("FOSFOMICINA TROMETAMOL", "antimicrobiano"),
+        ("BENZOATO DE METRONIDAZOL", "antimicrobiano"),
+        ("SULFADIAZINA DE PRATA", "antimicrobiano"),
+        ("FOSFATO DE CODEINA HEMIIDRATADO", "lista_a"),
+        ("SULFATO DE MORFINA PENTAIDRATADO", "lista_a"),
+        ("AZITROMICINA DIIDRATADA", "antimicrobiano"),
+        ("AMOXICILINA TRIIDRATADA", "antimicrobiano"),
+        ("ISOCAPROATO DE TESTOSTERONA", "lista_c5"),
+        ("FENILPROPIONATO DE TESTOSTERONA", "lista_c5"),
+        ("VALPROATO DE MAGNESIO", "lista_c1"),
     ],
 )
 def test_classify_dcb_salt_and_hydrate_stripping(raw_dcb: str, expected_cls: str) -> None:
     assert classify_dcb(raw_dcb).classe_regulatoria == expected_cls
+
+
+def test_per_substance_caveats_do_not_bleed() -> None:
+    # Lista A: codeína/tramadol trazem Adendo da Lista A2 (não A1); metilfenidato/morfina não
+    cod = classificar_receita_medicamento("PARACETAMOL + CODEINA", 0)
+    assert any("Lista A2" in o and "100 mg" in o for o in cod.observacoes_adendo)
+    tra = classificar_receita_medicamento("TRAMADOL", 0)
+    assert any("Lista A2" in o and "100 mg" in o for o in tra.observacoes_adendo)
+    met = classificar_receita_medicamento("METILFENIDATO", 0)
+    assert met.observacoes_adendo == []
+    mor = classificar_receita_medicamento("MORFINA", 0)
+    assert mor.observacoes_adendo == []
+
+    # Lista B1: apenas zolpidem recebe nota RDC 877/2024; clonazepam não
+    zol = classificar_receita_medicamento("ZOLPIDEM", 0)
+    assert any("RDC ANVISA nº 877/2024" in o for o in zol.observacoes_adendo)
+    clo = classificar_receita_medicamento("CLONAZEPAM", 0)
+    assert clo.observacoes_adendo == []
+
+    # Lista B2: sibutramina (RDC 50/2014 + 133/2016, 3 vias, 60 dias); anfepramona/etc (ADI 5.779)
+    sib = classificar_receita_medicamento("SIBUTRAMINA", 0)
+    assert any(
+        "RDC ANVISA nº 50/2014" in o and "3 vias" in o and "60 dias" in o
+        for o in sib.observacoes_adendo
+    )
+    for dcb in ("ANFEPRAMONA", "FEMPROPOREX", "MAZINDOL"):
+        info = classificar_receita_medicamento(dcb, 0)
+        assert any(
+            "ADI 5.779" in o and "registro sanitário prévio" in o for o in info.observacoes_adendo
+        )
+        assert not any("restabeleceu" in o for o in info.observacoes_adendo)
+
+    # Lista C2: tretinoína e isotretinoína trazem adendo tópico; acitretina não
+    tre = classificar_receita_medicamento("TRETINOINA", 0)
+    assert any("uso tópico" in o for o in tre.observacoes_adendo)
+    aci = classificar_receita_medicamento("ACITRETINA", 0)
+    assert aci.observacoes_adendo == []
+
+    # Antimicrobianos: apenas neomicina recebe ressalva MIP dermatológica
+    neo = classificar_receita_medicamento("NEOMICINA", 0)
+    assert any("MIP" in o and "bacitracina" in o for o in neo.observacoes_adendo)
+    amo = classificar_receita_medicamento("AMOXICILINA", 0)
+    assert not any("MIP" in o for o in amo.observacoes_adendo)
 
 
 def test_classify_dcb_combinations_pick_strictest_and_or_flags() -> None:
@@ -165,9 +232,9 @@ def test_classify_dcb_combinations_pick_strictest_and_or_flags() -> None:
     assert combo_c3.classes_detectadas == ("lista_c3", "lista_b1")
     assert combo_c3.flags_bitmask == (FLAG_CONTROLADO_LISTA_C3 | FLAG_CONTROLADO_LISTA_B1)
 
-    # Adendo de codeína presente no resultado do motor
+    # Adendo de codeína (Lista A2) presente no resultado do motor
     cod_info = classificar_receita_medicamento("PARACETAMOL + CODEINA", 0)
-    assert any("100 mg" in obs for obs in cod_info.observacoes_adendo)
+    assert any("Lista A2" in obs and "100 mg" in obs for obs in cod_info.observacoes_adendo)
 
 
 @pytest.mark.parametrize(
@@ -214,14 +281,53 @@ def test_load_controlados_override_csv_and_json(tmp_path: Path) -> None:
     cat_json = load_controlados_catalog(json_path)
     assert classify_dcb("ANTIBIOTICO BETA", cat_json).classe_regulatoria == "antimicrobiano"
 
+    # UTF-8 com BOM em JSON deve ser aceito
+    bom_json = tmp_path / "override_bom.json"
+    bom_json.write_bytes(
+        b"\xef\xbb\xbf"
+        + json.dumps([{"substancia": "NOVA BOM ALFA", "classe_regulatoria": "lista_b1"}]).encode(
+            "utf-8"
+        )
+    )
+    cat_bom = load_controlados_catalog(bom_json)
+    assert classify_dcb("NOVA BOM ALFA", cat_bom).classe_regulatoria == "lista_b1"
+
     # Conflito no mesmo arquivo deve falhar
     bad_csv = tmp_path / "bad.csv"
     bad_csv.write_text(
         "substancia;classe_regulatoria\nTESTE X;lista_a\nTESTE X;lista_b1\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="Conflito"):
+    with pytest.raises(ValueError, match="duplicada"):
         load_controlados_catalog(bad_csv)
+
+    # Duplicata com a mesma classe no mesmo arquivo também deve falhar
+    dup_csv = tmp_path / "dup.csv"
+    dup_csv.write_text(
+        "substancia;classe_regulatoria\nTESTE Z;lista_a\nTESTE Z;lista_a\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicada"):
+        load_controlados_catalog(dup_csv)
+
+    # Valores não-string em JSON devem falhar
+    for bad_payload in (
+        {"substancias": {"lista_a": [None]}},
+        {"substancias": {"lista_a": [123]}},
+        {"substancias": {"lista_a": [["MORFINA"]]}},
+        [{"substancia": 123, "classe_regulatoria": "lista_a"}],
+        [{"substancia": "TESTE OBJ", "classe_regulatoria": "lista_a", "origem": 42}],
+    ):
+        bad_json = tmp_path / "bad_types.json"
+        bad_json.write_text(json.dumps(bad_payload), encoding="utf-8")
+        with pytest.raises(ValueError, match="não-string"):
+            load_controlados_catalog(bad_json)
+
+    # Extensão arbitrária (.txt) deve falhar
+    bad_ext = tmp_path / "override.txt"
+    bad_ext.write_text("substancia;classe_regulatoria\nTESTE T;lista_a\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Extensão não suportada"):
+        load_controlados_catalog(bad_ext)
 
     # Classe inválida deve falhar
     bad_cls = tmp_path / "bad_cls.csv"
@@ -322,16 +428,84 @@ def test_build_meds_artifacts_controlados_flags_sqlite_and_overhead(tmp_path: Pa
     assert status["disponivel"] is True
     assert status["counts"]["anvisa_controlados"] == expected_catalog_count
 
-    # Medir overhead gzip (apenas o bitmask inteiro muda, zero campos extras nos shards)
-    total_gz_bytes = manifest["index"]["size_bytes"] + sum(
-        s["size_bytes"] for s in manifest["shards"].values()
-    )
-    assert total_gz_bytes > 0
-    # Remover os bits 64..16384 do mesmo payload e medir o delta exato
-    stripped_idx = {
+    # Medir overhead gzip COMBINADO: meds-index.json.gz + todos os 27 shards meds-*.json.gz
+    idx_without_obj = {
         **idx_payload,
         "items": [[r[0], r[1], r[2], r[3], int(r[4]) & 0x3F] for r in idx_payload["items"]],
     }
-    raw_with = len(gzip.compress(json.dumps(idx_payload, separators=(",", ":")).encode(), 9))
-    raw_without = len(gzip.compress(json.dumps(stripped_idx, separators=(",", ":")).encode(), 9))
-    assert (raw_with - raw_without) < 512
+    idx_with = idx_path.stat().st_size
+    idx_without = len(
+        gzip.compress(
+            json.dumps(
+                idx_without_obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+            ).encode("utf-8"),
+            9,
+            mtime=0,
+        )
+    )
+    shards_with = 0
+    shards_without = 0
+    for s_meta in manifest["shards"].values():
+        sp = out_dir / "meds" / s_meta["filename"]
+        shards_with += sp.stat().st_size
+        obj = json.loads(gzip.decompress(sp.read_bytes()).decode("utf-8"))
+        stripped_items = {k: {**v, "f": int(v["f"]) & 0x3F} for k, v in obj["items"].items()}
+        obj_wo = {**obj, "items": stripped_items}
+        shards_without += len(
+            gzip.compress(
+                json.dumps(
+                    obj_wo, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+                ).encode("utf-8"),
+                9,
+                mtime=0,
+            )
+        )
+    assert idx_with >= idx_without
+    assert shards_with >= shards_without
+    assert (idx_with + shards_with - idx_without - shards_without) < 512
+
+
+def test_sqlite_anvisa_controlados_override_surfaces_in_consultar(tmp_path: Path) -> None:
+    from saude_br.medicamentos import ConsultarMedicamentoInput, consultar_medicamento_unificado
+
+    anvisa_csv = tmp_path / "anvisa.csv"
+    anvisa_csv.write_text(
+        "NOME_PRODUTO;PRINCIPIO_ATIVO;CATEGORIA_REGULATORIA;NUMERO_REGISTRO_PRODUTO;"
+        "SITUACAO_REGISTRO;CLASSE_TERAPEUTICA;EMPRESA_DETENTORA_REGISTRO;DATA_VENCIMENTO_REGISTRO\n"
+        "ALFAMED;SUBSTANCIA OVERRIDE ALFA;Novo;9999999990011;Válido;C;LAB;10/2030\n",
+        encoding="utf-8",
+    )
+    cmed_csv = tmp_path / "cmed.csv"
+    cmed_csv.write_text(
+        "SUBSTANCIA;LABORATORIO;REGISTRO;EAN 1;PRODUTO;APRESENTACAO;CLASSE TERAPEUTICA;"
+        "TIPO DE PRODUTO;PF Sem Impostos;PMC 18%;PMVG Sem Impostos;CAP;CONFAZ 87;"
+        "RESTRICAO HOSPITALAR;TARJA\n",
+        encoding="utf-8",
+    )
+    override_csv = tmp_path / "override.csv"
+    override_csv.write_text(
+        "substancia;classe_regulatoria;origem\nSUBSTANCIA OVERRIDE ALFA;lista_b1;teste\n",
+        encoding="utf-8",
+    )
+
+    db_path = tmp_path / "saude.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    init_saude_sqlite_schema(conn)
+    build_meds_artifacts(
+        anvisa_csv=anvisa_csv,
+        cmed_path=cmed_csv,
+        output_dir=tmp_path / "out",
+        snapshot_tag="sqlite-override-test",
+        controlados_path=override_csv,
+        sqlite_conn=conn,
+    )
+    conn.close()
+
+    res = consultar_medicamento_unificado(
+        ConsultarMedicamentoInput(consulta="alfamed", uf="SP"),
+        sqlite_path=db_path,
+    )
+    assert res.total_encontrados == 1
+    cls_info = res.resultados[0].classificacao_receita
+    assert cls_info.classe_regulatoria == "lista_b1"
+    assert cls_info.tipo_receita_wbs52 == "notificacao_b1_b2_azul"
