@@ -79,23 +79,30 @@ CER_HABILITACAO_CODES: frozenset[str] = frozenset({"2208", "2209", "2210", "2211
 
 # 3) Hemoterapia / Hemocentros (Hemorrede Nacional - PRC GM/MS nº 5/2017):
 #    Fonte primária autoritativa no CNES: TP_UNIDADE == "69" (Centro de Atenção Hemoterapia
-#    e/ou Hematológica). Códigos adicionais de habilitação/serviço (rlEstabSipac /
-#    rlEstabServClass) ficam vazios por padrão até conferência contra tbHabilitacao.csv e
-#    tbServicoEspecializado.csv da competência mensal oficial (WBS 7.5), evitando falsos
-#    positivos. Também aceitos via mapeamento explícito ou descrição oficial canônica.
+#    e/ou Hematológica).
+#    Serviço/Classificação oficial complementar (rlEstabServClass / CNES Serv. 128/001):
+#    - ("128", "001"): SERVICO DE HEMOTERAPIA / PROCEDIMENTOS DESTINADOS A OBTENCAO DO
+#      SANGUE P/ FINS DE ASSISTENCIA (coleta/obtenção de sangue).
+#    Nota de escopo: permanecem explicitamente FORA de FLAG_CNES_HEMOCENTRO:
+#    - ("128", "002"): diagnóstico em hemoterapia;
+#    - ("128", "003"): procedimentos especiais em hemoterapia;
+#    - ("128", "004"): medicina transfusional hospitalar.
+#    Códigos adicionais de habilitação (rlEstabSipac) seguem vazios até conferência formal.
 HEMOCENTRO_TP_UNIDADE = "69"
 HEMOCENTRO_HABILITACAO_CODES: frozenset[str] = frozenset()
-HEMOCENTRO_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset()
+HEMOCENTRO_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset({("128", "001")})
 
-# 4) CRIE - Centros de Referência para Imunobiológicos Especiais (PNI/MS):
+# 4) CRIE / CIIE - Centros de Referência para Imunobiológicos Especiais (PNI/MS):
 #    Não há TP_UNIDADE exclusivo para CRIE no CNES (os centros costumam operar em hospitais
-#    05/07, policlínicas 04, clínicas especializadas 36 ou UBS 02). Códigos numéricos
-#    específicos de rlEstabSipac / rlEstabServClass devem ser conferidos contra
-#    tbHabilitacao.csv e tbServicoEspecializado.csv da competência oficial (WBS 7.5) e
-#    injetados via `habilitacao_code_map` / `servico_class_map`, ou identificados via
-#    descrições oficiais canônicas (DS_HABILITACAO / DS_SERVICO / DS_CLASSIFICACAO_SERVICO).
+#    05/07, policlínicas 04, clínicas especializadas 36 ou UBS 02).
+#    Serviço/Classificação oficial (Portaria GM/MS nº 6.623, de 14/02/2025, e
+#    Nota Técnica nº 87/2025-CGICI/DPNI/SVSA/MS):
+#    - ("174", "002"): IMUNIZACAO / GRUPOS ESPECIAIS (CRIE / CIIE).
+#    Nota de escopo: ("174", "001") (Indivíduos em Geral — salas de vacina comuns) permanece
+#    explicitamente FORA de FLAG_CNES_CRIE. Fallback textual permanece restrito às colunas
+#    canônicas DS_* (nunca NO_FANTASIA).
 CRIE_HABILITACAO_CODES: frozenset[str] = frozenset()
-CRIE_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset()
+CRIE_SERVICO_CLASS_CODES: frozenset[tuple[str, str]] = frozenset({("174", "002")})
 
 HABILITACAO_CODE_TO_FLAG: dict[str, int] = {
     **dict.fromkeys(CACON_UNACON_HABILITACAO_CODES, FLAG_CNES_CACON_UNACON),

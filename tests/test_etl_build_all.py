@@ -530,8 +530,10 @@ def test_build_all_with_wbs75_cnes_hab_sigtap_and_conitec(tmp_path: Path) -> Non
     assert conn.execute("SELECT habilitacoes_mask FROM cnes_estabelecimentos").fetchone()[0] == 2
     conn.close()
 
-    # Extensão inválida em URL CONITEC deve falhar claramente
-    with pytest.raises(ValueError, match=r"json.*csv"):
+    from etl.common import LiveSourceError
+
+    # Extensão inválida em URL CONITEC deve falhar claramente via fetch_conitec_pcdts_live
+    with pytest.raises(LiveSourceError, match=r"json.*csv"):
         build_all_snapshots(
             output_dir=tmp_path / "etl_bad_url",
             snapshot_tag="data-saude-2026-12",
@@ -540,3 +542,254 @@ def test_build_all_with_wbs75_cnes_hab_sigtap_and_conitec(tmp_path: Path) -> Non
             cnes_input=cnes,
             conitec_pcdts_url="https://www.gov.br/conitec/export.xml",
         )
+
+
+def test_build_all_auto_discovery_success_and_graceful_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import etl.build_all as build_all_mod
+    from etl.common import LiveSourceError
+
+    anvisa, cmed, cnes = _write_fixtures(tmp_path)
+
+    sigtap_src = tmp_path / "sigtap_src.csv"
+    sigtap_src.write_text(
+        "CO_PROCEDIMENTO;NO_PROCEDIMENTO;VL_SA;VL_SH;VL_SP;DT_COMPETENCIA\n"
+        "0701010010;CADEIRA DE RODAS PADRAO;594,00;0,00;0,00;202612\n",
+        encoding="utf-8",
+    )
+    conitec_src = tmp_path / "conitec_src.json"
+    conitec_src.write_text(
+        json.dumps(
+            {
+                "data_atualizacao": "2026-12-15",
+                "records": [
+                    {
+                        "id_registro": "pcdt-auto-1",
+                        "titulo": "PCDT Auto",
+                        "tipo_documento": "pcdt",
+                        "portaria_vigente": "Portaria 1",
+                        "data_publicacao": "2026-06-01",
+                        "status_recomendacao": "vigente",
+                        "tecnologia_ou_condicao": "Condicao",
+                        "url_oficial": "https://www.gov.br/conitec/pt-br/auto",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _fake_sigtap_ok(
+        *, dest_path: Path, default_competencia: str | None = None
+    ) -> tuple[str, str, int]:
+        dest_path.write_bytes(sigtap_src.read_bytes())
+        return (
+            "https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            sha256_file(dest_path),
+            1,
+        )
+
+    def _fake_conitec_ok(*, dest_dir: Path) -> tuple[Path, str, str, int]:
+        target = dest_dir / "conitec_pcdts.json"
+        target.write_bytes(conitec_src.read_bytes())
+        return (
+            target,
+            "https://www.gov.br/conitec/midias/pcdt-lista.json",
+            sha256_file(target),
+            1,
+        )
+
+    monkeypatch.setattr(build_all_mod, "fetch_sigtap_opm_live", _fake_sigtap_ok)
+    monkeypatch.setattr(build_all_mod, "fetch_conitec_pcdts_live", _fake_conitec_ok)
+
+    out_ok = tmp_path / "etl_auto_ok"
+    m_ok = build_all_snapshots(
+        output_dir=out_ok,
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+        auto_discover_sigtap=True,
+        auto_discover_conitec=True,
+    )
+    assert m_ok["has_sigtap_opm"] is True
+    assert m_ok["has_conitec_pcdts"] is True
+    assert m_ok["source_status"] == {
+        "sigtap_opm": "ok_auto_discovered",
+        "conitec_pcdts": "ok_auto_discovered",
+    }
+    assert m_ok["counts"]["sigtap_opm"] == 1
+    assert m_ok["counts"]["conitec_pcdts"] == 1
+    assert (out_ok / "sigtap" / "opm-sigtap.json.gz").exists()
+    assert (out_ok / "conitec" / "conitec-pcdts.json.gz").exists()
+
+    # Ambos indisponíveis -> falha limpa sem arquivos parciais nem dados sintéticos
+    def _fake_sigtap_fail(
+        *, dest_path: Path, default_competencia: str | None = None
+    ) -> tuple[str, str, int]:
+        dest_path.write_text("partial", encoding="utf-8")
+        raise LiveSourceError("portal SIGTAP indisponível")
+
+    def _fake_conitec_fail(*, dest_dir: Path) -> tuple[Path, str, str, int]:
+        raise LiveSourceError("portal CONITEC indisponível")
+
+    monkeypatch.setattr(build_all_mod, "fetch_sigtap_opm_live", _fake_sigtap_fail)
+    monkeypatch.setattr(build_all_mod, "fetch_conitec_pcdts_live", _fake_conitec_fail)
+
+    out_skip = tmp_path / "etl_auto_skip"
+    m_skip = build_all_snapshots(
+        output_dir=out_skip,
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+        auto_discover_sigtap=True,
+        auto_discover_conitec=True,
+    )
+    assert m_skip["has_sigtap_opm"] is False
+    assert m_skip["has_conitec_pcdts"] is False
+    assert m_skip["source_status"]["sigtap_opm"].startswith("skipped: ")
+    assert m_skip["source_status"]["conitec_pcdts"].startswith("skipped: ")
+    assert not (out_skip / "sigtap").exists()
+    assert not (out_skip / "conitec").exists()
+
+    conn = sqlite3.connect(str(out_skip / "saude.sqlite"))
+    assert conn.execute("SELECT COUNT(*) FROM sigtap_opm").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM conitec_pcdts").fetchone()[0] == 0
+    conn.close()
+
+    # Verifica flags CLI --auto-discover-sigtap e --auto-discover-conitec
+    rc = build_all_mod.main(
+        [
+            "--output-dir",
+            str(tmp_path / "etl_cli"),
+            "--snapshot-tag",
+            "data-saude-2026-12",
+            "--anvisa-csv",
+            str(anvisa),
+            "--cmed-file",
+            str(cmed),
+            "--cnes-input",
+            str(cnes),
+            "--auto-discover-sigtap",
+            "--auto-discover-conitec",
+        ]
+    )
+    assert rc == 0
+    cli_manifest = json.loads((tmp_path / "etl_cli" / "manifest.json").read_text(encoding="utf-8"))
+    assert cli_manifest["has_sigtap_opm"] is False
+    assert cli_manifest["has_conitec_pcdts"] is False
+
+
+def test_build_all_explicit_urls_route_through_live_connectors_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import etl.build_all as build_all_mod
+    from etl.common import LiveSourceError
+
+    anvisa, cmed, cnes = _write_fixtures(tmp_path)
+
+    # URLs explícitas fora da allowlist gov.br devem falhar imediatamente (sem download_file legado)
+    with pytest.raises(LiveSourceError, match="allowlist"):
+        build_all_snapshots(
+            output_dir=tmp_path / "etl_evil_sigtap",
+            snapshot_tag="data-saude-2026-12",
+            anvisa_csv=anvisa,
+            cmed_file=cmed,
+            cnes_input=cnes,
+            sigtap_opm_url="https://evil.com/TabelaUnificada_202612.zip",
+        )
+
+    with pytest.raises(LiveSourceError, match="allowlist"):
+        build_all_snapshots(
+            output_dir=tmp_path / "etl_evil_conitec",
+            snapshot_tag="data-saude-2026-12",
+            anvisa_csv=anvisa,
+            cmed_file=cmed,
+            cnes_input=cnes,
+            conitec_pcdts_url="https://evil.com/pcdt.json",
+        )
+
+    # Falha em URL explícita NÃO deve ser engolida silenciosamente
+    def _fail_sigtap(
+        *,
+        dest_path: Path,
+        sigtap_url: str | None = None,
+        default_competencia: str | None = None,
+    ) -> tuple[str, str, int]:
+        raise LiveSourceError("upstream 503 explícito")
+
+    monkeypatch.setattr(build_all_mod, "fetch_sigtap_opm_live", _fail_sigtap)
+    with pytest.raises(LiveSourceError, match="upstream 503"):
+        build_all_snapshots(
+            output_dir=tmp_path / "etl_fail_explicit",
+            snapshot_tag="data-saude-2026-12",
+            anvisa_csv=anvisa,
+            cmed_file=cmed,
+            cnes_input=cnes,
+            sigtap_opm_url="https://sigtap.datasus.gov.br/TabelaUnificada_202612.zip",
+        )
+
+    # URLs explícitas válidas usam fetch_*_live e gravam source_status == "ok_url"
+    sigtap_src = tmp_path / "explicit_sigtap.csv"
+    sigtap_src.write_text(
+        "CO_PROCEDIMENTO;NO_PROCEDIMENTO;VL_SA;VL_SH;VL_SP;DT_COMPETENCIA\n"
+        "0701010010;CADEIRA DE RODAS;594,00;0,00;0,00;202612\n",
+        encoding="utf-8",
+    )
+    conitec_src = tmp_path / "explicit_conitec.json"
+    conitec_src.write_text(
+        json.dumps(
+            {
+                "data_atualizacao": "2026-12-15",
+                "records": [
+                    {
+                        "id_registro": "pcdt-exp-1",
+                        "titulo": "PCDT Explícito",
+                        "tipo_documento": "pcdt",
+                        "portaria_vigente": "Portaria 1",
+                        "data_publicacao": "2026-06-01",
+                        "status_recomendacao": "vigente",
+                        "tecnologia_ou_condicao": "Condicao",
+                        "url_oficial": "https://www.gov.br/conitec/pt-br/exp",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _ok_sigtap(
+        *,
+        dest_path: Path,
+        sigtap_url: str | None = None,
+        default_competencia: str | None = None,
+    ) -> tuple[str, str, int]:
+        assert sigtap_url == "https://sigtap.datasus.gov.br/TabelaUnificada_202612.csv"
+        dest_path.write_bytes(sigtap_src.read_bytes())
+        return sigtap_url, sha256_file(dest_path), 1
+
+    def _ok_conitec(
+        *, dest_dir: Path, conitec_url: str | None = None
+    ) -> tuple[Path, str, str, int]:
+        assert conitec_url == "https://www.gov.br/conitec/midias/pcdt.json"
+        target = dest_dir / "conitec_pcdts.json"
+        target.write_bytes(conitec_src.read_bytes())
+        return target, conitec_url, sha256_file(target), 1
+
+    monkeypatch.setattr(build_all_mod, "fetch_sigtap_opm_live", _ok_sigtap)
+    monkeypatch.setattr(build_all_mod, "fetch_conitec_pcdts_live", _ok_conitec)
+
+    m_ok = build_all_snapshots(
+        output_dir=tmp_path / "etl_explicit_ok",
+        snapshot_tag="data-saude-2026-12",
+        anvisa_csv=anvisa,
+        cmed_file=cmed,
+        cnes_input=cnes,
+        sigtap_opm_url="https://sigtap.datasus.gov.br/TabelaUnificada_202612.csv",
+        conitec_pcdts_url="https://www.gov.br/conitec/midias/pcdt.json",
+    )
+    assert m_ok["has_sigtap_opm"] is True
+    assert m_ok["has_conitec_pcdts"] is True
+    assert m_ok["source_status"] == {"sigtap_opm": "ok_url", "conitec_pcdts": "ok_url"}

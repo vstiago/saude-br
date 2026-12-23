@@ -6,21 +6,27 @@ import email.utils
 import gzip
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
 import random
+import re
 import sqlite3
 import ssl
+import stat
 import sys
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+import zlib
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 SCHEMA_VERSION = 2
@@ -292,9 +298,7 @@ def download_file(
             ConnectionError,
         ) as exc:
             tmp_path.unlink(missing_ok=True)
-            if isinstance(exc, urllib.error.URLError) and isinstance(
-                exc.reason, ssl.SSLCertVerificationError
-            ):
+            if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLError):
                 raise
             if attempt >= attempts:
                 raise
@@ -309,6 +313,624 @@ def download_file(
             raise
 
     raise RuntimeError(f"Falha inesperada ao baixar {url}.")
+
+
+OFFICIAL_GOV_HOST_SUFFIXES: tuple[str, ...] = ("gov.br",)
+DEFAULT_MAX_REDIRECTS = 5
+DEFAULT_MAX_ZIP_MEMBERS = 256
+DEFAULT_MAX_ZIP_RATIO = 100
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ufeff\u200b-\u200f\u202a-\u202e\u2060-\u206f]")
+_DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_HTML_SNIFF_RE = re.compile(rb"^(?:<!doctype\s+html|<html\b|<head\b|<body\b|<title\b)", re.I)
+_HTML_LEADING_WS = b" \t\r\n\f\v"
+_UTF8_BOM = b"\xef\xbb\xbf"
+_STREAM_CHUNK_BYTES = 65_536
+_ZIP_RATIO_MIN_BYTES = 4096
+_CROSS_ORIGIN_SENSITIVE_HEADERS: frozenset[str] = frozenset({"authorization", "cookie"})
+
+
+class LiveSourceError(RuntimeError):
+    """Erro tipado para falha limpa em conectores ETL live (sem dados sintéticos)."""
+
+
+class _HrefCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        for key, value in attrs:
+            if key.lower() == "href" and value is not None:
+                cleaned = value.strip()
+                if cleaned:
+                    self.hrefs.append(cleaned)
+
+
+def extract_html_hrefs(page_text: str) -> list[str]:
+    """Extrai valores ``href`` de tags ``<a>`` preservando query strings sem aspas."""
+    parser = _HrefCollector()
+    parser.feed(page_text)
+    parser.close()
+    return parser.hrefs
+
+
+def looks_like_html_payload(sample: bytes) -> bool:
+    """Detecta página HTML de erro/portal (mesmo com BOM após whitespace ou comentários)."""
+    head = sample[:1024]
+    while head:
+        prev = head
+        head = head.lstrip(_HTML_LEADING_WS)
+        if head.startswith(_UTF8_BOM):
+            head = head[len(_UTF8_BOM) :]
+            continue
+        if head.startswith(b"<!--"):
+            end_idx = head.find(b"-->", 4)
+            if end_idx == -1:
+                return True
+            head = head[end_idx + 3 :]
+            continue
+        if head == prev:
+            break
+    return bool(_HTML_SNIFF_RE.search(head))
+
+
+def _has_unsafe_url_char(url: str) -> bool:
+    if _CTRL_CHAR_RE.search(url):
+        return True
+    return any(ch.isspace() or ch == "\\" or unicodedata.category(ch) in {"Cc", "Cf"} for ch in url)
+
+
+def _normalize_host_suffixes(suffixes: tuple[str, ...]) -> tuple[str, ...]:
+    cleaned: list[str] = []
+    for raw in suffixes:
+        s = raw.strip().lower().lstrip(".")
+        if s and not s.endswith(".") and ".." not in s:
+            cleaned.append(s)
+    if not cleaned:
+        raise LiveSourceError("Allowlist de hosts vazia; recusando conexão remota.")
+    return tuple(cleaned)
+
+
+def _host_matches_suffixes(host: str, suffixes: tuple[str, ...]) -> bool:
+    return any(host == suffix or host.endswith(f".{suffix}") for suffix in suffixes)
+
+
+def validate_safe_remote_url(
+    url: str,
+    *,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+) -> str:
+    """Valida esquema, host allowlist (fronteira de ponto), porta, credenciais e IP literal."""
+    if not url or _has_unsafe_url_char(url):
+        raise LiveSourceError(f"URL remota inválida ou com caracteres inseguros: {url!r}.")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise LiveSourceError(f"URL remota malformada: {url!r}.") from exc
+
+    scheme = parsed.scheme.lower()
+    if scheme not in {"https", "http"}:
+        raise LiveSourceError(
+            f"Esquema de URL não permitido: {parsed.scheme!r}. Use exclusivamente HTTPS."
+        )
+
+    scheme_prefix = f"{scheme}://"
+    if not url.lower().startswith(scheme_prefix):
+        raise LiveSourceError(f"URL remota malformada: {url!r}.")
+    raw_authority = re.split(r"[/?#]", url[len(scheme_prefix) :], maxsplit=1)[0]
+    if not raw_authority or "@" in raw_authority:
+        raise LiveSourceError(f"URL remota com autoridade inválida ou credenciais: {url!r}.")
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise LiveSourceError(f"URL remota com credenciais embutidas não é permitida: {url!r}.")
+
+    if "[" in raw_authority or "]" in raw_authority:
+        raise LiveSourceError(f"Literal IPv6 não permitido em URL remota: {url!r}.")
+
+    expected_port = "443" if scheme == "https" else "80"
+    if ":" in raw_authority:
+        raw_host_part, raw_port_part = raw_authority.split(":", 1)
+        if ":" in raw_port_part or raw_port_part != expected_port:
+            raise LiveSourceError(
+                f"Porta não permitida em URL remota ({raw_port_part!r}): {url!r}."
+            )
+    else:
+        raw_host_part = raw_authority
+
+    host = parsed.hostname
+    if not host:
+        raise LiveSourceError(f"Hostname ausente em URL remota: {url!r}.")
+    host_l = host.lower()
+    if host_l.startswith(".") or host_l.endswith(".") or raw_host_part.lower() != host_l:
+        raise LiveSourceError(f"Hostname inválido em URL remota: {host!r}.")
+
+    try:
+        ipaddress.ip_address(host_l)
+    except ValueError:
+        pass
+    else:
+        raise LiveSourceError(f"Literal IP não é permitido em URL remota: {host!r}.")
+
+    if (
+        host_l == "localhost"
+        or host_l.endswith(".localhost")
+        or host_l.endswith(".local")
+        or host_l.endswith(".internal")
+    ):
+        raise LiveSourceError(f"Host local/interno não é permitido: {host!r}.")
+
+    labels = host_l.split(".")
+    if len(labels) < 2 or any(not _DNS_LABEL_RE.fullmatch(lbl) for lbl in labels):
+        raise LiveSourceError(f"Hostname DNS inválido em URL remota: {host!r}.")
+
+    norm_suffixes = _normalize_host_suffixes(allowed_host_suffixes)
+    if not _host_matches_suffixes(host_l, norm_suffixes):
+        raise LiveSourceError(
+            f"Host fora da allowlist oficial ({', '.join(norm_suffixes)}): {host!r}."
+        )
+
+    if scheme == "http":
+        norm_http_hosts = {h.strip().lower() for h in allow_http_hosts if h.strip()}
+        if host_l not in norm_http_hosts:
+            raise LiveSourceError(
+                f"Esquema HTTP não permitido para {host!r}. Use exclusivamente HTTPS."
+            )
+    return url
+
+
+class _SafeAllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Valida cada salto de redirecionamento contra allowlist, esquema e limite de saltos."""
+
+    def __init__(
+        self,
+        *,
+        allowed_host_suffixes: tuple[str, ...],
+        allow_http_hosts: frozenset[str],
+        max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    ) -> None:
+        super().__init__()
+        self._allowed_host_suffixes = allowed_host_suffixes
+        self._allow_http_hosts = allow_http_hosts
+        self._max_redirects = max_redirects
+        self._hops = 0
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        self._hops += 1
+        if self._hops > self._max_redirects:
+            raise LiveSourceError(
+                f"Limite máximo de redirecionamentos ({self._max_redirects}) excedido "
+                f"para {newurl}."
+            )
+        validate_safe_remote_url(
+            newurl,
+            allowed_host_suffixes=self._allowed_host_suffixes,
+            allow_http_hosts=self._allow_http_hosts,
+        )
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            orig_parsed = urllib.parse.urlsplit(req.full_url)
+            new_parsed = urllib.parse.urlsplit(newurl)
+            orig_origin = (
+                orig_parsed.scheme.lower(),
+                (orig_parsed.hostname or "").lower(),
+                orig_parsed.port or (443 if orig_parsed.scheme.lower() == "https" else 80),
+            )
+            new_origin = (
+                new_parsed.scheme.lower(),
+                (new_parsed.hostname or "").lower(),
+                new_parsed.port or (443 if new_parsed.scheme.lower() == "https" else 80),
+            )
+            if new_origin != orig_origin:
+                for hdr_dict in (new_req.headers, new_req.unredirected_hdrs):
+                    for key in list(hdr_dict):
+                        if key.lower() in _CROSS_ORIGIN_SENSITIVE_HEADERS:
+                            hdr_dict.pop(key, None)
+        return new_req
+
+
+def _stream_url_resilient(
+    url: str,
+    *,
+    write_chunk: Callable[[bytes], None],
+    reset_sink: Callable[[], None],
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    accept: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[str, int]:
+    """Lê URL oficial validada com streaming limitado, retry exponencial e SHA-256."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts deve ser >= 1.")
+    if timeout <= 0:
+        raise ValueError("timeout deve ser > 0.")
+    if max_bytes < 1:
+        raise ValueError("max_bytes deve ser >= 1.")
+    if max_redirects < 0:
+        raise ValueError("max_redirects deve ser >= 0.")
+    if initial_backoff < 0 or max_backoff < 0 or jitter < 0:
+        raise ValueError("initial_backoff, max_backoff e jitter devem ser >= 0.")
+
+    validate_safe_remote_url(
+        url,
+        allowed_host_suffixes=allowed_host_suffixes,
+        allow_http_hosts=allow_http_hosts,
+    )
+
+    headers = {"User-Agent": "saude-br-etl/0.1.0 (+https://github.com/vstiago/saude-br)"}
+    if accept:
+        headers["Accept"] = accept
+    req = urllib.request.Request(url, headers=headers)
+
+    for attempt in range(1, max_attempts + 1):
+        digest = hashlib.sha256()
+        total = 0
+        reset_sink()
+        handler = _SafeAllowlistedRedirectHandler(
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+            max_redirects=max_redirects,
+        )
+        try:
+            with urllib.request.build_opener(handler).open(req, timeout=timeout) as resp:
+                resp_headers = getattr(resp, "headers", None)
+                raw_cl = resp_headers.get("Content-Length") if resp_headers is not None else None
+                if raw_cl is not None:
+                    cl_clean = str(raw_cl).strip()
+                    if cl_clean.isascii() and cl_clean.isdigit() and int(cl_clean) > max_bytes:
+                        raise LiveSourceError(
+                            f"Content-Length ({cl_clean}) excede o limite de "
+                            f"{max_bytes} bytes para {url}."
+                        )
+                while True:
+                    chunk = resp.read(_STREAM_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise LiveSourceError(
+                            f"Download excedeu o limite máximo de {max_bytes} bytes para {url}."
+                        )
+                    write_chunk(chunk)
+                    digest.update(chunk)
+            return digest.hexdigest(), total
+        except LiveSourceError:
+            reset_sink()
+            raise
+        except urllib.error.HTTPError as exc:
+            reset_sink()
+            code = exc.code
+            retry_after_header = exc.headers.get("Retry-After") if exc.headers else None
+            exc.close()
+            if code not in RETRYABLE_HTTP_STATUSES or attempt >= max_attempts:
+                raise LiveSourceError(f"Falha HTTP {code} ao consultar {url}.") from exc
+            wait = _compute_backoff(attempt, initial_backoff, max_backoff, jitter)
+            retry_after = _parse_retry_after(retry_after_header)
+            if retry_after is not None:
+                wait = max(wait, retry_after)
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa {attempt}/{max_attempts} falhou (HTTP {code}) "
+                f"para {url}; aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            http.client.HTTPException,
+            ConnectionError,
+        ) as exc:
+            reset_sink()
+            if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLError):
+                raise LiveSourceError(
+                    f"Erro de verificação TLS ao consultar {url}: {exc.reason}."
+                ) from exc
+            if attempt >= max_attempts:
+                raise LiveSourceError(
+                    f"Falha de rede após {max_attempts} tentativa(s) ao consultar {url}: "
+                    f"{type(exc).__name__}: {exc}."
+                ) from exc
+            wait = _compute_backoff(attempt, initial_backoff, max_backoff, jitter)
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa {attempt}/{max_attempts} falhou "
+                f"({type(exc).__name__}: {exc}) para {url}; aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+
+    raise LiveSourceError(f"Falha inesperada ao consultar {url}.")
+
+
+def fetch_url_resilient(
+    url: str,
+    *,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_bytes: int = 4 * 1024 * 1024,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    accept: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> bytes:
+    """Baixa bytes em memória de URL oficial allowlisted com limite rígido e retry exponencial."""
+    buf = bytearray()
+
+    def _write(chunk: bytes) -> None:
+        buf.extend(chunk)
+
+    def _reset() -> None:
+        buf.clear()
+
+    _stream_url_resilient(
+        url,
+        write_chunk=_write,
+        reset_sink=_reset,
+        allowed_host_suffixes=allowed_host_suffixes,
+        allow_http_hosts=allow_http_hosts,
+        timeout=timeout,
+        max_bytes=max_bytes,
+        max_attempts=max_attempts,
+        initial_backoff=initial_backoff,
+        max_backoff=max_backoff,
+        jitter=jitter,
+        max_redirects=max_redirects,
+        accept=accept,
+        sleep_fn=sleep_fn,
+    )
+    return bytes(buf)
+
+
+def download_url_resilient(
+    url: str,
+    dest: Path,
+    *,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 60.0,
+    max_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    accept: str | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> str:
+    """Baixa arquivo via streaming de URL oficial allowlisted com escrita atômica e SHA-256."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest.with_name(f"{dest.name}.part")
+    fh_holder: list[Any] = [None]
+
+    def _close_tmp() -> None:
+        fh = fh_holder[0]
+        if fh is not None:
+            fh.close()
+            fh_holder[0] = None
+
+    def _reset() -> None:
+        _close_tmp()
+        tmp_path.unlink(missing_ok=True)
+
+    def _write(chunk: bytes) -> None:
+        if fh_holder[0] is None:
+            fh_holder[0] = tmp_path.open("wb")
+        fh_holder[0].write(chunk)
+
+    try:
+        sha256_hex, total = _stream_url_resilient(
+            url,
+            write_chunk=_write,
+            reset_sink=_reset,
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+            timeout=timeout,
+            max_bytes=max_bytes,
+            max_attempts=max_attempts,
+            initial_backoff=initial_backoff,
+            max_backoff=max_backoff,
+            jitter=jitter,
+            max_redirects=max_redirects,
+            accept=accept,
+            sleep_fn=sleep_fn,
+        )
+        _close_tmp()
+        if total == 0:
+            tmp_path.unlink(missing_ok=True)
+            raise LiveSourceError(f"Resposta vazia recebida de {url}.")
+        os.replace(tmp_path, dest)
+        return sha256_hex
+    except Exception:
+        _reset()
+        raise
+
+
+def _validate_zip_member_name(name: str) -> PurePosixPath:
+    if not name or "\x00" in name or "\\" in name:
+        raise LiveSourceError(f"Nome de membro ZIP inseguro: {name!r}.")
+    if _WINDOWS_DRIVE_RE.match(name):
+        raise LiveSourceError(f"Caminho ZIP com letra de drive não é permitido: {name!r}.")
+    rel = PurePosixPath(name)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise LiveSourceError(f"Path traversal detectado em membro ZIP: {name!r}.")
+    return rel
+
+
+def validate_zip_archive(
+    zip_path: Path,
+    *,
+    max_members: int = DEFAULT_MAX_ZIP_MEMBERS,
+    max_member_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_total_uncompressed_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_ratio: int = DEFAULT_MAX_ZIP_RATIO,
+) -> list[zipfile.ZipInfo]:
+    """Valida metadados de ZIP contra ZIP-slip, symlinks, cifragem e bombas de descompressão."""
+    try:
+        archive_size = zip_path.stat().st_size
+        zf_ctx = zipfile.ZipFile(zip_path, "r")
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise LiveSourceError(f"Arquivo ZIP inválido ou corrompido: {zip_path.name}.") from exc
+
+    with zf_ctx as zf:
+        infos = zf.infolist()
+        if not infos:
+            raise LiveSourceError(f"Arquivo ZIP vazio: {zip_path.name}.")
+        if len(infos) > max_members:
+            raise LiveSourceError(
+                f"Arquivo ZIP excedeu o limite de membros ({len(infos)} > {max_members})."
+            )
+        total_declared = 0
+        total_compressed = 0
+        for info in infos:
+            _validate_zip_member_name(info.filename)
+            if info.flag_bits & 0x1:
+                raise LiveSourceError(
+                    f"Membro ZIP criptografado não é permitido: {info.filename!r}."
+                )
+            unix_mode = info.external_attr >> 16
+            file_type = stat.S_IFMT(unix_mode)
+            if file_type != 0 and file_type not in {stat.S_IFREG, stat.S_IFDIR}:
+                raise LiveSourceError(
+                    f"Tipo de arquivo especial/symlink não permitido no ZIP: {info.filename!r}."
+                )
+            if info.file_size < 0 or info.compress_size < 0:
+                raise LiveSourceError(f"Tamanhos inválidos no membro ZIP: {info.filename!r}.")
+            if info.compress_size > archive_size:
+                raise LiveSourceError(
+                    f"Tamanho comprimido declarado excede o arquivo ZIP em '{info.filename}'."
+                )
+            total_compressed += info.compress_size
+            if total_compressed > archive_size:
+                raise LiveSourceError(
+                    f"Soma de tamanhos comprimidos excede o arquivo ZIP: {zip_path.name}."
+                )
+            if info.file_size > max_member_bytes:
+                raise LiveSourceError(
+                    f"Membro ZIP '{info.filename}' excede o limite de {max_member_bytes} bytes."
+                )
+            total_declared += info.file_size
+            if total_declared > max_total_uncompressed_bytes:
+                raise LiveSourceError(
+                    f"ZIP excede o limite total descomprimido de "
+                    f"{max_total_uncompressed_bytes} bytes."
+                )
+            effective_compress = min(info.compress_size, archive_size)
+            if info.file_size > _ZIP_RATIO_MIN_BYTES and (
+                effective_compress <= 0 or info.file_size > effective_compress * max_ratio
+            ):
+                raise LiveSourceError(
+                    f"Taxa de compressão suspeita (possível ZIP bomb) em '{info.filename}'."
+                )
+        if total_declared > _ZIP_RATIO_MIN_BYTES and total_declared > (
+            max(1, archive_size) * max_ratio
+        ):
+            raise LiveSourceError(
+                f"Taxa global de compressão suspeita (possível ZIP bomb) em {zip_path.name}."
+            )
+        return infos
+
+
+def safe_extract_zip(
+    zip_path: Path,
+    dest_dir: Path,
+    *,
+    max_members: int = DEFAULT_MAX_ZIP_MEMBERS,
+    max_member_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_total_uncompressed_bytes: int = MAX_DOWNLOAD_BYTES,
+    max_ratio: int = DEFAULT_MAX_ZIP_RATIO,
+) -> list[Path]:
+    """Extrai ZIP com validação de path traversal, symlinks, cifragem e teto real de bytes."""
+    validate_zip_archive(
+        zip_path,
+        max_members=max_members,
+        max_member_bytes=max_member_bytes,
+        max_total_uncompressed_bytes=max_total_uncompressed_bytes,
+        max_ratio=max_ratio,
+    )
+    try:
+        archive_size = zip_path.stat().st_size
+    except OSError as exc:
+        raise LiveSourceError(f"Arquivo ZIP inacessível: {zip_path.name}.") from exc
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_root = dest_dir.resolve()
+    extracted: list[Path] = []
+    total_written = 0
+
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for info in zf.infolist():
+                rel = _validate_zip_member_name(info.filename)
+                target = (dest_root / Path(*rel.parts)).resolve()
+                if target != dest_root and not target.is_relative_to(dest_root):
+                    raise LiveSourceError(
+                        f"Path traversal bloqueado ao extrair membro ZIP: {info.filename!r}."
+                    )
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                member_written = 0
+                effective_compress = min(info.compress_size, archive_size)
+                try:
+                    with zf.open(info, "r") as src_fh, target.open("wb") as dst_fh:
+                        while True:
+                            chunk = src_fh.read(_STREAM_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            member_written += len(chunk)
+                            total_written += len(chunk)
+                            if member_written > max_member_bytes:
+                                raise LiveSourceError(
+                                    f"Membro ZIP '{info.filename}' excedeu o limite real de "
+                                    f"{max_member_bytes} bytes descomprimidos."
+                                )
+                            if total_written > max_total_uncompressed_bytes:
+                                raise LiveSourceError(
+                                    f"Extração ZIP excedeu o limite real total de "
+                                    f"{max_total_uncompressed_bytes} bytes."
+                                )
+                            if member_written > _ZIP_RATIO_MIN_BYTES and (
+                                effective_compress <= 0
+                                or member_written > effective_compress * max_ratio
+                            ):
+                                raise LiveSourceError(
+                                    f"Taxa real de compressão suspeita em '{info.filename}'."
+                                )
+                            if total_written > _ZIP_RATIO_MIN_BYTES and total_written > (
+                                max(1, archive_size) * max_ratio
+                            ):
+                                raise LiveSourceError(
+                                    f"Taxa real global de compressão suspeita em {zip_path.name}."
+                                )
+                            dst_fh.write(chunk)
+                except Exception:
+                    target.unlink(missing_ok=True)
+                    raise
+                extracted.append(target)
+    except LiveSourceError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, OSError, EOFError) as exc:
+        raise LiveSourceError(f"Falha ao extrair arquivo ZIP '{zip_path.name}': {exc}") from exc
+    return extracted
 
 
 def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
@@ -531,16 +1153,28 @@ def init_saude_sqlite_schema(conn: sqlite3.Connection) -> None:
 
 
 __all__ = [
+    "DEFAULT_MAX_REDIRECTS",
+    "DEFAULT_MAX_ZIP_MEMBERS",
+    "DEFAULT_MAX_ZIP_RATIO",
     "IBGE_UF_BY_PREFIX",
+    "OFFICIAL_GOV_HOST_SUFFIXES",
     "SCHEMA_VERSION",
     "VALID_UFS",
+    "LiveSourceError",
     "StrTable",
     "detect_encoding_and_delimiter",
     "download_file",
+    "download_url_resilient",
+    "extract_html_hrefs",
+    "fetch_url_resilient",
     "init_saude_sqlite_schema",
+    "looks_like_html_payload",
     "normalize_text",
     "resolve_column",
+    "safe_extract_zip",
     "sha256_bytes",
     "sha256_file",
+    "validate_safe_remote_url",
+    "validate_zip_archive",
     "write_gzip_json",
 ]

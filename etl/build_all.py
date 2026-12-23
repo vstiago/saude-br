@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -28,13 +29,19 @@ from etl.ans.operadoras import (
 from etl.ans.pack import build_rol_ans_artifacts
 from etl.cnes.build import build_cnes_artifacts
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
-from etl.common import SCHEMA_VERSION, download_file, init_saude_sqlite_schema, sha256_file
-from etl.conitec.pcdts import build_conitec_pcdts_artifacts
+from etl.common import (
+    SCHEMA_VERSION,
+    LiveSourceError,
+    download_file,
+    init_saude_sqlite_schema,
+    sha256_file,
+)
+from etl.conitec.pcdts import build_conitec_pcdts_artifacts, fetch_conitec_pcdts_live
 from etl.meds.anvisa import ANVISA_DEFAULT_URL
 from etl.meds.build import build_meds_artifacts
 from etl.meds.cmed import CMED_DEFAULT_URL
 from etl.pfpb.build import build_pfpb_artifacts
-from etl.sigtap.opm import build_sigtap_opm_artifacts
+from etl.sigtap.opm import build_sigtap_opm_artifacts, fetch_sigtap_opm_live
 
 
 def build_all_snapshots(
@@ -65,9 +72,11 @@ def build_all_snapshots(
     sigtap_opm_file: Path | None = None,
     sigtap_opm_url: str | None = None,
     sigtap_opm_competencia: str | None = None,
+    auto_discover_sigtap: bool = False,
     conitec_pcdts_file: Path | None = None,
     conitec_pcdts_url: str | None = None,
     conitec_data_atualizacao: str | None = None,
+    auto_discover_conitec: bool = False,
     anvisa_url: str = ANVISA_DEFAULT_URL,
     cmed_url: str = CMED_DEFAULT_URL,
     cnes_url: str = CNES_DEFAULT_URL,
@@ -162,38 +171,77 @@ def build_all_snapshots(
         resolved_sigtap_opm: Path | None = None
         sigtap_opm_sha256: str | None = None
         sigtap_opm_origin: str | None = None
+        sigtap_opm_status = "not_requested"
         clean_sigtap_opm_url = (sigtap_opm_url or "").strip()
         if sigtap_opm_file is not None:
             resolved_sigtap_opm = sigtap_opm_file
             sigtap_opm_sha256 = sha256_file(resolved_sigtap_opm)
             sigtap_opm_origin = str(sigtap_opm_file)
+            sigtap_opm_status = "ok_file"
         elif clean_sigtap_opm_url:
             sigtap_ext = (
                 ".csv" if urlparse(clean_sigtap_opm_url).path.lower().endswith(".csv") else ".zip"
             )
             resolved_sigtap_opm = tmp_dir / f"sigtap_opm{sigtap_ext}"
-            sigtap_opm_sha256 = download_file(clean_sigtap_opm_url, resolved_sigtap_opm)
-            sigtap_opm_origin = clean_sigtap_opm_url
+            sigtap_opm_origin, sigtap_opm_sha256, _sigtap_rows = fetch_sigtap_opm_live(
+                dest_path=resolved_sigtap_opm,
+                sigtap_url=clean_sigtap_opm_url,
+                default_competencia=sigtap_opm_competencia,
+            )
+            sigtap_opm_status = "ok_url"
+        elif auto_discover_sigtap:
+            candidate_sigtap = tmp_dir / "sigtap_opm_live.zip"
+            try:
+                sigtap_opm_origin, sigtap_opm_sha256, _sigtap_rows = fetch_sigtap_opm_live(
+                    dest_path=candidate_sigtap,
+                    default_competencia=sigtap_opm_competencia,
+                )
+                resolved_sigtap_opm = candidate_sigtap
+                sigtap_opm_status = "ok_auto_discovered"
+            except LiveSourceError as exc:
+                candidate_sigtap.unlink(missing_ok=True)
+                resolved_sigtap_opm = None
+                sigtap_opm_sha256 = None
+                sigtap_opm_origin = None
+                sigtap_opm_status = f"skipped: {exc}"
+                sys.stderr.write(
+                    f"[saude-br-etl] AVISO: auto-descoberta SIGTAP OPM indisponível ({exc}); "
+                    "camada omitida sem dados sintéticos.\n"
+                )
 
         resolved_conitec: Path | None = None
         conitec_sha256: str | None = None
         conitec_origin: str | None = None
+        conitec_status = "not_requested"
         clean_conitec_url = (conitec_pcdts_url or "").strip()
         if conitec_pcdts_file is not None:
             resolved_conitec = conitec_pcdts_file
             conitec_sha256 = sha256_file(resolved_conitec)
             conitec_origin = str(conitec_pcdts_file)
+            conitec_status = "ok_file"
         elif clean_conitec_url:
-            conitec_ext = urlparse(clean_conitec_url).path.lower()
-            if conitec_ext.endswith(".json"):
-                suffix = ".json"
-            elif conitec_ext.endswith(".csv"):
-                suffix = ".csv"
-            else:
-                raise ValueError("URL CONITEC PCDTs deve apontar para arquivo '.json' ou '.csv'.")
-            resolved_conitec = tmp_dir / f"conitec_pcdts{suffix}"
-            conitec_sha256 = download_file(clean_conitec_url, resolved_conitec)
-            conitec_origin = clean_conitec_url
+            resolved_conitec, conitec_origin, conitec_sha256, _conitec_rows = (
+                fetch_conitec_pcdts_live(
+                    dest_dir=tmp_dir,
+                    conitec_url=clean_conitec_url,
+                )
+            )
+            conitec_status = "ok_url"
+        elif auto_discover_conitec:
+            try:
+                resolved_conitec, conitec_origin, conitec_sha256, _conitec_rows = (
+                    fetch_conitec_pcdts_live(dest_dir=tmp_dir)
+                )
+                conitec_status = "ok_auto_discovered"
+            except LiveSourceError as exc:
+                resolved_conitec = None
+                conitec_sha256 = None
+                conitec_origin = None
+                conitec_status = f"skipped: {exc}"
+                sys.stderr.write(
+                    f"[saude-br-etl] AVISO: auto-descoberta CONITEC PCDTs indisponível ({exc}); "
+                    "camada omitida sem dados sintéticos.\n"
+                )
 
         tmp_db = tmp_dir / "saude.sqlite.tmp"
         conn = sqlite3.connect(str(tmp_db))
@@ -484,6 +532,10 @@ def build_all_snapshots(
             "has_cnes_habilitacoes": resolved_cnes_hab is not None,
             "has_sigtap_opm": sigtap_opm_manifest is not None,
             "has_conitec_pcdts": conitec_pcdts_manifest is not None,
+            "source_status": {
+                "sigtap_opm": sigtap_opm_status,
+                "conitec_pcdts": conitec_status,
+            },
         }
         if pfpb_manifest is not None:
             manifest["pfpb"] = pfpb_manifest
@@ -535,9 +587,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sigtap-opm-file", type=Path, default=None)
     parser.add_argument("--sigtap-opm-url", default="")
     parser.add_argument("--sigtap-opm-competencia", default=None)
+    parser.add_argument("--auto-discover-sigtap", action="store_true")
     parser.add_argument("--conitec-pcdts-file", type=Path, default=None)
     parser.add_argument("--conitec-pcdts-url", default="")
     parser.add_argument("--conitec-data-atualizacao", default=None)
+    parser.add_argument("--auto-discover-conitec", action="store_true")
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
@@ -572,9 +626,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         sigtap_opm_file=args.sigtap_opm_file,
         sigtap_opm_url=args.sigtap_opm_url.strip() or None,
         sigtap_opm_competencia=args.sigtap_opm_competencia,
+        auto_discover_sigtap=args.auto_discover_sigtap,
         conitec_pcdts_file=args.conitec_pcdts_file,
         conitec_pcdts_url=args.conitec_pcdts_url.strip() or None,
         conitec_data_atualizacao=args.conitec_data_atualizacao,
+        auto_discover_conitec=args.auto_discover_conitec,
         anvisa_url=args.anvisa_url,
         cmed_url=effective_cmed_url,
         cnes_url=args.cnes_url,

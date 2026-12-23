@@ -39,16 +39,26 @@ import json
 import re
 import sqlite3
 import sys
+import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from etl.common import (
+    DEFAULT_MAX_REDIRECTS,
+    OFFICIAL_GOV_HOST_SUFFIXES,
+    LiveSourceError,
     StrTable,
+    download_url_resilient,
+    extract_html_hrefs,
+    fetch_url_resilient,
+    looks_like_html_payload,
     normalize_text,
     resolve_column,
+    validate_safe_remote_url,
     write_gzip_json,
 )
 
@@ -60,6 +70,16 @@ CONITEC_PCDTS_FILENAME = "conitec-pcdts.json.gz"
 CONITEC_PCDTS_MANIFEST_FILENAME = "conitec-pcdts-manifest.json"
 CONITEC_PCDTS_MAX_GZIP_BYTES = 250 * 1024
 SAFE_CONITEC_PCDTS_FILENAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.json\.gz$")
+
+CONITEC_DISCOVERY_URLS: tuple[str, ...] = (
+    "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+    "protocolos-clinicos-e-diretrizes-terapeuticas",
+    "https://dadosabertos.saude.gov.br/dataset?q=conitec",
+)
+CONITEC_PCDTS_MIN_LIVE_ROWS = 20
+CONITEC_MAX_LIVE_DOWNLOAD_BYTES = 16 * 1024 * 1024
+CONITEC_MAX_DISCOVERY_HTML_BYTES = 4 * 1024 * 1024
+_CONITEC_DATA_HINT_RE = re.compile(r"(?:pcdt|protocolo|conitec|diretriz|recomendac)", re.I)
 
 TIPO_DOCUMENTO_VALUES: tuple[str, ...] = (
     "pcdt",
@@ -938,11 +958,187 @@ def build_conitec_pcdts_artifacts(
     return manifest
 
 
+def discover_conitec_pcdts_live(
+    *,
+    index_urls: tuple[str, ...] = CONITEC_DISCOVERY_URLS,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> str:
+    """Descobre URL oficial JSON/CSV de PCDTs CONITEC em portais gov.br allowlisted.
+
+    Cada página de índice e cada link descoberto é validado contra a allowlist oficial.
+    Nunca fabrica URLs ou registros quando o portal está indisponível ou alterado.
+    """
+    candidates: list[tuple[int, str]] = []
+    seen_urls: set[str] = set()
+    errors: list[str] = []
+
+    for index_url in index_urls:
+        try:
+            body = fetch_url_resilient(
+                index_url,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+                timeout=timeout,
+                max_bytes=CONITEC_MAX_DISCOVERY_HTML_BYTES,
+                max_attempts=max_attempts,
+                initial_backoff=initial_backoff,
+                max_backoff=max_backoff,
+                jitter=jitter,
+                max_redirects=max_redirects,
+                accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+                sleep_fn=sleep_fn,
+            )
+        except LiveSourceError as exc:
+            errors.append(f"{index_url}: {exc}")
+            continue
+
+        page_text = body.decode("utf-8", errors="replace")
+        for raw_href in extract_html_hrefs(page_text):
+            resolved = urllib.parse.urljoin(index_url, raw_href)
+            try:
+                safe_url = validate_safe_remote_url(
+                    resolved,
+                    allowed_host_suffixes=allowed_host_suffixes,
+                    allow_http_hosts=allow_http_hosts,
+                )
+            except LiveSourceError:
+                continue
+            if safe_url in seen_urls:
+                continue
+            path_lower = urllib.parse.urlsplit(safe_url).path.lower()
+            if not path_lower.endswith((".json", ".csv")):
+                continue
+            filename_lower = path_lower.rsplit("/", 1)[-1]
+            if not _CONITEC_DATA_HINT_RE.search(filename_lower):
+                continue
+            seen_urls.add(safe_url)
+            # Prefere JSON estruturado (prioridade 0) sobre CSV tabular (prioridade 1).
+            priority = 0 if path_lower.endswith(".json") else 1
+            candidates.append((priority, safe_url))
+
+    if not candidates:
+        detail = "; ".join(errors) if errors else "nenhum link JSON/CSV oficial de PCDTs encontrado"
+        raise LiveSourceError(
+            f"Não foi possível descobrir índice CONITEC PCDTs nos portais consultados ({detail})."
+        )
+
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    return candidates[0][1]
+
+
+def fetch_conitec_pcdts_live(
+    *,
+    dest_dir: Path,
+    conitec_url: str | None = None,
+    index_urls: tuple[str, ...] = CONITEC_DISCOVERY_URLS,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_bytes: int = CONITEC_MAX_LIVE_DOWNLOAD_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    min_rows: int = CONITEC_PCDTS_MIN_LIVE_ROWS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[Path, str, str, int]:
+    """Baixa e valida índice oficial CONITEC PCDTs; retorna ``(path, url, sha256, count)``."""
+    if min_rows < 1:
+        raise ValueError("min_rows deve ser >= 1.")
+
+    resolved_url = (
+        validate_safe_remote_url(
+            conitec_url.strip(),
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+        )
+        if conitec_url is not None and conitec_url.strip()
+        else discover_conitec_pcdts_live(
+            index_urls=index_urls,
+            allowed_host_suffixes=allowed_host_suffixes,
+            allow_http_hosts=allow_http_hosts,
+            timeout=timeout,
+            max_attempts=max_attempts,
+            initial_backoff=initial_backoff,
+            max_backoff=max_backoff,
+            jitter=jitter,
+            max_redirects=max_redirects,
+            sleep_fn=sleep_fn,
+        )
+    )
+
+    path_lower = urllib.parse.urlsplit(resolved_url).path.lower()
+    if path_lower.endswith(".json"):
+        suffix = ".json"
+    elif path_lower.endswith(".csv"):
+        suffix = ".csv"
+    else:
+        raise LiveSourceError(
+            f"URL CONITEC PCDTs deve apontar para '.json' ou '.csv': {resolved_url}."
+        )
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = dest_dir / f"conitec_pcdts{suffix}"
+    sha256_hex = download_url_resilient(
+        resolved_url,
+        dest_path,
+        allowed_host_suffixes=allowed_host_suffixes,
+        allow_http_hosts=allow_http_hosts,
+        timeout=timeout,
+        max_bytes=max_bytes,
+        max_attempts=max_attempts,
+        initial_backoff=initial_backoff,
+        max_backoff=max_backoff,
+        jitter=jitter,
+        max_redirects=max_redirects,
+        accept="application/json,text/csv;q=0.9,*/*;q=0.1",
+        sleep_fn=sleep_fn,
+    )
+
+    try:
+        if not dest_path.exists() or dest_path.stat().st_size == 0:
+            raise LiveSourceError(f"Arquivo CONITEC PCDTs baixado está vazio: {resolved_url}.")
+        with dest_path.open("rb") as fh:
+            sample = fh.read(512)
+        if looks_like_html_payload(sample):
+            raise LiveSourceError(
+                f"Resposta HTML de erro recebida no lugar de índice CONITEC: {resolved_url}."
+            )
+
+        rows = parse_conitec_json(dest_path) if suffix == ".json" else parse_conitec_csv(dest_path)
+
+        if len(rows) < min_rows:
+            raise LiveSourceError(
+                f"CONITEC PCDTs abaixo do mínimo esperado ({len(rows)} < {min_rows}) "
+                f"em {resolved_url}."
+            )
+        return dest_path, resolved_url, sha256_hex, len(rows)
+    except LiveSourceError:
+        dest_path.unlink(missing_ok=True)
+        raise
+    except (ValueError, OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        dest_path.unlink(missing_ok=True)
+        raise LiveSourceError(f"Arquivo CONITEC PCDTs inválido em {resolved_url}: {exc}") from exc
+
+
 __all__ = [
+    "CONITEC_DISCOVERY_URLS",
+    "CONITEC_MAX_DISCOVERY_HTML_BYTES",
+    "CONITEC_MAX_LIVE_DOWNLOAD_BYTES",
     "CONITEC_PCDTS_DATASET",
     "CONITEC_PCDTS_FILENAME",
     "CONITEC_PCDTS_MANIFEST_FILENAME",
     "CONITEC_PCDTS_MAX_GZIP_BYTES",
+    "CONITEC_PCDTS_MIN_LIVE_ROWS",
     "CONITEC_PCDTS_SCHEMA_VERSION",
     "SAFE_CONITEC_PCDTS_FILENAME_RE",
     "STATUS_RECOMENDACAO_VALUES",
@@ -950,6 +1146,8 @@ __all__ = [
     "ConitecPcdtRow",
     "ConitecPcdtsEtlStats",
     "build_conitec_pcdts_artifacts",
+    "discover_conitec_pcdts_live",
+    "fetch_conitec_pcdts_live",
     "normalize_data_publicacao",
     "normalize_status_recomendacao",
     "normalize_tipo_documento",

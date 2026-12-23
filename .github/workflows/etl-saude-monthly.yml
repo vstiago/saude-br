@@ -40,6 +40,16 @@ on:
         required: false
         default: ""
         type: string
+      auto_discover_sigtap:
+        description: "Tentar auto-descoberta oficial da Tabela SIGTAP quando sigtap_opm_url estiver vazio"
+        required: false
+        default: true
+        type: boolean
+      auto_discover_conitec:
+        description: "Tentar auto-descoberta oficial de PCDTs CONITEC quando conitec_pcdts_url estiver vazio"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -69,6 +79,8 @@ jobs:
           CNES_HAB_URL: ${{ inputs.cnes_habilitacoes_url }}
           SIGTAP_OPM_URL: ${{ inputs.sigtap_opm_url }}
           CONITEC_PCDTS_URL: ${{ inputs.conitec_pcdts_url }}
+          AUTO_DISCOVER_SIGTAP: ${{ inputs.auto_discover_sigtap }}
+          AUTO_DISCOVER_CONITEC: ${{ inputs.auto_discover_conitec }}
         run: |
           if [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG}"
@@ -76,6 +88,13 @@ jobs:
             TAG="data-saude-$(date -u +%Y-%m)"
           fi
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          EXTRA_ARGS=()
+          if [ -z "${SIGTAP_OPM_URL}" ] && [ "${AUTO_DISCOVER_SIGTAP:-true}" != "false" ]; then
+            EXTRA_ARGS+=(--auto-discover-sigtap)
+          fi
+          if [ -z "${CONITEC_PCDTS_URL}" ] && [ "${AUTO_DISCOVER_CONITEC:-true}" != "false" ]; then
+            EXTRA_ARGS+=(--auto-discover-conitec)
+          fi
           uv run python -m etl.build_all \
             --output-dir etl_out \
             --snapshot-tag "${TAG}" \
@@ -84,6 +103,7 @@ jobs:
             --cnes-habilitacoes-url "${CNES_HAB_URL}" \
             --sigtap-opm-url "${SIGTAP_OPM_URL}" \
             --conitec-pcdts-url "${CONITEC_PCDTS_URL}" \
+            "${EXTRA_ARGS[@]}" \
             --include-operadoras-ans \
             --min-anvisa-rows 50000 \
             --min-cmed-rows 15000 \
@@ -131,7 +151,7 @@ jobs:
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
               --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS + SIGTAP/CONITEC Offline Snapshot)" \
-              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40 e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, SIGTAP Grupo 07 OPM e CONITEC PCDTs. Verifique os manifestos JSON para hashes SHA-256." \
+              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40, códigos numéricos 128/001 HEMOCENTRO e 174/002 CRIE/CIIE e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, SIGTAP Grupo 07 OPM e CONITEC PCDTs (com auto-descoberta resiliente quando disponíveis). Verifique manifest.json (source_status e hashes SHA-256)." \
               --latest=false
           fi
 

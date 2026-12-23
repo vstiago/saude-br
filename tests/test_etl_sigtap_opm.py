@@ -378,3 +378,459 @@ def test_csv_rejects_truncated_and_extra_column_rows(tmp_path: Path) -> None:
     )
     assert manifest["record_count"] == 1
     assert manifest["stats"]["rejected_lines"] == 2
+
+
+class _FakeHttpResponse:
+    def __init__(self, payload: bytes, headers: dict[str, str] | None = None) -> None:
+        self._payload = payload
+        self._pos = 0
+        self.headers = headers or {}
+
+    def __enter__(self) -> _FakeHttpResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        if self._pos >= len(self._payload):
+            return b""
+        if size < 0:
+            chunk = self._payload[self._pos :]
+            self._pos = len(self._payload)
+            return chunk
+        chunk = self._payload[self._pos : self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+
+def _make_http_error(url: str, code: int) -> Exception:
+    import email.message
+    import urllib.error
+
+    return urllib.error.HTTPError(url, code, f"HTTP {code}", email.message.Message(), None)
+
+
+def test_validate_safe_remote_url_and_redirect_handler() -> None:
+    import urllib.request
+
+    from etl.common import (
+        LiveSourceError,
+        _SafeAllowlistedRedirectHandler,
+        validate_safe_remote_url,
+    )
+
+    assert (
+        validate_safe_remote_url("https://sigtap.datasus.gov.br/TabelaUnificada_202612.zip")
+        == "https://sigtap.datasus.gov.br/TabelaUnificada_202612.zip"
+    )
+    assert (
+        validate_safe_remote_url("https://gov.br/saude/dados.json")
+        == "https://gov.br/saude/dados.json"
+    )
+    assert (
+        validate_safe_remote_url(
+            "http://ftp2.datasus.gov.br/pub/sigtap/TabelaUnificada_202612.zip",
+            allow_http_hosts=frozenset({"ftp2.datasus.gov.br"}),
+        )
+        == "http://ftp2.datasus.gov.br/pub/sigtap/TabelaUnificada_202612.zip"
+    )
+
+    for bad in (
+        "",
+        "http://sigtap.datasus.gov.br/x.zip",
+        "file:///etc/passwd",
+        "ftp://sigtap.datasus.gov.br/x.zip",
+        "javascript:alert(1)",
+        "data:text/plain,abc",
+        "https://evil.com/x.zip",
+        "https://evilgov.br/x.zip",
+        "https://gov.br.evil.com/x.zip",
+        "https://user:pass@sigtap.datasus.gov.br/x.zip",
+        "https://127.0.0.1/x.zip",
+        "https://[::1]/x.zip",
+        "https://localhost/x.zip",
+        "https://sigtap.datasus.gov.br:8443/x.zip",
+        "https://sigtap.datasus.gov.br/x.zip\nfoo",
+    ):
+        with pytest.raises(LiveSourceError):
+            validate_safe_remote_url(bad)
+
+    # HTTP opt-in é restrito exatamente ao host autorizado
+    with pytest.raises(LiveSourceError):
+        validate_safe_remote_url(
+            "http://outro.datasus.gov.br/x.zip",
+            allow_http_hosts=frozenset({"ftp2.datasus.gov.br"}),
+        )
+
+    req = urllib.request.Request("https://sigtap.datasus.gov.br/start.zip")
+    for bad_target in (
+        "https://evil.com/payload.zip",
+        "file:///etc/passwd",
+        "http://sigtap.datasus.gov.br/downgrade.zip",
+    ):
+        handler = _SafeAllowlistedRedirectHandler(
+            allowed_host_suffixes=("gov.br",),
+            allow_http_hosts=frozenset(),
+            max_redirects=3,
+        )
+        with pytest.raises(LiveSourceError):
+            handler.redirect_request(req, None, 302, "Found", {}, bad_target)
+
+    # Excesso de redirecionamentos (loop) falha com LiveSourceError
+    loop_handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("gov.br",),
+        allow_http_hosts=frozenset(),
+        max_redirects=2,
+    )
+    ok_target = "https://sigtap.datasus.gov.br/next.zip"
+    assert loop_handler.redirect_request(req, None, 302, "Found", {}, ok_target) is not None
+    assert loop_handler.redirect_request(req, None, 302, "Found", {}, ok_target) is not None
+    with pytest.raises(LiveSourceError, match="redirecionamentos"):
+        loop_handler.redirect_request(req, None, 302, "Found", {}, ok_target)
+
+
+def test_zip_security_guards_slip_symlink_encrypted_members_and_bomb(tmp_path: Path) -> None:
+    import stat
+
+    from etl.common import LiveSourceError, safe_extract_zip, validate_zip_archive
+
+    for bad_name in ("../evil.txt", "/etc/passwd", "sub/../../escape.txt", "a\\..\\b.txt"):
+        zp = tmp_path / "slip.zip"
+        with zipfile.ZipFile(zp, "w") as zf:
+            zf.writestr(bad_name, b"boom")
+        with pytest.raises(LiveSourceError):
+            validate_zip_archive(zp)
+
+    # Symlink POSIX no ZIP
+    sym_zip = tmp_path / "symlink.zip"
+    with zipfile.ZipFile(sym_zip, "w") as zf:
+        zi = zipfile.ZipInfo("link.txt")
+        zi.external_attr = (stat.S_IFLNK | 0o777) << 16
+        zf.writestr(zi, b"/etc/passwd")
+    with pytest.raises(LiveSourceError, match="symlink"):
+        validate_zip_archive(sym_zip)
+
+    # Membro criptografado (zipfile.writestr zera flag_bits; grava bit 0 no header central/local)
+    enc_zip = tmp_path / "enc.zip"
+    with zipfile.ZipFile(enc_zip, "w") as zf:
+        zf.writestr("secret.txt", b"abc")
+    raw_zip = bytearray(enc_zip.read_bytes())
+    cd_idx = raw_zip.index(b"PK\x01\x02")
+    raw_zip[cd_idx + 8] |= 0x01
+    lh_idx = raw_zip.index(b"PK\x03\x04")
+    raw_zip[lh_idx + 6] |= 0x01
+    enc_zip.write_bytes(raw_zip)
+    with pytest.raises(LiveSourceError, match="criptografado"):
+        validate_zip_archive(enc_zip)
+
+    # Excesso de membros
+    many_zip = tmp_path / "many.zip"
+    with zipfile.ZipFile(many_zip, "w") as zf:
+        for i in range(5):
+            zf.writestr(f"f{i}.txt", b"x")
+    with pytest.raises(LiveSourceError, match="membros"):
+        validate_zip_archive(many_zip, max_members=3)
+
+    # ZIP bomb (alta taxa de compressão)
+    bomb_zip = tmp_path / "bomb.zip"
+    with zipfile.ZipFile(bomb_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("zeros.txt", b"\x00" * 200_000)
+    with pytest.raises(LiveSourceError, match=r"ZIP bomb|compressão"):
+        validate_zip_archive(bomb_zip, max_ratio=50)
+    with pytest.raises(LiveSourceError, match=r"ZIP bomb|compressão"):
+        safe_extract_zip(bomb_zip, tmp_path / "extract_bomb", max_ratio=50)
+
+
+def test_discover_and_fetch_sigtap_live_success_retry_and_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.error
+    import urllib.request
+
+    from etl.common import LiveSourceError
+    from etl.sigtap import discover_latest_sigtap_url, fetch_sigtap_opm_live
+
+    fixture_zip = tmp_path / "src_sigtap.zip"
+    _build_fixture_zip(fixture_zip, encoding="utf-8")
+    zip_bytes = fixture_zip.read_bytes()
+
+    html_page = (
+        b"<html><body>"
+        b'<a href="https://evil.com/TabelaUnificada_209912.zip">externo</a>'
+        b'<a href="https://evilgov.br/TabelaUnificada_209911.zip">spoof</a>'
+        b'<a href="https://gov.br.evil.com/TabelaUnificada_209910.zip">spoof2</a>'
+        b'<a href="/downloads/TabelaUnificada_202610_v1.zip">antigo</a>'
+        b'<a href="/downloads/TabelaUnificada_202612_v2.zip">atual</a>'
+        b"</body></html>"
+    )
+
+    calls: list[str] = []
+    sleeps: list[float] = []
+    zip_attempts = 0
+
+    class _FakeOpener:
+        def open(self, req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            nonlocal zip_attempts
+            calls.append(req.full_url)
+            if req.full_url.endswith("inicio.jsp"):
+                return _FakeHttpResponse(html_page)
+            if req.full_url.endswith("TabelaUnificada_202612_v2.zip"):
+                zip_attempts += 1
+                if zip_attempts == 1:
+                    raise _make_http_error(req.full_url, 503)
+                if zip_attempts == 2:
+                    raise urllib.error.URLError(TimeoutError("timeout"))
+                return _FakeHttpResponse(zip_bytes)
+            raise _make_http_error(req.full_url, 404)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeOpener())
+
+    discovered = discover_latest_sigtap_url(
+        index_urls=("https://sigtap.datasus.gov.br/tabela-unificada/app/sec/inicio.jsp",),
+        sleep_fn=sleeps.append,
+    )
+    assert discovered == "https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612_v2.zip"
+
+    dest = tmp_path / "live_out.zip"
+    url, sha_hex, count = fetch_sigtap_opm_live(
+        dest_path=dest,
+        index_urls=("https://sigtap.datasus.gov.br/tabela-unificada/app/sec/inicio.jsp",),
+        min_rows=4,
+        initial_backoff=1.0,
+        jitter=0.0,
+        sleep_fn=sleeps.append,
+    )
+    assert url == discovered
+    assert count == 4
+    assert sha_hex == hashlib.sha256(zip_bytes).hexdigest()
+    assert sleeps == [1.0, 2.0]
+
+    # 404 não deve sofrer retry
+    calls_404 = 0
+
+    class _Fake404:
+        def open(self, req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            nonlocal calls_404
+            calls_404 += 1
+            raise _make_http_error(req.full_url, 404)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _Fake404())
+    sleeps_404: list[float] = []
+    dest_404 = tmp_path / "missing.zip"
+    with pytest.raises(LiveSourceError, match="404"):
+        fetch_sigtap_opm_live(
+            dest_path=dest_404,
+            sigtap_url="https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            max_attempts=3,
+            sleep_fn=sleeps_404.append,
+        )
+    assert calls_404 == 1
+    assert sleeps_404 == []
+    assert not dest_404.exists()
+
+    # HTML error page disfarçada de ZIP -> rejeitada e arquivo removido
+    class _FakeHtml:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(b"<!DOCTYPE html><html><body>Manutencao</body></html>")
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeHtml())
+    dest_html = tmp_path / "html_fake.zip"
+    with pytest.raises(LiveSourceError, match="HTML"):
+        fetch_sigtap_opm_live(
+            dest_path=dest_html,
+            sigtap_url="https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            min_rows=1,
+        )
+    assert not dest_html.exists()
+
+    # Abaixo de min_rows e Content-Length / byte cap -> falha limpa sem arquivo parcial
+    class _FakeOk:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(zip_bytes)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeOk())
+    dest_min = tmp_path / "too_few.zip"
+    with pytest.raises(LiveSourceError, match="abaixo do mínimo"):
+        fetch_sigtap_opm_live(
+            dest_path=dest_min,
+            sigtap_url="https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            min_rows=10,
+        )
+    assert not dest_min.exists()
+
+    dest_cap = tmp_path / "capped.zip"
+    with pytest.raises(LiveSourceError, match="limite"):
+        fetch_sigtap_opm_live(
+            dest_path=dest_cap,
+            sigtap_url="https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            max_bytes=16,
+            min_rows=1,
+        )
+    assert not dest_cap.exists()
+
+    class _FakeCL:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(b"ok", headers={"Content-Length": "999999"})
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeCL())
+    with pytest.raises(LiveSourceError, match="Content-Length"):
+        fetch_sigtap_opm_live(
+            dest_path=tmp_path / "cl_cap.zip",
+            sigtap_url="https://sigtap.datasus.gov.br/downloads/TabelaUnificada_202612.zip",
+            max_bytes=128,
+            min_rows=1,
+        )
+
+
+def test_round1_review_regressions_url_ssl_zip_html_and_sigtap_sort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ssl
+    import struct
+    import urllib.error
+    import urllib.request
+
+    from etl.common import (
+        LiveSourceError,
+        _SafeAllowlistedRedirectHandler,
+        download_file,
+        fetch_url_resilient,
+        looks_like_html_payload,
+        safe_extract_zip,
+        validate_safe_remote_url,
+        validate_zip_archive,
+    )
+    from etl.sigtap import discover_latest_sigtap_url
+
+    # MINOR #8: esquema maiúsculo válido RFC 3986
+    assert validate_safe_remote_url("HTTPS://WWW.GOV.BR/test") == "HTTPS://WWW.GOV.BR/test"
+
+    # MAJOR #4: caracteres invisíveis / formato Unicode (Cf/Cc) bloqueados
+    for bad_cf in (
+        "https://www.gov.br/x\ufeff",
+        "https://www.gov.br/x\u200b",
+        "https://www.gov.br/x\u202e",
+        "https://www.gov.br/x\u2060",
+    ):
+        with pytest.raises(LiveSourceError):
+            validate_safe_remote_url(bad_cf)
+        redir_handler = _SafeAllowlistedRedirectHandler(
+            allowed_host_suffixes=("gov.br",),
+            allow_http_hosts=frozenset(),
+        )
+        req0 = urllib.request.Request("https://www.gov.br/start")
+        with pytest.raises(LiveSourceError):
+            redir_handler.redirect_request(req0, None, 302, "Found", {}, bad_cf)
+
+    # MINOR #10: Authorization e Cookie removidos em redirect cross-origin
+    hdr_handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("gov.br",),
+        allow_http_hosts=frozenset(),
+    )
+    req_auth = urllib.request.Request(
+        "https://www.gov.br/start",
+        headers={"Authorization": "Bearer secret", "Cookie": "sid=1", "User-Agent": "ua"},
+    )
+    cross_req = hdr_handler.redirect_request(
+        req_auth, None, 302, "Found", {}, "https://dados.saude.gov.br/next"
+    )
+    assert cross_req is not None
+    assert not any(k.lower() in {"authorization", "cookie"} for k in cross_req.headers)
+    assert not any(k.lower() in {"authorization", "cookie"} for k in cross_req.unredirected_hdrs)
+
+    same_handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("gov.br",),
+        allow_http_hosts=frozenset(),
+    )
+    same_req = same_handler.redirect_request(
+        req_auth, None, 302, "Found", {}, "https://www.gov.br/other"
+    )
+    assert same_req is not None
+    assert same_req.get_header("Authorization") == "Bearer secret"
+
+    # MAJOR #3: ssl.SSLError genérico faz fail-fast (calls == 1) em fetch_url_resilient e legado
+    ssl_calls = 0
+    ssl_sleeps: list[float] = []
+
+    class _SslErrOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            nonlocal ssl_calls
+            ssl_calls += 1
+            raise urllib.error.URLError(ssl.SSLError("bad ssl handshake"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _SslErrOpener())
+    with pytest.raises(LiveSourceError, match="TLS"):
+        fetch_url_resilient(
+            "https://www.gov.br/test",
+            max_attempts=3,
+            initial_backoff=1.0,
+            jitter=0.0,
+            sleep_fn=ssl_sleeps.append,
+        )
+    assert ssl_calls == 1
+    assert ssl_sleeps == []
+
+    ssl_calls = 0
+    with pytest.raises(urllib.error.URLError):
+        download_file(
+            "https://www.gov.br/test",
+            tmp_path / "ssl_legacy.bin",
+            max_attempts=3,
+            initial_backoff=1.0,
+            jitter=0.0,
+            sleep_fn=ssl_sleeps.append,
+        )
+    assert ssl_calls == 1
+    assert ssl_sleeps == []
+
+    # MINOR #6: looks_like_html_payload detecta BOM após whitespace e comentários HTML iniciais
+    assert looks_like_html_payload(b"  \xef\xbb\xbf<html><body>err</body></html>") is True
+    assert looks_like_html_payload(b"   <!-- comment -->\n<!DOCTYPE html><html></html>") is True
+    assert looks_like_html_payload(b"<!-- unclosed html comment") is True
+    assert looks_like_html_payload(b"CO_PROCEDIMENTO;NO_PROCEDIMENTO\n0701010010;X\n") is False
+
+    # MAJOR #2(a): compress_size falsificado no Central Directory é bloqueado
+    spoof_zip = tmp_path / "spoof_cd.zip"
+    with zipfile.ZipFile(spoof_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("zeros.txt", b"\x00" * 100_000)
+    raw_spoof = bytearray(spoof_zip.read_bytes())
+    cd_pos = raw_spoof.index(b"PK\x01\x02")
+    raw_spoof[cd_pos + 20 : cd_pos + 24] = struct.pack("<I", 500_000)
+    spoof_zip.write_bytes(raw_spoof)
+    with pytest.raises(LiveSourceError):
+        validate_zip_archive(spoof_zip, max_ratio=10)
+
+    # MAJOR #2(b): ZipInfo.file_size mentiroso causa BadZipFile/CRC -> convertido em LiveSourceError
+    lying_zip = tmp_path / "lying_size.zip"
+    with zipfile.ZipFile(lying_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("m1.txt", b"A" * 100_000)
+    raw_lying = bytearray(lying_zip.read_bytes())
+    cd_l = raw_lying.index(b"PK\x01\x02")
+    raw_lying[cd_l + 24 : cd_l + 28] = struct.pack("<I", 50)
+    lh_l = raw_lying.index(b"PK\x03\x04")
+    raw_lying[lh_l + 22 : lh_l + 26] = struct.pack("<I", 50)
+    lying_zip.write_bytes(raw_lying)
+    extract_dir = tmp_path / "lying_extract"
+    with pytest.raises(LiveSourceError):
+        safe_extract_zip(lying_zip, extract_dir, max_ratio=1000)
+    assert not (extract_dir / "m1.txt").exists()
+
+    # MINOR #5 & #7: âncora (?:^|/), ordenação numérica v10 > v9, e href sem aspas com '='
+    page = (
+        b"<html><body>"
+        b'<a href="https://sigtap.datasus.gov.br/fooTabelaUnificada_209912_v1.zip">spoof</a>'
+        b'<a href="https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v9.zip">v9</a>'
+        b"<a href=https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v10.zip?a=1&amp;b=2>v10</a>"
+        b"</body></html>"
+    )
+
+    class _FakePageOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(page)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakePageOpener())
+    chosen = discover_latest_sigtap_url(
+        index_urls=("https://sigtap.datasus.gov.br/inicio.jsp",),
+    )
+    assert chosen == "https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v10.zip?a=1&b=2"

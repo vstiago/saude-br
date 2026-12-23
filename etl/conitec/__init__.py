@@ -1,10 +1,14 @@
 """ETL do índice oficial de PCDTs e recomendações CONITEC (Ministério da Saúde)."""
 
 from etl.conitec.pcdts import (
+    CONITEC_DISCOVERY_URLS,
+    CONITEC_MAX_DISCOVERY_HTML_BYTES,
+    CONITEC_MAX_LIVE_DOWNLOAD_BYTES,
     CONITEC_PCDTS_DATASET,
     CONITEC_PCDTS_FILENAME,
     CONITEC_PCDTS_MANIFEST_FILENAME,
     CONITEC_PCDTS_MAX_GZIP_BYTES,
+    CONITEC_PCDTS_MIN_LIVE_ROWS,
     CONITEC_PCDTS_SCHEMA_VERSION,
     SAFE_CONITEC_PCDTS_FILENAME_RE,
     STATUS_RECOMENDACAO_VALUES,
@@ -12,6 +16,8 @@ from etl.conitec.pcdts import (
     ConitecPcdtRow,
     ConitecPcdtsEtlStats,
     build_conitec_pcdts_artifacts,
+    discover_conitec_pcdts_live,
+    fetch_conitec_pcdts_live,
     normalize_data_publicacao,
     normalize_status_recomendacao,
     normalize_tipo_documento,
@@ -22,10 +28,14 @@ from etl.conitec.pcdts import (
 )
 
 __all__ = [
+    "CONITEC_DISCOVERY_URLS",
+    "CONITEC_MAX_DISCOVERY_HTML_BYTES",
+    "CONITEC_MAX_LIVE_DOWNLOAD_BYTES",
     "CONITEC_PCDTS_DATASET",
     "CONITEC_PCDTS_FILENAME",
     "CONITEC_PCDTS_MANIFEST_FILENAME",
     "CONITEC_PCDTS_MAX_GZIP_BYTES",
+    "CONITEC_PCDTS_MIN_LIVE_ROWS",
     "CONITEC_PCDTS_SCHEMA_VERSION",
     "SAFE_CONITEC_PCDTS_FILENAME_RE",
     "STATUS_RECOMENDACAO_VALUES",
@@ -33,6 +43,8 @@ __all__ = [
     "ConitecPcdtRow",
     "ConitecPcdtsEtlStats",
     "build_conitec_pcdts_artifacts",
+    "discover_conitec_pcdts_live",
+    "fetch_conitec_pcdts_live",
     "normalize_data_publicacao",
     "normalize_status_recomendacao",
     "normalize_tipo_documento",

@@ -416,3 +416,182 @@ def test_oversized_gzip_unlinks_and_does_not_commit_sqlite(tmp_path: Path) -> No
         assert count == 0
     finally:
         conn.close()
+
+
+class _FakeConitecResp:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self._pos = 0
+        self.headers: dict[str, str] = {}
+
+    def __enter__(self) -> _FakeConitecResp:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        if self._pos >= len(self._payload):
+            return b""
+        if size < 0:
+            chunk = self._payload[self._pos :]
+            self._pos = len(self._payload)
+            return chunk
+        chunk = self._payload[self._pos : self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+
+def test_discover_and_fetch_conitec_live_success_and_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import email.message
+    import urllib.error
+    import urllib.request
+
+    from etl.common import LiveSourceError
+    from etl.conitec import discover_conitec_pcdts_live, fetch_conitec_pcdts_live
+
+    json_payload = json.dumps(
+        {
+            "data_atualizacao": "2026-12-15",
+            "records": [
+                {
+                    "id_registro": f"PCDT-{i}",
+                    "titulo": f"PCDT Oficial {i}",
+                    "tipo_documento": "PCDT",
+                    "portaria_vigente": f"Portaria {i}",
+                    "data_publicacao": "2026-06-01",
+                    "status_recomendacao": "Vigente",
+                    "tecnologia_ou_condicao": f"Condição {i}",
+                    "url_oficial": f"https://www.gov.br/conitec/pt-br/pcdt-{i}",
+                }
+                for i in range(3)
+            ],
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    html_index = (
+        b"<html><body>"
+        b'<a href="https://evil.com/conitec-pcdts.json">externo</a>'
+        b'<a href="https://evilgov.br/conitec-pcdts.json">spoof</a>'
+        b'<a href="/conitec/midias/outro.json">sem_hint</a>'
+        b'<a href="/conitec/midias/pcdt-lista.csv">csv</a>'
+        b'<a href="/conitec/midias/pcdt-lista.json">json</a>'
+        b"</body></html>"
+    )
+
+    attempts = 0
+    sleeps: list[float] = []
+
+    class _FakeOpener:
+        def open(self, req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeConitecResp:
+            nonlocal attempts
+            if "protocolos-clinicos" in req.full_url:
+                return _FakeConitecResp(html_index)
+            if req.full_url.endswith("/pcdt-lista.json"):
+                attempts += 1
+                if attempts == 1:
+                    raise urllib.error.HTTPError(
+                        req.full_url, 503, "Unavailable", email.message.Message(), None
+                    )
+                return _FakeConitecResp(json_payload)
+            raise urllib.error.HTTPError(
+                req.full_url, 404, "Not Found", email.message.Message(), None
+            )
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeOpener())
+
+    url = discover_conitec_pcdts_live(
+        index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+        sleep_fn=sleeps.append,
+    )
+    assert url == "https://www.gov.br/conitec/midias/pcdt-lista.json"
+
+    dest_dir = tmp_path / "conitec_live"
+    path, resolved_url, sha_hex, count = fetch_conitec_pcdts_live(
+        dest_dir=dest_dir,
+        index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+        min_rows=3,
+        initial_backoff=1.0,
+        jitter=0.0,
+        sleep_fn=sleeps.append,
+    )
+    assert path.exists()
+    assert resolved_url == url
+    assert count == 3
+    assert sha_hex == hashlib.sha256(json_payload).hexdigest()
+    assert sleeps == [1.0]
+
+    # Portal sem links válidos -> LiveSourceError (nunca fabrica dados)
+    class _FakeEmptyPortal:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeConitecResp:
+            return _FakeConitecResp(b"<html><body>Sem links</body></html>")
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeEmptyPortal())
+    with pytest.raises(LiveSourceError, match="Não foi possível descobrir"):
+        discover_conitec_pcdts_live(
+            index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+        )
+
+    # Host não allowlisted / extensão inválida -> LiveSourceError imediato
+    with pytest.raises(LiveSourceError):
+        fetch_conitec_pcdts_live(
+            dest_dir=tmp_path / "bad_host",
+            conitec_url="https://gov.br.evil.com/pcdt.json",
+        )
+    with pytest.raises(LiveSourceError, match=r"json.*csv"):
+        fetch_conitec_pcdts_live(
+            dest_dir=tmp_path / "bad_ext",
+            conitec_url="https://www.gov.br/conitec/pcdt.xml",
+        )
+
+    # HTML error page disfarçada de JSON / JSON malformado / abaixo de min_rows -> remove arquivo
+    for payload, err_match in (
+        (b"<html><body>502 Bad Gateway</body></html>", "HTML"),
+        (b"{not valid json", "inválido"),
+        (json_payload, "abaixo do mínimo"),
+    ):
+
+        class _FakeBadPayload:
+            _data = payload
+
+            def open(
+                self, _req: urllib.request.Request, *, timeout: float = 0.0
+            ) -> _FakeConitecResp:
+                return _FakeConitecResp(self._data)
+
+        monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeBadPayload())
+        out_sub = tmp_path / f"bad_{abs(hash(err_match))}"
+        with pytest.raises(LiveSourceError, match=err_match):
+            fetch_conitec_pcdts_live(
+                dest_dir=out_sub,
+                conitec_url="https://www.gov.br/conitec/pcdt.json",
+                min_rows=10 if err_match == "abaixo do mínimo" else 1,
+            )
+        assert not (out_sub / "conitec_pcdts.json").exists()
+
+
+def test_discover_conitec_preserves_unquoted_href_query_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import urllib.request
+
+    from etl.conitec import discover_conitec_pcdts_live
+
+    page = (
+        b"<html><body>"
+        b"<a href=/conitec/pt-br/dados/pcdt_2026.json?a=1&amp;b=2>unquoted</a>"
+        b"</body></html>"
+    )
+
+    class _FakeOpener:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeConitecResp:
+            return _FakeConitecResp(page)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakeOpener())
+    url = discover_conitec_pcdts_live(
+        index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+    )
+    assert url == "https://www.gov.br/conitec/pt-br/dados/pcdt_2026.json?a=1&b=2"
