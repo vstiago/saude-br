@@ -601,8 +601,13 @@ body.is-tool-mode .privacy-pill {
   margin: 0;
 }
 
+.result-sheet-body {
+  min-width: 0;
+}
+
 .result-sheet-body .result-box {
   margin-top: 0;
+  min-width: 0;
 }
 
 .result-empty {
@@ -2253,8 +2258,21 @@ th {
 
 @media (max-width: 520px) {
   .ans-band-bar-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 0.18rem;
+  }
+
+  .ans-band-bar-meta {
+    white-space: normal;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ans-band-bar-flag {
+    display: block;
+    margin-left: 0;
+    white-space: nowrap;
   }
 
   .ans-band-bar-track {

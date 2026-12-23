@@ -490,6 +490,13 @@ const FIELD_DISPLAY_NAMES = Object.freeze({
   dias_desde_comunicacao_empregador: "dias desde a comunicação do empregador",
   dias_inadimplencia_ultimos_12m: "dias de inadimplência nos últimos 12 meses",
   idade_filho_adotivo_anos: "idade do filho adotivo",
+  idade_beneficiario: "idade do beneficiário",
+  dias_desde_evento: "dias desde o parto ou adoção",
+  horas_desde_contratacao: "horas desde a contratação",
+  dias_desde_contratacao: "dias desde a contratação",
+  dias_corridos_desde_protocolo: "dias corridos desde o protocolo",
+  dias_aviso_previo_operadora: "dias de aviso prévio da operadora",
+  dias_desde_descredenciamento: "dias desde o descredenciamento",
 });
 
 function isValidIsoCalendarDate(iso) {
@@ -3028,7 +3035,7 @@ function wireAns() {
     const raw = String(faixasPasteEl.value ?? "");
     if (raw.trim() === "") return false;
     const count = getActiveBandCount();
-    const parts = raw.split(/[;\r\n]+/).map((s) => s.trim());
+    const parts = raw.split(/;|\r\n|\r|\n/).map((s) => s.trim());
     while (parts.length > 0 && parts[parts.length - 1] === "") {
       parts.pop();
     }
@@ -3223,7 +3230,7 @@ function wireAns() {
                 el(
                   "span",
                   { class: "ans-band-bar-flag" },
-                  isOverCeiling ? "· acima do limite" : "· queda",
+                  isOverCeiling ? " · acima do limite" : " · queda",
                 ),
               );
             }

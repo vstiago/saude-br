@@ -11233,8 +11233,8 @@ def test_wbs94_ans_round2_regressions() -> None:
     assert 'role: "note"' in app_js
     assert "descredenciamento_hospital_rn585: false" in app_js
     assert "perda_vinculo_ou_extincao: false" in app_js
-    assert "· acima do limite" in app_js
-    assert "· queda" in app_js
+    assert '" · acima do limite"' in app_js
+    assert '" · queda"' in app_js
 
     fmt_pct_src = app_js[
         app_js.index("function formatPctPtBr(") : app_js.index("function formatCmedAuditDisplay(")
@@ -11290,7 +11290,10 @@ const proseOut = formatPctPtBr(proseSample);
 const rawWarn =
   "Informe 'valor_unidade_servico_brl', 'multiplo_reembolso', 'quantidade_us', " +
   "'valor_pago_brl', 'valor_procedimento_brl', 'valor_coparticipacao_cobrado_brl', " +
-  "'faixa_atual_indice' e 'idade_filho_adotivo_anos' " +
+  "'faixa_atual_indice', 'idade_filho_adotivo_anos', 'idade_beneficiario', " +
+  "'dias_desde_evento', 'horas_desde_contratacao', 'dias_desde_contratacao', " +
+  "'dias_corridos_desde_protocolo', 'dias_aviso_previo_operadora' e " +
+  "'dias_desde_descredenciamento' " +
   "(consulte avaliar_carencias_e_portabilidade_ans).";
 const cleanWarn = formatPctPtBr(formatCitizenText(rawWarn));
 
@@ -11305,6 +11308,9 @@ const syncFn = new Function(
 )(bandInputs, faixasPasteEl, () => 10);
 const appliedSlot = syncFn();
 const slotValues = bandInputs.slice(0, 4).map((b) => b.value);
+faixasPasteEl.value = "200,00;;280,00";
+const appliedAdj = syncFn();
+const adjSlotValues = bandInputs.slice(0, 4).map((b) => b.value);
 faixasPasteEl.value = "   ";
 const appliedBlank = syncFn();
 
@@ -11404,6 +11410,8 @@ console.log(
     cleanWarn,
     appliedSlot,
     slotValues,
+    appliedAdj,
+    adjSlotValues,
     appliedBlank,
     clampedIdx: faixasIdxEl.value,
     clampedMax: faixasIdxEl.max,
@@ -11451,6 +11459,13 @@ console.log(
         "valor_coparticipacao_cobrado_brl",
         "faixa_atual_indice",
         "idade_filho_adotivo_anos",
+        "idade_beneficiario",
+        "dias_desde_evento",
+        "horas_desde_contratacao",
+        "dias_desde_contratacao",
+        "dias_corridos_desde_protocolo",
+        "dias_aviso_previo_operadora",
+        "dias_desde_descredenciamento",
         "avaliar_carencias_e_portabilidade_ans",
     ):
         assert raw_key not in js["cleanWarn"], raw_key
@@ -11459,6 +11474,8 @@ console.log(
 
     assert js["appliedSlot"] is True
     assert js["slotValues"] == ["200,00", "", "280,00", ""]
+    assert js["appliedAdj"] is True
+    assert js["adjSlotValues"] == ["200,00", "", "280,00", ""]
     assert js["appliedBlank"] is False
 
     assert js["clampedIdx"] == "7"
