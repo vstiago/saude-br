@@ -76,9 +76,10 @@ uv run pytest -v
 
 ### Atualização de snapshots ETL (override manual)
 
-Quando `--auto-discover-sigtap` não conseguir acessar os portais oficiais (ex.: bloqueio de rede ou manutenção no DATASUS), informe explicitamente a origem oficial:
+Quando `--auto-discover-sigtap` ou `--auto-discover-conitec` não conseguirem acessar os portais oficiais (ex.: bloqueio de rede ou manutenção no DATASUS/gov.br), informe explicitamente a origem oficial:
 
 - **SIGTAP OPM (`#101`):** tenta `https://`, depois `http://` restrito a `sigtap.datasus.gov.br` e por fim FTP passivo oficial (`ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/`). Override manual: `--sigtap-opm-url <URL_OFICIAL>` ou `--sigtap-opm-file <CAMINHO_ZIP_OU_CSV>`.
+- **CONITEC PCDTs (`#102`):** procura links `.json`/`.csv` em `gov.br` e faz fallback para as tabelas HTML oficiais HTTPS (`/pcdt`, `/ddt`, `/protocolos-de-uso-pu`, `/diretrizes-brasileiras-db`). Override manual: `--conitec-pcdts-url <URL_HTTPS_GOV_BR>` ou `--conitec-pcdts-file <CAMINHO_JSON_OU_CSV>`.
 
 ## Registro MCP
 

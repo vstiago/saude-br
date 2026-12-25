@@ -2,6 +2,7 @@
 
 from etl.conitec.pcdts import (
     CONITEC_DISCOVERY_URLS,
+    CONITEC_HTML_CATALOG_PAGES,
     CONITEC_MAX_DISCOVERY_HTML_BYTES,
     CONITEC_MAX_LIVE_DOWNLOAD_BYTES,
     CONITEC_PCDTS_DATASET,
@@ -17,11 +18,13 @@ from etl.conitec.pcdts import (
     ConitecPcdtsEtlStats,
     build_conitec_pcdts_artifacts,
     discover_conitec_pcdts_live,
+    fetch_conitec_pcdts_from_html_pages,
     fetch_conitec_pcdts_live,
     normalize_data_publicacao,
     normalize_status_recomendacao,
     normalize_tipo_documento,
     parse_conitec_csv,
+    parse_conitec_html_table,
     parse_conitec_json,
     validate_official_conitec_url,
     validate_strict_iso_date,
@@ -29,6 +32,7 @@ from etl.conitec.pcdts import (
 
 __all__ = [
     "CONITEC_DISCOVERY_URLS",
+    "CONITEC_HTML_CATALOG_PAGES",
     "CONITEC_MAX_DISCOVERY_HTML_BYTES",
     "CONITEC_MAX_LIVE_DOWNLOAD_BYTES",
     "CONITEC_PCDTS_DATASET",
@@ -44,11 +48,13 @@ __all__ = [
     "ConitecPcdtsEtlStats",
     "build_conitec_pcdts_artifacts",
     "discover_conitec_pcdts_live",
+    "fetch_conitec_pcdts_from_html_pages",
     "fetch_conitec_pcdts_live",
     "normalize_data_publicacao",
     "normalize_status_recomendacao",
     "normalize_tipo_documento",
     "parse_conitec_csv",
+    "parse_conitec_html_table",
     "parse_conitec_json",
     "validate_official_conitec_url",
     "validate_strict_iso_date",

@@ -595,3 +595,239 @@ def test_discover_conitec_preserves_unquoted_href_query_string(
         index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
     )
     assert url == "https://www.gov.br/conitec/pt-br/dados/pcdt_2026.json?a=1&b=2"
+
+
+def test_parse_conitec_html_table_live_markup_variants() -> None:
+    from etl.conitec import ConitecPcdtsEtlStats, parse_conitec_html_table
+
+    pcdt_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/pcdt"
+    )
+    ddt_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/ddt"
+    )
+
+    pcdt_html = """
+    <html><body>
+      <table>
+        <tr><th>Condição</th><th>Portaria</th><th>MS</th><th>Resumo</th></tr>
+        <tr><td>A</td><td></td><td></td><td></td></tr>
+        <tr>
+          <td>
+            <a href="/conitec/pt-br/midias/protocolos/acidentes.pdf">Acidentes Escorpiônicos</a>
+          </td>
+          <td>Portaria SECTICS/MS nº 59 - 01/08/2025 (Publicada em 05/08/2025)</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td><a href="http://www.gov.br/conitec/pt-br/midias/avc.pdf">AVC Isquêmico Agudo</a></td>
+          <td>Portaria Conjunta SAES/SECTICS/MS nº 29 - 12/12/2023 (Publicada em 15/12/2023</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td><a href="https://evil.com/spoof.pdf">Asma (Anexo alterado em 04/09/2026)</a></td>
+          <td>Portaria Conjunta SAES/SCTIE/MS nº 43 - 24/03/2026 (Publicada em 02/04/2026)</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Anemia Hemolítica Autoimune</td>
+          <td>Portaria Conjunta SAES/SECTICS/MS nº 7 - 1º/07/2025</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Hanseníase</td>
+          <td>Portaria SCTIE/MS nº 67 - 07/07/2022 (Publicada em11/07/2022)</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Osteoporose - Portaria atualizada em 29/01/2026</td>
+          <td>Portaria Conjunta SAES-SECTICS nº 22 - 22/10/2025 (Republicada em 31/10/2025)</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Mucopolissacaridose tipo II</td>
+          <td>Portaria Conjunta SAS/SCTIE/MS nº 11 - 9/07/2025</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Câncer Epidermoide</td>
+          <td>Portaria SAES/SCTIE/MS nº 94 - 20/10/2016 Publicada em 28/10/2026)</td>
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td>Linha sem portaria</td>
+          <td>Texto qualquer</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+    </body></html>
+    """
+    stats = ConitecPcdtsEtlStats()
+    rows = parse_conitec_html_table(
+        pcdt_html,
+        page_url=pcdt_url,
+        tipo_documento="pcdt",
+        stats=stats,
+    )
+    by_titulo = {r.titulo: r for r in rows}
+    assert len(rows) == 8
+    assert stats.generated_ids == 8
+    assert by_titulo["Acidentes Escorpiônicos"].data_publicacao == "2025-08-05"
+    assert (
+        by_titulo["Acidentes Escorpiônicos"].url_oficial
+        == "https://www.gov.br/conitec/pt-br/midias/protocolos/acidentes.pdf"
+    )
+    assert by_titulo["AVC Isquêmico Agudo"].data_publicacao == "2023-12-15"
+    assert (
+        by_titulo["AVC Isquêmico Agudo"].url_oficial
+        == "https://www.gov.br/conitec/pt-br/midias/avc.pdf"
+    )
+    assert by_titulo["Asma (Anexo alterado em 04/09/2026)"].tecnologia_ou_condicao == "Asma"
+    assert by_titulo["Asma (Anexo alterado em 04/09/2026)"].url_oficial == pcdt_url
+    assert by_titulo["Anemia Hemolítica Autoimune"].data_publicacao == "2025-07-01"
+    assert by_titulo["Hanseníase"].data_publicacao == "2022-07-11"
+    assert (
+        by_titulo["Osteoporose - Portaria atualizada em 29/01/2026"].data_publicacao == "2025-10-31"
+    )
+    assert (
+        by_titulo["Osteoporose - Portaria atualizada em 29/01/2026"].tecnologia_ou_condicao
+        == "Osteoporose"
+    )
+    assert by_titulo["Mucopolissacaridose tipo II"].data_publicacao == "2025-07-09"
+    assert by_titulo["Câncer Epidermoide"].data_publicacao == "2026-10-28"
+
+    ddt_html = """
+    <table>
+      <tr><td>C</td><td></td></tr>
+      <tr>
+        <td>Carcinoma Hepatocelular no Adulto</td>
+        <td>Portaria Conjunta SAES/SCTIE/MS nº 18 - 14/10/2022 (24/10/2022)</td>
+      </tr>
+    </table>
+    """
+    ddt_rows = parse_conitec_html_table(ddt_html, page_url=ddt_url, tipo_documento="ddt")
+    assert len(ddt_rows) == 1
+    assert ddt_rows[0].tipo_documento == "ddt"
+    assert ddt_rows[0].data_publicacao == "2022-10-24"
+    assert ddt_rows[0].url_oficial == ddt_url
+
+    with pytest.raises(ValueError, match="page_url"):
+        parse_conitec_html_table(
+            ddt_html,
+            page_url="https://evil.example/conitec/ddt",
+            tipo_documento="ddt",
+        )
+
+
+def test_fetch_conitec_live_falls_back_to_html_catalog_and_roundtrips_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import email.message
+    import urllib.error
+    import urllib.request
+
+    from etl.common import LiveSourceError
+    from etl.conitec import fetch_conitec_pcdts_live
+
+    pcdt_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/pcdt"
+    )
+    ddt_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/ddt"
+    )
+    pu_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/protocolos-de-uso-pu"
+    )
+    db_url = (
+        "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
+        "protocolos-clinicos-e-diretrizes-terapeuticas/diretrizes-brasileiras-db"
+    )
+
+    pcdt_page = (
+        "<html><body><table>"
+        "<tr><td>Asma</td><td>Portaria Conjunta SAES/SCTIE/MS nº 43 - 24/03/2026 "
+        "(Publicada em 02/04/2026)</td></tr>"
+        "<tr><td>Epilepsia</td><td>Portaria Conjunta SAS/SCTIE/MS nº 17 - 21/06/2018 "
+        "(Publicada em 27/06/2018)</td></tr>"
+        "</table></body></html>"
+    ).encode()
+    ddt_page = (
+        "<html><body><table>"
+        "<tr><td>Carcinoma Hepatocelular</td><td>Portaria Conjunta SAES/SCTIE/MS nº 18 - "
+        "14/10/2022 (24/10/2022)</td></tr>"
+        "</table></body></html>"
+    ).encode()
+    backend_err = (
+        "<html><body><p>O backend não está respondendo, devido a um tempo limite.</p></body></html>"
+    ).encode()
+
+    class _FakePortal:
+        def open(self, req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeConitecResp:
+            if req.full_url == pcdt_url:
+                return _FakeConitecResp(pcdt_page)
+            if req.full_url == ddt_url:
+                return _FakeConitecResp(ddt_page)
+            if req.full_url == pu_url:
+                return _FakeConitecResp(backend_err)
+            if req.full_url == db_url:
+                raise urllib.error.HTTPError(
+                    req.full_url, 503, "Unavailable", email.message.Message(), None
+                )
+            return _FakeConitecResp(b"<html><body>Sem links JSON/CSV</body></html>")
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _FakePortal())
+
+    dest_dir = tmp_path / "conitec_html_live"
+    json_path, source_url, sha_hex, count = fetch_conitec_pcdts_live(
+        dest_dir=dest_dir,
+        index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+        html_pages=(
+            (pcdt_url, "pcdt"),
+            (ddt_url, "ddt"),
+            (pu_url, "protocolo_uso"),
+            (db_url, "diretriz"),
+        ),
+        min_rows=3,
+        max_attempts=1,
+        sleep_fn=lambda _s: None,
+    )
+    assert json_path.exists()
+    assert source_url == pcdt_url
+    assert count == 3
+    assert sha_hex == hashlib.sha256(json_path.read_bytes()).hexdigest()
+
+    out_dir = tmp_path / "out_html"
+    db_path = tmp_path / "saude.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    try:
+        manifest = build_conitec_pcdts_artifacts(
+            input_path=json_path,
+            output_dir=out_dir,
+            snapshot_tag="test-conitec-html",
+            sqlite_conn=conn,
+        )
+    finally:
+        conn.close()
+    assert manifest["record_count"] == 3
+    assert manifest["data_atualizacao"] == "2026-04-02"
+    assert get_catalog_status(db_path)["counts"]["conitec_pcdts"] == 3
+
+    # Abaixo de min_rows -> LiveSourceError e nenhum arquivo parcial/final
+    fail_dir = tmp_path / "conitec_html_too_few"
+    with pytest.raises(LiveSourceError, match="--conitec-pcdts-url"):
+        fetch_conitec_pcdts_live(
+            dest_dir=fail_dir,
+            index_urls=("https://www.gov.br/conitec/pt-br/protocolos-clinicos",),
+            html_pages=((pcdt_url, "pcdt"),),
+            min_rows=20,
+            max_attempts=1,
+            sleep_fn=lambda _s: None,
+        )
+    assert not (fail_dir / "conitec_pcdts.json").exists()
+    assert not (fail_dir / "conitec_pcdts.json.part").exists()

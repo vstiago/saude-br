@@ -36,6 +36,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -44,6 +45,7 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -71,15 +73,48 @@ CONITEC_PCDTS_MANIFEST_FILENAME = "conitec-pcdts-manifest.json"
 CONITEC_PCDTS_MAX_GZIP_BYTES = 250 * 1024
 SAFE_CONITEC_PCDTS_FILENAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.json\.gz$")
 
-CONITEC_DISCOVERY_URLS: tuple[str, ...] = (
+_CONITEC_PCDT_BASE = (
     "https://www.gov.br/conitec/pt-br/assuntos/avaliacao-de-tecnologias-em-saude/"
-    "protocolos-clinicos-e-diretrizes-terapeuticas",
+    "protocolos-clinicos-e-diretrizes-terapeuticas"
+)
+CONITEC_HTML_CATALOG_PAGES: tuple[tuple[str, str], ...] = (
+    (f"{_CONITEC_PCDT_BASE}/pcdt", "pcdt"),
+    (f"{_CONITEC_PCDT_BASE}/ddt", "ddt"),
+    (f"{_CONITEC_PCDT_BASE}/protocolos-de-uso-pu", "protocolo_uso"),
+    (f"{_CONITEC_PCDT_BASE}/diretrizes-brasileiras-db", "diretriz"),
+)
+CONITEC_DISCOVERY_URLS: tuple[str, ...] = (
+    f"{_CONITEC_PCDT_BASE}/pcdt",
+    f"{_CONITEC_PCDT_BASE}/ddt",
+    _CONITEC_PCDT_BASE,
     "https://dadosabertos.saude.gov.br/dataset?q=conitec",
 )
 CONITEC_PCDTS_MIN_LIVE_ROWS = 20
 CONITEC_MAX_LIVE_DOWNLOAD_BYTES = 16 * 1024 * 1024
 CONITEC_MAX_DISCOVERY_HTML_BYTES = 4 * 1024 * 1024
 _CONITEC_DATA_HINT_RE = re.compile(r"(?:pcdt|protocolo|conitec|diretriz|recomendac)", re.I)
+_CONITEC_PUB_DATE_RE = re.compile(
+    r"(?:publicada|republicada)\s*(?:em)?\s*(\d{1,2})\s*[º°]?\s*/\s*(\d{1,2})\s*/\s*(\d{4})",
+    re.I,
+)
+_CONITEC_PAREN_DATE_RE = re.compile(r"\((\d{1,2})\s*[º°]?\s*/\s*(\d{1,2})\s*/\s*(\d{4})\)?")
+_CONITEC_ANY_DATE_RE = re.compile(r"\b(\d{1,2})\s*[º°]?\s*/\s*(\d{1,2})\s*/\s*(\d{4})\b")
+_CONITEC_NORMATIVE_HINT_RE = re.compile(
+    r"\b(?:portaria|resolu[çc][ãa]o|delibera[çc][ãa]o|decreto)\b", re.I
+)
+_CONITEC_HEADER_COL0_RE = re.compile(
+    r"^(?:condi[çc][ãa]o|protocolo|t[íi]tulo|documento|diretriz|pcdt|ddt)$", re.I
+)
+_CONITEC_HEADER_COL1_RE = re.compile(r"^(?:portaria|ato\s+normativo|norma|publica[çc][ãa]o)$", re.I)
+_CONITEC_EDITORIAL_SUFFIX_RE = re.compile(
+    r"\s*(?:\((?:anexo|portaria|veja|alterad|atualizad)[^)]*\)|"
+    r"-\s*(?:anexo|portaria|alterad|atualizad).*)$",
+    re.I,
+)
+_CONITEC_BACKEND_ERROR_MARKERS: tuple[str, ...] = (
+    "o backend não está respondendo",
+    "o backend nao esta respondendo",
+)
 
 TIPO_DOCUMENTO_VALUES: tuple[str, ...] = (
     "pcdt",
@@ -1034,11 +1069,314 @@ def discover_conitec_pcdts_live(
     return candidates[0][1]
 
 
+def _format_br_date_match(day_s: str, month_s: str, year_s: str) -> str | None:
+    candidate = f"{int(day_s):02d}/{int(month_s):02d}/{year_s}"
+    return normalize_data_publicacao(candidate)
+
+
+def _extract_conitec_table_date(text: str) -> str | None:
+    """Extrai data de publicação/portaria das tabelas HTML oficiais do portal CONITEC."""
+    clean = _clean_text(text)
+    if not clean:
+        return None
+    pub_match = _CONITEC_PUB_DATE_RE.search(clean)
+    if pub_match:
+        parsed = _format_br_date_match(*pub_match.groups())
+        if parsed is not None:
+            return parsed
+    paren_match = _CONITEC_PAREN_DATE_RE.search(clean)
+    if paren_match:
+        parsed = _format_br_date_match(*paren_match.groups())
+        if parsed is not None:
+            return parsed
+    any_match = _CONITEC_ANY_DATE_RE.search(clean)
+    if any_match:
+        return _format_br_date_match(*any_match.groups())
+    return None
+
+
+def _clean_conitec_condicao(titulo: str) -> str:
+    """Remove notas editoriais de atualização/alteração de anexo da condição clínica."""
+    cleaned = _clean_text(titulo)
+    while cleaned:
+        updated = _CONITEC_EDITORIAL_SUFFIX_RE.sub("", cleaned).strip(" -\u2013\u2014")
+        if updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned or _clean_text(titulo)
+
+
+class _ConitecHtmlTableParser(HTMLParser):
+    """Coleta linhas e células ``<td>/<th>`` com texto e links ``<a href>`` de tabelas HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._table_depth = 0
+        self._in_row = False
+        self._in_cell = False
+        self._cell_is_th = False
+        self._cell_text: list[str] = []
+        self._cell_hrefs: list[str] = []
+        self._current_row: list[tuple[str, list[str], bool]] = []
+        self.rows: list[list[tuple[str, list[str], bool]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "table":
+            self._table_depth += 1
+        elif t == "tr" and self._table_depth >= 1:
+            self._in_row = True
+            self._current_row = []
+        elif t in {"td", "th"} and self._in_row:
+            self._in_cell = True
+            self._cell_is_th = t == "th"
+            self._cell_text = []
+            self._cell_hrefs = []
+        elif t == "a" and self._in_cell:
+            for key, value in attrs:
+                if key.lower() == "href" and value is not None:
+                    cleaned = value.strip()
+                    if cleaned:
+                        self._cell_hrefs.append(cleaned)
+        elif t == "br" and self._in_cell:
+            self._cell_text.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_cell:
+            self._cell_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in {"td", "th"} and self._in_cell:
+            self._current_row.append(
+                (_clean_text("".join(self._cell_text)), list(self._cell_hrefs), self._cell_is_th)
+            )
+            self._in_cell = False
+        elif t == "tr" and self._in_row:
+            if self._current_row:
+                self.rows.append(self._current_row)
+            self._current_row = []
+            self._in_row = False
+        elif t == "table" and self._table_depth > 0:
+            self._table_depth -= 1
+
+
+def _upgrade_exact_www_gov_br_http(url: str) -> str:
+    """Atualiza ``http://www.gov.br/...`` legado para ``https://www.gov.br/...``."""
+    if not url.lower().startswith("http://"):
+        return url
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url
+    raw_authority = re.split(r"[/?#]", url[len("http://") :], maxsplit=1)[0]
+    if raw_authority.lower() == "www.gov.br" and parsed.hostname == "www.gov.br":
+        return "https://" + url[len("http://") :]
+    return url
+
+
+def _resolve_conitec_row_url(candidate_hrefs: list[str], page_url: str) -> str:
+    for raw_href in candidate_hrefs:
+        resolved = urllib.parse.urljoin(page_url, raw_href)
+        upgraded = _upgrade_exact_www_gov_br_http(resolved)
+        valid = validate_official_conitec_url(upgraded)
+        if valid is not None:
+            return valid
+    return page_url
+
+
+def parse_conitec_html_table(
+    html_text: str,
+    *,
+    page_url: str,
+    tipo_documento: str,
+    default_status: str = "vigente",
+    stats: ConitecPcdtsEtlStats | None = None,
+) -> list[ConitecPcdtRow]:
+    """Extrai registros canônicos das tabelas HTML oficiais do portal ``www.gov.br/conitec``."""
+    valid_page_url = validate_official_conitec_url(page_url)
+    if valid_page_url is None:
+        raise ValueError(f"page_url oficial inválida para tabela CONITEC: {page_url!r}.")
+    norm_tipo = normalize_tipo_documento(tipo_documento)
+    if norm_tipo is None:
+        raise ValueError(f"tipo_documento inválido para tabela CONITEC: {tipo_documento!r}.")
+    norm_status = normalize_status_recomendacao(default_status)
+    if norm_status is None:
+        raise ValueError(f"default_status inválido para tabela CONITEC: {default_status!r}.")
+
+    etl_stats = stats if stats is not None else ConitecPcdtsEtlStats()
+    parser = _ConitecHtmlTableParser()
+    parser.feed(html_text)
+    parser.close()
+
+    seen: dict[str, ConitecPcdtRow] = {}
+    for cells in parser.rows:
+        if all(is_th for _txt, _hrefs, is_th in cells):
+            continue
+        if len(cells) < 2:
+            continue
+        col0_text, col0_hrefs, _ = cells[0]
+        col1_text, col1_hrefs, _ = cells[1]
+        if not col0_text:
+            continue
+        # Ignora divisórias alfabéticas ("A", "c", "D", ...).
+        if len(col0_text) <= 2 and not col1_text:
+            continue
+        # Ignora cabeçalhos de tabela.
+        if _CONITEC_HEADER_COL0_RE.fullmatch(col0_text) and _CONITEC_HEADER_COL1_RE.fullmatch(
+            col1_text
+        ):
+            continue
+        # Garante que apenas linhas normativas (Portaria/Resolução/etc.) sejam indexadas.
+        if not _CONITEC_NORMATIVE_HINT_RE.search(col1_text):
+            continue
+
+        etl_stats.total_rows_read += 1
+        data_pub = _extract_conitec_table_date(col1_text)
+        condicao = _clean_conitec_condicao(col0_text)
+        url_oficial = _resolve_conitec_row_url(col0_hrefs + col1_hrefs, valid_page_url)
+
+        _validate_and_build_row(
+            id_present=False,
+            raw_id="",
+            raw_titulo=col0_text,
+            raw_tipo=norm_tipo,
+            raw_portaria=col1_text,
+            raw_data=data_pub,
+            raw_status=norm_status,
+            raw_tecnologia=condicao,
+            raw_url=url_oficial,
+            seen=seen,
+            stats=etl_stats,
+        )
+
+    return [seen[k] for k in sorted(seen.keys())]
+
+
+def fetch_conitec_pcdts_from_html_pages(
+    *,
+    dest_dir: Path,
+    html_pages: tuple[tuple[str, str], ...] = CONITEC_HTML_CATALOG_PAGES,
+    allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
+    allow_http_hosts: frozenset[str] = frozenset(),
+    timeout: float = 30.0,
+    max_bytes: int = CONITEC_MAX_DISCOVERY_HTML_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    min_rows: int = CONITEC_PCDTS_MIN_LIVE_ROWS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[Path, str, str, int]:
+    """Lê tabelas HTML oficiais HTTPS de ``www.gov.br/conitec`` e grava JSON canônico."""
+    if min_rows < 1:
+        raise ValueError("min_rows deve ser >= 1.")
+
+    seen_rows: dict[str, ConitecPcdtRow] = {}
+    errors: list[str] = []
+    first_ok_url: str | None = None
+
+    for page_url, tipo_doc in html_pages:
+        try:
+            body = fetch_url_resilient(
+                page_url,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+                timeout=timeout,
+                max_bytes=max_bytes,
+                max_attempts=max_attempts,
+                initial_backoff=initial_backoff,
+                max_backoff=max_backoff,
+                jitter=jitter,
+                max_redirects=max_redirects,
+                accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+                sleep_fn=sleep_fn,
+            )
+        except LiveSourceError as exc:
+            errors.append(f"{page_url}: {exc}")
+            continue
+
+        page_text = body.decode("utf-8", errors="replace")
+        page_lower = page_text.lower()
+        if any(marker in page_lower for marker in _CONITEC_BACKEND_ERROR_MARKERS):
+            errors.append(f"{page_url}: backend gov.br indisponível")
+            continue
+
+        try:
+            parsed_rows = parse_conitec_html_table(
+                page_text,
+                page_url=page_url,
+                tipo_documento=tipo_doc,
+            )
+        except ValueError as exc:
+            errors.append(f"{page_url}: {exc}")
+            continue
+
+        if not parsed_rows:
+            errors.append(f"{page_url}: tabela sem registros válidos")
+            continue
+
+        if first_ok_url is None:
+            first_ok_url = page_url
+        for row in parsed_rows:
+            seen_rows.setdefault(row.id_registro, row)
+
+    if len(seen_rows) < min_rows or first_ok_url is None:
+        detail = "; ".join(errors) if errors else "nenhum registro válido encontrado"
+        raise LiveSourceError(
+            f"CONITEC HTML abaixo do mínimo esperado ({len(seen_rows)} < {min_rows}): {detail}."
+        )
+
+    ordered_rows = [seen_rows[k] for k in sorted(seen_rows.keys())]
+    dates = [r.data_publicacao for r in ordered_rows if r.data_publicacao is not None]
+    data_atualizacao = max(dates) if dates else None
+    canonical_doc: dict[str, Any] = {
+        "data_atualizacao": data_atualizacao,
+        "records": [
+            {
+                "id_registro": r.id_registro,
+                "titulo": r.titulo,
+                "tipo_documento": r.tipo_documento,
+                "portaria_vigente": r.portaria_vigente,
+                "data_publicacao": r.data_publicacao,
+                "status_recomendacao": r.status_recomendacao,
+                "tecnologia_ou_condicao": r.tecnologia_ou_condicao,
+                "url_oficial": r.url_oficial,
+            }
+            for r in ordered_rows
+        ],
+    }
+    raw_bytes = json.dumps(canonical_doc, ensure_ascii=False, indent=2, sort_keys=True).encode(
+        "utf-8"
+    )
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = dest_dir / "conitec_pcdts.json"
+    tmp_path = dest_dir / "conitec_pcdts.json.part"
+    try:
+        tmp_path.write_bytes(raw_bytes)
+        os.replace(tmp_path, dest_path)
+        verified_rows = parse_conitec_json(dest_path)
+        if len(verified_rows) < min_rows:
+            raise LiveSourceError(
+                f"Round-trip CONITEC HTML abaixo do mínimo ({len(verified_rows)} < {min_rows})."
+            )
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        dest_path.unlink(missing_ok=True)
+        raise
+
+    sha256_hex = hashlib.sha256(raw_bytes).hexdigest()
+    return dest_path, first_ok_url, sha256_hex, len(verified_rows)
+
+
 def fetch_conitec_pcdts_live(
     *,
     dest_dir: Path,
     conitec_url: str | None = None,
     index_urls: tuple[str, ...] = CONITEC_DISCOVERY_URLS,
+    html_pages: tuple[tuple[str, str], ...] = CONITEC_HTML_CATALOG_PAGES,
+    enable_html_catalog_fallback: bool = True,
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
     allow_http_hosts: frozenset[str] = frozenset(),
     timeout: float = 30.0,
@@ -1055,26 +1393,52 @@ def fetch_conitec_pcdts_live(
     if min_rows < 1:
         raise ValueError("min_rows deve ser >= 1.")
 
-    resolved_url = (
-        validate_safe_remote_url(
-            conitec_url.strip(),
+    explicit_url = conitec_url.strip() if conitec_url is not None else ""
+    if explicit_url:
+        resolved_url = validate_safe_remote_url(
+            explicit_url,
             allowed_host_suffixes=allowed_host_suffixes,
             allow_http_hosts=allow_http_hosts,
         )
-        if conitec_url is not None and conitec_url.strip()
-        else discover_conitec_pcdts_live(
-            index_urls=index_urls,
-            allowed_host_suffixes=allowed_host_suffixes,
-            allow_http_hosts=allow_http_hosts,
-            timeout=timeout,
-            max_attempts=max_attempts,
-            initial_backoff=initial_backoff,
-            max_backoff=max_backoff,
-            jitter=jitter,
-            max_redirects=max_redirects,
-            sleep_fn=sleep_fn,
-        )
-    )
+    else:
+        try:
+            resolved_url = discover_conitec_pcdts_live(
+                index_urls=index_urls,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+                timeout=timeout,
+                max_attempts=max_attempts,
+                initial_backoff=initial_backoff,
+                max_backoff=max_backoff,
+                jitter=jitter,
+                max_redirects=max_redirects,
+                sleep_fn=sleep_fn,
+            )
+        except LiveSourceError as index_exc:
+            if not enable_html_catalog_fallback:
+                raise
+            try:
+                return fetch_conitec_pcdts_from_html_pages(
+                    dest_dir=dest_dir,
+                    html_pages=html_pages,
+                    allowed_host_suffixes=allowed_host_suffixes,
+                    allow_http_hosts=allow_http_hosts,
+                    timeout=timeout,
+                    max_bytes=CONITEC_MAX_DISCOVERY_HTML_BYTES,
+                    max_attempts=max_attempts,
+                    initial_backoff=initial_backoff,
+                    max_backoff=max_backoff,
+                    jitter=jitter,
+                    max_redirects=max_redirects,
+                    min_rows=min_rows,
+                    sleep_fn=sleep_fn,
+                )
+            except LiveSourceError as html_exc:
+                raise LiveSourceError(
+                    f"Auto-descoberta CONITEC falhou em links JSON/CSV ({index_exc}) e nas "
+                    f"tabelas HTML oficiais ({html_exc}). Informe manualmente "
+                    "--conitec-pcdts-url ou --conitec-pcdts-file."
+                ) from html_exc
 
     path_lower = urllib.parse.urlsplit(resolved_url).path.lower()
     if path_lower.endswith(".json"):
@@ -1132,6 +1496,7 @@ def fetch_conitec_pcdts_live(
 
 __all__ = [
     "CONITEC_DISCOVERY_URLS",
+    "CONITEC_HTML_CATALOG_PAGES",
     "CONITEC_MAX_DISCOVERY_HTML_BYTES",
     "CONITEC_MAX_LIVE_DOWNLOAD_BYTES",
     "CONITEC_PCDTS_DATASET",
@@ -1147,11 +1512,13 @@ __all__ = [
     "ConitecPcdtsEtlStats",
     "build_conitec_pcdts_artifacts",
     "discover_conitec_pcdts_live",
+    "fetch_conitec_pcdts_from_html_pages",
     "fetch_conitec_pcdts_live",
     "normalize_data_publicacao",
     "normalize_status_recomendacao",
     "normalize_tipo_documento",
     "parse_conitec_csv",
+    "parse_conitec_html_table",
     "parse_conitec_json",
     "validate_official_conitec_url",
     "validate_strict_iso_date",
