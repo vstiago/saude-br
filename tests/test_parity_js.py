@@ -10941,9 +10941,11 @@ def test_wbs94_ans_grids_adi_legacy_hash_and_privacy() -> None:
     route_src = app_js[
         app_js.index("const applyRouteFromHash =") : app_js.index("wireMedicamentos();")
     ]
+    helpers_js = (ROOT / "web" / "js" / "app-helpers.js").read_text(encoding="utf-8")
     assert "resolveLegacyHashTarget(shared.slug, shared.payload?.fields)" in route_src
-    assert 'k === "ans-inad-internado"' in route_src
-    assert 'k === "ans-descred-internado"' in route_src
+    assert "scrubLegacyRedirectFields(" in route_src
+    assert '"ans-inad-internado"' in helpers_js
+    assert '"ans-descred-internado"' in helpers_js
     assert (
         'if (shared.slug === "prazos-rol-ans" && Object.hasOwn(fields, "ans-demanda"))' in route_src
     )
@@ -12756,7 +12758,9 @@ def test_wbs96_round3_surgical_regressions() -> None:
     assert "aria-hidden" not in vac_sel_tag
 
     # 2. Text hooks dos 5 minor fixes
-    assert '.replace(/\\bshard da UF\\b/gi, "base da UF")' in app_js
+    helpers_js = (ROOT / "web" / "js" / "app-helpers.js").read_text(encoding="utf-8")
+    assert "formatCnesResumoUi(" in app_js
+    assert '.replace(/\\bshard da UF\\b/gi, "base da UF")' in helpers_js
     assert "/\\b(\\d{4})-(0[1-9]|1[0-2])\\b/g" in app_js
     assert "formatDecimalPtBr(res.distancia_km)" in app_js
     assert 'modal === "aereo"' in app_js
