@@ -444,7 +444,7 @@ export const TOOLS_CATALOG = [
     categoryShortLabel: "Rede SUS",
     kicker: "SIGTAP Grupo 07 · CER / Oficina Ortopédica",
     description:
-      "Pesquisa órteses, próteses e materiais especiais (Grupo 07) com valores de referência federal SA/SH/SP, checklist documental e atalho para unidades CER (incl. 2211 Oficina Ortopédica).",
+      "Pesquisa órteses, próteses e materiais especiais (Grupo 07) com valores federais de referência (SIGTAP), checklist documental e atalho para Centros de Reabilitação (CER) e Oficina Ortopédica.",
     cta: "Consultar catálogo OPM →",
     keywords: [
       "opm",
@@ -647,7 +647,7 @@ export const TOOLS_CATALOG = [
     categoryId: "ans-cobertura-precos",
     categoryLabel: "Planos ANS: Cobertura & Preços",
     categoryShortLabel: "ANS · Cobertura",
-    kicker: "CADOP · IDSS · IGR · NIP",
+    kicker: "Registro ANS · Notas e reclamações",
     description:
       "Consulta offline indicadores públicos de operadoras reguladas pela ANS (situação cadastral, IDSS, IGR por 100 mil beneficiários e NIP com competências separadas).",
     cta: "Consultar operadoras ANS →",
