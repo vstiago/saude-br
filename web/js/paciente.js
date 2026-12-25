@@ -1794,15 +1794,15 @@ function buildRequerimentoSpec(tipoModelo, ouvidoriaTel) {
   if (tipoModelo === "falta_medicamento_sus") {
     return {
       titulo: `Solicitação / Reclamação por Falta de Medicamento no SUS (OuvSUS ${ouvidoriaTel})`,
-      destinatario_sugerido: `Ouvidoria da Secretaria de Saúde de [MUNICÍPIO/UF] / [OPERADORA OU UNIDADE DE SAÚDE] e OuvSUS ${ouvidoriaTel}`,
+      destinatario_sugerido: `Ouvidoria da Secretaria de Saúde de [MUNICÍPIO/UF] / [UNIDADE DE SAÚDE] e OuvSUS ${ouvidoriaTel}`,
       base_legal: `Lei nº 8.080/1990 (arts. 6º e 19-M) e Lei nº 13.460/2017 (OuvSUS ${ouvidoriaTel})`,
       texto_modelo: [
         "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF] / OUVIDORIA DO SUS",
-        "Unidade de referência: [OPERADORA OU UNIDADE DE SAÚDE]",
+        "Unidade de referência: [UNIDADE DE SAÚDE]",
         "",
         "Assunto: Registro de falta e solicitação de fornecimento de medicamento no SUS — Protocolo nº [Nº PROTOCOLO]",
         "",
-        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], usuário(a) do SUS residente em [MUNICÍPIO/UF], venho registrar a falta/indisponibilidade de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], verificada em [DATA].",
+        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], usuário(a) do SUS residente em [MUNICÍPIO/UF], venho registrar a falta/indisponibilidade de [PROCEDIMENTO/MEDICAMENTO] na unidade [UNIDADE DE SAÚDE], verificada em [DATA].",
         "",
         "Diante da necessidade de continuidade da assistência terapêutica integral (Lei nº 8.080/1990), solicito:",
         "1. Previsão formal por escrito da data de reposição ou local alternativo para retirada na rede pública;",
@@ -1823,7 +1823,7 @@ function buildRequerimentoSpec(tipoModelo, ouvidoriaTel) {
       orientacao_envio: `Preencha fora deste aplicativo e protocole na Ouvidoria municipal/estadual de saúde, pelo Disque Saúde / OuvSUS ${ouvidoriaTel} ou na Defensoria Pública em caso de desabastecimento persistente.`,
       placeholders_utilizados: [
         "[MUNICÍPIO/UF]",
-        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[UNIDADE DE SAÚDE]",
         "[Nº PROTOCOLO]",
         "[SEU NOME COMPLETO]",
         "[SEU CPF]",
@@ -1846,9 +1846,9 @@ function buildRequerimentoSpec(tipoModelo, ouvidoriaTel) {
         "",
         "Assunto: Requerimento de Tratamento Fora de Domicílio (TFD) — Protocolo nº [Nº PROTOCOLO]",
         "",
-        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], venho requerer avaliação e concessão dos benefícios previstos no programa de Tratamento Fora de Domicílio (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999) para realização de [PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], agendada para [DATA].",
+        "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], residente em [MUNICÍPIO/UF], venho requerer avaliação e concessão dos benefícios previstos no programa de Tratamento Fora de Domicílio (PRC SAES/MS nº 1/2022, Capítulo II, art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999) para realização de [PROCEDIMENTO/MEDICAMENTO] na unidade [UNIDADE DE SAÚDE], agendada para [DATA].",
         "",
-        "Informo que os meios de atendimento necessários não estão disponíveis no município de origem, que a distância até o município de destino é igual ou superior a 50 km (>= 50 km) e que o deslocamento ocorre fora de região metropolitana. Solicito registro formal deste pedido com número de protocolo e resposta escrita quanto à concessão de transporte, ajuda de custo (alimentação e, se cabível, pernoite — vedada diária durante internação) e eventual acompanhante mediante indicação médica anexada (Portaria SAS/MS nº 55/1999, art. 7º).",
+        "Informo que os meios de atendimento necessários não estão disponíveis no município de origem, que a distância até o município de destino é igual ou superior a 50 km (≥ 50 km) e que o deslocamento ocorre fora de região metropolitana. Solicito registro formal deste pedido com número de protocolo e resposta escrita quanto à concessão de transporte, ajuda de custo (alimentação e, se cabível, pernoite — vedada diária durante internação) e eventual acompanhante mediante indicação médica anexada (Portaria SAS/MS nº 55/1999, art. 7º).",
         "",
         "[MUNICÍPIO/UF], [DATA].",
         "",
@@ -1870,7 +1870,7 @@ function buildRequerimentoSpec(tipoModelo, ouvidoriaTel) {
         "[SEU NOME COMPLETO]",
         "[SEU CPF]",
         "[PROCEDIMENTO/MEDICAMENTO]",
-        "[OPERADORA OU UNIDADE DE SAÚDE]",
+        "[UNIDADE DE SAÚDE]",
         "[DATA]",
       ],
       resumo:

@@ -440,7 +440,7 @@
         "flag_bit": 2048,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C3); RDC ANVISA nº 11/2011; RDC ANVISA nº 191/2017",
         "observacoes_adendo": [
-          "A Lista C3 possui validade de 20 dias e formulário/termo específico; não utilize as opções C1 ou C2 no Validador de Receitas (WBS 5.2) para validar talidomida ou lenalidomida."
+          "A Lista C3 possui validade de 20 dias e formulário/termo específico; não utilize as opções C1 ou C2 no Validador de Receitas para validar talidomida ou lenalidomida."
         ],
         "prioridade": 1,
         "retencao_receita": true,
@@ -453,7 +453,7 @@
         "flag_bit": 4096,
         "norma_base": "Portaria SVS/MS nº 344/1998 (Lista C5, art. 52); Lei nº 9.965/2000 (art. 1º, parágrafo único)",
         "observacoes_adendo": [
-          "A Lista C5 exige os requisitos específicos da Lei nº 9.965/2000 (art. 1º, parágrafo único), incluindo CPF/endereço/telefone do prescritor, CID e retenção por 5 anos, sem ampliação automática para 180 dias; não utilize a opção 'controle_especial_c1' no Validador de Receitas (WBS 5.2)."
+          "A Lista C5 exige os requisitos específicos da Lei nº 9.965/2000 (art. 1º, parágrafo único), incluindo CPF/endereço/telefone do prescritor, CID e retenção por 5 anos, sem ampliação automática para 180 dias; não utilize a opção 'controle_especial_c1' no Validador de Receitas."
         ],
         "prioridade": 6,
         "retencao_receita": true,
@@ -467,7 +467,7 @@
         "norma_base": "RDC ANVISA nº 973/2025; IN ANVISA nº 360, de 23/04/2025 (DOU 24/04/2025), art. 2º, § 1º; RDC ANVISA nº 471/2021",
         "observacoes_adendo": [
           "A IN ANVISA nº 360/2025 listou os 5 agonistas GLP-1 com registro válido no Brasil (semaglutida, liraglutida, dulaglutida, tirzepatida e lixisenatida); exenatida não consta por ausência de registro válido.",
-          "A IN nº 360/2025 NÃO revogou a IN ANVISA nº 244/2023 (antimicrobianos, 10 dias). Não valide agonistas GLP-1 com a opção de 10 dias ('antimicrobiano') no Validador de Receitas (WBS 5.2)."
+          "A IN nº 360/2025 NÃO revogou a IN ANVISA nº 244/2023 (antimicrobianos, 10 dias). Não valide agonistas GLP-1 com a opção de 10 dias ('antimicrobiano') no Validador de Receitas."
         ],
         "prioridade": 8,
         "retencao_receita": true,

@@ -30,6 +30,16 @@ export const EMERGENCY_FOOTER_TEXT =
 const PII_OPTIONS = { allowedKeys: ALLOWED_NON_PII_KEYS };
 const NON_SHAREABLE_SLUGS = new Set(["cesta-medicamentos"]);
 
+export const VAC_GRUPO_LABELS = Object.freeze({
+  crianca: "Criança",
+  adolescente: "Adolescente",
+  adulto: "Adulto",
+  idoso: "Idoso 60+",
+  gestante: "Gestante",
+  povos_indigenas: "Povos indígenas",
+});
+export const VALID_VAC_GRUPOS = new Set(Object.keys(VAC_GRUPO_LABELS));
+
 export function isShareableSlug(slug) {
   return Boolean(slug && !NON_SHAREABLE_SLUGS.has(slug));
 }
@@ -206,7 +216,11 @@ export function hydratePanelFields(panelEl, fields) {
         restored += 1;
       }
     } else if (ctrl.tagName === "INPUT" || ctrl.tagName === "TEXTAREA") {
-      ctrl.value = String(rawVal ?? "");
+      const nextVal = String(rawVal ?? "");
+      if (ctrl.id === "vac-grupo" && !VALID_VAC_GRUPOS.has(nextVal)) {
+        continue;
+      }
+      ctrl.value = nextVal;
       restored += 1;
     }
   }
@@ -282,6 +296,15 @@ export function extractRequerimentoDraft(panelEl) {
   return String(targetBox.querySelector?.("pre.req-template-text")?.textContent || "").trim();
 }
 
+export function collectFormattedPanelParameters(scope) {
+  if (!scope) return [];
+  return collectPanelParameters(scope).map((item) =>
+    item?.id === "vac-grupo" && Object.hasOwn(VAC_GRUPO_LABELS, item.value)
+      ? { ...item, value: VAC_GRUPO_LABELS[item.value] }
+      : item,
+  );
+}
+
 export function buildPanelPlainTextSummary({
   panelEl,
   tool,
@@ -290,7 +313,7 @@ export function buildPanelPlainTextSummary({
   scope = null,
   legalNotice = `${LEGAL_NOTICE} ${EMERGENCY_FOOTER_TEXT}`,
 }) {
-  const paramsLines = scope ? collectPanelParameters(scope) : [];
+  const paramsLines = collectFormattedPanelParameters(scope);
   const resultLines = collectActiveResultLines(panelEl, { activeForm });
   const baseText = buildPlainTextSummary({
     appName: "saude-br",
@@ -486,7 +509,7 @@ export function createReportController({
     const { tool, panelEl, activeForm, scope } = ctx;
     const isolatedPcdt =
       typeof window !== "undefined" && Boolean(window.__saudeBrPcdtIsolatedPrint);
-    const paramsLines = !isolatedPcdt && scope ? collectPanelParameters(scope) : [];
+    const paramsLines = !isolatedPcdt && scope ? collectFormattedPanelParameters(scope) : [];
     const shareable = !isolatedPcdt && isShareableTool(tool);
     let shareUrl = "";
     if (shareable) {

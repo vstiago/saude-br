@@ -33,6 +33,7 @@ import {
 import {
   compareDecimalStrings,
   formatCnesResumoUi,
+  formatNormativeNoteText,
   scrubLegacyRedirectFields,
   validateCmedAuditAmounts,
 } from "./app-helpers.js";
@@ -71,6 +72,7 @@ import {
   gerarRequerimentoAdministrativo,
 } from "./paciente.js";
 import {
+  VALID_VAC_GRUPOS,
   buildToolShareHash,
   createReportController,
   hydratePanelFields,
@@ -5294,7 +5296,7 @@ function wireVacinas() {
     attr: "data-vac-grupo",
     getValue: () => grupoSel?.value || "adulto",
     onSelect: (val) => {
-      if (!grupoSel || !Array.from(grupoSel.options || []).some((opt) => opt.value === val)) {
+      if (!grupoSel || !VALID_VAC_GRUPOS.has(val)) {
         return;
       }
       grupoSel.value = val;
@@ -5714,25 +5716,8 @@ function appendVersionNote(container, res) {
 }
 
 function appendNormativeNote(container, text) {
-  if (typeof text !== "string" || !text.trim()) return;
-  let display = text;
-  const tagMap = [
-    ["[projeto_de_lei_em_tramitacao]", "Projeto de lei em tramitação"],
-    ["[em_transicao]", "Em transição"],
-    ["[consulta_publica_nao_vigente]", "Consulta pública (não vigente)"],
-  ];
-  for (const [rawTag, label] of tagMap) {
-    if (!display.startsWith(rawTag)) continue;
-    const rest = display.slice(rawTag.length).trim();
-    if (!rest) {
-      display = label;
-    } else if (rest.toLocaleLowerCase("pt-BR").startsWith(label.toLocaleLowerCase("pt-BR"))) {
-      display = rest;
-    } else {
-      display = `${label} · ${rest}`;
-    }
-    break;
-  }
+  const display = formatNormativeNoteText(text);
+  if (!display) return;
   container.appendChild(el("p", { class: "status-note", role: "note" }, display));
 }
 

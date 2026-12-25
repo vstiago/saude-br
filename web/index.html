@@ -440,7 +440,7 @@
           <a class="hub-card" href="./opm-sigtap/" data-tool="opm-sigtap" data-category="sus-prevencao">
             <span class="hub-card-kicker">SIGTAP Grupo 07 · CER / Oficina</span>
             <h4 class="hub-card-title">OPM no SUS (Tabela SIGTAP Grupo 07)</h4>
-            <p class="hub-card-desc">Busca órteses, próteses e materiais especiais com valores de referência federal SA/SH/SP, checklist documental e atalho para CER (incl. 2211).</p>
+            <p class="hub-card-desc">Busca órteses, próteses e materiais especiais com valores federais de referência (SIGTAP), checklist documental e atalho para Centros de Reabilitação (CER) e Oficina Ortopédica.</p>
             <span class="hub-card-cta">Consultar catálogo OPM →</span>
           </a>
           <a class="hub-card" href="./doacao-sangue-medula/" data-tool="doacao-sangue-medula" data-category="sus-prevencao">
@@ -489,7 +489,7 @@
             <span class="hub-card-cta">Auditar coparticipação →</span>
           </a>
           <a class="hub-card" href="./operadoras-ans/" data-tool="operadoras-ans" data-category="ans-cobertura-precos">
-            <span class="hub-card-kicker">CADOP · IDSS · IGR · NIP</span>
+            <span class="hub-card-kicker">Registro ANS · Notas e reclamações</span>
             <h4 class="hub-card-title">Operadoras ANS</h4>
             <p class="hub-card-desc">Consulta offline situação cadastral, IDSS, IGR (por 100 mil beneficiários) e resolutividade NIP com competências separadas.</p>
             <span class="hub-card-cta">Consultar operadoras ANS →</span>
@@ -1030,17 +1030,7 @@
               <button type="button" class="preset-chip" aria-pressed="false" data-vac-grupo="povos_indigenas">Povos indígenas</button>
             </div>
             <form id="form-vacinas" data-result-target="result-vacinas">
-              <div class="sr-only">
-                <label for="vac-grupo">Grupo do calendário</label>
-                <select id="vac-grupo" name="grupo" tabindex="-1">
-                  <option value="crianca">Criança</option>
-                  <option value="adolescente">Adolescente</option>
-                  <option value="adulto" selected>Adulto</option>
-                  <option value="idoso">Idoso 60+</option>
-                  <option value="gestante">Gestante</option>
-                  <option value="povos_indigenas">Povos indígenas</option>
-                </select>
-              </div>
+              <input id="vac-grupo" name="grupo" type="hidden" value="adulto" aria-label="Público-alvo do calendário">
               <div class="vac-ics-box">
                 <div class="vac-ics-head">
                   <p class="vac-ics-title">Lembrete anônimo (.ics)</p>

@@ -389,19 +389,19 @@ def _build_spec(
             ),
             destinatario_sugerido=(
                 "Ouvidoria da Secretaria de Saúde de [MUNICÍPIO/UF] / "
-                f"[OPERADORA OU UNIDADE DE SAÚDE] e OuvSUS {ouvidoria_tel}"
+                f"[UNIDADE DE SAÚDE] e OuvSUS {ouvidoria_tel}"
             ),
             base_legal=(
                 f"Lei nº 8.080/1990 (arts. 6º e 19-M) e Lei nº 13.460/2017 (OuvSUS {ouvidoria_tel})"
             ),
             texto_modelo=(
                 "À SECRETARIA DE SAÚDE DE [MUNICÍPIO/UF] / OUVIDORIA DO SUS\n"
-                "Unidade de referência: [OPERADORA OU UNIDADE DE SAÚDE]\n\n"
+                "Unidade de referência: [UNIDADE DE SAÚDE]\n\n"
                 "Assunto: Registro de falta e solicitação de fornecimento de medicamento no SUS — "
                 "Protocolo nº [Nº PROTOCOLO]\n\n"
                 "Eu, [SEU NOME COMPLETO], CPF nº [SEU CPF], usuário(a) do SUS residente em "
                 "[MUNICÍPIO/UF], venho registrar a falta/indisponibilidade de "
-                "[PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], "
+                "[PROCEDIMENTO/MEDICAMENTO] na unidade [UNIDADE DE SAÚDE], "
                 "verificada em [DATA].\n\n"
                 "Diante da necessidade de continuidade da assistência terapêutica integral "
                 "(Lei nº 8.080/1990), solicito:\n"
@@ -428,7 +428,7 @@ def _build_spec(
             ),
             placeholders_utilizados=(
                 "[MUNICÍPIO/UF]",
-                "[OPERADORA OU UNIDADE DE SAÚDE]",
+                "[UNIDADE DE SAÚDE]",
                 "[Nº PROTOCOLO]",
                 "[SEU NOME COMPLETO]",
                 "[SEU CPF]",
@@ -461,11 +461,11 @@ def _build_spec(
                 "venho requerer avaliação e concessão dos benefícios previstos no programa "
                 "de Tratamento Fora de Domicílio (PRC SAES/MS nº 1/2022, Capítulo II, "
                 "art. 135, § 5º — origem: Portaria SAS/MS nº 55/1999) para realização de "
-                "[PROCEDIMENTO/MEDICAMENTO] na unidade [OPERADORA OU UNIDADE DE SAÚDE], "
+                "[PROCEDIMENTO/MEDICAMENTO] na unidade [UNIDADE DE SAÚDE], "
                 "agendada para [DATA].\n\n"
                 "Informo que os meios de atendimento necessários não estão disponíveis no "
                 "município de origem, que a distância até o município de destino é igual ou "
-                "superior a 50 km (>= 50 km) e que o deslocamento ocorre fora de região "
+                "superior a 50 km (≥ 50 km) e que o deslocamento ocorre fora de região "
                 "metropolitana. Solicito registro formal deste pedido com número de protocolo e "
                 "resposta escrita quanto à concessão de transporte, ajuda de custo "
                 "(alimentação e, se cabível, pernoite — vedada diária durante internação) e "
@@ -496,7 +496,7 @@ def _build_spec(
                 "[SEU NOME COMPLETO]",
                 "[SEU CPF]",
                 "[PROCEDIMENTO/MEDICAMENTO]",
-                "[OPERADORA OU UNIDADE DE SAÚDE]",
+                "[UNIDADE DE SAÚDE]",
                 "[DATA]",
             ),
             resumo=(

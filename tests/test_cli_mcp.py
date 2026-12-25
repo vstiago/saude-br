@@ -412,7 +412,7 @@ def test_cli_v05_new_commands_smoke() -> None:
     req_txt = runner.invoke(main, ["requerimento", "--modelo", "solicitacao_tfd"])
     assert req_txt.exit_code == 0
     assert "[SEU CPF]" in req_txt.output
-    assert ">= 50 km" in req_txt.output
+    assert "≥ 50 km" in req_txt.output
 
 
 def test_cli_v06_new_commands_smoke() -> None:

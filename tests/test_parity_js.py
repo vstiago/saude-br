@@ -8988,7 +8988,8 @@ def test_wbs85_app_ux_renderers_and_xss_safety() -> None:
     assert el_match and norm_match and salt_match
 
     node_script = (
-        el_match.group(0)
+        'import { formatNormativeNoteText } from "./web/js/app-helpers.js";\n'
+        + el_match.group(0)
         + "\n"
         + norm_match.group(0)
         + "\n"
@@ -12479,7 +12480,10 @@ def test_wbs96_round2_regressions() -> None:
         '"clinica_especializada"' in app_js.split("const VALID_CNES_CATEGORIAS")[1].split("]);")[0]
     )
     assert '"servico_habilitado"' in app_js.split("const VALID_CNES_CATEGORIAS")[1].split("]);")[0]
-    assert 'class="sr-only"' in html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
+    assert (
+        'id="vac-grupo" name="grupo" type="hidden"'
+        in (html_src.split('id="panel-vacinas"')[1].split("</section>")[0])
+    )
     assert "Idoso (60+)" not in html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
     assert '"op-ans-limite"' in app_js
     assert '"opm-limite"' in app_js
@@ -12760,11 +12764,13 @@ def test_wbs96_round3_surgical_regressions() -> None:
     html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
 
-    # 1. #vac-grupo mantém .sr-only e tabindex="-1", sem aria-hidden="true"
+    # 1. #vac-grupo usa input[type="hidden"] com aria-label (sem <select> duplicado em .sr-only)
     vac_html = html_src.split('id="panel-vacinas"')[1].split("</section>")[0]
-    vac_sel_tag = vac_html.split('<select id="vac-grupo"')[1].split(">")[0]
-    assert 'tabindex="-1"' in vac_sel_tag
-    assert "aria-hidden" not in vac_sel_tag
+    assert '<select id="vac-grupo"' not in vac_html
+    vac_inp_tag = vac_html.split('<input id="vac-grupo"')[1].split(">")[0]
+    assert 'type="hidden"' in vac_inp_tag
+    assert 'aria-label="Público-alvo do calendário"' in vac_inp_tag
+    assert "aria-hidden" not in vac_inp_tag
 
     # 2. Text hooks dos 5 minor fixes
     helpers_js = (ROOT / "web" / "js" / "app-helpers.js").read_text(encoding="utf-8")
@@ -13453,3 +13459,119 @@ console.log(JSON.stringify({
     assert '"substancia_controlada_344"' in app_js
     assert "Port. 344 + RDC 81" in app_js
     assert "const aduLabel =" in app_js
+
+
+def test_v091_copy_a11y_pr4() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    import subprocess
+
+    from saude_br.paciente.models import GerarRequerimentoInput
+    from saude_br.paciente.requerimentos import gerar_requerimento_administrativo
+
+    params_json = (ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    catalog_js = (ROOT / "web" / "js" / "catalog.js").read_text(encoding="utf-8")
+
+    # 1. Zero marcador interno WBS 5.2 no TOML exportado
+    assert "WBS 5.2" not in params_json
+
+    # 2. appendNormativeNote delega para formatNormativeNoteText
+    assert "const display = formatNormativeNoteText(text);" in app_js
+
+    # 3. Paridade Python <-> JS de requerimentos exclusivos do SUS e TFD (≥ 50 km)
+    py_falta = gerar_requerimento_administrativo(
+        GerarRequerimentoInput(tipo_modelo="falta_medicamento_sus")
+    )
+    py_tfd = gerar_requerimento_administrativo(
+        GerarRequerimentoInput(tipo_modelo="solicitacao_tfd")
+    )
+    assert "[UNIDADE DE SAÚDE]" in py_falta.texto_modelo
+    assert "[OPERADORA OU UNIDADE DE SAÚDE]" not in py_falta.texto_modelo
+    assert "[UNIDADE DE SAÚDE]" in py_tfd.texto_modelo
+    assert "[OPERADORA OU UNIDADE DE SAÚDE]" not in py_tfd.texto_modelo
+    assert "(≥ 50 km)" in py_tfd.texto_modelo
+
+    js_req = _run_node(
+        """
+import { readFileSync } from "node:fs";
+import { gerarRequerimentoAdministrativo } from "./web/js/paciente.js";
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const falta = gerarRequerimentoAdministrativo({ tipo_modelo: "falta_medicamento_sus" }, input.p);
+const tfd = gerarRequerimentoAdministrativo({ tipo_modelo: "solicitacao_tfd" }, input.p);
+console.log(JSON.stringify({ falta, tfd }));
+""",
+        {"p": json.loads(params_json)},
+    )
+    assert js_req["falta"]["texto_modelo"] == py_falta.texto_modelo
+    assert js_req["falta"]["destinatario_sugerido"] == py_falta.destinatario_sugerido
+    assert js_req["falta"]["placeholders_utilizados"] == list(py_falta.placeholders_utilizados)
+    assert js_req["tfd"]["texto_modelo"] == py_tfd.texto_modelo
+    assert js_req["tfd"]["placeholders_utilizados"] == list(py_tfd.placeholders_utilizados)
+
+    # 4. #vac-grupo oculto acessível com formatação cidadã e validação em report.js
+    vac_script = r"""
+import {
+  VALID_VAC_GRUPOS,
+  collectFormattedPanelParameters,
+  hydratePanelFields,
+} from "./web/js/report.js";
+
+const ctrl = {
+  id: "vac-grupo",
+  tagName: "INPUT",
+  type: "hidden",
+  value: "adulto",
+  disabled: false,
+  hidden: false,
+  style: {},
+  getAttribute: (k) => (k === "aria-label" ? "Público-alvo do calendário" : null),
+  closest: () => null,
+};
+globalThis.document = {
+  getElementById: (id) => (id === "vac-grupo" ? ctrl : null),
+};
+const panel = {
+  contains: (el) => el === ctrl,
+  querySelector: () => null,
+  querySelectorAll: () => [ctrl],
+};
+const restoredBad = hydratePanelFields(panel, { "vac-grupo": "invalido" });
+const restoredOk = hydratePanelFields(panel, { "vac-grupo": "gestante" });
+const formatted = collectFormattedPanelParameters(panel);
+console.log(
+  JSON.stringify({
+    size: VALID_VAC_GRUPOS.size,
+    restoredBad,
+    restoredOk,
+    ctrlValue: ctrl.value,
+    formatted,
+  }),
+);
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", vac_script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    vac_res: dict[str, Any] = json.loads(proc.stdout)
+    assert vac_res["size"] == 6
+    assert vac_res["restoredBad"] == 0
+    assert vac_res["restoredOk"] == 1
+    assert vac_res["ctrlValue"] == "gestante"
+    assert vac_res["formatted"] == [
+        {"id": "vac-grupo", "label": "Público-alvo do calendário", "value": "Gestante"}
+    ]
+
+    # 5. Kickers suavizados no Hub (mantendo "2211" nos <details> técnicos)
+    assert "CADOP · IDSS · IGR · NIP" not in html_src
+    assert "CADOP · IDSS · IGR · NIP" not in catalog_js
+    assert "Registro ANS · Notas e reclamações" in html_src
+    assert "Registro ANS · Notas e reclamações" in catalog_js
+    assert "SA/SH/SP" not in html_src.split('id="hub-view"')[1].split("</section>")[0]
+    assert "SA/SH/SP" not in catalog_js
+    assert "2211" in html_src
