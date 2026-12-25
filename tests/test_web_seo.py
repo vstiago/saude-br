@@ -192,8 +192,10 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
     assert len(parser.values) == 32
 
 
-def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path) -> None:
+def test_build_site_copies_sigtap_and_conitec_tolerantly(tmp_path: Path, monkeypatch: Any) -> None:
     import pytest
+
+    monkeypatch.setattr("scripts.build_web_pages.generate_og_cards", lambda _out, _specs: [])
 
     sigtap_dir = tmp_path / "sigtap"
     conitec_dir = tmp_path / "conitec"

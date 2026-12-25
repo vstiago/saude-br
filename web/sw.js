@@ -31,6 +31,7 @@ const PRECACHE_URLS = [
   "./js/vacinas.js",
   "./js/paciente.js",
   "./js/webmcp.js",
+  "./js/app-helpers.js",
   "./js/app.js",
   "./data/params.json",
   "./manifest.webmanifest",

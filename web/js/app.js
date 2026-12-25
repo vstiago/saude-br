@@ -31,6 +31,11 @@ import {
   loadRolAns,
 } from "./ans.js";
 import {
+  formatCnesResumoUi,
+  scrubLegacyRedirectFields,
+  validateCmedAuditAmounts,
+} from "./app-helpers.js";
+import {
   MODULE_IDS,
   TOOL_CATEGORIES,
   TOOL_MAP,
@@ -2033,19 +2038,7 @@ function wireMedicamentos() {
       const consulta = (cmedConsultaEl?.value || "").trim();
       const tetoRaw = parseBrDecimal(cmedTetoEl?.value || "");
       const precoParsed = parseBrDecimal(precoRaw);
-      if (!precoParsed) {
-        throw new Error("Informe o preço cobrado (R$) para auditar.");
-      }
-      const precoNum = Number(precoParsed);
-      if (!Number.isFinite(precoNum) || precoNum <= 0) {
-        throw new Error("Preço cobrado deve ser maior que R$ 0,00.");
-      }
-      if (tetoRaw) {
-        const tetoNum = Number(tetoRaw);
-        if (!Number.isFinite(tetoNum) || tetoNum <= 0) {
-          throw new Error("Teto CMED deve ser maior que R$ 0,00.");
-        }
-      }
+      validateCmedAuditAmounts(precoParsed, tetoRaw);
       if (!tetoRaw && !consulta) {
         throw new Error(
           "Selecione um medicamento na busca ou informe o teto CMED manualmente.",
@@ -2527,21 +2520,10 @@ function wireCnes() {
         );
       }
       const cnesResumo = String(res.resumo || `${res.total_encontradas} unidade(s) em ${uf}`);
-      const cnesResumoUi = cnesResumo.includes("rlEstab")
-        ? `Nenhuma unidade SUS localizada com essa habilitação neste pacote local. Tente filtrar por "Todas as habilitações", "Hemocentro / Hemorrede" ou por categoria/nome.`
-        : formatPacienteText(
-            cnesResumo
-              .replace(/\bo shard da UF\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))
-              .replace(/\bshard da UF\b/gi, "base da UF")
-              .replace(/'(cacon_unacon|cer|hemocentro|crie)'/g, (_m, k) =>
-                formatEnumLabel("cnes_habilitacao", k),
-              )
-              .replace(/categoria '([^']+)'/g, (_m, k) =>
-                k === "todas"
-                  ? "todas as categorias"
-                  : `categoria ${formatEnumLabel("cnes_categoria", k)}`,
-              ),
-          );
+      const cnesResumoUi = formatCnesResumoUi(cnesResumo, {
+        formatPacienteText,
+        formatEnumLabel,
+      });
       out.appendChild(el("p", { class: "result-title" }, cnesResumoUi));
       appendAnsKpiGrid(out, [
         {
@@ -6716,30 +6698,16 @@ document.addEventListener("DOMContentLoaded", () => {
     if (resolvedSharedSlug && MODULE_IDS.includes(resolvedSharedSlug)) {
       const isLegacyRedirect = resolvedSharedSlug !== shared.slug;
       const targetPanel = document.getElementById(`panel-${resolvedSharedSlug}`);
-      const safeRedirectFields = Object.create(null);
-      if (isLegacyRedirect && shared.payload?.fields && typeof shared.payload.fields === "object") {
-        for (const [k, v] of Object.entries(shared.payload.fields)) {
-          const ctrl = document.getElementById(k);
-          if (
-            ctrl?.getAttribute?.("data-no-persist") === "true" ||
-            k === "ans-inad-internado" ||
-            k === "ans-descred-internado" ||
-            k === "pac-etapa" ||
-            k === "pac-sedacao" ||
-            k === "raps-publico" ||
-            k === "raps-modalidade" ||
-            k === "raps-horas" ||
-            k === "raps-mp-comunicado" ||
-            k === "lme-pcdt-slug"
-          ) {
-            continue;
-          }
-          if (!ctrl || (targetPanel && !targetPanel.contains(ctrl))) {
-            continue;
-          }
-          safeRedirectFields[k] = v;
-        }
-      }
+      const safeRedirectFields = isLegacyRedirect
+        ? scrubLegacyRedirectFields(shared.payload?.fields, {
+            isAllowedField: (k) => {
+              const ctrl = document.getElementById(k);
+              if (ctrl?.getAttribute?.("data-no-persist") === "true") return false;
+              if (!ctrl || (targetPanel && !targetPanel.contains(ctrl))) return false;
+              return true;
+            },
+          })
+        : Object.create(null);
       const hasSafeRedirectFields = Object.keys(safeRedirectFields).length > 0;
       const targetHash = isLegacyRedirect
         ? isShareableSlug(resolvedSharedSlug) && hasSafeRedirectFields
