@@ -104,6 +104,9 @@ function findResultBoxForForm(panelEl, formEl) {
 
 export function resolveReportScope(panelEl, activeForm = null) {
   if (!panelEl) return { scope: null, form: null };
+  if (panelEl.id === "panel-medicamentos") {
+    return { scope: panelEl, form: null };
+  }
   if (
     activeForm &&
     panelEl.contains?.(activeForm) &&
@@ -223,35 +226,40 @@ export function parseIncomingShareHash(rawHash) {
 
 export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
   if (!panelEl) return [];
+  if (panelEl.id === "panel-medicamentos") {
+    const lines = [];
+    for (const box of Array.from(panelEl.querySelectorAll?.(".result-box:not([hidden])") || [])) {
+      if (isHiddenWithin(box, panelEl)) continue;
+      for (const line of extractResultLines(box, { maxLines: 24 })) {
+        if (lines.length < 24 && !lines.includes(line)) {
+          lines.push(line);
+        }
+      }
+    }
+    return lines;
+  }
   const { form } = resolveReportScope(panelEl, activeForm);
   let targetBox = null;
   if (form) {
     targetBox = findResultBoxForForm(panelEl, form);
   } else {
     targetBox =
-      Array.from(panelEl.querySelectorAll(".result-box:not([hidden])")).find(
+      Array.from(panelEl.querySelectorAll?.(".result-box:not([hidden])") || []).find(
         (b) => !isHiddenWithin(b, panelEl),
       ) || null;
   }
   if (!targetBox) return [];
   const lines = [];
   const boxLines = extractResultLines(targetBox, { maxLines: 24 });
+  const rawReqDraft =
+    panelEl.id === "panel-requerimentos"
+      ? String(targetBox.querySelector?.("pre.req-template-text")?.textContent || "").trim()
+      : "";
+  const flatReqDraft = rawReqDraft ? rawReqDraft.replace(/\s+/g, " ").trim() : "";
   for (const line of boxLines) {
+    if (flatReqDraft && line.replace(/\s+/g, " ").trim() === flatReqDraft) continue;
     if (lines.length < 24 && !lines.includes(line)) {
       lines.push(line);
-    }
-  }
-  if (panelEl.id === "panel-requerimentos") {
-    const preEl = targetBox.querySelector?.("pre.req-template-text");
-    const rawDraft = String(preEl?.textContent || "").trim();
-    if (rawDraft) {
-      const flatDraft = rawDraft.replace(/\s+/g, " ").trim();
-      const existingIdx = lines.findIndex((l) => l.replace(/\s+/g, " ").trim() === flatDraft);
-      if (existingIdx >= 0) {
-        lines[existingIdx] = rawDraft;
-      } else {
-        lines.push(rawDraft);
-      }
     }
   }
   if (panelEl.id === "panel-saude-mental-raps") {
@@ -263,6 +271,43 @@ export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
     }
   }
   return lines;
+}
+
+export function extractRequerimentoDraft(panelEl) {
+  if (!panelEl || panelEl.id !== "panel-requerimentos") return "";
+  const targetBox = Array.from(panelEl.querySelectorAll?.(".result-box:not([hidden])") || []).find(
+    (b) => !isHiddenWithin(b, panelEl),
+  );
+  if (!targetBox) return "";
+  return String(targetBox.querySelector?.("pre.req-template-text")?.textContent || "").trim();
+}
+
+export function buildPanelPlainTextSummary({
+  panelEl,
+  tool,
+  competencia,
+  activeForm = null,
+  scope = null,
+  legalNotice = `${LEGAL_NOTICE} ${EMERGENCY_FOOTER_TEXT}`,
+}) {
+  const paramsLines = scope ? collectPanelParameters(scope) : [];
+  const resultLines = collectActiveResultLines(panelEl, { activeForm });
+  const baseText = buildPlainTextSummary({
+    appName: "saude-br",
+    title: tool.title,
+    competencia,
+    paramsLines,
+    resultLines,
+    legalNotice,
+  });
+  const reqDraft = extractRequerimentoDraft(panelEl);
+  if (!reqDraft) return baseText;
+  const noticeLine = `Aviso: ${String(legalNotice || "").replace(/\s+/g, " ").trim()}`;
+  if (baseText.endsWith(noticeLine)) {
+    const beforeNotice = baseText.slice(0, baseText.length - noticeLine.length).trimEnd();
+    return `${beforeNotice}\n\n--- Minuta pronta ---\n${reqDraft}\n\n${noticeLine}`;
+  }
+  return `${baseText}\n\n--- Minuta pronta ---\n${reqDraft}`;
 }
 
 function flashButtonLabel(btnEl, message, defaultLabel) {
@@ -479,14 +524,12 @@ export function createReportController({
     const ctx = getActiveContext();
     if (!ctx) return;
     const { tool, panelEl, activeForm, scope } = ctx;
-    const paramsLines = scope ? collectPanelParameters(scope) : [];
-    const resultLines = collectActiveResultLines(panelEl, { activeForm });
-    const text = buildPlainTextSummary({
-      appName: "saude-br",
-      title: tool.title,
+    const text = buildPanelPlainTextSummary({
+      panelEl,
+      tool,
       competencia: getCompetenciaText(),
-      paramsLines,
-      resultLines,
+      activeForm,
+      scope,
       legalNotice: `${LEGAL_NOTICE} ${EMERGENCY_FOOTER_TEXT}`,
     });
     const ok = await copyTextToClipboard(text);

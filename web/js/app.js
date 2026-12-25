@@ -31,6 +31,7 @@ import {
   loadRolAns,
 } from "./ans.js";
 import {
+  compareDecimalStrings,
   formatCnesResumoUi,
   scrubLegacyRedirectFields,
   validateCmedAuditAmounts,
@@ -361,7 +362,8 @@ function buildStaticHandoffHash(target, payload = {}) {
   if (
     target === "cesta-medicamentos" ||
     target === "conitec-pcdts" ||
-    (target === "farmacia-popular" && payload.indicacao)
+    (target === "farmacia-popular" && payload.indicacao) ||
+    (target === "falta-sus" && payload.pcdt_slug)
   ) {
     return "#privacidade";
   }
@@ -543,7 +545,19 @@ function appendList(container, heading, items) {
     if (typeof item === "string") {
       text = item;
     } else if (item && typeof item === "object") {
-      text = item.nome || item.principio_ativo || item.descricao || item.titulo || JSON.stringify(item);
+      if (typeof item.descricao === "string" && item.prazo_quantidade != null) {
+        const unitMap = {
+          dias_corridos: "dias corridos",
+          dias_uteis: "dias úteis",
+          meses: "meses",
+          horas: "horas",
+        };
+        const unitLabel = unitMap[item.unidade] || item.unidade || "";
+        const dt = item.data_limite ? ` — até ${formatIsoToBrDate(item.data_limite)}` : "";
+        text = `${item.descricao}: ${item.prazo_quantidade}${unitLabel ? ` ${unitLabel}` : ""}${dt}`;
+      } else {
+        text = item.nome || item.principio_ativo || item.descricao || item.titulo || JSON.stringify(item);
+      }
     } else {
       text = String(item);
     }
@@ -1762,14 +1776,24 @@ function setupNavigationBindings() {
   });
 }
 
-async function fetchJsonOptional(url) {
+async function fetchJsonOptionalWithStatus(url) {
   try {
     const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) return null;
-    return await res.json();
+    if (res.status === 404 || res.status === 410) {
+      return { status: "not_found", data: null };
+    }
+    if (!res.ok) {
+      return { status: "transient_error", data: null };
+    }
+    return { status: "ok", data: await res.json() };
   } catch {
-    return null;
+    return { status: "transient_error", data: null };
   }
+}
+
+async function fetchJsonOptional(url) {
+  const outcome = await fetchJsonOptionalWithStatus(url);
+  return outcome.status === "ok" ? outcome.data : null;
 }
 
 function populatePcdtSelects(params) {
@@ -1933,8 +1957,9 @@ function ensureManifestLoaded(key) {
   const pending = (async () => {
     let loaded = false;
     try {
-      const manifest = await fetchJsonOptional(rootAssetUrl(spec.path));
+      const outcome = await fetchJsonOptionalWithStatus(rootAssetUrl(spec.path));
       const statusEl = document.getElementById(spec.statusId);
+      const manifest = outcome.status === "ok" ? outcome.data : null;
       const isValidObj = Boolean(
         manifest && typeof manifest === "object" && !Array.isArray(manifest),
       );
@@ -1945,7 +1970,9 @@ function ensureManifestLoaded(key) {
         if (statusEl) statusEl.textContent = spec.formatReady(manifest);
         return manifest;
       }
-      absentManifests.add(key);
+      if (outcome.status === "not_found") {
+        absentManifests.add(key);
+      }
       if (statusEl) statusEl.textContent = spec.missingText;
       return null;
     } finally {
@@ -2963,15 +2990,26 @@ function wireSus() {
       );
       outPcdt.appendChild(el("p", { class: "result-title" }, pcdtResumoUi));
       outPcdt.appendChild(el("p", { class: "status-note" }, res.aviso_etico));
+      const collapseCards = res.checklists.length > 1;
       for (const item of res.checklists) {
+        const tipoLabel = formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao);
         const card = el("div", { class: "card-subtle" });
-        card.appendChild(
-          el(
-            "h4",
-            {},
-            `${item.titulo} (${formatEnumLabel("tipo_solicitacao_pcdt", item.tipo_solicitacao)})`,
-          ),
-        );
+        const containerNode = collapseCards
+          ? el("details", { class: "legal-details pcdt-card-disclosure" })
+          : card;
+        if (collapseCards) {
+          containerNode.appendChild(
+            el(
+              "summary",
+              {},
+              `${item.titulo} (${tipoLabel}) · exames até ${item.validade_exames_meses} meses`,
+            ),
+          );
+          const bodyWrap = el("div", { class: "legal-details-body" });
+          bodyWrap.appendChild(card);
+          containerNode.appendChild(bodyWrap);
+        }
+        card.appendChild(el("h4", {}, `${item.titulo} (${tipoLabel})`));
         card.appendChild(
           el(
             "p",
@@ -3017,6 +3055,9 @@ function wireSus() {
           if (typeof window.__saudeBrPcdtPrintCleanup === "function") {
             window.__saudeBrPcdtPrintCleanup();
           }
+          if (collapseCards) {
+            containerNode.open = true;
+          }
           const panelEl = document.getElementById("panel-falta-sus");
           const tempHidden = [];
           const hideTemp = (node) => {
@@ -3054,7 +3095,7 @@ function wireSus() {
         btnRow.appendChild(printBtn);
         btnRow.appendChild(copyStatus);
         card.appendChild(btnRow);
-        outPcdt.appendChild(card);
+        outPcdt.appendChild(containerNode);
       }
     } catch (err) {
       renderError(outPcdt, err);
@@ -3132,6 +3173,7 @@ function wireSus() {
           possui_negativa_escrita: Boolean(document.getElementById("sus-neg-escrita")?.checked),
           tratamento_oncologico: Boolean(document.getElementById("sus-onco")?.checked),
           pcdt_slug: pcdtSlug || undefined,
+          tipo_solicitacao: pcdtTipo,
           medicamento_ou_tecnologia: medOuTec || undefined,
         },
         runtime.paramsBundle,
@@ -3516,7 +3558,7 @@ function wireAns() {
       faixasIdxEl.max = String(expected);
       const rawIdx = String(faixasIdxEl.value ?? "").trim();
       if (/^\d+$/.test(rawIdx) && Number.parseInt(rawIdx, 10) > expected) {
-        faixasIdxEl.value = String(expected);
+        faixasIdxEl.value = "";
       }
     }
     for (let i = 0; i < 10; i += 1) {
@@ -3987,8 +4029,16 @@ function wireAns() {
           ? "Para negativa de item no Rol ANS, apenas a prescrição habilitada é avaliada aqui; os 4 critérios exclusivamente extra-rol estão ocultos."
           : "Para análise de prazo de atendimento (RN 566), os critérios extra-rol não são necessários.";
     }
+    const segHintEl = document.getElementById("ans-prazos-seg-hint");
+    if (segHintEl) {
+      const tussVal = (document.getElementById("ans-prazos-tuss")?.value || "").trim();
+      const segVal = document.getElementById("ans-prazos-seg")?.value || "nao_informada";
+      segHintEl.hidden = Boolean(tussVal) || segVal === "nao_informada";
+    }
   };
   ansDemandaSel?.addEventListener("change", syncAdiFieldsetState);
+  document.getElementById("ans-prazos-tuss")?.addEventListener("input", syncAdiFieldsetState);
+  document.getElementById("ans-prazos-seg")?.addEventListener("change", syncAdiFieldsetState);
   navState.resetHooks.set("ans-adi", syncAdiFieldsetState);
   syncAdiFieldsetState();
 
@@ -5086,8 +5136,9 @@ function wireAns() {
         outEl.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
         const procCents = procRaw ? toCents(procRaw) : null;
         const copartCents = valRaw ? toCents(valRaw) : null;
-        const copartGteProc =
-          procCents !== null && copartCents !== null && copartCents >= procCents;
+        const copartCmp =
+          procRaw && valRaw ? compareDecimalStrings(valRaw, procRaw) : null;
+        const copartGteProc = copartCmp !== null && copartCmp >= 0;
         appendAnsKpiGrid(outEl, [
           {
             label: "Percentual efetivo",
@@ -5459,11 +5510,24 @@ function wirePaciente() {
             payload.data_solicitacao_ou_laudo = parseBrDateToIso(dataVal);
           } else if (reason === "submit") {
             throw new Error("Data da solicitação ou laudo deve estar no formato dd/mm/aaaa.");
+          } else {
+            return;
           }
         }
+        const isFutureDate = Boolean(
+          payload.data_solicitacao_ou_laudo &&
+            payload.data_solicitacao_ou_laudo > todayIsoLocal(),
+        );
         const res = avaliarDireitosPaciente(payload, runtime.paramsBundle || {});
         const exceeded = res.status === "prazo_excedido";
-        clearAndShow(outEl, exceeded ? "alert" : "ok", { notifyJump });
+        clearAndShow(outEl, exceeded ? "alert" : isFutureDate ? "warn" : "ok", { notifyJump });
+        if (isFutureDate) {
+          appendAlertBanner(
+            outEl,
+            "A data informada está no futuro — informe a data real da solicitação ou do laudo para contar os dias de espera.",
+            { warn: true },
+          );
+        }
         if (exceeded) {
           appendAlertBanner(
             outEl,
@@ -6090,7 +6154,7 @@ function wireProntuarioLme() {
         if ((emissaoVal && !hasEmissaoComplete) || (vigenciaVal && !hasVigenciaComplete)) {
           return null;
         }
-        if (!emissaoVal && !vigenciaVal) {
+        if (!emissaoVal && !vigenciaVal && !slugVal) {
           clearResultBox(outLme);
           return null;
         }
@@ -6100,7 +6164,11 @@ function wireProntuarioLme() {
       if (vigenciaVal) payload.data_inicio_vigencia = parseBrDateToIso(vigenciaVal);
       if (slugVal) payload.pcdt_slug = slugVal;
       const res = calcularCalendarioLmeCeaf(payload, runtime.paramsBundle);
-      clearAndShow(outLme, res.prazos_legais?.length ? "ok" : "warn", { notifyJump });
+      clearAndShow(
+        outLme,
+        res.prazos_legais?.length || res.validade_exames_pcdt_meses != null ? "ok" : "warn",
+        { notifyJump },
+      );
       if (slugVal) {
         appendAlertBanner(
           outLme,
@@ -6132,6 +6200,13 @@ function wireProntuarioLme() {
           label: "Fim da vigência",
           value: formatIsoToBrDate(res.data_fim_vigencia_iso),
           sub: "Autorização CEAF",
+        });
+      }
+      if (res.validade_exames_pcdt_meses != null) {
+        kpis.push({
+          label: "Exames do PCDT",
+          value: `Até ${res.validade_exames_pcdt_meses} meses`,
+          sub: "Validade orientativa",
         });
       }
       if (kpis.length > 0) appendAnsKpiGrid(outLme, kpis);
@@ -6832,6 +6907,16 @@ document.addEventListener("DOMContentLoaded", () => {
               }
             }
             hydratePanelFields(panel, fields);
+            if (
+              resolvedSharedSlug === "medicamentos" &&
+              Object.hasOwn(fields, "cmed-teto") &&
+              String(fields["cmed-teto"] ?? "").trim() !== ""
+            ) {
+              const manualDetails = document.getElementById("cmed-manual-details");
+              if (manualDetails) manualDetails.open = true;
+              const tetoEl = document.getElementById("cmed-teto");
+              tetoEl?.dispatchEvent?.(new Event("input", { bubbles: true }));
+            }
             if (resolvedSharedSlug === "oncologia-prazos") {
               const oncoSync = navState.dateDaysSyncBySlug.get("oncologia-prazos");
               if (oncoSync) {
@@ -8550,15 +8635,35 @@ function wireImportacaoPf() {
           );
         }
         outEl.appendChild(el("p", { class: "result-title" }, formatPacienteText(res.resumo)));
+        const regLabel =
+          res.destino_uso === "unidade_saude_pj"
+            ? "RDC 488/2021 (PJ)"
+            : res.categoria_produto === "derivado_cannabis_rdc660"
+              ? "RDC 660/2022"
+              : res.categoria_produto === "substancia_controlada_344"
+                ? "Port. 344 + RDC 81"
+                : "RDC 81/2008";
+        const aduLabel =
+          res.destino_uso === "unidade_saude_pj"
+            ? "Rito PJ (RDC 488)"
+            : res.modalidade_transporte === "bagagem_acompanhada"
+              ? "Bagagem acompanhada"
+              : res.aliquota_zero_ii_aplicavel
+                ? "Alíquota 0% de II"
+                : res.excede_limite_aliquota_zero_ii
+                  ? "Acima de US$ 10 mil"
+                  : "Regime aduaneiro PF";
         const kpis = [
           {
             label: "Regime regulatório",
-            value: formatPacienteText(res.regime_regulatorio),
+            value: regLabel,
+            sub: formatPacienteText(res.regime_regulatorio),
             tone,
           },
           {
             label: "Regime aduaneiro",
-            value: formatPacienteText(res.regime_aduaneiro),
+            value: aduLabel,
+            sub: formatPacienteText(res.regime_aduaneiro),
           },
         ];
         if (res.data_validade_autorizacao_cannabis_iso) {

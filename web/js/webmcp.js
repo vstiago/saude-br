@@ -379,6 +379,7 @@ export function buildWebMcpTools(runtime, options = {}) {
           renda_familiar_sm: { type: ["string", "number"], minimum: 0 },
           tratamento_oncologico: { type: "boolean" },
           pcdt_slug: { type: "string", maxLength: 64 },
+          tipo_solicitacao: { type: "string", enum: ["abertura", "renovacao"] },
           medicamento_ou_tecnologia: { type: "string", maxLength: 120 },
         },
       },

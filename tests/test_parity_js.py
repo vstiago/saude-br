@@ -6574,7 +6574,7 @@ def test_sw_v090_shard_caches_and_app_relative_data_urls() -> None:
     assert 'conitecPcdtsBaseUrl: rootAssetUrl("data/conitec/")' in app_src
     assert 'path: "data/sigtap/opm-sigtap-manifest.json"' in app_src
     assert 'path: "data/conitec/conitec-pcdts-manifest.json"' in app_src
-    assert "fetchJsonOptional(rootAssetUrl(spec.path))" in app_src
+    assert "fetchJsonOptionalWithStatus(rootAssetUrl(spec.path))" in app_src
     assert "localStorage" not in app_src
     assert "sessionStorage" not in app_src
     assert 'document.getElementById("cnes-categoria")' in app_src
@@ -11503,7 +11503,7 @@ console.log(
     assert js["adjSlotValues"] == ["200,00", "", "280,00", ""]
     assert js["appliedBlank"] is False
 
-    assert js["clampedIdx"] == "7"
+    assert js["clampedIdx"] == ""
     assert js["clampedMax"] == "7"
     assert js["invalidAccepted"] is False
     assert js["outsideAccepted"] is False
@@ -11893,7 +11893,11 @@ def test_wbs95_round2_regressions() -> None:
 import { readFileSync } from "node:fs";
 import { formatIsoToBrDate } from "./web/js/core.js";
 import { bindDateDaysSync } from "./web/js/shell.js";
-import { collectActiveResultLines, collectPanelFieldValues } from "./web/js/report.js";
+import {
+  buildPanelPlainTextSummary,
+  collectActiveResultLines,
+  collectPanelFieldValues,
+} from "./web/js/report.js";
 import { avaliarDireitosPaciente } from "./web/js/paciente.js";
 
 const input = JSON.parse(readFileSync(0, "utf-8"));
@@ -11985,7 +11989,7 @@ const oncoRes = avaliarDireitosPaciente(
   paramsBundle,
 );
 
-// 3c. collectActiveResultLines preserva <pre.req-template-text> com quebras de linha
+// 3c. buildPanelPlainTextSummary preserva <pre.req-template-text> com quebras de linha
 const draftMultiline = "Linha 1\n\nLinha 2\nLinha 3";
 const reqPre = { textContent: draftMultiline };
 const reqResultBox = {
@@ -12002,7 +12006,12 @@ const reqPanel = {
   querySelectorAll: (sel) => (sel.includes(".result-box") ? [reqResultBox] : []),
   querySelector: () => null,
 };
-const reqLines = collectActiveResultLines(reqPanel);
+const reqSummary = buildPanelPlainTextSummary({
+  panelEl: reqPanel,
+  tool: { title: "Requerimentos" },
+  competencia: "2026-10",
+  legalNotice: "Aviso teste.",
+});
 
 // 3d. collectActiveResultLines inclui CVV 188 em saude-mental-raps
 const rapsBox = {
@@ -12029,7 +12038,7 @@ console.log(
     collectedRaps,
     syncedDias,
     oncoStatus: oncoRes.status,
-    reqLines,
+    reqSummary,
     rapsLines,
     filaErr,
   }),
@@ -12044,7 +12053,7 @@ console.log(
         assert forbidden not in js["collectedRaps"], forbidden
     assert js["syncedDias"] == 83
     assert js["oncoStatus"] == "prazo_excedido"
-    assert any(line == "Linha 1\n\nLinha 2\nLinha 3" for line in js["reqLines"])
+    assert "--- Minuta pronta ---\nLinha 1\n\nLinha 2\nLinha 3" in js["reqSummary"]
     assert any("CVV 188" in line for line in js["rapsLines"])
     assert "'lai_esic'" not in js["filaErr"]
     assert "'ouvsus_136'" not in js["filaErr"]
@@ -13256,3 +13265,191 @@ console.log(JSON.stringify(out));
     assert res["notePlNoDup"] == "PL nº 5.875/2013 — Projeto de lei em tramitação no Congresso."
     assert res["notePlPrefix"] == "Projeto de lei em tramitação · Texto sem rótulo prévio."
     assert res["noteTransicao"] == "Em transição · Vigência escalonada."
+
+
+def test_v091_edge_cases_pr3() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    import subprocess
+
+    from saude_br.sus.engine import avaliar_acesso_rename_e_falta_sus
+    from saude_br.sus.models import AcessoRenameFaltaSusInput
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    webmcp_js = (ROOT / "web" / "js" / "webmcp.js").read_text(encoding="utf-8")
+
+    # 1. Paridade Python <-> JS: tipo_solicitacao="renovacao" em avaliar_acesso_rename_e_falta_sus
+    py_falta = avaliar_acesso_rename_e_falta_sus(
+        AcessoRenameFaltaSusInput(
+            componente_suspeito="ceaf_especializado",
+            grupo_ceaf="grupo_1b",
+            pcdt_slug="asma",
+            tipo_solicitacao="renovacao",
+        )
+    )
+    assert py_falta.checklist_pcdt is not None
+    assert py_falta.checklist_pcdt.tipo_solicitacao == "renovacao"
+    assert "tipo_solicitacao:" in webmcp_js
+
+    params_bundle = json.loads((ROOT / "web" / "data" / "params.json").read_text(encoding="utf-8"))
+    js_falta = _run_node(
+        """
+import { readFileSync } from "node:fs";
+import { avaliarAcessoRenameEFaltaSus } from "./web/js/sus.js";
+const input = JSON.parse(readFileSync(0, "utf-8"));
+const res = avaliarAcessoRenameEFaltaSus(
+  {
+    componente_suspeito: "ceaf_especializado",
+    grupo_ceaf: "grupo_1b",
+    pcdt_slug: "asma",
+    tipo_solicitacao: "renovacao",
+  },
+  input.paramsBundle,
+);
+console.log(JSON.stringify({
+  tipo: res.checklist_pcdt?.tipo_solicitacao || null,
+  docsRenov: res.checklist_pcdt?.documentos_renovacao || [],
+}));
+""",
+        {"paramsBundle": params_bundle},
+    )
+    assert js_falta["tipo"] == "renovacao"
+    assert js_falta["docsRenov"] == py_falta.checklist_pcdt.documentos_renovacao
+
+    # 2. report.js: #requerimentos preserva \n e #medicamentos preserva med-uf + ambos resultados
+    report_script = r"""
+import {
+  buildPanelPlainTextSummary,
+  collectActiveResultLines,
+  collectPanelFieldValues,
+  resolveReportScope,
+} from "./web/js/report.js";
+
+const makeEl = (tag, attrs = {}, text = "", children = []) => ({
+  tagName: tag.toUpperCase(),
+  id: attrs.id || "",
+  type: attrs.type || "",
+  value: attrs.value ?? "",
+  checked: Boolean(attrs.checked),
+  disabled: Boolean(attrs.disabled),
+  hidden: Boolean(attrs.hidden),
+  style: {},
+  textContent: text,
+  classList: { contains: (c) => (attrs.class || "").split(/\s+/).includes(c) },
+  getAttribute: (k) => (k in attrs ? String(attrs[k]) : null),
+  closest: () => null,
+  contains: (target) => children.includes(target),
+  querySelector: (sel) => {
+    if (sel === "pre.req-template-text") {
+      return children.find((c) => c.tagName === "PRE") || null;
+    }
+    return null;
+  },
+  querySelectorAll: (sel) => {
+    if (sel.includes(".result-box")) {
+      return children.filter((c) => c.classList.contains("result-box") && !c.hidden);
+    }
+    if (sel.includes("input, select, textarea")) {
+      return children.filter((c) => ["INPUT", "SELECT", "TEXTAREA"].includes(c.tagName));
+    }
+    if (sel.includes("p,")) {
+      return children.filter((c) => ["P", "H3", "H4", "LI"].includes(c.tagName));
+    }
+    return [];
+  },
+});
+
+const preText = "Linha 1\n\nLinha 2\nLinha 3";
+const reqPre = makeEl("pre", { class: "req-template-text" }, preText);
+const reqHeading = makeEl("p", {}, "Título do requerimento");
+const reqBox = makeEl(
+  "div",
+  { id: "result-requerimentos", class: "result-box" },
+  `${reqHeading.textContent}\n${preText}`,
+  [reqHeading, reqPre],
+);
+const reqPanel = makeEl("section", { id: "panel-requerimentos" }, "", [reqBox]);
+const summary = buildPanelPlainTextSummary({
+  panelEl: reqPanel,
+  tool: { title: "Requerimentos" },
+  competencia: "2026-10",
+  legalNotice: "Aviso teste.",
+});
+
+const medUf = makeEl("select", { id: "med-uf", value: "MG" });
+const medQuery = makeEl("input", {
+  id: "med-consulta",
+  type: "text",
+  value: "losartana",
+  "data-no-persist": "true",
+});
+const cmedPreco = makeEl("input", { id: "cmed-preco", type: "text", value: "24,90" });
+const cmedUf = makeEl("select", {
+  id: "cmed-uf",
+  value: "MG",
+  "data-report-ignore": "true",
+});
+const buscaP = makeEl("p", {}, "Losartana: gratuito na Farmácia Popular");
+const buscaBox = makeEl(
+  "div",
+  { id: "result-med-busca", class: "result-box" },
+  buscaP.textContent,
+  [buscaP],
+);
+const auditP = makeEl("p", {}, "Preço cobrado acima do teto PMC");
+const auditBox = makeEl(
+  "div",
+  { id: "result-cmed-audit", class: "result-box" },
+  auditP.textContent,
+  [auditP],
+);
+const medPanel = makeEl("section", { id: "panel-medicamentos" }, "", [
+  medUf,
+  medQuery,
+  cmedPreco,
+  cmedUf,
+  buscaBox,
+  auditBox,
+]);
+const medScope = resolveReportScope(medPanel, { id: "form-cmed-audit" });
+const medFields = collectPanelFieldValues(medPanel, { activeForm: { id: "form-cmed-audit" } });
+const medLines = collectActiveResultLines(medPanel, { activeForm: { id: "form-cmed-audit" } });
+
+console.log(JSON.stringify({
+  summary,
+  medScopeIsPanel: medScope.scope === medPanel,
+  medFields,
+  medLines,
+}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", report_script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rep: dict[str, Any] = json.loads(proc.stdout)
+    assert "--- Minuta pronta ---\nLinha 1\n\nLinha 2\nLinha 3" in rep["summary"]
+    assert rep["medScopeIsPanel"] is True
+    assert rep["medFields"] == {"med-uf": "MG", "cmed-preco": "24,90"}
+    assert "Losartana: gratuito na Farmácia Popular" in rep["medLines"]
+    assert "Preço cobrado acima do teto PMC" in rep["medLines"]
+
+    # 3. Verificações pontuais de hooks em app.js / index.html
+    assert 'target === "falta-sus" && payload.pcdt_slug' in app_js
+    assert 'if (outcome.status === "not_found")' in app_js
+    assert "const collapseCards = res.checklists.length > 1;" in app_js
+    assert 'document.getElementById("cmed-manual-details")' in app_js
+    assert 'id="ans-prazos-seg-hint"' in html_src
+    assert "compareDecimalStrings(valRaw, procRaw)" in app_js
+    assert "A data informada está no futuro" in app_js
+    assert "if (!emissaoVal && !vigenciaVal && !slugVal)" in app_js
+    assert 'label: "Exames do PCDT"' in app_js
+    assert "const regLabel =" in app_js
+    assert '"derivado_cannabis_rdc660"' in app_js
+    assert '"substancia_controlada_344"' in app_js
+    assert "Port. 344 + RDC 81" in app_js
+    assert "const aduLabel =" in app_js
