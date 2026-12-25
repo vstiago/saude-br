@@ -540,9 +540,10 @@ def test_wbs92_shell_dom_privacy_and_mobile_invariants() -> None:
         assert field_id in parsed.elements_by_id, f"Ausente: {field_id}"
         assert parsed.elements_by_id[field_id].get("data-no-persist") == "true", field_id
 
-    # Card externo de #panel-requerimentos não imprime vazio antes de gerar modelo
+    # Card externo de #panel-requerimentos não imprime vazio (coberto por syncCardPrintState)
     assert "no-print" in parsed.req_first_card_classes
-    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" in styles_css
+    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" not in styles_css
+    assert "syncCardPrintState" in app_js
 
     # Primitivas CSS do shell reativo e chrome mobile compacto
     for token in (
@@ -986,7 +987,8 @@ def test_wbs95_paciente_split_requerimentos_filas_dom() -> None:
     req_block = html_src.split('id="panel-requerimentos"')[1].split("</section>")[0]
     for grp in ("Plano de Saúde (ANS)", "SUS", "Prontuário"):
         assert f'<optgroup label="{grp}">' in req_block, grp
-    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" in styles_css
+    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" not in styles_css
+    assert "syncCardPrintState" in (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
     assert 'class="no-print" data-result-target="result-requerimentos"' in req_block
     assert 'type="date"' not in html_src.lower()
 
@@ -1161,3 +1163,45 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
         for opt in cat_data["triage"]:
             matched = sorted(slug for slug, grps in cat_data["byTool"].items() if opt["id"] in grps)
             assert matched == sorted(opt["tools"]), opt["id"]
+
+
+def test_v091_ux_layout_mobile_invariants() -> None:
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    styles_css = (root / "web" / "styles.css").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. Telefones discáveis na barra de emergência
+    for tel_link in (
+        '<a href="tel:192">SAMU 192</a>',
+        '<a href="tel:193">Bombeiros 193</a>',
+        '<a href="tel:188">CVV 188</a>',
+        '<a href="tel:136">Disque Saúde 136</a>',
+        '<a href="tel:08007019656">ANS 0800 701 9656</a>',
+    ):
+        assert tel_link in html_src, tel_link
+
+    # 2. Cesta: ICMS modal em pt-BR no título e linha 2 alinhada na base
+    assert 'el("p", { class: "result-title" }, formatPctPtBr(res.resumo))' in app_js
+    assert ".form-grid.cesta-form-grid > .field:not(.cesta-ac-wrap)" in styles_css
+
+    # 3. Hub: CVV 188 sem quebra e grade de 3 colunas entre 821px e 1095px
+    crisis_css = styles_css.split(".hub-crisis-note a {")[1].split("}")[0]
+    assert "white-space: nowrap;" in crisis_css
+    assert "@media (min-width: 821px) and (max-width: 1095px)" in styles_css
+    assert "@media (max-width: 820px)" in styles_css
+
+    # 4. Alvos de toque >= 36px até 959px e chips 2x2 em 480px
+    tablet_css = styles_css.split("@media (max-width: 959px) {")[1].split(
+        "@media (min-width: 821px)"
+    )[0]
+    assert ".result-actions-inline a," in tablet_css
+    assert ".field-check {" in tablet_css
+    assert ".emergency-channels a {" in tablet_css
+    narrow_css = styles_css.split("@media (max-width: 480px) {")[1].split("}")[0]
+    assert ".preset-row-label" in styles_css.split("@media (max-width: 480px) {")[1]
+    assert "flex: 0 0 100%;" in styles_css.split("@media (max-width: 480px) {")[1]
+    assert narrow_css is not None
+
+    # 5. Regra morta removida
+    assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" not in styles_css

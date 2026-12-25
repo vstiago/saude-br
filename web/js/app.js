@@ -7860,7 +7860,7 @@ function wireCestaMedicamentos() {
       if (isCalcStale()) return;
 
       clearAndShow(out, "ok");
-      out.appendChild(el("p", { class: "result-title" }, res.resumo));
+      out.appendChild(el("p", { class: "result-title" }, formatPctPtBr(res.resumo)));
       out.appendChild(
         el(
           "p",
