@@ -3,6 +3,26 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.9.1] — 2026-12-25
+
+### Corrigido / Melhorado
+- **UX, Layout e Responsividade Mobile (`#118`, PR `#123`):**
+  - `#cesta-medicamentos`: título formatado com `formatPctPtBr(res.resumo)` (`ICMS modal 18,0%` alinhado aos metadados) e linha 2 de `.form-grid.cesta-form-grid` alinhada pela base (`align-self: stretch`) mantendo `0px` de deslocamento ao abrir o autocomplete.
+  - Hub e barra de emergência: telefones discáveis `<a href="tel:...">` (`192`, `193`, `188`, `136`, `0800 701 9656`), `white-space: nowrap` em `.hub-crisis-note a` (`CVV 188`), grade `.tool-directory-grid` explícita em 3 colunas (`821px–1095px`) e 2 colunas (`761px–820px`), alvos de toque de `36px` unificados até `959px`, chips `2×2` em `#oncologia-prazos` (`<= 480px`), máscaras laterais de rolagem mais nítidas e remoção do seletor morto `#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])`.
+- **Edge Cases de Formulários, Relatórios e Catálogos Offline (`#119`, PR `#124`):**
+  - `#requerimentos`: `buildPanelPlainTextSummary` preserva quebras de linha `\n` da minuta em `<pre class="req-template-text">` ao copiar o resumo.
+  - `#medicamentos`: escopo unificado de `#panel-medicamentos` preserva `med-uf` no link compartilhável e reúne `#result-med-busca` + `#result-cmed-audit` no resumo; `#cmed-manual-details` expande automaticamente ao hidratar link com `cmed-teto`.
+  - `#falta-sus`: parâmetro opcional `tipo_solicitacao` (`abertura` | `renovacao`) adicionado com paridade Python/MCP/JS/WebMCP, cards CEAF recolhidos em `<details>` quando `checklists.length > 1` e formatação completa de `prazos_legais` em `appendList`.
+  - Planos ANS, Paciente, LME e catálogos offline: limpa `#ans-faixas-indice` ao alternar `RN 563 → CONSU 6`, esclarece `#ans-prazos-seg` com `#ans-prazos-seg-hint`, compara coparticipação × procedimento com `compareDecimalStrings` (BigInt em escala arbitrária), segura KPI em digitação parcial e avisa data futura em `#oncologia-prazos`, exibe validade de exames reativamente sem datas em `#calendario-lme`, só memoiza `absentManifests` em HTTP `404`/`410`, emite `#privacidade` em handoff estático de `falta-sus` com `pcdt_slug`, e exibe KPIs concisos em `#importacao-pf` (`RDC 660/2022`, `Port. 344 + RDC 81`, `RDC 81/2008`, `RDC 488/2021 (PJ)`).
+- **Linguagem Cidadã, TOML e Acessibilidade (`#120`, PR `#125`):**
+  - Remoção do marcador interno `(WBS 5.2)` em `src/saude_br/data/controlados_antimicrobianos.toml` (regeração de `web/data/params.json`).
+  - `appendNormativeNote` delegando para `formatNormativeNoteText` (sem duplicação textual na nota do PL nº 5.875/2013).
+  - Minutas exclusivas do SUS (`falta_medicamento_sus` e `solicitacao_tfd`) atualizadas com `[UNIDADE DE SAÚDE]` e `≥ 50 km` em paridade byte-a-byte Python ↔ JS.
+  - `#vac-grupo` convertido para `<input type="hidden" aria-label="Público-alvo do calendário">` com `VALID_VAC_GRUPOS` e rótulo cidadão em resumos/PDF; kickers/descrições do Hub suavizados para `opm-sigtap` e `operadoras-ans`.
+- **Testabilidade e Service Worker (`#121`, PR `#122`):**
+  - Novo módulo puro `web/js/app-helpers.js` testado diretamente em Node (`validateCmedAuditAmounts`, `scrubLegacyRedirectFields`, `formatCnesResumoUi`, `compareDecimalStrings`, `formatNormativeNoteText`) e precacheado no Service Worker `saude-br-v0.9.1-1`.
+  - Otimização de `test_build_site_copies_sigtap_and_conitec_tolerantly` (mock de `generate_og_cards`, mantendo a validação real dos 33 OG PNGs em `test_build_site_seo_social_cards_and_jsonld`).
+
 ## [0.9.0] — 2026-12-23
 
 ### Adicionado

@@ -6555,7 +6555,7 @@ process.stdout.write(JSON.stringify(out));
 
 def test_sw_v090_shard_caches_and_app_relative_data_urls() -> None:
     sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_src
+    assert 'CACHE_NAME = "saude-br-v0.9.1-1"' in sw_src
     for cache_name in (
         "saude-br-meds-shards-v1",
         "saude-br-cnes-shards-v1",
@@ -10017,7 +10017,7 @@ def test_wbs92_round1_session_pii_bounds_mask_cursor_and_disclosure() -> None:
         pytest.skip("node não disponível")
 
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in (ROOT / "web" / "sw.js").read_text(
+    assert 'CACHE_NAME = "saude-br-v0.9.1-1"' in (ROOT / "web" / "sw.js").read_text(
         encoding="utf-8"
     )
     assert "runInitial: false," in app_js.split("const applyRouteFromHash =")[1]
@@ -11541,7 +11541,7 @@ def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
 
     # Invariantes globais WBS 9.5
     assert 'type="date"' not in html_src.lower()
-    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.1-1"' in sw_js
     for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
         assert "localStorage" not in src, fname
         assert "sessionStorage" not in src, fname
@@ -12077,7 +12077,7 @@ def test_wbs96_modernized_tools_regressions() -> None:
         assert forbidden not in app_js, forbidden
         assert forbidden not in shell_js, forbidden
     assert '"./vendor/ecobr/compare-core.js"' in sw_js
-    assert 'CACHE_NAME = "saude-br-v0.9.0-hub1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.1-1"' in sw_js
     assert "absentManifests.add(key);" in app_js
     assert 'if (key === "rol-ans") {\n        absentManifests.add(key);' not in app_js
 

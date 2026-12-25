@@ -23,7 +23,7 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Funcionalidades (`v0.9.0` — 32 módulos PWA offline em 5 categorias)
+## Funcionalidades (`v0.9.1` — 32 módulos PWA offline em 5 categorias)
 
 Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 categorias balanceadas: **Medicamentos & Farmácia (8)**, **Rede SUS & Prevenção (7)**, **Planos ANS: Cobertura & Preços (6)**, **Planos ANS: Contrato & Emergências (6)** e **Direitos do Paciente & Ouvidoria (5)**.
 
@@ -52,7 +52,7 @@ Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 cat
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
 - **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial, proteção SSRF/redirect/ZIP bomb e auto-descoberta opcional live para SIGTAP OPM e CONITEC PCDTs que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro` incl. `128/001`, `CRIE` incl. `174/002`), Rol ANS/TUSS/DUT e Operadoras ANS.
 - **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 30 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
-- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.9.0-hub1` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
+- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.9.1-1` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR
 
