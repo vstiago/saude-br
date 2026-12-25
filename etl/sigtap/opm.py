@@ -22,21 +22,27 @@ from __future__ import annotations
 
 import codecs
 import csv
+import ftplib
+import hashlib
 import io
+import ipaddress
 import itertools
 import json
+import os
+import random
 import re
 import sqlite3
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 import zipfile
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 from etl.common import (
@@ -70,13 +76,30 @@ SAFE_SIGTAP_OPM_FILENAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.json\.gz$")
 MAX_ZIP_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 MAX_CENTAVOS = 999_999_999_999
 
+SIGTAP_ALLOWED_HTTP_HOSTS: frozenset[str] = frozenset(
+    {
+        "sigtap.datasus.gov.br",
+        "ftp2.datasus.gov.br",
+    }
+)
+SIGTAP_OFFICIAL_FTP_HOST = "ftp2.datasus.gov.br"
+SIGTAP_OFFICIAL_FTP_DIR = "/pub/sistemas/tup/downloads"
+SIGTAP_ALLOWED_FTP_HOSTS: frozenset[str] = frozenset({SIGTAP_OFFICIAL_FTP_HOST})
+
 SIGTAP_DISCOVERY_URLS: tuple[str, ...] = (
+    "https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
     "https://sigtap.datasus.gov.br/tabela-unificada/app/sec/inicio.jsp",
+    "http://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
+    "http://sigtap.datasus.gov.br/tabela-unificada/app/sec/inicio.jsp",
     "https://dadosabertos.saude.gov.br/dataset?q=sigtap",
 )
 SIGTAP_OPM_MIN_LIVE_ROWS = 50
 SIGTAP_MAX_LIVE_DOWNLOAD_BYTES = 128 * 1024 * 1024
 SIGTAP_MAX_DISCOVERY_HTML_BYTES = 2 * 1024 * 1024
+_SIGTAP_FTP_CTRL_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\ufeff\u200b-\u200f\u202a-\u202e\u2060-\u206f]"
+)
+_SIGTAP_DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _SIGTAP_ZIP_NAME_RE = re.compile(
     r"(?:^|/)TabelaUnificada_([0-9]{4}(?:0[1-9]|1[0-2]))(?:_v([0-9]+))?[^/?#]*\.zip$",
     re.I,
@@ -1062,11 +1085,335 @@ def build_sigtap_opm_artifacts(
     return manifest
 
 
+def _ftp_retry_delay(
+    attempt: int,
+    initial_backoff: float,
+    max_backoff: float,
+    jitter: float,
+) -> float:
+    base_delay = min(max_backoff, initial_backoff * (2 ** (attempt - 1)))
+    extra = random.uniform(0.0, base_delay * jitter) if jitter > 0 else 0.0
+    return base_delay + extra
+
+
+def _has_unsafe_ftp_char(raw: str) -> bool:
+    if _SIGTAP_FTP_CTRL_RE.search(raw):
+        return True
+    return any(ch.isspace() or ch == "\\" or unicodedata.category(ch) in {"Cc", "Cf"} for ch in raw)
+
+
+def _normalize_ftp_dir(raw_dir: str) -> str:
+    if not raw_dir or _has_unsafe_ftp_char(raw_dir):
+        raise LiveSourceError(f"Diretório FTP SIGTAP inválido: {raw_dir!r}.")
+    if not raw_dir.startswith("/") or ".." in PurePosixPath(raw_dir).parts:
+        raise LiveSourceError(f"Diretório FTP SIGTAP inseguro: {raw_dir!r}.")
+    normalized = "/" + "/".join(p for p in PurePosixPath(raw_dir).parts if p not in {"/", ".", ""})
+    return normalized
+
+
+def validate_safe_sigtap_ftp_url(
+    url: str,
+    *,
+    allowed_ftp_hosts: frozenset[str] = SIGTAP_ALLOWED_FTP_HOSTS,
+    allowed_dir: str = SIGTAP_OFFICIAL_FTP_DIR,
+) -> tuple[str, str, str]:
+    """Valida URL ``ftp://`` estritamente restrita ao repositório oficial DATASUS SIGTAP."""
+    if not url or _has_unsafe_ftp_char(url):
+        raise LiveSourceError(f"URL FTP SIGTAP inválida ou com caracteres inseguros: {url!r}.")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise LiveSourceError(f"URL FTP SIGTAP malformada: {url!r}.") from exc
+
+    if parsed.scheme.lower() != "ftp" or not url.lower().startswith("ftp://"):
+        raise LiveSourceError(f"Esquema FTP inválido em URL SIGTAP: {url!r}.")
+    if parsed.query or parsed.fragment:
+        raise LiveSourceError(f"Query string ou fragmento não permitidos em URL FTP: {url!r}.")
+
+    raw_authority = re.split(r"[/?#]", url[len("ftp://") :], maxsplit=1)[0]
+    if not raw_authority or "@" in raw_authority:
+        raise LiveSourceError(f"Credenciais ou autoridade inválida em URL FTP: {url!r}.")
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise LiveSourceError(f"Credenciais embutidas não permitidas em URL FTP: {url!r}.")
+    if "[" in raw_authority or "]" in raw_authority:
+        raise LiveSourceError(f"Literal IPv6 não permitido em URL FTP: {url!r}.")
+
+    if ":" in raw_authority:
+        raw_host_part, raw_port_part = raw_authority.split(":", 1)
+        if ":" in raw_port_part or raw_port_part != "21":
+            raise LiveSourceError(
+                f"Porta FTP não permitida ({raw_port_part!r}) em URL SIGTAP: {url!r}."
+            )
+    else:
+        raw_host_part = raw_authority
+
+    host = parsed.hostname
+    if not host:
+        raise LiveSourceError(f"Hostname ausente em URL FTP SIGTAP: {url!r}.")
+    host_l = host.lower()
+    if host_l.startswith(".") or host_l.endswith(".") or raw_host_part.lower() != host_l:
+        raise LiveSourceError(f"Hostname FTP inválido: {host!r}.")
+    try:
+        ipaddress.ip_address(host_l)
+    except ValueError:
+        pass
+    else:
+        raise LiveSourceError(f"Literal IP não permitido em URL FTP SIGTAP: {host!r}.")
+    if (
+        host_l == "localhost"
+        or host_l.endswith(".localhost")
+        or host_l.endswith(".local")
+        or host_l.endswith(".internal")
+    ):
+        raise LiveSourceError(f"Host local/interno não permitido em URL FTP: {host!r}.")
+    labels = host_l.split(".")
+    if len(labels) < 2 or any(not _SIGTAP_DNS_LABEL_RE.fullmatch(lbl) for lbl in labels):
+        raise LiveSourceError(f"Hostname DNS inválido em URL FTP SIGTAP: {host!r}.")
+
+    norm_hosts = {h.strip().lower() for h in allowed_ftp_hosts if h.strip()}
+    if not norm_hosts:
+        raise LiveSourceError("Allowlist FTP SIGTAP vazia; recusando conexão.")
+    gov_match = any(
+        host_l == suffix or host_l.endswith(f".{suffix}") for suffix in OFFICIAL_GOV_HOST_SUFFIXES
+    )
+    if host_l not in norm_hosts or not gov_match:
+        raise LiveSourceError(f"Host FTP fora da allowlist oficial DATASUS: {host!r}.")
+
+    norm_dir = _normalize_ftp_dir(allowed_dir)
+    raw_path = parsed.path
+    if not raw_path or "\x00" in raw_path or "\\" in raw_path or ";" in raw_path:
+        raise LiveSourceError(f"Caminho FTP SIGTAP inválido: {url!r}.")
+    posix_path = PurePosixPath(raw_path)
+    if not posix_path.is_absolute() or ".." in posix_path.parts:
+        raise LiveSourceError(f"Path traversal detectado em URL FTP SIGTAP: {url!r}.")
+    if posix_path.parent != PurePosixPath(norm_dir):
+        raise LiveSourceError(f"Diretório FTP fora do caminho oficial ({norm_dir}): {raw_path!r}.")
+    filename = posix_path.name
+    if not _SIGTAP_ZIP_NAME_RE.fullmatch(filename):
+        raise LiveSourceError(
+            f"Nome de arquivo FTP não corresponde a TabelaUnificada_YYYYMM*.zip: {filename!r}."
+        )
+    return host_l, norm_dir, filename
+
+
+def _close_ftp_quietly(ftp: ftplib.FTP | None) -> None:
+    if ftp is None:
+        return
+    try:
+        ftp.quit()
+    except Exception:
+        with suppress(Exception):
+            ftp.close()
+
+
+def discover_latest_sigtap_ftp_url(
+    *,
+    ftp_host: str = SIGTAP_OFFICIAL_FTP_HOST,
+    ftp_dir: str = SIGTAP_OFFICIAL_FTP_DIR,
+    allowed_ftp_hosts: frozenset[str] = SIGTAP_ALLOWED_FTP_HOSTS,
+    timeout: float = 30.0,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    ftp_factory: Callable[[], ftplib.FTP] | None = None,
+) -> str:
+    """Descobre o ZIP ``TabelaUnificada_YYYYMM*.zip`` mais recente no FTP oficial do DATASUS."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts deve ser >= 1.")
+    if timeout <= 0:
+        raise ValueError("timeout deve ser > 0.")
+
+    host_l = ftp_host.strip().lower()
+    norm_dir = _normalize_ftp_dir(ftp_dir)
+    # Reaproveita validação estrita de host oficial DATASUS.
+    validate_safe_sigtap_ftp_url(
+        f"ftp://{host_l}{norm_dir}/TabelaUnificada_202601.zip",
+        allowed_ftp_hosts=allowed_ftp_hosts,
+        allowed_dir=norm_dir,
+    )
+
+    last_exc: Exception | None = None
+    entries: list[str] = []
+    for attempt in range(1, max_attempts + 1):
+        ftp: ftplib.FTP | None = None
+        try:
+            ftp = ftp_factory() if ftp_factory is not None else ftplib.FTP()
+            ftp.connect(host_l, 21, timeout=timeout)
+            ftp.login("anonymous", "anonymous@")
+            ftp.set_pasv(True)
+            entries = list(ftp.nlst(norm_dir))
+            last_exc = None
+            break
+        except (OSError, EOFError, ftplib.Error) as exc:
+            last_exc = exc
+            if attempt >= max_attempts:
+                break
+            wait = _ftp_retry_delay(attempt, initial_backoff, max_backoff, jitter)
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa FTP {attempt}/{max_attempts} falhou "
+                f"({type(exc).__name__}: {exc}) em ftp://{host_l}{norm_dir}; "
+                f"aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+        finally:
+            _close_ftp_quietly(ftp)
+
+    if last_exc is not None:
+        raise LiveSourceError(
+            f"Falha ao listar FTP oficial DATASUS ftp://{host_l}{norm_dir}: "
+            f"{type(last_exc).__name__}: {last_exc}."
+        ) from last_exc
+
+    candidates: list[tuple[str, int, str, str]] = []
+    for raw_entry in entries:
+        entry = str(raw_entry).strip()
+        if not entry or _has_unsafe_ftp_char(entry) or "\\" in entry:
+            continue
+        p = PurePosixPath(entry)
+        if ".." in p.parts:
+            continue
+        if p.is_absolute() and p.parent != PurePosixPath(norm_dir):
+            continue
+        filename = p.name
+        zip_match = _SIGTAP_ZIP_NAME_RE.fullmatch(filename)
+        if not zip_match:
+            continue
+        candidate_url = f"ftp://{host_l}{norm_dir}/{filename}"
+        try:
+            validate_safe_sigtap_ftp_url(
+                candidate_url,
+                allowed_ftp_hosts=allowed_ftp_hosts,
+                allowed_dir=norm_dir,
+            )
+        except LiveSourceError:
+            continue
+        version_num = int(zip_match.group(2)) if zip_match.group(2) is not None else -1
+        candidates.append((zip_match.group(1), version_num, filename, candidate_url))
+
+    if not candidates:
+        raise LiveSourceError(
+            f"Nenhum arquivo TabelaUnificada_YYYYMM*.zip encontrado em ftp://{host_l}{norm_dir}."
+        )
+
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return candidates[0][3]
+
+
+def download_sigtap_ftp_file(
+    url: str,
+    dest: Path,
+    *,
+    allowed_ftp_hosts: frozenset[str] = SIGTAP_ALLOWED_FTP_HOSTS,
+    allowed_dir: str = SIGTAP_OFFICIAL_FTP_DIR,
+    timeout: float = 60.0,
+    max_bytes: int = SIGTAP_MAX_LIVE_DOWNLOAD_BYTES,
+    max_attempts: int = 3,
+    initial_backoff: float = 1.0,
+    max_backoff: float = 16.0,
+    jitter: float = 0.2,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    ftp_factory: Callable[[], ftplib.FTP] | None = None,
+) -> str:
+    """Baixa ``TabelaUnificada_YYYYMM*.zip`` via FTP passivo oficial com limite e SHA-256."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts deve ser >= 1.")
+    if timeout <= 0:
+        raise ValueError("timeout deve ser > 0.")
+    if max_bytes < 1:
+        raise ValueError("max_bytes deve ser >= 1.")
+
+    host_l, norm_dir, filename = validate_safe_sigtap_ftp_url(
+        url,
+        allowed_ftp_hosts=allowed_ftp_hosts,
+        allowed_dir=allowed_dir,
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest.with_name(f"{dest.name}.part")
+
+    for attempt in range(1, max_attempts + 1):
+        ftp: ftplib.FTP | None = None
+        digest = hashlib.sha256()
+        total = 0
+        tmp_path.unlink(missing_ok=True)
+        try:
+            ftp = ftp_factory() if ftp_factory is not None else ftplib.FTP()
+            ftp.connect(host_l, 21, timeout=timeout)
+            ftp.login("anonymous", "anonymous@")
+            ftp.set_pasv(True)
+            ftp.cwd(norm_dir)
+            try:
+                remote_size = ftp.size(filename)
+            except (OSError, EOFError, ftplib.Error):
+                remote_size = None
+            if isinstance(remote_size, int) and remote_size > max_bytes:
+                raise LiveSourceError(
+                    f"Tamanho FTP ({remote_size}) excede o limite de {max_bytes} bytes para {url}."
+                )
+
+            with tmp_path.open("wb") as out_fh:
+
+                def _write_chunk(
+                    chunk: bytes,
+                    _out: IO[bytes] = out_fh,
+                    _digest: Any = digest,
+                ) -> None:
+                    nonlocal total
+                    if not chunk:
+                        return
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise LiveSourceError(
+                            f"Download FTP excedeu o limite máximo de {max_bytes} bytes para {url}."
+                        )
+                    _out.write(chunk)
+                    _digest.update(chunk)
+
+                ftp.retrbinary(f"RETR {filename}", _write_chunk, blocksize=65_536)
+
+            if total == 0:
+                tmp_path.unlink(missing_ok=True)
+                raise LiveSourceError(f"Resposta FTP vazia recebida de {url}.")
+            os.replace(tmp_path, dest)
+            return digest.hexdigest()
+        except LiveSourceError:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        except (OSError, EOFError, ftplib.Error) as exc:
+            tmp_path.unlink(missing_ok=True)
+            if attempt >= max_attempts:
+                raise LiveSourceError(
+                    f"Falha FTP após {max_attempts} tentativa(s) ao baixar {url}: "
+                    f"{type(exc).__name__}: {exc}."
+                ) from exc
+            wait = _ftp_retry_delay(attempt, initial_backoff, max_backoff, jitter)
+            sys.stderr.write(
+                f"[saude-br-etl] tentativa FTP {attempt}/{max_attempts} falhou "
+                f"({type(exc).__name__}: {exc}) para {url}; aguardando {wait:.1f}s...\n"
+            )
+            sleep_fn(wait)
+        finally:
+            _close_ftp_quietly(ftp)
+
+    raise LiveSourceError(f"Falha inesperada ao baixar {url}.")
+
+
+def _scheme_priority(url: str) -> int:
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme == "https":
+        return 2
+    if scheme == "http":
+        return 1
+    return 0
+
+
 def discover_latest_sigtap_url(
     *,
     index_urls: tuple[str, ...] = SIGTAP_DISCOVERY_URLS,
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
-    allow_http_hosts: frozenset[str] = frozenset(),
+    allow_http_hosts: frozenset[str] = SIGTAP_ALLOWED_HTTP_HOSTS,
+    allowed_ftp_hosts: frozenset[str] = SIGTAP_ALLOWED_FTP_HOSTS,
     timeout: float = 30.0,
     max_attempts: int = 3,
     initial_backoff: float = 1.0,
@@ -1077,10 +1424,11 @@ def discover_latest_sigtap_url(
 ) -> str:
     """Descobre a URL oficial mais recente de ``TabelaUnificada_YYYYMM*.zip`` em portais gov.br.
 
-    Cada página de índice e cada link descoberto é validado contra a allowlist oficial.
+    Prioriza HTTPS, permite HTTP/80 estritamente para ``sigtap.datasus.gov.br`` /
+    ``ftp2.datasus.gov.br`` por padrão e aceita links FTP oficiais de ``ftp2.datasus.gov.br``.
     Nunca fabrica URLs ou registros quando o portal está indisponível ou alterado.
     """
-    candidates: list[tuple[str, int, str]] = []
+    candidates: list[tuple[str, int, int, str]] = []
     errors: list[str] = []
 
     for index_url in index_urls:
@@ -1106,6 +1454,20 @@ def discover_latest_sigtap_url(
         page_text = body.decode("utf-8", errors="replace")
         for raw_href in extract_html_hrefs(page_text):
             resolved = urllib.parse.urljoin(index_url, raw_href)
+            if resolved.lower().startswith("ftp://"):
+                try:
+                    _host, _dir, ftp_name = validate_safe_sigtap_ftp_url(
+                        resolved,
+                        allowed_ftp_hosts=allowed_ftp_hosts,
+                    )
+                except LiveSourceError:
+                    continue
+                zip_match = _SIGTAP_ZIP_NAME_RE.fullmatch(ftp_name)
+                if zip_match:
+                    version_num = int(zip_match.group(2)) if zip_match.group(2) is not None else -1
+                    candidates.append((zip_match.group(1), version_num, 0, resolved))
+                continue
+
             try:
                 safe_url = validate_safe_remote_url(
                     resolved,
@@ -1118,7 +1480,9 @@ def discover_latest_sigtap_url(
             zip_match = _SIGTAP_ZIP_NAME_RE.search(path_part)
             if zip_match:
                 version_num = int(zip_match.group(2)) if zip_match.group(2) is not None else -1
-                candidates.append((zip_match.group(1), version_num, safe_url))
+                candidates.append(
+                    (zip_match.group(1), version_num, _scheme_priority(safe_url), safe_url)
+                )
 
     if not candidates:
         detail = "; ".join(errors) if errors else "nenhum link TabelaUnificada_YYYYMM*.zip válido"
@@ -1126,8 +1490,8 @@ def discover_latest_sigtap_url(
             f"Não foi possível descobrir pacote SIGTAP oficial nos portais consultados ({detail})."
         )
 
-    candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-    return candidates[0][2]
+    candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)
+    return candidates[0][3]
 
 
 def fetch_sigtap_opm_live(
@@ -1136,7 +1500,10 @@ def fetch_sigtap_opm_live(
     sigtap_url: str | None = None,
     index_urls: tuple[str, ...] = SIGTAP_DISCOVERY_URLS,
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
-    allow_http_hosts: frozenset[str] = frozenset(),
+    allow_http_hosts: frozenset[str] = SIGTAP_ALLOWED_HTTP_HOSTS,
+    allowed_ftp_hosts: frozenset[str] = SIGTAP_ALLOWED_FTP_HOSTS,
+    enable_ftp_fallback: bool = True,
+    ftp_factory: Callable[[], ftplib.FTP] | None = None,
     timeout: float = 60.0,
     max_bytes: int = SIGTAP_MAX_LIVE_DOWNLOAD_BYTES,
     max_attempts: int = 3,
@@ -1155,18 +1522,74 @@ def fetch_sigtap_opm_live(
     if min_rows < 1:
         raise ValueError("min_rows deve ser >= 1.")
 
-    resolved_url = (
-        validate_safe_remote_url(
-            sigtap_url.strip(),
-            allowed_host_suffixes=allowed_host_suffixes,
-            allow_http_hosts=allow_http_hosts,
+    explicit_url = sigtap_url.strip() if sigtap_url is not None else ""
+    if explicit_url:
+        if explicit_url.lower().startswith("ftp://"):
+            validate_safe_sigtap_ftp_url(explicit_url, allowed_ftp_hosts=allowed_ftp_hosts)
+            resolved_url = explicit_url
+        else:
+            resolved_url = validate_safe_remote_url(
+                explicit_url,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+            )
+    else:
+        try:
+            resolved_url = discover_latest_sigtap_url(
+                index_urls=index_urls,
+                allowed_host_suffixes=allowed_host_suffixes,
+                allow_http_hosts=allow_http_hosts,
+                allowed_ftp_hosts=allowed_ftp_hosts,
+                timeout=timeout,
+                max_attempts=max_attempts,
+                initial_backoff=initial_backoff,
+                max_backoff=max_backoff,
+                jitter=jitter,
+                max_redirects=max_redirects,
+                sleep_fn=sleep_fn,
+            )
+        except LiveSourceError as web_exc:
+            if not enable_ftp_fallback:
+                raise
+            try:
+                resolved_url = discover_latest_sigtap_ftp_url(
+                    allowed_ftp_hosts=allowed_ftp_hosts,
+                    timeout=timeout,
+                    max_attempts=max_attempts,
+                    initial_backoff=initial_backoff,
+                    max_backoff=max_backoff,
+                    jitter=jitter,
+                    sleep_fn=sleep_fn,
+                    ftp_factory=ftp_factory,
+                )
+            except LiveSourceError as ftp_exc:
+                raise LiveSourceError(
+                    f"Auto-descoberta SIGTAP falhou via HTTP(S) ({web_exc}) e FTP ({ftp_exc}). "
+                    "Informe manualmente --sigtap-opm-url ou --sigtap-opm-file."
+                ) from ftp_exc
+
+    if resolved_url.lower().startswith("ftp://"):
+        sha256_hex = download_sigtap_ftp_file(
+            resolved_url,
+            dest_path,
+            allowed_ftp_hosts=allowed_ftp_hosts,
+            timeout=timeout,
+            max_bytes=max_bytes,
+            max_attempts=max_attempts,
+            initial_backoff=initial_backoff,
+            max_backoff=max_backoff,
+            jitter=jitter,
+            sleep_fn=sleep_fn,
+            ftp_factory=ftp_factory,
         )
-        if sigtap_url is not None and sigtap_url.strip()
-        else discover_latest_sigtap_url(
-            index_urls=index_urls,
+    else:
+        sha256_hex = download_url_resilient(
+            resolved_url,
+            dest_path,
             allowed_host_suffixes=allowed_host_suffixes,
             allow_http_hosts=allow_http_hosts,
             timeout=timeout,
+            max_bytes=max_bytes,
             max_attempts=max_attempts,
             initial_backoff=initial_backoff,
             max_backoff=max_backoff,
@@ -1174,22 +1597,6 @@ def fetch_sigtap_opm_live(
             max_redirects=max_redirects,
             sleep_fn=sleep_fn,
         )
-    )
-
-    sha256_hex = download_url_resilient(
-        resolved_url,
-        dest_path,
-        allowed_host_suffixes=allowed_host_suffixes,
-        allow_http_hosts=allow_http_hosts,
-        timeout=timeout,
-        max_bytes=max_bytes,
-        max_attempts=max_attempts,
-        initial_backoff=initial_backoff,
-        max_backoff=max_backoff,
-        jitter=jitter,
-        max_redirects=max_redirects,
-        sleep_fn=sleep_fn,
-    )
 
     try:
         if not dest_path.exists() or dest_path.stat().st_size == 0:
@@ -1267,9 +1674,13 @@ __all__ = [
     "MAX_CENTAVOS",
     "MAX_ZIP_UNCOMPRESSED_BYTES",
     "SAFE_SIGTAP_OPM_FILENAME_RE",
+    "SIGTAP_ALLOWED_FTP_HOSTS",
+    "SIGTAP_ALLOWED_HTTP_HOSTS",
     "SIGTAP_DISCOVERY_URLS",
     "SIGTAP_MAX_DISCOVERY_HTML_BYTES",
     "SIGTAP_MAX_LIVE_DOWNLOAD_BYTES",
+    "SIGTAP_OFFICIAL_FTP_DIR",
+    "SIGTAP_OFFICIAL_FTP_HOST",
     "SIGTAP_OPM_DATASET",
     "SIGTAP_OPM_FILENAME",
     "SIGTAP_OPM_MANIFEST_FILENAME",
@@ -1280,8 +1691,10 @@ __all__ = [
     "SigtapOpmEtlStats",
     "SigtapOpmRow",
     "build_sigtap_opm_artifacts",
+    "discover_latest_sigtap_ftp_url",
     "discover_latest_sigtap_url",
     "download_and_build_sigtap_opm",
+    "download_sigtap_ftp_file",
     "fetch_sigtap_opm_live",
     "normalize_competencia",
     "parse_centavos_csv",
@@ -1289,4 +1702,5 @@ __all__ = [
     "parse_sigtap_csv",
     "parse_sigtap_fixed_width",
     "parse_sigtap_layout",
+    "validate_safe_sigtap_ftp_url",
 ]

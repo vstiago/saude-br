@@ -584,10 +584,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--idss-file", type=Path, default=None)
     parser.add_argument("--igr-file", type=Path, default=None)
     parser.add_argument("--nip-file", type=Path, default=None)
-    parser.add_argument("--sigtap-opm-file", type=Path, default=None)
-    parser.add_argument("--sigtap-opm-url", default="")
+    parser.add_argument(
+        "--sigtap-opm-file",
+        type=Path,
+        default=None,
+        help="Arquivo local oficial da Tabela SIGTAP (.zip posicional ou .csv).",
+    )
+    parser.add_argument(
+        "--sigtap-opm-url",
+        default="",
+        help=(
+            "URL oficial da Tabela SIGTAP (https://*.gov.br, http:// restrito a "
+            "sigtap/ftp2.datasus.gov.br ou ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/). "
+            "Use quando a auto-descoberta estiver indisponível."
+        ),
+    )
     parser.add_argument("--sigtap-opm-competencia", default=None)
-    parser.add_argument("--auto-discover-sigtap", action="store_true")
+    parser.add_argument(
+        "--auto-discover-sigtap",
+        action="store_true",
+        help=(
+            "Tenta auto-descoberta oficial SIGTAP (HTTPS -> HTTP/80 restrito a "
+            "sigtap.datasus.gov.br -> FTP passivo ftp2.datasus.gov.br)."
+        ),
+    )
     parser.add_argument("--conitec-pcdts-file", type=Path, default=None)
     parser.add_argument("--conitec-pcdts-url", default="")
     parser.add_argument("--conitec-data-atualizacao", default=None)
