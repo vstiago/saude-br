@@ -1302,7 +1302,7 @@
                   <input id="ans-prazos-tuss" name="codigo_tuss_ou_procedimento" type="text" maxlength="120" autocomplete="off" data-no-persist="true" placeholder="Ex.: ressonância, 41101014">
                 </div>
                 <div class="field">
-                  <label for="ans-prazos-seg">Segmentação do plano (opcional)</label>
+                  <label for="ans-prazos-seg">Segmentação do plano (opcional — filtra consulta ao Rol TUSS)</label>
                   <select id="ans-prazos-seg" name="segmentacao_plano">
                     <option value="nao_informada">Não informada</option>
                     <option value="AMB">AMB (Ambulatorial)</option>
@@ -1312,6 +1312,7 @@
                     <option value="REF">REF (Referência)</option>
                     <option value="PAC">PAC (Alta Complexidade)</option>
                   </select>
+                  <p id="ans-prazos-seg-hint" class="status-note" hidden style="margin:0.25rem 0 0;">A segmentação escolhida só filtra a cobertura quando um código TUSS ou procedimento for informado acima.</p>
                 </div>
               </div>
               <div class="form-grid" style="margin-top:0.65rem;">

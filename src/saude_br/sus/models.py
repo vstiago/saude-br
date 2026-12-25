@@ -141,6 +141,7 @@ class AcessoRenameFaltaSusInput(StrictZeroPIIModel):
     renda_familiar_sm: Decimal = Field(default=Decimal("1.0"), ge=0)
     tratamento_oncologico: bool = False
     pcdt_slug: str | None = Field(default=None, max_length=64)
+    tipo_solicitacao: Literal["abertura", "renovacao"] = "abertura"
     medicamento_ou_tecnologia: StrictStr | None = Field(default=None, max_length=120)
 
     @field_validator("medicamento_ou_tecnologia", mode="before")

@@ -403,6 +403,15 @@ export function avaliarAcessoRenameEFaltaSus(
     resumo += ` Diante da falta/negativa, registre protocolo no Disque ${fs.ouvidoria_sus_telefone} e procure a Defensoria Pública (DPE/DPU).`;
   }
 
+  const tipoSolicitacaoRaw =
+    snap.tipo_solicitacao !== undefined && snap.tipo_solicitacao !== null
+      ? snap.tipo_solicitacao
+      : "abertura";
+  if (tipoSolicitacaoRaw !== "abertura" && tipoSolicitacaoRaw !== "renovacao") {
+    throw new Error("tipo_solicitacao deve ser 'abertura' ou 'renovacao'.");
+  }
+  const tipoSolicitacao = tipoSolicitacaoRaw;
+
   let checklistPcdt = null;
   let checklistTitulo = null;
   if (snap.pcdt_slug !== undefined && snap.pcdt_slug !== null) {
@@ -418,7 +427,7 @@ export function avaliarAcessoRenameEFaltaSus(
       const entry = cat?.pcdts?.find((p) => p.slug === slugNorm);
       if (entry && cat?.meta) {
         checklistTitulo = entry.titulo;
-        checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, "abertura");
+        checklistPcdt = buildPcdtChecklistItem(entry, cat.meta, tipoSolicitacao);
         for (const item of [...entry.documentos_especificos, ...entry.exames_previstos_protocolo]) {
           if (!docs.includes(item)) docs.push(item);
         }

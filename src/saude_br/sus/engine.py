@@ -572,7 +572,7 @@ def avaliar_acesso_rename_e_falta_sus(
         entry = next((p for p in catalog.pcdts if p.slug == slug_norm), None)
         if entry is not None:
             checklist_titulo = entry.titulo
-            checklist_pcdt = _build_pcdt_checklist_item(entry, catalog.meta, "abertura")
+            checklist_pcdt = _build_pcdt_checklist_item(entry, catalog.meta, inp.tipo_solicitacao)
             for doc_item in (*entry.documentos_especificos, *entry.exames_previstos_protocolo):
                 if doc_item not in docs:
                     docs.append(doc_item)
