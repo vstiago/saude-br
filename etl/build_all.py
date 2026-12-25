@@ -608,10 +608,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             "sigtap.datasus.gov.br -> FTP passivo ftp2.datasus.gov.br)."
         ),
     )
-    parser.add_argument("--conitec-pcdts-file", type=Path, default=None)
-    parser.add_argument("--conitec-pcdts-url", default="")
-    parser.add_argument("--conitec-data-atualizacao", default=None)
-    parser.add_argument("--auto-discover-conitec", action="store_true")
+    parser.add_argument(
+        "--conitec-pcdts-file",
+        type=Path,
+        default=None,
+        help="Arquivo local oficial do índice CONITEC PCDTs (.json ou .csv).",
+    )
+    parser.add_argument(
+        "--conitec-pcdts-url",
+        default="",
+        help=(
+            "URL oficial HTTPS (*.gov.br) do índice CONITEC PCDTs (.json ou .csv). "
+            "Use quando a auto-descoberta estiver indisponível."
+        ),
+    )
+    parser.add_argument(
+        "--conitec-data-atualizacao",
+        default=None,
+        help="Data ISO YYYY-MM-DD opcional de atualização do catálogo CONITEC.",
+    )
+    parser.add_argument(
+        "--auto-discover-conitec",
+        action="store_true",
+        help=(
+            "Tenta auto-descoberta oficial CONITEC (links JSON/CSV gov.br com fallback "
+            "para as tabelas HTML oficiais /pcdt, /ddt, /protocolos-de-uso-pu e "
+            "/diretrizes-brasileiras-db)."
+        ),
+    )
     parser.add_argument("--anvisa-url", default=ANVISA_DEFAULT_URL)
     parser.add_argument("--cmed-url", default=CMED_DEFAULT_URL)
     parser.add_argument("--cmed-xls-url", default="")
