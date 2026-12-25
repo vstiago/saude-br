@@ -13449,4 +13449,7 @@ console.log(JSON.stringify({
     assert "if (!emissaoVal && !vigenciaVal && !slugVal)" in app_js
     assert 'label: "Exames do PCDT"' in app_js
     assert "const regLabel =" in app_js
+    assert '"derivado_cannabis_rdc660"' in app_js
+    assert '"substancia_controlada_344"' in app_js
+    assert "Port. 344 + RDC 81" in app_js
     assert "const aduLabel =" in app_js

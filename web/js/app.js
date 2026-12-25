@@ -8638,9 +8638,11 @@ function wireImportacaoPf() {
         const regLabel =
           res.destino_uso === "unidade_saude_pj"
             ? "RDC 488/2021 (PJ)"
-            : res.categoria_produto === "cannabis_rdc660"
+            : res.categoria_produto === "derivado_cannabis_rdc660"
               ? "RDC 660/2022"
-              : "RDC 81/2008";
+              : res.categoria_produto === "substancia_controlada_344"
+                ? "Port. 344 + RDC 81"
+                : "RDC 81/2008";
         const aduLabel =
           res.destino_uso === "unidade_saude_pj"
             ? "Rito PJ (RDC 488)"
