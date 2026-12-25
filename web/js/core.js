@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Núcleo compartilhado JS do saude-br (camada fina sobre `web/vendor/ecobr/`):
  * - Normalização textual exata (`foldText` em paridade com Python `_fold`)
@@ -20,6 +21,28 @@ import {
   containsPiiInInput as ecobrContainsPiiInInput,
 } from "../vendor/ecobr/pii-guard.js";
 
+/** @typedef {string | number | bigint | null | undefined} DecimalInput */
+/** @typedef {{ meta: { effective_from: string }, [key: string]: unknown }} SaudeParamsVersionLike */
+/** @typedef {{ default_competencia?: string, parametros: Record<string, SaudeParamsVersionLike> }} SaudeParamsBundleLike */
+/**
+ * @typedef {object} MonitoramentoVigente
+ * @property {string} norma
+ * @property {string} status
+ * @property {string} vigencia_inicio
+ * @property {string} resumo
+ */
+/**
+ * @typedef {object} MonitoramentoItem
+ * @property {string} norma
+ * @property {string} status
+ * @property {string} resumo
+ * @property {string | null} data_ato
+ * @property {string | null} publicacao_dou
+ * @property {string | null} periodo_contribuicoes
+ */
+/** @typedef {"cp_anvisa_1439_2026" | "portaria_gm_ms_11685_2026" | "pl_5875_2013" | "pl_1936_2024"} MonitoramentoNormativoKey */
+/** @typedef {{ rn_ans_659_2025: MonitoramentoVigente } & Record<string, MonitoramentoVigente | MonitoramentoItem>} MonitoramentoNormativoMap */
+
 const HEALTH_EXTRA_PII_KEYS = Object.freeze(["cro", "coren", "nome_paciente"]);
 export const ALLOWED_NON_PII_KEYS = Object.freeze(["cpf_regular"]);
 const ALLOWED_NON_PII_KEY_SET = new Set(ALLOWED_NON_PII_KEYS);
@@ -27,6 +50,7 @@ const ALLOWED_NON_PII_KEY_SET = new Set(ALLOWED_NON_PII_KEYS);
 export const FORBIDDEN_PII_KEYS = new Set([...ECO_FORBIDDEN_PII_KEYS, ...HEALTH_EXTRA_PII_KEYS]);
 
 // Padrões adicionais além dos cobertos por `vendor/ecobr/pii-guard.js`.
+/** @type {ReadonlyArray<readonly [string, RegExp]>} */
 const HEALTH_EXTRA_PATTERNS = Object.freeze([
   ["CNS (15 dígitos)", /\b\d{3}\s?\d{4}\s?\d{4}\s?\d{4}\b/],
   ["telefone/celular", /\b(?:\+?55\s?)?\(?\d{2}\)?[-\s]{0,3}9?\d{4}[-\s]?\d{4}\b/],
@@ -37,6 +61,10 @@ const FORBIDDEN_KEY_PREFIX_RE = /^(?:cpf_|cns_|cid_|rg_|prontuario_|carteirinha_
 
 export { divHalfUpBigInt, mulDecimalHalfUp, parseDecimalParts };
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function foldText(value) {
   return String(value ?? "")
     .normalize("NFKD")
@@ -46,6 +74,10 @@ export function foldText(value) {
     .replace(/\s+/g, " ");
 }
 
+/**
+ * @param {unknown} rawKey
+ * @returns {boolean}
+ */
 function isForbiddenKey(rawKey) {
   const norm = String(rawKey).trim().toLowerCase().replace(/[-\s.]+/g, "_");
   if (ALLOWED_NON_PII_KEY_SET.has(norm)) return false;
@@ -57,6 +89,12 @@ function isForbiddenKey(rawKey) {
   );
 }
 
+/**
+ * @param {unknown} payload
+ * @param {string} [path]
+ * @param {Set<object>} [seen]
+ * @returns {void}
+ */
 function scanHealthExtras(payload, path = "entrada", seen = new Set()) {
   if (typeof payload === "string") {
     for (const [label, re] of HEALTH_EXTRA_PATTERNS) {
@@ -104,6 +142,12 @@ function scanHealthExtras(payload, path = "entrada", seen = new Set()) {
   }
 }
 
+/**
+ * @param {unknown} payload
+ * @param {string} [path]
+ * @param {Set<object>} [seen]
+ * @returns {void}
+ */
 export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   // Delega detecção padrão (CPF/CNPJ/CEP/e-mail/RG/NIS/etc.) ao `pii-guard.js` do ecobr-kit.
   const coreReason = ecobrContainsPiiInInput(payload, new Set(), {
@@ -118,6 +162,10 @@ export function assertZeroPii(payload, path = "entrada", seen = new Set()) {
   scanHealthExtras(payload, path, seen);
 }
 
+/**
+ * @param {DecimalInput | boolean} value
+ * @returns {bigint}
+ */
 export function toCents(value) {
   if (typeof value === "boolean") {
     throw new Error("Valor booleano não é aceito como quantia monetária.");
@@ -131,6 +179,10 @@ export function toCents(value) {
   return ecobrToCents(value);
 }
 
+/**
+ * @param {bigint | number | string | boolean} cents
+ * @returns {string}
+ */
 export function fromCents(cents) {
   if (typeof cents === "boolean") {
     throw new Error("Valor booleano não é aceito como centavos.");
@@ -138,6 +190,10 @@ export function fromCents(cents) {
   return ecobrFromCents(BigInt(cents));
 }
 
+/**
+ * @param {bigint | number | string | boolean} cents
+ * @returns {string}
+ */
 export function formatBrlFromCents(cents) {
   if (typeof cents === "boolean") {
     throw new Error("Valor booleano não é aceito como centavos.");
@@ -146,10 +202,20 @@ export function formatBrlFromCents(cents) {
   return ecobrFormatBrlFromCents(BigInt(cents)).replace(/^R\$ -/, "-R$ ");
 }
 
+/**
+ * @param {bigint | number | string} baseCents
+ * @param {DecimalInput} rawDecimal
+ * @returns {bigint}
+ */
 export function mulCentsByDecimalToCents(baseCents, rawDecimal) {
   return mulDecimalHalfUp(fromCents(baseCents), rawDecimal, 2);
 }
 
+/**
+ * @param {string} isoDate
+ * @param {number} deltaDays
+ * @returns {string}
+ */
 export function addDaysIso(isoDate, deltaDays) {
   const s = String(isoDate ?? "").trim();
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -174,6 +240,10 @@ export function addDaysIso(isoDate, deltaDays) {
   return `${yy}-${mm}-${dd}`;
 }
 
+/**
+ * @param {unknown} raw
+ * @returns {string}
+ */
 export function parseBrDateToIso(raw) {
   const s = String(raw ?? "").trim();
   if (!s) return "";
@@ -204,6 +274,10 @@ export function parseBrDateToIso(raw) {
   return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/**
+ * @param {unknown} isoDate
+ * @returns {string}
+ */
 export function formatIsoToBrDate(isoDate) {
   const s = String(isoDate ?? "").trim();
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -211,6 +285,12 @@ export function formatIsoToBrDate(isoDate) {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+/**
+ * @param {SaudeParamsBundleLike | null | undefined} paramsBundle
+ * @param {string | null} [competencia]
+ * @param {string | null} [referenceDateIso]
+ * @returns {{ params: SaudeParamsVersionLike, refDate: string }}
+ */
 export function resolveParams(paramsBundle, competencia = null, referenceDateIso = null) {
   const map = paramsBundle?.parametros;
   if (!map || typeof map !== "object") {
@@ -238,6 +318,7 @@ export function resolveParams(paramsBundle, competencia = null, referenceDateIso
   return { params: map[def], refDate: map[def].meta.effective_from };
 }
 
+/** @type {Readonly<Record<string, string>>} */
 const MONITORAMENTO_EXPECTED_STATUS = Object.freeze({
   rn_ans_659_2025: "vigente",
   cp_anvisa_1439_2026: "consulta_publica_nao_vigente",
@@ -259,12 +340,21 @@ const MONITORAMENTO_ITEM_ALLOWED_KEYS = new Set([
 ]);
 const MONITORAMENTO_STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 function isStrictPlainObjMon(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * @param {Record<string, unknown>} obj
+ * @param {string} label
+ * @returns {void}
+ */
 function assertNoSymbolsMon(obj, label) {
   for (const key of Reflect.ownKeys(obj)) {
     if (typeof key === "symbol") {
@@ -273,6 +363,13 @@ function assertNoSymbolsMon(obj, label) {
   }
 }
 
+/**
+ * @param {Record<string, unknown>} obj
+ * @param {ReadonlySet<string>} allowedSet
+ * @param {readonly string[]} requiredKeys
+ * @param {string} label
+ * @returns {void}
+ */
 function assertExactKeysMon(obj, allowedSet, requiredKeys, label) {
   assertNoSymbolsMon(obj, label);
   const ownKeys = Object.keys(obj);
@@ -288,21 +385,40 @@ function assertExactKeysMon(obj, allowedSet, requiredKeys, label) {
   }
 }
 
+/**
+ * @param {Record<string, unknown>} obj
+ * @param {string} key
+ * @param {string} label
+ * @returns {string}
+ */
 function parseNonBlankStrMon(obj, key, label) {
-  if (!Object.hasOwn(obj, key) || typeof obj[key] !== "string" || !obj[key].trim()) {
+  const val = obj[key];
+  if (!Object.hasOwn(obj, key) || typeof val !== "string" || !val.trim()) {
     throw new TypeError(`Campo '${label}.${key}' deve ser string não vazia.`);
   }
-  return obj[key];
+  return val;
 }
 
+/**
+ * @param {Record<string, unknown>} obj
+ * @param {string} key
+ * @param {string} label
+ * @returns {string | null}
+ */
 function parseOptionalNonBlankStrMon(obj, key, label) {
-  if (!Object.hasOwn(obj, key) || obj[key] === null) return null;
-  if (typeof obj[key] !== "string" || !obj[key].trim()) {
+  const val = obj[key];
+  if (!Object.hasOwn(obj, key) || val === null) return null;
+  if (typeof val !== "string" || !val.trim()) {
     throw new TypeError(`Campo opcional '${label}.${key}' deve ser null ou string não vazia.`);
   }
-  return obj[key];
+  return val;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} label
+ * @returns {string}
+ */
 function parseStrictIsoDateMon(value, label) {
   if (typeof value !== "string") {
     throw new TypeError(`Campo '${label}' deve ser string ISO AAAA-MM-DD.`);
@@ -321,6 +437,10 @@ function parseStrictIsoDateMon(value, label) {
   return value;
 }
 
+/**
+ * @param {unknown} params
+ * @returns {MonitoramentoNormativoMap}
+ */
 export function validateMonitoramentoNormativo(params) {
   if (!isStrictPlainObjMon(params)) {
     throw new TypeError("Parâmetros inválidos: esperado objeto simples.");
@@ -357,14 +477,18 @@ export function validateMonitoramentoNormativo(params) {
       `Status inválido para 'rn_ans_659_2025': esperado '${MONITORAMENTO_EXPECTED_STATUS.rn_ans_659_2025}', recebido '${rnStatus}'.`,
     );
   }
-  parseStrictIsoDateMon(rn.vigencia_inicio, "monitoramento_normativo.rn_ans_659_2025.vigencia_inicio");
+  const rnVigencia = parseStrictIsoDateMon(
+    rn.vigencia_inicio,
+    "monitoramento_normativo.rn_ans_659_2025.vigencia_inicio",
+  );
   const rnResumo = parseNonBlankStrMon(rn, "resumo", "monitoramento_normativo.rn_ans_659_2025");
 
+  /** @type {MonitoramentoNormativoMap} */
   const out = {
     rn_ans_659_2025: {
       norma: rnNorma,
       status: rnStatus,
-      vigencia_inicio: rn.vigencia_inicio,
+      vigencia_inicio: rnVigencia,
       resumo: rnResumo,
     },
   };
@@ -401,12 +525,21 @@ export function validateMonitoramentoNormativo(params) {
   return out;
 }
 
+/**
+ * @param {unknown} params
+ * @returns {string}
+ */
 export function formatNotaFiscalizacaoAns(params) {
   const mn = validateMonitoramentoNormativo(params);
   const rn = mn.rn_ans_659_2025;
   return `${rn.norma}: ${rn.resumo}`;
 }
 
+/**
+ * @param {unknown} params
+ * @param {MonitoramentoNormativoKey | string} key
+ * @returns {string}
+ */
 export function formatNotaMonitoramento(params, key) {
   if (typeof key !== "string" || key === "rn_ans_659_2025" || !Object.hasOwn(MONITORAMENTO_EXPECTED_STATUS, key)) {
     throw new TypeError(`Chave de monitoramento não vigente inválida: '${String(key)}'.`);
@@ -416,9 +549,16 @@ export function formatNotaMonitoramento(params, key) {
   return `[${item.status}] ${item.norma} — ${item.resumo}`;
 }
 
+/**
+ * @param {BufferSource} uint8Bytes
+ * @returns {Promise<string>}
+ */
 export async function computeSha256Hex(uint8Bytes) {
   if (globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", uint8Bytes);
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      /** @type {BufferSource} */ (uint8Bytes),
+    );
     return Array.from(new Uint8Array(digest))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
@@ -426,6 +566,10 @@ export async function computeSha256Hex(uint8Bytes) {
   throw new Error("Web Crypto SubtleCrypto indisponível para verificação SHA-256.");
 }
 
+/**
+ * @param {Uint8Array} uint8Bytes
+ * @returns {Promise<unknown>}
+ */
 export async function decompressGzipJson(uint8Bytes) {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("DecompressionStream indisponível neste ambiente.");
@@ -447,6 +591,10 @@ const DATA_URL_DOT_SEG_RE = /(?:^|\/)\.\.?(?:\/|$)/;
 /**
  * Decodifica percent-encoding iterativamente com limite fixo de passadas,
  * falhando fechado em sequências inválidas ou aninhamento excessivo.
+ * @param {string} raw
+ * @param {string} [label]
+ * @param {number} [maxPasses]
+ * @returns {string}
  */
 export function decodeUrlIteratively(raw, label = "baseUrl", maxPasses = 5) {
   let current = raw;
@@ -470,6 +618,9 @@ export function decodeUrlIteratively(raw, label = "baseUrl", maxPasses = 5) {
  * Bloqueia HTTP cross-origin (ou sem origem), protocol-relative (`//`), traversal (`.`/`..`),
  * esquemas inseguros, backslashes, credenciais embutidas, query/fragment, caracteres de controle e
  * variantes percent-encoded (inclusive duplamente codificadas).
+ * @param {string} rawUrl
+ * @param {{ trailingSlash?: boolean }} [options]
+ * @returns {string}
  */
 export function validateSafeDataBaseUrl(rawUrl, { trailingSlash = false } = {}) {
   if (typeof rawUrl !== "string" || rawUrl.trim() === "") {

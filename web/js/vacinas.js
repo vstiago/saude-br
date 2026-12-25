@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Motor determinístico offline do Calendário Nacional de Vacinação PNI/MS 2026 + .ics Zero-PII.
  * Paridade com src/saude_br/vacinas/engine.py.
@@ -5,11 +6,59 @@
 
 import { assertZeroPii } from "./core.js";
 
+/**
+ * @typedef {object} VacinaPniItem
+ * @property {string} vacina
+ * @property {string} momento_rotina
+ * @property {number} [mes_offset]
+ */
+
+/**
+ * @typedef {object} CalendarioPniInput
+ * @property {string} [grupo]
+ * @property {boolean} [gerar_ics]
+ * @property {number | string} [ano_referencia]
+ * @property {number | string} [mes_referencia]
+ */
+
+/**
+ * @typedef {object} CalendarioPniBundle
+ * @property {{
+ *   meta: { edicao: string, aviso: string },
+ *   grupos?: Record<string, VacinaPniItem[]>,
+ * }} [calendario_pni]
+ * @property {unknown[]} [canais_emergencia]
+ * @property {string} [aviso_legal]
+ */
+
+/**
+ * @typedef {object} CalendarioPniResult
+ * @property {string} edicao_pni
+ * @property {string} grupo
+ * @property {VacinaPniItem[]} vacinas
+ * @property {number} total_vacinas
+ * @property {string | null} ics_conteudo
+ * @property {string} aviso_pni
+ * @property {string} resumo
+ * @property {unknown[]} canais_emergencia
+ * @property {string} aviso_legal
+ */
+
+/**
+ * @param {number} year
+ * @param {number} month
+ * @param {number} offset
+ * @returns {[number, number]}
+ */
 function addMonths(year, month, offset) {
   const total = year * 12 + (month - 1) + offset;
   return [Math.floor(total / 12), (total % 12) + 1];
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function escapeIcs(value) {
   return String(value ?? "")
     .replace(/\\/g, "\\\\")
@@ -18,6 +67,10 @@ function escapeIcs(value) {
     .replace(/\r?\n/g, " ");
 }
 
+/**
+ * @param {string} str
+ * @returns {string}
+ */
 function fnv1aHex(str) {
   let hash = 0x811c9dc5;
   for (let i = 0; i < str.length; i += 1) {
@@ -27,6 +80,13 @@ function fnv1aHex(str) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * @param {string} grupo
+ * @param {readonly VacinaPniItem[]} vacinas
+ * @param {number} anoRef
+ * @param {number} mesRef
+ * @returns {string}
+ */
 export function buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) {
   const lines = [
     "BEGIN:VCALENDAR",
@@ -58,6 +118,11 @@ export function buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) {
   return `${lines.join("\r\n")}\r\n`;
 }
 
+/**
+ * @param {CalendarioPniInput} rawInput
+ * @param {CalendarioPniBundle | null | undefined} paramsBundle
+ * @returns {CalendarioPniResult}
+ */
 export function consultarCalendarioVacinalPni(rawInput, paramsBundle) {
   assertZeroPii(rawInput);
   const pni = paramsBundle?.calendario_pni;

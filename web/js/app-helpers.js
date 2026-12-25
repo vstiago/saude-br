@@ -1,9 +1,27 @@
+// @ts-check
 /**
  * Helpers puros e testáveis diretamente em Node para a camada de UI do saude-br.
  * Sem acesso a DOM, rede ou armazenamento local.
  */
 
 import { parseDecimalParts } from "./core.js";
+
+/**
+ * @typedef {object} CmedAuditAmounts
+ * @property {number} precoNum
+ * @property {number | null} tetoNum
+ */
+
+/**
+ * @typedef {object} ScrubLegacyOptions
+ * @property {((key: string) => boolean) | null} [isAllowedField]
+ */
+
+/**
+ * @typedef {object} FormatCnesResumoOptions
+ * @property {(text: string) => string} [formatPacienteText]
+ * @property {(group: string, key: string) => string} [formatEnumLabel]
+ */
 
 export const LEGACY_REDIRECT_CLINICAL_FIELDS = Object.freeze(
   new Set([
@@ -19,6 +37,7 @@ export const LEGACY_REDIRECT_CLINICAL_FIELDS = Object.freeze(
   ]),
 );
 
+/** @type {ReadonlyArray<readonly [string, string]>} */
 const NORMATIVE_NOTE_TAGS = Object.freeze([
   ["[projeto_de_lei_em_tramitacao]", "Projeto de lei em tramitação"],
   ["[em_transicao]", "Em transição"],
@@ -27,6 +46,9 @@ const NORMATIVE_NOTE_TAGS = Object.freeze([
 
 /**
  * Valida preço cobrado e teto manual opcional na auditoria CMED.
+ * @param {string | number | null | undefined} precoParsed
+ * @param {string | number | null | undefined} [tetoRaw]
+ * @returns {CmedAuditAmounts}
  */
 export function validateCmedAuditAmounts(precoParsed, tetoRaw = "") {
   if (!precoParsed) {
@@ -47,8 +69,12 @@ export function validateCmedAuditAmounts(precoParsed, tetoRaw = "") {
 
 /**
  * Remove campos clínicos/sensíveis e chaves não permitidas no redirecionamento de links legados.
+ * @param {Record<string, unknown> | null | undefined} rawFields
+ * @param {ScrubLegacyOptions} [options]
+ * @returns {Record<string, unknown>}
  */
 export function scrubLegacyRedirectFields(rawFields, { isAllowedField = null } = {}) {
+  /** @type {Record<string, unknown>} */
   const safe = Object.create(null);
   if (!rawFields || typeof rawFields !== "object") return safe;
   for (const [k, v] of Object.entries(rawFields)) {
@@ -61,6 +87,9 @@ export function scrubLegacyRedirectFields(rawFields, { isAllowedField = null } =
 
 /**
  * Formata o resumo textual do buscador CNES para linguagem cidadã sem jargão técnico.
+ * @param {unknown} cnesResumo
+ * @param {FormatCnesResumoOptions} [options]
+ * @returns {string}
  */
 export function formatCnesResumoUi(
   cnesResumo,
@@ -88,6 +117,9 @@ export function formatCnesResumoUi(
 /**
  * Compara dois valores decimais em escala arbitrária (BigInt), evitando arredondamento para centavos.
  * Retorna -1, 0, 1 ou null se algum valor for inválido.
+ * @param {string | number | bigint | null | undefined} aRaw
+ * @param {string | number | bigint | null | undefined} bRaw
+ * @returns {-1 | 0 | 1 | null}
  */
 export function compareDecimalStrings(aRaw, bRaw) {
   let pa;
@@ -111,6 +143,8 @@ export function compareDecimalStrings(aRaw, bRaw) {
 
 /**
  * Humaniza tags normativas internas e evita duplicação quando o texto já inclui o rótulo.
+ * @param {unknown} text
+ * @returns {string}
  */
 export function formatNormativeNoteText(text) {
   if (typeof text !== "string" || !text.trim()) return "";
