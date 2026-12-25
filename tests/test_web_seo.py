@@ -132,7 +132,7 @@ def test_build_site_seo_social_cards_and_jsonld(tmp_path: Path) -> None:
         assert f"/{removed}/" not in llms
     assert "30 tools" in llms
     assert "30 tools" in llms_full
-    assert "`0.9.0`" in llms_full
+    assert "`0.9.1`" in llms_full
     for tool_name in (
         "consultar_operadora_ans",
         "planejar_cesta_medicamentos",
@@ -1127,7 +1127,7 @@ def test_wbs97_hub_5_categories_and_6_pain_triage_shortcuts() -> None:
         assert f"### {lbl} ({cnt})" in llms_src
     assert "estimativa de custo exato (R$)" in llms_src
     assert "campos neutros" in llms_src
-    assert "- Versão: `0.9.0`" in llms_full_src
+    assert "- Versão: `0.9.1`" in llms_full_src
     assert "Versão alvo:" not in llms_full_src
 
     # 5. Paridade direta (incl. subtitle e tags) com web/js/catalog.js via Node
