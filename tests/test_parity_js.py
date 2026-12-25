@@ -10838,10 +10838,9 @@ console.log(
     assert "RENAME_COMPONENT_TITLES" in cesta_src
     assert cesta_src.count('removeAttribute?.("aria-activedescendant")') >= 5
 
-    # Round-3: rejeição cmed-teto=0 na auditoria CMED
+    # Round-3: rejeição cmed-teto=0 na auditoria CMED (helper real em app-helpers.js)
     audit_src = app_js[app_js.index("const runCmedAudit =") : app_js.index("const selectMedItem =")]
-    assert 'throw new Error("Teto CMED deve ser maior que R$ 0,00.");' in audit_src
-    assert "tetoNum <= 0" in audit_src
+    assert "validateCmedAuditAmounts(precoParsed, tetoRaw);" in audit_src
 
     # Round-3: normalização de unidades (50mg vs 50 mg), dedup por paNorm|apr,
     # getCopyPrivacyNote("cesta-medicamentos", summary vs link/qr) e cmed-teto=0
@@ -10855,6 +10854,7 @@ console.log(
     )
     r3_script = r"""
 import { readFileSync } from "node:fs";
+import { validateCmedAuditAmounts } from "./web/js/app-helpers.js";
 import { classificarReceitaMedicamento } from "./web/js/medicamentos.js";
 
 const input = JSON.parse(readFileSync(0, "utf-8"));
@@ -10879,8 +10879,13 @@ const noteSummary = getCopyPrivacyNote(cestaPanel, "summary");
 const noteLink = getCopyPrivacyNote(cestaPanel, "link");
 const noteQr = getCopyPrivacyNote(cestaPanel, "qr");
 
-// Verifica lógica de rejeição teto = 0
-const tetoZeroRejected = !Number.isFinite(Number("0")) || Number("0") <= 0;
+// Invoca o helper real para validar rejeição de teto = 0
+let tetoZeroRejected = false;
+try {
+  validateCmedAuditAmounts("19.90", "0");
+} catch (err) {
+  tetoZeroRejected = String(err?.message || "").includes("Teto CMED deve ser maior que R$ 0,00.");
+}
 
 console.log(
   JSON.stringify({
@@ -11837,13 +11842,15 @@ def test_wbs95_round2_regressions() -> None:
         tag = re.search(rf'<input[^>]*id="{cid}"[^>]*>', html_src)
         assert tag is not None, cid
         assert 'data-no-persist="true"' in tag.group(0), cid
+    helpers_js = (ROOT / "web" / "js" / "app-helpers.js").read_text(encoding="utf-8")
     for tok in (
-        'k === "raps-horas"',
-        'k === "raps-mp-comunicado"',
-        'k === "pac-sedacao"',
-        "if (!ctrl || (targetPanel && !targetPanel.contains(ctrl)))",
+        '"raps-horas"',
+        '"raps-mp-comunicado"',
+        '"pac-sedacao"',
     ):
-        assert tok in app_js, tok
+        assert tok in helpers_js, tok
+    assert "scrubLegacyRedirectFields(" in app_js
+    assert "if (!ctrl || (targetPanel && !targetPanel.contains(ctrl))) return false;" in app_js
 
     # 2. [MAJOR] Deep-link estático de requerimentos, fila-data-prot, base legal e polimento
     assert 'hash: buildStaticHandoffHash("requerimentos", { tipo_modelo: reqDeepModelo })' in app_js
@@ -12860,26 +12867,33 @@ def test_wbs97_triage_filter_cnes_phrasing_and_ans_modo() -> None:
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     html_src = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 
-    # 1. PR #116 follow-up: gênero feminino + capitalização em cnesResumoUi
-    o_shard_rule = (
-        '.replace(/\\bo shard da UF\\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))'
-    )
-    pos_o_shard = app_js.index(o_shard_rule)
-    pos_shard = app_js.index('.replace(/\\bshard da UF\\b/gi, "base da UF")')
-    assert pos_o_shard < pos_shard
+    # 1. PR #116 follow-up: gênero feminino + capitalização em formatCnesResumoUi (helper real)
+    assert "formatCnesResumoUi(" in app_js
 
-    js_cnes = _run_node(
-        """
-const lowerMsg = "Nenhuma unidade SUS localizada para os filtros informados "
-  + "(verifique se o shard da UF ou catálogo offline CNES está carregado).";
-const upperMsg = "O shard da UF ainda não foi carregado.";
-const fix = (s) => s
-  .replace(/\\bo shard da UF\\b/gi, (m) => (m[0] === "O" ? "A base da UF" : "a base da UF"))
-  .replace(/\\bshard da UF\\b/gi, "base da UF");
-console.log(JSON.stringify({ lower: fix(lowerMsg), upper: fix(upperMsg) }));
-""",
-        {},
+    import subprocess as _sp
+
+    _cnes_proc = _sp.run(
+        [
+            "node",
+            "-e",
+            (
+                'import("./web/js/app-helpers.js").then(({ formatCnesResumoUi }) => {'
+                '  const lowerMsg = "Nenhuma unidade SUS localizada para os filtros informados "'
+                '    + "(verifique se o shard da UF ou catálogo offline CNES está carregado).";'
+                '  const upperMsg = "O shard da UF ainda não foi carregado.";'
+                "  console.log(JSON.stringify({"
+                "    lower: formatCnesResumoUi(lowerMsg),"
+                "    upper: formatCnesResumoUi(upperMsg),"
+                "  }));"
+                "});"
+            ),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    js_cnes: dict[str, Any] = json.loads(_cnes_proc.stdout)
     assert "verifique se a base da UF ou catálogo offline CNES está carregado" in js_cnes["lower"]
     assert js_cnes["upper"] == "A base da UF ainda não foi carregado."
 
@@ -13136,3 +13150,105 @@ console.log(
     assert res["sEmptyReset"]["emptyHidden"] is True
     assert res["sEmptyReset"]["barHidden"] is True
     assert res["sEmptyReset"]["allChipPressed"] == "true"
+
+
+def test_v091_app_helpers_direct_node_tests() -> None:
+    if shutil.which("node") is None:
+        pytest.skip("node não disponível")
+
+    helpers_src = (ROOT / "web" / "js" / "app-helpers.js").read_text(encoding="utf-8")
+    assert "localStorage" not in helpers_src
+    assert "sessionStorage" not in helpers_src
+    assert '"./js/app-helpers.js"' in (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+
+    import subprocess
+
+    script = """
+import {
+  compareDecimalStrings,
+  formatCnesResumoUi,
+  formatNormativeNoteText,
+  scrubLegacyRedirectFields,
+  validateCmedAuditAmounts,
+} from "./web/js/app-helpers.js";
+
+const catchMsg = (fn) => {
+  try {
+    fn();
+    return null;
+  } catch (err) {
+    return err?.message || String(err);
+  }
+};
+
+const scrubbed = scrubLegacyRedirectFields(
+  {
+    "raps-horas": "72",
+    "raps-mp-comunicado": true,
+    "pac-sedacao": true,
+    "ans-inad-internado": true,
+    "ans-descred-internado": true,
+    "pac-etapa": "pos_laudo_tratamento_60d",
+    "lme-pcdt-slug": "asma",
+    "pac-dias": "15",
+    "med-consulta": "losartana",
+  },
+  { isAllowedField: (k) => k !== "med-consulta" },
+);
+
+const out = {
+  emptyPreco: catchMsg(() => validateCmedAuditAmounts("", "")),
+  zeroPreco: catchMsg(() => validateCmedAuditAmounts("0", "")),
+  negTeto: catchMsg(() => validateCmedAuditAmounts("10.00", "-1")),
+  zeroTeto: catchMsg(() => validateCmedAuditAmounts("10.00", "0")),
+  validAmounts: validateCmedAuditAmounts("24.90", "16.86"),
+  scrubbedKeys: Object.keys(scrubbed),
+  scrubbedProto: Object.getPrototypeOf(scrubbed) === null,
+  cnesRlEstab: formatCnesResumoUi("Faltam rlEstabSipac / rlEstabServClass"),
+  cnesLower: formatCnesResumoUi("Verifique o shard da UF ('cer', categoria 'ubs')"),
+  cnesUpper: formatCnesResumoUi("O shard da UF está pronto.", {
+    formatEnumLabel: (_g, k) => k.toUpperCase(),
+  }),
+  cnesEnum: formatCnesResumoUi("Filtro 'cacon_unacon' (categoria 'todas').", {
+    formatEnumLabel: (_g, k) => (k === "cacon_unacon" ? "CACON/UNACON" : k),
+  }),
+  cmpLess: compareDecimalStrings("299,999", "300,00"),
+  cmpEq: compareDecimalStrings("300.000", "300,00"),
+  cmpGreater: compareDecimalStrings("300,001", "300,00"),
+  cmpInvalid: compareDecimalStrings("abc", "10"),
+  notePlNoDup: formatNormativeNoteText(
+    "[projeto_de_lei_em_tramitacao] PL nº 5.875/2013 — Projeto de lei em tramitação no Congresso.",
+  ),
+  notePlPrefix: formatNormativeNoteText(
+    "[projeto_de_lei_em_tramitacao] Texto sem rótulo prévio.",
+  ),
+  noteTransicao: formatNormativeNoteText("[em_transicao] Vigência escalonada."),
+};
+console.log(JSON.stringify(out));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    res: dict[str, Any] = json.loads(proc.stdout)
+    assert res["emptyPreco"] == "Informe o preço cobrado (R$) para auditar."
+    assert res["zeroPreco"] == "Preço cobrado deve ser maior que R$ 0,00."
+    assert res["negTeto"] == "Teto CMED deve ser maior que R$ 0,00."
+    assert res["zeroTeto"] == "Teto CMED deve ser maior que R$ 0,00."
+    assert res["validAmounts"] == {"precoNum": 24.9, "tetoNum": 16.86}
+    assert res["scrubbedKeys"] == ["pac-dias"]
+    assert res["scrubbedProto"] is True
+    assert "rlEstab" not in res["cnesRlEstab"]
+    assert "a base da UF" in res["cnesLower"]
+    assert res["cnesUpper"] == "A base da UF está pronto."
+    assert res["cnesEnum"] == "Filtro CACON/UNACON (todas as categorias)."
+    assert res["cmpLess"] == -1
+    assert res["cmpEq"] == 0
+    assert res["cmpGreater"] == 1
+    assert res["cmpInvalid"] is None
+    assert res["notePlNoDup"] == "PL nº 5.875/2013 — Projeto de lei em tramitação no Congresso."
+    assert res["notePlPrefix"] == "Projeto de lei em tramitação · Texto sem rótulo prévio."
+    assert res["noteTransicao"] == "Em transição · Vigência escalonada."
