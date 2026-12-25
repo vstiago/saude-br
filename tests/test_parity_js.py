@@ -13392,13 +13392,19 @@ const cmedUf = makeEl("select", {
   "data-report-ignore": "true",
 });
 const buscaP = makeEl("p", {}, "Losartana: gratuito na Farmácia Popular");
-const buscaBox = makeEl("div", { id: "result-med-busca", class: "result-box" }, buscaP.textContent, [
-  buscaP,
-]);
+const buscaBox = makeEl(
+  "div",
+  { id: "result-med-busca", class: "result-box" },
+  buscaP.textContent,
+  [buscaP],
+);
 const auditP = makeEl("p", {}, "Preço cobrado acima do teto PMC");
-const auditBox = makeEl("div", { id: "result-cmed-audit", class: "result-box" }, auditP.textContent, [
-  auditP,
-]);
+const auditBox = makeEl(
+  "div",
+  { id: "result-cmed-audit", class: "result-box" },
+  auditP.textContent,
+  [auditP],
+);
 const medPanel = makeEl("section", { id: "panel-medicamentos" }, "", [
   medUf,
   medQuery,
