@@ -74,6 +74,12 @@ uv run mypy --strict src tests scripts etl
 uv run pytest -v
 ```
 
+### Atualização de snapshots ETL (override manual)
+
+Quando `--auto-discover-sigtap` não conseguir acessar os portais oficiais (ex.: bloqueio de rede ou manutenção no DATASUS), informe explicitamente a origem oficial:
+
+- **SIGTAP OPM (`#101`):** tenta `https://`, depois `http://` restrito a `sigtap.datasus.gov.br` e por fim FTP passivo oficial (`ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/`). Override manual: `--sigtap-opm-url <URL_OFICIAL>` ou `--sigtap-opm-file <CAMINHO_ZIP_OU_CSV>`.
+
 ## Registro MCP
 
 mcp-name: io.github.vstiago/saude-br

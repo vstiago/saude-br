@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ftplib
 import hashlib
 import io
 import json
@@ -834,3 +835,339 @@ def test_round1_review_regressions_url_ssl_zip_html_and_sigtap_sort(
         index_urls=("https://sigtap.datasus.gov.br/inicio.jsp",),
     )
     assert chosen == "https://sigtap.datasus.gov.br/dl/TabelaUnificada_202612_v10.zip?a=1&b=2"
+
+
+class _FakeFtpClient:
+    def __init__(
+        self,
+        *,
+        entries: list[str] | None = None,
+        payloads: dict[str, bytes] | None = None,
+        sizes: dict[str, int | None] | None = None,
+        fail_nlst_attempts: int = 0,
+        fail_retr_attempts: int = 0,
+        fail_connect_exc: Exception | None = None,
+    ) -> None:
+        self._entries = entries or []
+        self._payloads = payloads or {}
+        self._sizes = sizes or {}
+        self._fail_nlst_attempts = fail_nlst_attempts
+        self._fail_retr_attempts = fail_retr_attempts
+        self._fail_connect_exc = fail_connect_exc
+        self.nlst_calls = 0
+        self.retr_calls = 0
+        self.connected_to: tuple[str, int] | None = None
+        self.logged_in: tuple[str, str] | None = None
+        self.pasv: bool | None = None
+        self.cwd_dir: str | None = None
+
+    def __call__(self) -> ftplib.FTP:
+        from typing import cast
+
+        return cast(ftplib.FTP, self)
+
+    def connect(self, host: str, port: int = 21, timeout: float = 0.0) -> str:
+        if self._fail_connect_exc is not None:
+            raise self._fail_connect_exc
+        self.connected_to = (host, port)
+        return "220 ready"
+
+    def login(self, user: str = "anonymous", passwd: str = "") -> str:
+        self.logged_in = (user, passwd)
+        return "230 ok"
+
+    def set_pasv(self, val: bool) -> None:
+        self.pasv = val
+
+    def cwd(self, dirname: str) -> str:
+        self.cwd_dir = dirname
+        return "250 ok"
+
+    def nlst(self, dirname: str) -> list[str]:
+        self.nlst_calls += 1
+        if self.nlst_calls <= self._fail_nlst_attempts:
+            raise OSError("transient ftp list error")
+        return list(self._entries)
+
+    def size(self, filename: str) -> int | None:
+        return self._sizes.get(filename)
+
+    def retrbinary(self, cmd: str, callback: object, blocksize: int = 8192) -> str:
+        from collections.abc import Callable
+        from typing import cast
+
+        self.retr_calls += 1
+        if self.retr_calls <= self._fail_retr_attempts:
+            raise OSError("transient ftp retr error")
+        fname = cmd.split(" ", 1)[1]
+        data = self._payloads[fname]
+        cb = cast(Callable[[bytes], object], callback)
+        for i in range(0, len(data), max(1, blocksize)):
+            cb(data[i : i + max(1, blocksize)])
+        return "226 complete"
+
+    def quit(self) -> str:
+        return "221 bye"
+
+    def close(self) -> None:
+        return None
+
+
+def test_sigtap_discovery_urls_order_and_scoped_http_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.error
+    import urllib.request
+
+    from etl.common import LiveSourceError
+    from etl.sigtap import (
+        SIGTAP_ALLOWED_HTTP_HOSTS,
+        SIGTAP_DISCOVERY_URLS,
+        discover_latest_sigtap_url,
+    )
+
+    assert SIGTAP_DISCOVERY_URLS[0].startswith("https://sigtap.datasus.gov.br/")
+    https_indices = [
+        i for i, u in enumerate(SIGTAP_DISCOVERY_URLS) if u.startswith("https://sigtap.")
+    ]
+    http_indices = [
+        i for i, u in enumerate(SIGTAP_DISCOVERY_URLS) if u.startswith("http://sigtap.")
+    ]
+    assert https_indices and http_indices
+    assert max(https_indices) < min(http_indices)
+    assert set(SIGTAP_ALLOWED_HTTP_HOSTS) == {"sigtap.datasus.gov.br", "ftp2.datasus.gov.br"}
+
+    seen_urls: list[str] = []
+
+    class _HttpsRefusedHttpOk:
+        def open(self, req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            seen_urls.append(req.full_url)
+            if req.full_url.startswith("https://sigtap.datasus.gov.br/"):
+                raise urllib.error.URLError(ConnectionRefusedError("443 refused"))
+            if req.full_url == "http://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp":
+                return _FakeHttpResponse(
+                    b"<html><body>"
+                    b'<a href="http://outro.gov.br/TabelaUnificada_209912_v1.zip">blocked_http</a>'
+                    b'<a href="http://evil.com/TabelaUnificada_209912_v2.zip">blocked_evil</a>'
+                    b'<a href="/downloads/TabelaUnificada_202611_v2612231624.zip">http_ok</a>'
+                    b"</body></html>"
+                )
+            raise _make_http_error(req.full_url, 404)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _HttpsRefusedHttpOk())
+    found = discover_latest_sigtap_url(
+        index_urls=(
+            "https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
+            "http://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
+        ),
+        max_attempts=1,
+        sleep_fn=lambda _s: None,
+    )
+    assert found == "http://sigtap.datasus.gov.br/downloads/TabelaUnificada_202611_v2612231624.zip"
+    assert seen_urls == [
+        "https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
+        "http://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",
+    ]
+
+    # Chamador pode forçar HTTPS-only explicitamente passando allow_http_hosts=frozenset()
+    with pytest.raises(LiveSourceError):
+        discover_latest_sigtap_url(
+            index_urls=("http://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",),
+            allow_http_hosts=frozenset(),
+            max_attempts=1,
+        )
+
+    # HTTP fora da allowlist DATASUS continua estritamente bloqueado
+    with pytest.raises(LiveSourceError):
+        discover_latest_sigtap_url(
+            index_urls=("http://outro.datasus.gov.br/download.jsp",),
+            max_attempts=1,
+        )
+
+    # Tie-breaker favorece HTTPS > HTTP > FTP na mesma competência/versão
+    class _TiePage:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            return _FakeHttpResponse(
+                b'<a href="ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611_v2.zip">ftp</a>'
+                b'<a href="http://sigtap.datasus.gov.br/dl/TabelaUnificada_202611_v2.zip">http</a>'
+                b'<a href="https://sigtap.datasus.gov.br/dl/TabelaUnificada_202611_v2.zip">https</a>'
+            )
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _TiePage())
+    assert (
+        discover_latest_sigtap_url(
+            index_urls=("https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",),
+            max_attempts=1,
+        )
+        == "https://sigtap.datasus.gov.br/dl/TabelaUnificada_202611_v2.zip"
+    )
+    _ = tmp_path
+
+
+def test_validate_safe_sigtap_ftp_url_guards() -> None:
+    from etl.common import LiveSourceError
+    from etl.sigtap import validate_safe_sigtap_ftp_url
+
+    host, norm_dir, fname = validate_safe_sigtap_ftp_url(
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611_v2612231624.zip"
+    )
+    assert host == "ftp2.datasus.gov.br"
+    assert norm_dir == "/pub/sistemas/tup/downloads"
+    assert fname == "TabelaUnificada_202611_v2612231624.zip"
+
+    # Porta 21 explícita permitida
+    assert (
+        validate_safe_sigtap_ftp_url(
+            "ftp://ftp2.datasus.gov.br:21/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip"
+        )[2]
+        == "TabelaUnificada_202611.zip"
+    )
+
+    for bad in (
+        "",
+        "https://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://evil.com/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://outro.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://user:pass@ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://ftp2.datasus.gov.br:2121/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://189.28.143.1/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/../TabelaUnificada_202611.zip",
+        "ftp://ftp2.datasus.gov.br/outro/dir/TabelaUnificada_202611.zip",
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/malicious.zip",
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip?x=1",
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip\n",
+        "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip\u200b",
+    ):
+        with pytest.raises(LiveSourceError):
+            validate_safe_sigtap_ftp_url(bad)
+
+
+def test_discover_download_and_fetch_sigtap_ftp_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.error
+    import urllib.request
+
+    from etl.common import LiveSourceError
+    from etl.sigtap import (
+        discover_latest_sigtap_ftp_url,
+        download_sigtap_ftp_file,
+        fetch_sigtap_opm_live,
+    )
+
+    fixture_zip = tmp_path / "ftp_src.zip"
+    _build_fixture_zip(fixture_zip, encoding="utf-8")
+    zip_bytes = fixture_zip.read_bytes()
+
+    fake_ftp = _FakeFtpClient(
+        entries=[
+            "manual",
+            "/pub/sistemas/tup/downloads/TabelaUnificada_202610.zip",
+            "TabelaUnificada_202611_v9.zip",
+            "TabelaUnificada_202611_v10.zip",
+            "../TabelaUnificada_209912_v99.zip",
+            "outro.txt",
+        ],
+        payloads={"TabelaUnificada_202611_v10.zip": zip_bytes},
+        fail_nlst_attempts=1,
+        fail_retr_attempts=1,
+    )
+    sleeps: list[float] = []
+    discovered = discover_latest_sigtap_ftp_url(
+        initial_backoff=1.0,
+        jitter=0.0,
+        sleep_fn=sleeps.append,
+        ftp_factory=fake_ftp,
+    )
+    assert (
+        discovered
+        == "ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_202611_v10.zip"
+    )
+    assert fake_ftp.connected_to == ("ftp2.datasus.gov.br", 21)
+    assert fake_ftp.pasv is True
+    assert sleeps == [1.0]
+
+    # Empty listing -> LiveSourceError
+    with pytest.raises(LiveSourceError, match="Nenhum arquivo"):
+        discover_latest_sigtap_ftp_url(
+            max_attempts=1,
+            ftp_factory=_FakeFtpClient(entries=["manual"]),
+        )
+
+    # HTTP(S) portals fail -> fetch_sigtap_opm_live cai para FTP oficial
+    class _RefusedWeb:
+        def open(self, _req: urllib.request.Request, *, timeout: float = 0.0) -> _FakeHttpResponse:
+            raise urllib.error.URLError(ConnectionRefusedError("refused"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_args: _RefusedWeb())
+    ftp_for_fetch = _FakeFtpClient(
+        entries=["TabelaUnificada_202611_v10.zip"],
+        payloads={"TabelaUnificada_202611_v10.zip": zip_bytes},
+    )
+    dest = tmp_path / "ftp_live.zip"
+    url, sha_hex, count = fetch_sigtap_opm_live(
+        dest_path=dest,
+        index_urls=("https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",),
+        min_rows=4,
+        max_attempts=1,
+        sleep_fn=lambda _s: None,
+        ftp_factory=ftp_for_fetch,
+    )
+    assert url == discovered
+    assert count == 4
+    assert sha_hex == hashlib.sha256(zip_bytes).hexdigest()
+    assert dest.exists()
+
+    # URL FTP explícita válida funciona; host não oficial falha
+    dest_exp = tmp_path / "ftp_explicit.zip"
+    url_e, _sha_e, count_e = fetch_sigtap_opm_live(
+        dest_path=dest_exp,
+        sigtap_url=discovered,
+        min_rows=4,
+        max_attempts=1,
+        ftp_factory=_FakeFtpClient(payloads={"TabelaUnificada_202611_v10.zip": zip_bytes}),
+    )
+    assert url_e == discovered
+    assert count_e == 4
+    with pytest.raises(LiveSourceError):
+        fetch_sigtap_opm_live(
+            dest_path=tmp_path / "bad_ftp.zip",
+            sigtap_url="ftp://evil.com/pub/sistemas/tup/downloads/TabelaUnificada_202611.zip",
+        )
+
+    # Limite FTP SIZE / max_bytes / min_rows limpam arquivo parcial e destino
+    oversized_dest = tmp_path / "ftp_size_cap.zip"
+    with pytest.raises(LiveSourceError, match="Tamanho FTP"):
+        download_sigtap_ftp_file(
+            discovered,
+            oversized_dest,
+            max_bytes=64,
+            max_attempts=1,
+            ftp_factory=_FakeFtpClient(
+                payloads={"TabelaUnificada_202611_v10.zip": zip_bytes},
+                sizes={"TabelaUnificada_202611_v10.zip": 999999},
+            ),
+        )
+    assert not oversized_dest.exists()
+    assert not oversized_dest.with_name(f"{oversized_dest.name}.part").exists()
+
+    min_dest = tmp_path / "ftp_min_rows.zip"
+    with pytest.raises(LiveSourceError, match="abaixo do mínimo"):
+        fetch_sigtap_opm_live(
+            dest_path=min_dest,
+            sigtap_url=discovered,
+            min_rows=50,
+            max_attempts=1,
+            ftp_factory=_FakeFtpClient(payloads={"TabelaUnificada_202611_v10.zip": zip_bytes}),
+        )
+    assert not min_dest.exists()
+
+    # Ambos HTTP(S) e FTP indisponíveis -> erro combinado orientando flags manuais
+    with pytest.raises(LiveSourceError, match="--sigtap-opm-url"):
+        fetch_sigtap_opm_live(
+            dest_path=tmp_path / "both_fail.zip",
+            index_urls=("https://sigtap.datasus.gov.br/tabela-unificada/app/download.jsp",),
+            max_attempts=1,
+            sleep_fn=lambda _s: None,
+            ftp_factory=_FakeFtpClient(fail_connect_exc=OSError("ftp down")),
+        )
