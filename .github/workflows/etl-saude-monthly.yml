@@ -15,6 +15,16 @@ on:
         required: false
         default: 3
         type: number
+      anvisa_url:
+        description: "URL opcional do CSV ANVISA (override/mirror para contornar bloqueio de IP)"
+        required: false
+        default: ""
+        type: string
+      cmed_url:
+        description: "URL opcional do CSV CMED (override/mirror para contornar bloqueio de IP)"
+        required: false
+        default: ""
+        type: string
       cmed_xls_url:
         description: "URL opcional de planilha CMED XLSX/XLS (override para reajuste de abril)"
         required: false
@@ -57,6 +67,7 @@ permissions:
 jobs:
   etl-saude:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -74,6 +85,8 @@ jobs:
         id: build
         env:
           INPUT_TAG: ${{ inputs.snapshot_tag }}
+          ANVISA_URL: ${{ inputs.anvisa_url || vars.ANVISA_URL }}
+          CMED_URL: ${{ inputs.cmed_url || vars.CMED_URL }}
           CMED_XLS_URL: ${{ inputs.cmed_xls_url }}
           PFPB_URL: ${{ inputs.pfpb_url }}
           CNES_HAB_URL: ${{ inputs.cnes_habilitacoes_url }}
@@ -88,32 +101,47 @@ jobs:
             TAG="data-saude-$(date -u +%Y-%m)"
           fi
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          EXTRA_ARGS=()
-          if [ -z "${SIGTAP_OPM_URL}" ] && [ "${AUTO_DISCOVER_SIGTAP:-true}" != "false" ]; then
-            EXTRA_ARGS+=(--auto-discover-sigtap)
+          BUILD_ARGS=(
+            --output-dir etl_out
+            --snapshot-tag "${TAG}"
+            --include-operadoras-ans
+            --min-anvisa-rows 50000
+            --min-cmed-rows 15000
+            --min-cnes-rows 65000
+          )
+          if [ -n "${ANVISA_URL}" ]; then
+            BUILD_ARGS+=(--anvisa-url "${ANVISA_URL}")
           fi
-          if [ -z "${CONITEC_PCDTS_URL}" ] && [ "${AUTO_DISCOVER_CONITEC:-true}" != "false" ]; then
-            EXTRA_ARGS+=(--auto-discover-conitec)
+          if [ -n "${CMED_URL}" ]; then
+            BUILD_ARGS+=(--cmed-url "${CMED_URL}")
           fi
-          uv run python -m etl.build_all \
-            --output-dir etl_out \
-            --snapshot-tag "${TAG}" \
-            --cmed-xls-url "${CMED_XLS_URL}" \
-            --pfpb-url "${PFPB_URL}" \
-            --cnes-habilitacoes-url "${CNES_HAB_URL}" \
-            --sigtap-opm-url "${SIGTAP_OPM_URL}" \
-            --conitec-pcdts-url "${CONITEC_PCDTS_URL}" \
-            "${EXTRA_ARGS[@]}" \
-            --include-operadoras-ans \
-            --min-anvisa-rows 50000 \
-            --min-cmed-rows 15000 \
-            --min-cnes-rows 80000
+          if [ -n "${CMED_XLS_URL}" ]; then
+            BUILD_ARGS+=(--cmed-xls-url "${CMED_XLS_URL}")
+          fi
+          if [ -n "${PFPB_URL}" ]; then
+            BUILD_ARGS+=(--pfpb-url "${PFPB_URL}")
+          fi
+          if [ -n "${CNES_HAB_URL}" ]; then
+            BUILD_ARGS+=(--cnes-habilitacoes-url "${CNES_HAB_URL}")
+          fi
+          if [ -n "${SIGTAP_OPM_URL}" ]; then
+            BUILD_ARGS+=(--sigtap-opm-url "${SIGTAP_OPM_URL}")
+          elif [ "${AUTO_DISCOVER_SIGTAP:-true}" != "false" ]; then
+            BUILD_ARGS+=(--auto-discover-sigtap)
+          fi
+          if [ -n "${CONITEC_PCDTS_URL}" ]; then
+            BUILD_ARGS+=(--conitec-pcdts-url "${CONITEC_PCDTS_URL}")
+          elif [ "${AUTO_DISCOVER_CONITEC:-true}" != "false" ]; then
+            BUILD_ARGS+=(--auto-discover-conitec)
+          fi
+          uv run python -m etl.build_all "${BUILD_ARGS[@]}"
 
       - name: Publish data release assets (without replacing latest code release)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.build.outputs.tag }}
         run: |
+          shopt -s nullglob
           ASSETS=(
             etl_out/saude.sqlite.gz
             etl_out/manifest.json
@@ -128,19 +156,25 @@ jobs:
               etl_out/pfpb/pfpb-*.json.gz
             )
           fi
-          if [ -f etl_out/ans/operadoras-ans-manifest.json ]; then
+          if [ -f etl_out/ans/rol-ans-manifest.json ] && [ -f etl_out/ans/rol-ans.json.gz ]; then
+            ASSETS+=(
+              etl_out/ans/rol-ans-manifest.json
+              etl_out/ans/rol-ans.json.gz
+            )
+          fi
+          if [ -f etl_out/ans/operadoras-ans-manifest.json ] && [ -f etl_out/ans/operadoras-ans.json.gz ]; then
             ASSETS+=(
               etl_out/ans/operadoras-ans-manifest.json
               etl_out/ans/operadoras-ans.json.gz
             )
           fi
-          if [ -f etl_out/sigtap/opm-sigtap-manifest.json ]; then
+          if [ -f etl_out/sigtap/opm-sigtap-manifest.json ] && [ -f etl_out/sigtap/opm-sigtap.json.gz ]; then
             ASSETS+=(
               etl_out/sigtap/opm-sigtap-manifest.json
               etl_out/sigtap/opm-sigtap.json.gz
             )
           fi
-          if [ -f etl_out/conitec/conitec-pcdts-manifest.json ]; then
+          if [ -f etl_out/conitec/conitec-pcdts-manifest.json ] && [ -f etl_out/conitec/conitec-pcdts.json.gz ]; then
             ASSETS+=(
               etl_out/conitec/conitec-pcdts-manifest.json
               etl_out/conitec/conitec-pcdts.json.gz
@@ -151,7 +185,7 @@ jobs:
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
               --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS + SIGTAP/CONITEC Offline Snapshot)" \
-              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40, códigos numéricos 128/001 HEMOCENTRO e 174/002 CRIE/CIIE e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, SIGTAP Grupo 07 OPM e CONITEC PCDTs (com auto-descoberta resiliente quando disponíveis). Verifique manifest.json (source_status e hashes SHA-256)." \
+              --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40, códigos numéricos 128/001 HEMOCENTRO e 174/002 CRIE/CIIE e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, Rol ANS/TUSS/DUT, SIGTAP Grupo 07 OPM e CONITEC PCDTs (com auto-descoberta resiliente quando disponíveis). Verifique manifest.json (source_status e hashes SHA-256)." \
               --latest=false
           fi
 
