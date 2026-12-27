@@ -13575,3 +13575,21 @@ console.log(
     assert "SA/SH/SP" not in html_src.split('id="hub-view"')[1].split("</section>")[0]
     assert "SA/SH/SP" not in catalog_js
     assert "2211" in html_src
+
+
+def test_ecobr_v0210_sync_and_kpi_share_sub_wiring() -> None:
+    eco_data = json.loads(
+        (ROOT / "web" / "vendor" / "ecobr" / "ecosystem.json").read_text(encoding="utf-8")
+    )
+    sites_by_id = {s["id"]: s for s in eco_data["sites"]}
+    assert "campo" in sites_by_id
+    assert sites_by_id["campo"]["name"] == "campo-br"
+    assert sites_by_id["saude"]["modulesCount"] == 32
+    assert sites_by_id["saude"]["mcpToolsCount"] == 30
+
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'class: "ans-kpi-sub", "data-share-sub": "true"' in app_js
+    assert 'class: "cesta-kpi-card kpi-box"' in app_js
+    assert 'class: "cesta-kpi-label", "data-share-label": "true"' in app_js
+    assert 'class: "cesta-kpi-value", "data-share-value": "true"' in app_js
+    assert 'class: "cesta-kpi-sub", "data-share-sub": "true"' in app_js
