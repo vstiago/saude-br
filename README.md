@@ -62,6 +62,7 @@ Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 cat
 | [`vstiago/mei-br`](https://github.com/vstiago/mei-br) | MEI e transição para ME (CNAE, DASN, NFS-e, LC 238/2026, PNCP) | [Web App](https://vstiago.github.io/mei-br/) |
 | [`vstiago/estudante-br`](https://github.com/vstiago/estudante-br) | Educação básica, técnica, superior, SISU/ProUni/FIES, pós e estágio | [Web App](https://vstiago.github.io/estudante-br/) |
 | **`vstiago/saude-br`** | Saúde pública (SUS), medicamentos (ANVISA/CMED/PFPB), planos ANS e direitos do paciente | [Web App](https://vstiago.github.io/saude-br/) |
+| [`vstiago/campo-br`](https://github.com/vstiago/campo-br) | Produtor rural, ZARC 2026/27, FUNRURAL, Plano Safra/PROAGRO, ITR/VTN, IRPF/LCDPR, Segurado Especial, Trabalho Rural e PNAE/PAA | [Web App](https://vstiago.github.io/campo-br/) |
 | [`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br) | Risco climático e desastres nos 5.573 municípios (GeoParquet / DuckDB / CEMADEN/INMET) | [Web Map](https://vstiago.github.io/atlas-risco-br/) |
 
 ## Desenvolvimento local
