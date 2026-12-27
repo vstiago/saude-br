@@ -3,6 +3,19 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.9.2] — 2026-12-27
+
+### Corrigido / Melhorado
+- **Auto-descoberta SIGTAP OPM (`#101`, PR `#127`):**
+  - Mantém HTTPS estrito em `etl/common.py`; adiciona `SIGTAP_ALLOWED_HTTP_HOSTS` restrito a `sigtap.datasus.gov.br` e `ftp2.datasus.gov.br`, ordenação HTTPS-first com fallback HTTP/80 e fallback FTP passivo oficial (`ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/TabelaUnificada_YYYYMM*.zip`) com limites de tamanho/streaming, escrita atômica e SHA-256.
+- **Auto-descoberta CONITEC PCDTs (`#102`, PR `#128`):**
+  - Adiciona `CONITEC_HTML_CATALOG_PAGES` (`/pcdt`, `/ddt`, `/protocolos-de-uso-pu`, `/diretrizes-brasileiras-db`), parser stdlib `HTMLParser` (`parse_conitec_html_table`) resiliente às variantes de marcação/datas do portal gov.br e fallback multi-página tolerante a erros/timeouts isolados de backend.
+- **Workflow ETL mensal e script local (PR `#44`):**
+  - Moderniza `.github/workflows/etl-saude-monthly.yml` (`anvisa_url`/`cmed_url` com fallback `vars.*`, `timeout-minutes: 25`, piso CNES `65000`, `BUILD_ARGS` condicional, `shopt -s nullglob` e correção do par `ans/rol-ans.json.gz`).
+  - Adiciona `scripts/publish_snapshot.sh` (`100755`) com paridade completa de camadas (`v0.9.2`), precedência `FILE > URL > AUTO_DISCOVER` e propagação de `GH_REPO` para `scripts/prune_data_releases.py`.
+- **Ecossistema, tipagem JS e Service Worker (`Refs #121`, PR `#129`):**
+  - Sincroniza `ecobr-kit` para `v0.2.10` (`ecosystem.json` incluindo `campo-br`, `share-card.js`, `tokens.css`), incorpora anotações JSDoc/`jsconfig.json`/`tsc` no CI e adiciona `data-share-sub="true"` em `.ans-kpi-sub` e `kpi-box` + `data-share-*` em `.cesta-kpi-card` (`saude-br-v0.9.2-1`).
+
 ## [0.9.1] — 2026-12-25
 
 ### Corrigido / Melhorado
