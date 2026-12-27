@@ -110,7 +110,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="cesta-medicamentos",
-        title="Planejador de Cesta de Medicamentos (SUS / PFPB / Genéricos) — saude-br",
+        title="Cesta de Medicamentos (SUS, PFPB e Genéricos) — saude-br",
         short_title="Cesta de Medicamentos",
         category="Medicamentos & Farmácia",
         description=(
@@ -176,7 +176,7 @@ MODULE_SPECS: Final[tuple[ModulePageSpec, ...]] = (
     ),
     ModulePageSpec(
         slug="inadimplencia-rescisao-ans",
-        title="Inadimplência e Rescisão Unilateral ANS (RN 593 / Tema 1.082) — saude-br",
+        title="Inadimplência e Rescisão ANS (RN 593 / Tema 1.082) — saude-br",
         short_title="Inadimplência & Rescisão ANS",
         category="Planos ANS: Contrato & Emergências",
         description=(
