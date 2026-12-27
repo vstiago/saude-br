@@ -1205,3 +1205,19 @@ def test_v091_ux_layout_mobile_invariants() -> None:
 
     # 5. Regra morta removida
     assert "#panel-requerimentos .card-subtle:has(#result-requerimentos[hidden])" not in styles_css
+
+
+def test_contextual_sister_portal_crosslinks() -> None:
+    root = Path(__file__).resolve().parent.parent
+    html_src = (root / "web" / "index.html").read_text(encoding="utf-8")
+    for url in (
+        "https://vstiago.github.io/mei-br/importacao-produtos/",
+        "https://vstiago.github.io/mei-br/rescisao-equipe-mei-me/",
+        "https://vstiago.github.io/mei-br/conflitos-mei/",
+        "https://vstiago.github.io/direitos-br/rescisao/",
+        "https://vstiago.github.io/direitos-br/bolsa-familia/",
+        "https://vstiago.github.io/direitos-br/onibus-antt/",
+        "https://vstiago.github.io/estudante-br/creche-transporte/",
+    ):
+        assert f'href="{url}"' in html_src, f"Cross-link contextual ausente: {url}"
+    assert not re.search(r'href="https://vstiago\.github\.io/[^"]*"[^>]*target="_blank"', html_src)
