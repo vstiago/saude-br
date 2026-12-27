@@ -1221,3 +1221,31 @@ def test_contextual_sister_portal_crosslinks() -> None:
     ):
         assert f'href="{url}"' in html_src, f"Cross-link contextual ausente: {url}"
     assert not re.search(r'href="https://vstiago\.github\.io/[^"]*"[^>]*target="_blank"', html_src)
+
+
+def test_root_og_image_showcase_and_web_asset(tmp_path: Path) -> None:
+    import importlib
+
+    from scripts.build_web_pages import write_root_og_image
+
+    root = Path(__file__).resolve().parent.parent
+    committed = root / "web" / "og-image.png"
+    assert committed.is_file()
+    assert inspect_png_dimensions(committed) == (OG_WIDTH, OG_HEIGHT)
+
+    generated = write_root_og_image(tmp_path)
+    assert generated == tmp_path / "og-image.png"
+    assert inspect_png_dimensions(generated) == (OG_WIDTH, OG_HEIGHT)
+
+    image_mod = importlib.import_module("PIL.Image")
+    with image_mod.open(generated) as raw_img:
+        rgb = raw_img.convert("RGB")
+        # Verifica cobertura visual real nas duas colunas (evita card vazio)
+        left_mid = rgb.crop((74, 180, 600, 500))
+        right_pillars = rgb.crop((640, 140, 1140, 500))
+        for label, region in (("left_mid", left_mid), ("right_pillars", right_pillars)):
+            get_pixels = getattr(region, "get_flattened_data", region.getdata)
+            pixels = list(get_pixels())
+            non_white = sum(1 for r, g, b in pixels if (r, g, b) != (255, 255, 255))
+            ratio = non_white / len(pixels)
+            assert ratio > 0.25, f"Região {label} do og-image.png muito vazia ({ratio:.2%})"

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import html as html_lib
+import importlib
 import json
 import re
 import shutil
 import sys
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from ecobr_kit.audit import WebAuditConfig, audit_web_dir
 from ecobr_kit.og_cards import (
@@ -433,24 +435,456 @@ def render_robots_txt() -> str:
     return f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}/sitemap.xml\n"
 
 
-def _build_og_cards(output_root: Path) -> None:
-    root_spec = OgCardSpec(
-        slug="og-image",
-        title="saude-br",
-        subtitle="SUS, medicamentos regulados (ANVISA/CMED), planos ANS e vacinas PNI 2026.",
-        category="Ecossistema Aberto BR · Saúde Pública",
-        pills=("100% offline", "Sem cadastro", "Gratuito (MIT)"),
-        brand_name="saude-br",
-        accent_hex=ACCENT_HEX,
-        accent_soft_hex=ACCENT_SOFT_HEX,
-        accent_ink_hex=ACCENT_INK_HEX,
-        emblem_letter="S",
+_OG_SCALE: Final[int] = 2
+_OG_FONT_BOLD: Final[tuple[str, ...]] = (
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+)
+_OG_FONT_REGULAR: Final[tuple[str, ...]] = (
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+)
+_OG_FONT_MONO: Final[tuple[str, ...]] = (
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+)
+
+
+def _og_scale(value: float) -> int:
+    return round(value * _OG_SCALE)
+
+
+def _og_load_pil() -> tuple[Any, Any, Any]:
+    try:
+        image_mod = importlib.import_module("PIL.Image")
+        draw_mod = importlib.import_module("PIL.ImageDraw")
+        font_mod = importlib.import_module("PIL.ImageFont")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(
+            "Pillow não instalado. Instale o extra opcional com `ecobr-kit[graphics]`."
+        ) from exc
+    return image_mod, draw_mod, font_mod
+
+
+def _og_resolve_font(font_mod: Any, candidates: tuple[str, ...], size: float) -> Any:
+    for path_str in candidates:
+        path = Path(path_str)
+        if path.exists():
+            return font_mod.truetype(str(path), size=_og_scale(size))
+    return font_mod.load_default()
+
+
+def _og_wrap_text(draw: Any, text: str, font: Any, max_width: int, max_lines: int) -> list[str]:
+    words = " ".join(text.split()).split(" ")
+    lines: list[str] = []
+    cur = ""
+    for word in words:
+        if not word:
+            continue
+        candidate = f"{cur} {word}".strip() if cur else word
+        bbox = draw.textbbox((0, 0), candidate, font=font)
+        if bbox[2] - bbox[0] <= max_width or not cur:
+            cur = candidate
+        else:
+            lines.append(cur)
+            cur = word
+            if len(lines) >= max_lines - 1:
+                consumed = sum(len(line.split()) for line in lines)
+                tail = " ".join(words[consumed:])
+                while len(tail) > 10:
+                    tb = draw.textbbox((0, 0), tail, font=font)
+                    if tb[2] - tb[0] <= max_width:
+                        break
+                    tail = tail[:-4].rstrip() + "..."
+                lines.append(tail)
+                return lines
+    if cur:
+        lines.append(cur)
+    return lines[:max_lines]
+
+
+def _og_draw_shield_emblem(draw: Any, x: int, y: int, size: int) -> None:
+    """Desenha o emblema escudo+cruz de web/icons/icon.svg em alta resolução."""
+    accent = (180, 35, 61)
+    cream = (250, 248, 243)
+
+    def px(u: float) -> float:
+        return x + (u / 128.0) * size
+
+    def py(v: float) -> float:
+        return y + (v / 128.0) * size
+
+    draw.rounded_rectangle(
+        (x, y, x + size, y + size),
+        radius=round((26 / 128.0) * size),
+        fill=accent,
     )
-    generated = generate_og_cards(output_root, [root_spec])
-    for path in generated:
-        w, h = inspect_png_dimensions(path)
-        if (w, h) != (OG_WIDTH, OG_HEIGHT):
-            raise RuntimeError(f"Card OG inválido {path}: {w}x{h}")
+
+    pts: list[tuple[float, float]] = [(px(64), py(18)), (px(102), py(33)), (px(102), py(60))]
+    for step in range(1, 17):
+        t = step / 16.0
+        mt = 1.0 - t
+        cx = (mt**3) * 102 + 3 * (mt**2) * t * 102 + 3 * mt * (t**2) * 85.8 + (t**3) * 64
+        cy = (mt**3) * 60 + 3 * (mt**2) * t * 85 + 3 * mt * (t**2) * 103.2 + (t**3) * 110
+        pts.append((px(cx), py(cy)))
+    for step in range(1, 17):
+        t = step / 16.0
+        mt = 1.0 - t
+        cx = (mt**3) * 64 + 3 * (mt**2) * t * 42.2 + 3 * mt * (t**2) * 26 + (t**3) * 26
+        cy = (mt**3) * 110 + 3 * (mt**2) * t * 103.2 + 3 * mt * (t**2) * 85 + (t**3) * 60
+        pts.append((px(cx), py(cy)))
+    pts.append((px(26), py(33)))
+    draw.polygon(pts, fill=cream)
+
+    cr = round((4 / 128.0) * size)
+    draw.rounded_rectangle((px(55), py(42), px(73), py(86)), radius=cr, fill=accent)
+    draw.rounded_rectangle((px(42), py(55), px(86), py(73)), radius=cr, fill=accent)
+
+
+def render_root_og_image_png() -> bytes:
+    """Renderiza o card OG principal (1200x630) destacando todo o catálogo saude-br."""
+    image_mod, draw_mod, font_mod = _og_load_pil()
+    width = _og_scale(OG_WIDTH)
+    height = _og_scale(OG_HEIGHT)
+
+    total_modules = len(MODULE_SPECS)
+    meds_count = sum(1 for spec in MODULE_SPECS if spec.category == "Medicamentos & Farmácia")
+    sus_count = sum(1 for spec in MODULE_SPECS if spec.category == "Rede SUS & Prevenção")
+    ans_count = sum(1 for spec in MODULE_SPECS if spec.category.startswith("Planos ANS:"))
+    direitos_count = sum(
+        1 for spec in MODULE_SPECS if spec.category == "Direitos do Paciente & Ouvidoria"
+    )
+
+    # Paleta oficial (Ecossistema Aberto BR + carmim saude-br)
+    canvas_bg = (250, 248, 243)
+    card_bg = (255, 255, 255)
+    subtle_bg = (247, 243, 235)
+    hairline = (226, 218, 203)
+    divider = (237, 230, 216)
+    shadow_col = (236, 229, 217)
+    ink_primary = (24, 36, 48)
+    ink_secondary = (61, 76, 92)
+    ink_muted = (85, 100, 116)
+
+    crimson = (180, 35, 61)
+    crimson_soft = (253, 236, 239)
+    crimson_border = (239, 193, 202)
+    crimson_ink = (110, 16, 34)
+
+    green = (20, 99, 65)
+    green_soft = (234, 245, 239)
+    green_border = (198, 226, 210)
+    green_ink = (16, 62, 41)
+
+    blue = (24, 78, 140)
+    blue_soft = (234, 241, 250)
+    blue_border = (191, 212, 238)
+    blue_ink = (17, 55, 102)
+
+    amber = (150, 82, 0)
+    amber_soft = (254, 244, 226)
+    amber_ink = (107, 58, 0)
+
+    img = image_mod.new("RGB", (width, height), canvas_bg)
+    draw = draw_mod.Draw(img)
+
+    # Cartão principal com sombra suave e barra carmim lateral
+    draw.rounded_rectangle(
+        (_og_scale(26), _og_scale(26), width - _og_scale(22), height - _og_scale(18)),
+        radius=_og_scale(24),
+        fill=shadow_col,
+    )
+    draw.rounded_rectangle(
+        (_og_scale(24), _og_scale(22), width - _og_scale(24), height - _og_scale(22)),
+        radius=_og_scale(24),
+        fill=card_bg,
+        outline=hairline,
+        width=_og_scale(2),
+    )
+    draw.rounded_rectangle(
+        (_og_scale(44), _og_scale(44), _og_scale(52), height - _og_scale(44)),
+        radius=_og_scale(4),
+        fill=crimson,
+    )
+
+    f_brand = _og_resolve_font(font_mod, _OG_FONT_BOLD, 29)
+    f_eco = _og_resolve_font(font_mod, _OG_FONT_BOLD, 12)
+    f_badge = _og_resolve_font(font_mod, _OG_FONT_BOLD, 16)
+    f_kicker = _og_resolve_font(font_mod, _OG_FONT_BOLD, 13)
+    f_h1 = _og_resolve_font(font_mod, _OG_FONT_BOLD, 39)
+    f_sub = _og_resolve_font(font_mod, _OG_FONT_REGULAR, 19)
+    f_stat_num = _og_resolve_font(font_mod, _OG_FONT_BOLD, 31)
+    f_stat_lbl = _og_resolve_font(font_mod, _OG_FONT_BOLD, 14)
+    f_stat_sub = _og_resolve_font(font_mod, _OG_FONT_REGULAR, 13)
+    f_cat_title = _og_resolve_font(font_mod, _OG_FONT_BOLD, 18)
+    f_cat_count = _og_resolve_font(font_mod, _OG_FONT_BOLD, 13)
+    f_cat_desc = _og_resolve_font(font_mod, _OG_FONT_REGULAR, 14.5)
+    f_pill = _og_resolve_font(font_mod, _OG_FONT_BOLD, 15)
+    f_url = _og_resolve_font(font_mod, _OG_FONT_MONO, 16)
+
+    # Cabeçalho
+    x_left = _og_scale(74)
+    x_right = width - _og_scale(50)
+
+    _og_draw_shield_emblem(draw, x_left, _og_scale(44), _og_scale(50))
+    draw.text((x_left + _og_scale(64), _og_scale(45)), "saude-br", fill=crimson, font=f_brand)
+    draw.text(
+        (x_left + _og_scale(65), _og_scale(80)),
+        "ECOSSISTEMA ABERTO BR · SAÚDE PÚBLICA",
+        fill=ink_muted,
+        font=f_eco,
+    )
+
+    badge_text = "100% no aparelho · Sem cadastro"
+    bb = draw.textbbox((0, 0), badge_text, font=f_badge)
+    bw = (bb[2] - bb[0]) + _og_scale(46)
+    bx0 = x_right - bw
+    by0 = _og_scale(49)
+    by1 = _og_scale(89)
+    by_mid = (by0 + by1) // 2
+    draw.rounded_rectangle(
+        (bx0, by0, x_right, by1),
+        radius=_og_scale(20),
+        fill=crimson_soft,
+        outline=crimson_border,
+        width=_og_scale(1.5),
+    )
+    dot_r = _og_scale(4.5)
+    dot_cx = bx0 + _og_scale(19)
+    draw.ellipse((dot_cx - dot_r, by_mid - dot_r, dot_cx + dot_r, by_mid + dot_r), fill=green)
+    draw.text(
+        (bx0 + _og_scale(31), by_mid), badge_text, fill=crimson_ink, font=f_badge, anchor="lm"
+    )
+
+    draw.line((x_left, _og_scale(112), x_right, _og_scale(112)), fill=divider, width=_og_scale(1.5))
+
+    # Coluna esquerda: proposta de valor + indicadores-chave
+    left_w = _og_scale(528)
+    kicker_text = "GUIA CÍVICO · BASES OFICIAIS DO BRASIL"
+    kb = draw.textbbox((0, 0), kicker_text, font=f_kicker)
+    kw = (kb[2] - kb[0]) + _og_scale(24)
+    ky0 = _og_scale(132)
+    ky1 = _og_scale(160)
+    draw.rounded_rectangle((x_left, ky0, x_left + kw, ky1), radius=_og_scale(8), fill=crimson_soft)
+    draw.text(
+        (x_left + _og_scale(12), (ky0 + ky1) // 2),
+        kicker_text,
+        fill=crimson,
+        font=f_kicker,
+        anchor="lm",
+    )
+
+    draw.text((x_left, _og_scale(176)), "SUS, medicamentos e", fill=ink_primary, font=f_h1)
+    draw.text((x_left, _og_scale(223)), "planos de saúde em", fill=ink_primary, font=f_h1)
+    draw.text(
+        (x_left, _og_scale(270)),
+        f"{total_modules} ferramentas gratuitas",
+        fill=crimson,
+        font=f_h1,
+    )
+
+    sub_text = (
+        "Consultas determinísticas no navegador com dados oficiais: "
+        "ANVISA, CMED, RENAME, CNES, ANS e PNI 2026."
+    )
+    sub_lines = _og_wrap_text(draw, sub_text, f_sub, left_w, 2)
+    sy = _og_scale(331)
+    for line in sub_lines:
+        draw.text((x_left, sy), line, fill=ink_secondary, font=f_sub)
+        sy += _og_scale(27)
+
+    stats = (
+        ("41", "itens gratuitos", "Farmácia Popular", crimson),
+        ("27 UFs", "CNES e CMED", "rede SUS e ICMS", green),
+        ("6", "modelos prontos", "ANS, SUS e LGPD", blue),
+    )
+    stat_y0 = _og_scale(404)
+    stat_y1 = _og_scale(504)
+    stat_gap = _og_scale(12)
+    stat_w = (left_w - 2 * stat_gap) // 3
+    for idx, (num, label, sub, col) in enumerate(stats):
+        sx0 = x_left + idx * (stat_w + stat_gap)
+        sx1 = sx0 + stat_w
+        draw.rounded_rectangle(
+            (sx0, stat_y0, sx1, stat_y1),
+            radius=_og_scale(14),
+            fill=subtle_bg,
+            outline=hairline,
+            width=_og_scale(1.5),
+        )
+        draw.rounded_rectangle(
+            (
+                sx0 + _og_scale(15),
+                stat_y0 + _og_scale(11),
+                sx0 + _og_scale(45),
+                stat_y0 + _og_scale(15),
+            ),
+            radius=_og_scale(2),
+            fill=col,
+        )
+        draw.text((sx0 + _og_scale(15), stat_y0 + _og_scale(22)), num, fill=col, font=f_stat_num)
+        draw.text(
+            (sx0 + _og_scale(15), stat_y0 + _og_scale(60)), label, fill=ink_primary, font=f_stat_lbl
+        )
+        draw.text(
+            (sx0 + _og_scale(15), stat_y0 + _og_scale(79)), sub, fill=ink_muted, font=f_stat_sub
+        )
+
+    # Coluna direita: 4 pilares cobrindo todos os módulos
+    rx0 = x_left + left_w + _og_scale(26)
+    rx1 = x_right
+    ry0 = _og_scale(132)
+    ry1 = _og_scale(504)
+    draw.rounded_rectangle(
+        (rx0, ry0, rx1, ry1),
+        radius=_og_scale(18),
+        fill=subtle_bg,
+        outline=hairline,
+        width=_og_scale(1.5),
+    )
+
+    pillars = (
+        (
+            "Medicamentos & Farmácia",
+            f"{meds_count} módulos",
+            (
+                "Teto CMED/ANVISA, Farmácia Popular, cesta por UF, "
+                "RENAME/LME, receitas, CONITEC e importação PF"
+            ),
+            crimson,
+            crimson_soft,
+            crimson_ink,
+        ),
+        (
+            "Rede SUS & Prevenção",
+            f"{sus_count} módulos",
+            (
+                "Unidades CNES (UBS/UPA/CAPS), Vacinas PNI 2026, "
+                "gestante, saúde mental (RAPS), TFD e OPM SIGTAP"
+            ),
+            green,
+            green_soft,
+            green_ink,
+        ),
+        (
+            "Planos de Saúde (ANS)",
+            f"{ans_count} módulos",
+            (
+                "Reajuste e faixas, prazos, Rol TUSS/DUT, carências, "
+                "reembolso, coparticipação, contrato e operadoras"
+            ),
+            blue,
+            blue_soft,
+            blue_ink,
+        ),
+        (
+            "Direitos & Ouvidoria",
+            f"{direitos_count} módulos",
+            (
+                "Oncologia 30/60 dias, acompanhante, prontuário (LGPD), "
+                "filas de regulação SUS e modelos de requerimento"
+            ),
+            amber,
+            amber_soft,
+            amber_ink,
+        ),
+    )
+
+    pad = _og_scale(13)
+    c_gap = _og_scale(10)
+    inner_h = (ry1 - ry0) - 2 * pad
+    card_h = (inner_h - 3 * c_gap) // 4
+    cx0 = rx0 + pad
+    cx1 = rx1 - pad
+
+    for idx, (ptitle, pcount, pdesc, pcol, psoft, pink) in enumerate(pillars):
+        cy0 = ry0 + pad + idx * (card_h + c_gap)
+        cy1 = cy0 + card_h
+        draw.rounded_rectangle(
+            (cx0, cy0, cx1, cy1),
+            radius=_og_scale(12),
+            fill=card_bg,
+            outline=divider,
+            width=_og_scale(1.5),
+        )
+        draw.rounded_rectangle(
+            (cx0 + _og_scale(8), cy0 + _og_scale(10), cx0 + _og_scale(13), cy1 - _og_scale(10)),
+            radius=_og_scale(2.5),
+            fill=pcol,
+        )
+        tx = cx0 + _og_scale(23)
+        header_mid = cy0 + _og_scale(21)
+        draw.text((tx, header_mid), ptitle, fill=ink_primary, font=f_cat_title, anchor="lm")
+
+        cb = draw.textbbox((0, 0), pcount, font=f_cat_count)
+        cw = (cb[2] - cb[0]) + _og_scale(18)
+        ch = _og_scale(22)
+        pcx0 = cx1 - _og_scale(12) - cw
+        pcy0 = header_mid - ch // 2
+        draw.rounded_rectangle((pcx0, pcy0, pcx0 + cw, pcy0 + ch), radius=_og_scale(11), fill=psoft)
+        draw.text((pcx0 + cw // 2, header_mid), pcount, fill=pink, font=f_cat_count, anchor="mm")
+
+        desc_max_w = (cx1 - _og_scale(14)) - tx
+        dlines = _og_wrap_text(draw, pdesc, f_cat_desc, desc_max_w, 2)
+        dy = cy0 + _og_scale(37)
+        for dline in dlines:
+            draw.text((tx, dy), dline, fill=ink_secondary, font=f_cat_desc)
+            dy += _og_scale(19)
+
+    # Rodapé
+    draw.line((x_left, _og_scale(524), x_right, _og_scale(524)), fill=divider, width=_og_scale(1.5))
+
+    footer_pills = (
+        ("100% offline (PWA)", crimson_soft, crimson_border, crimson_ink),
+        ("30 tools MCP & CLI", blue_soft, blue_border, blue_ink),
+        ("Código aberto · MIT", green_soft, green_border, green_ink),
+    )
+    px = x_left
+    py = _og_scale(540)
+    ph = _og_scale(36)
+    py_mid = py + ph // 2
+    for label, pfill, pbdr, ptxt in footer_pills:
+        pb = draw.textbbox((0, 0), label, font=f_pill)
+        pw = (pb[2] - pb[0]) + _og_scale(28)
+        draw.rounded_rectangle(
+            (px, py, px + pw, py + ph),
+            radius=_og_scale(18),
+            fill=pfill,
+            outline=pbdr,
+            width=_og_scale(1.5),
+        )
+        draw.text((px + pw // 2, py_mid), label, fill=ptxt, font=f_pill, anchor="mm")
+        px += pw + _og_scale(10)
+
+    draw.text(
+        (x_right, py_mid), "vstiago.github.io/saude-br", fill=ink_muted, font=f_url, anchor="rm"
+    )
+
+    resampling = getattr(image_mod, "Resampling", image_mod)
+    lanczos = getattr(resampling, "LANCZOS", 1)
+    final_img = img.resize((OG_WIDTH, OG_HEIGHT), resample=lanczos)
+    quantize_enum = getattr(image_mod, "Quantize", None)
+    fastoctree = getattr(quantize_enum, "FASTOCTREE", 2)
+    quantized = final_img.quantize(colors=256, method=fastoctree)
+    buf = BytesIO()
+    quantized.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def write_root_og_image(output_dir: Path) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    dest = output_dir / "og-image.png"
+    dest.write_bytes(render_root_og_image_png())
+    w, h = inspect_png_dimensions(dest)
+    if (w, h) != (OG_WIDTH, OG_HEIGHT):
+        raise RuntimeError(f"Card OG inválido {dest}: {w}x{h}")
+    return dest
+
+
+def _build_og_cards(output_root: Path) -> None:
+    write_root_og_image(output_root)
 
     for spec in MODULE_SPECS:
         mod_dir = output_root / spec.slug
@@ -755,19 +1189,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_web_assets:
         (WEB_DIR / "sitemap.xml").write_text(render_sitemap_xml(), encoding="utf-8")
         (WEB_DIR / "robots.txt").write_text(render_robots_txt(), encoding="utf-8")
-        root_og = OgCardSpec(
-            slug="og-image",
-            title="saude-br",
-            subtitle="SUS, medicamentos regulados (ANVISA/CMED), planos ANS e vacinas PNI 2026.",
-            category="Ecossistema Aberto BR · Saúde Pública",
-            pills=("100% offline", "Sem cadastro", "Gratuito (MIT)"),
-            brand_name="saude-br",
-            accent_hex=ACCENT_HEX,
-            accent_soft_hex=ACCENT_SOFT_HEX,
-            accent_ink_hex=ACCENT_INK_HEX,
-            emblem_letter="S",
-        )
-        generate_og_cards(WEB_DIR, [root_og])
+        write_root_og_image(WEB_DIR)
         print("Assets web gravados: sitemap.xml, robots.txt, og-image.png")
         return 0
 
