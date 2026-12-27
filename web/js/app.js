@@ -3412,7 +3412,8 @@ function appendAnsKpiGrid(container, items) {
     const card = el("div", { class: cls.join(" ") });
     card.appendChild(el("p", { class: "ans-kpi-label", "data-share-label": "true" }, item.label));
     card.appendChild(el("p", { class: "ans-kpi-value", "data-share-value": "true" }, item.value));
-    if (item.sub) card.appendChild(el("p", { class: "ans-kpi-sub" }, item.sub));
+    if (item.sub)
+      card.appendChild(el("p", { class: "ans-kpi-sub", "data-share-sub": "true" }, item.sub));
     grid.appendChild(card);
   }
   container.appendChild(grid);
@@ -7941,10 +7942,13 @@ function wireCestaMedicamentos() {
 
       const kpiGrid = el("div", { class: "cesta-kpi-grid" });
       const addKpi = (label, value, sub = "") => {
-        const card = el("div", { class: "cesta-kpi-card" });
-        card.appendChild(el("p", { class: "cesta-kpi-label" }, label));
-        card.appendChild(el("p", { class: "cesta-kpi-value" }, value || "n/d"));
-        if (sub) card.appendChild(el("p", { class: "cesta-kpi-sub" }, sub));
+        const card = el("div", { class: "cesta-kpi-card kpi-box" });
+        card.appendChild(el("p", { class: "cesta-kpi-label", "data-share-label": "true" }, label));
+        card.appendChild(
+          el("p", { class: "cesta-kpi-value", "data-share-value": "true" }, value || "n/d"),
+        );
+        if (sub)
+          card.appendChild(el("p", { class: "cesta-kpi-sub", "data-share-sub": "true" }, sub));
         kpiGrid.appendChild(card);
       };
       addKpi(
