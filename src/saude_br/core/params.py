@@ -10,6 +10,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import Literal
 
+from ecobr_core.params import is_competencia_toml, load_toml_versions
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 
@@ -455,15 +456,20 @@ DEFAULT_COMPETENCIA = "2026-10"
 
 
 @lru_cache(maxsize=1)
+def _load_all_competencia_params() -> dict[str, SaudeParams]:
+    loaded = load_toml_versions(
+        _DATA_PACKAGE,
+        SaudeParams,
+        get_effective_from=lambda item: item.meta.effective_from,
+        filename_filter=is_competencia_toml,
+    )
+    return {item.meta.version: item for item in loaded}
+
+
+@lru_cache(maxsize=1)
 def list_competencias() -> tuple[str, ...]:
     """Lista todas as versões normativas `YYYY-MM.toml` disponíveis em ordem crescente."""
-    pkg = resources.files(_DATA_PACKAGE)
-    versions: list[str] = []
-    for entry in pkg.iterdir():
-        name = entry.name
-        if name.endswith(".toml") and len(name) == 12 and name[4] == "-" and name[:4].isdigit():
-            versions.append(name[:-5])
-    return tuple(sorted(versions))
+    return tuple(sorted(_load_all_competencia_params().keys()))
 
 
 def _read_toml(filename: str) -> dict[str, object]:
@@ -473,10 +479,11 @@ def _read_toml(filename: str) -> dict[str, object]:
 
 @lru_cache(maxsize=8)
 def _load_params_by_version(version: str) -> SaudeParams:
-    if version not in list_competencias():
+    by_version = _load_all_competencia_params()
+    if version not in by_version:
         available = ", ".join(list_competencias())
         raise ValueError(f"Competência normativa inválida: '{version}'. Disponíveis: {available}.")
-    return SaudeParams.model_validate(_read_toml(f"{version}.toml"))
+    return by_version[version]
 
 
 def load_params(

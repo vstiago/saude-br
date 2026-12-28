@@ -5,6 +5,8 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 
+from ecobr_core.ics import IcsEvent, build_ics_calendar, escape_ics_text, fold_ics_line
+
 from saude_br.core.citations import ActionStep, LegalCitation, StatutoryDeadline
 from saude_br.core.params import load_params, load_pcdt_lme_checklists
 from saude_br.sus.models import CalendarioLmeCeafInput, CalendarioLmeCeafResult
@@ -67,35 +69,12 @@ def add_months_clamped(d: date, months: int) -> date:
 
 
 def _escape_ics(value: str) -> str:
-    return (
-        value.replace("\\", "\\\\")
-        .replace(";", r"\;")
-        .replace(",", r"\,")
-        .replace("\r\n", " ")
-        .replace("\n", " ")
-        .replace("\r", " ")
-    )
+    return escape_ics_text(value, escape_newlines=False)
 
 
 def _fold_ics_line(line: str, max_octets: int = 75) -> str:
     """Dobra linhas iCalendar (RFC 5545 §3.1) em até 75 octetos UTF-8 com CRLF + espaço."""
-    chunks: list[str] = []
-    current: list[str] = []
-    current_bytes = 0
-    limit = max_octets
-    for ch in line:
-        ch_bytes = len(ch.encode("utf-8"))
-        if current and current_bytes + ch_bytes > limit:
-            chunks.append("".join(current))
-            current = [ch]
-            current_bytes = ch_bytes
-            limit = max_octets - 1
-        else:
-            current.append(ch)
-            current_bytes += ch_bytes
-    if current:
-        chunks.append("".join(current))
-    return "\r\n ".join(chunks)
+    return fold_ics_line(line, max_octets=max_octets)
 
 
 def _fnv1a_hex(text: str) -> str:
@@ -194,13 +173,7 @@ def build_lme_zero_pii_ics(
     if not events:
         return None
 
-    lines: list[str] = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//vstiago//saude-br LME CEAF//PT-BR",
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-    ]
+    ics_events: list[IcsEvent] = []
     for event_key, event_date, summary, description in events:
         event_iso = event_date.isoformat()
         dt_start = event_date.strftime("%Y%m%d")
@@ -212,20 +185,24 @@ def build_lme_zero_pii_ics(
             ) from exc
         dt_end = dt_end_date.strftime("%Y%m%d")
         uid_hash = _fnv1a_hex(f"saude-br|lme-ceaf|{event_key}|{event_iso}")
-        lines.extend(
-            [
-                "BEGIN:VEVENT",
-                f"UID:lme-{uid_hash}@saude-br.invalid",
-                f"DTSTAMP:{dt_start}T090000Z",
-                f"DTSTART;VALUE=DATE:{dt_start}",
-                f"DTEND;VALUE=DATE:{dt_end}",
-                f"SUMMARY:{_escape_ics(summary)}",
-                f"DESCRIPTION:{_escape_ics(description)}",
-                "END:VEVENT",
-            ]
+        ics_events.append(
+            IcsEvent(
+                uid=f"lme-{uid_hash}@saude-br.invalid",
+                dt_stamp=f"{dt_start}T090000Z",
+                date_compact=dt_start,
+                date_end_compact=dt_end,
+                summary=summary,
+                description=description,
+            )
         )
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(_fold_ics_line(line) for line in lines) + "\r\n"
+    return build_ics_calendar(
+        prod_id="-//vstiago//saude-br LME CEAF//PT-BR",
+        cal_name=None,
+        include_method=True,
+        fold_lines=True,
+        escape_newlines=False,
+        events=ics_events,
+    )
 
 
 def calcular_calendario_lme_ceaf(
