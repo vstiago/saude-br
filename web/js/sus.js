@@ -16,6 +16,7 @@ import {
   toCents,
   validateSafeDataBaseUrl,
 } from "./core.js";
+import { buildIcsCalendar } from "../vendor/ecobr/report-core.js";
 
 function boolDef(val, def) {
   return val === undefined ? def : Boolean(val);
@@ -1268,7 +1269,6 @@ const LME_ALLOWED_KEYS = new Set([
   "pcdt_slug",
   "gerar_ics",
 ]);
-const _lmeUtf8Encoder = new TextEncoder();
 
 const LME_URL_PORTARIA_13 =
   "https://bvsms.saude.gov.br/bvs/saudelegis/gm/2020/prt0013_06_01_2020.html";
@@ -1580,37 +1580,6 @@ function addMonthsClampedIso(isoDate, months) {
   return `${String(ny).padStart(4, "0")}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
 }
 
-function escapeIcsLme(value) {
-  return String(value ?? "")
-    .replace(/\\/g, "\\\\")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/\r\n/g, " ")
-    .replace(/\n/g, " ")
-    .replace(/\r/g, " ");
-}
-
-function foldIcsLineLme(line, maxOctets = 75) {
-  const chunks = [];
-  let current = "";
-  let currentBytes = 0;
-  let limit = maxOctets;
-  for (const ch of line) {
-    const chBytes = _lmeUtf8Encoder.encode(ch).length;
-    if (current && currentBytes + chBytes > limit) {
-      chunks.push(current);
-      current = ch;
-      currentBytes = chBytes;
-      limit = maxOctets - 1;
-    } else {
-      current += ch;
-      currentBytes += chBytes;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks.join("\r\n ");
-}
-
 function fnv1aHexLme(str) {
   let hash = 0x811c9dc5;
   for (const ch of str) {
@@ -1663,35 +1632,31 @@ function buildLmeZeroPiiIcs({
   }
   if (events.length === 0) return null;
 
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//vstiago//saude-br LME CEAF//PT-BR",
-    "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
-  ];
-  for (const [eventKey, eventIso, summary, description] of events) {
-    const dtStart = eventIso.replaceAll("-", "");
-    const dtEndIso = addDaysBoundedIso(
-      eventIso,
-      1,
-      `Data do evento '${eventKey}' (${eventIso})`,
-    );
-    const dtEnd = dtEndIso.replaceAll("-", "");
-    const uidHash = fnv1aHexLme(`saude-br|lme-ceaf|${eventKey}|${eventIso}`);
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:lme-${uidHash}@saude-br.invalid`,
-      `DTSTAMP:${dtStart}T090000Z`,
-      `DTSTART;VALUE=DATE:${dtStart}`,
-      `DTEND;VALUE=DATE:${dtEnd}`,
-      `SUMMARY:${escapeIcsLme(summary)}`,
-      `DESCRIPTION:${escapeIcsLme(description)}`,
-      "END:VEVENT",
-    );
-  }
-  lines.push("END:VCALENDAR");
-  return `${lines.map((line) => foldIcsLineLme(line)).join("\r\n")}\r\n`;
+  return buildIcsCalendar({
+    prodId: "-//vstiago//saude-br LME CEAF//PT-BR",
+    includeMethod: true,
+    calName: null,
+    foldLines: true,
+    escapeNewlines: false,
+    events: events.map(([eventKey, eventIso, summary, description]) => {
+      const dtStart = eventIso.replaceAll("-", "");
+      const dtEndIso = addDaysBoundedIso(
+        eventIso,
+        1,
+        `Data do evento '${eventKey}' (${eventIso})`,
+      );
+      const dtEnd = dtEndIso.replaceAll("-", "");
+      const uidHash = fnv1aHexLme(`saude-br|lme-ceaf|${eventKey}|${eventIso}`);
+      return {
+        uid: `lme-${uidHash}@saude-br.invalid`,
+        dtStamp: `${dtStart}T090000Z`,
+        dateCompact: dtStart,
+        dateEndCompact: dtEnd,
+        summary,
+        description,
+      };
+    }),
+  });
 }
 
 export function calcularCalendarioLmeCeaf(
