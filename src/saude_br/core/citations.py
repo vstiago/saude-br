@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from ecobr_core.citations import ActionStep, LegalCitation, StatutoryDeadline
-from pydantic import BaseModel, ConfigDict
+from typing import Any
+
+from ecobr_core.citations import ActionStep
+from ecobr_core.citations import LegalCitation as _CoreLegalCitation
+from ecobr_core.citations import StatutoryDeadline as _CoreStatutoryDeadline
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 AVISO_LEGAL_SAUDE = (
     "Resultado informativo determinístico baseado em normas públicas brasileiras (SUS, ANVISA, "
@@ -62,6 +66,32 @@ CANAIS_EMERGENCIA: tuple[EmergencyChannel, ...] = (
         ),
     ),
 )
+
+
+class LegalCitation(_CoreLegalCitation):
+    """``ecobr_core.citations.LegalCitation`` preservando tipos e JSON legado com o runtime JS."""
+
+    url_oficial: str
+    resumo: str
+
+    @model_serializer(mode="wrap")
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.provisional:
+            data.pop("provisional", None)
+        return data
+
+
+class StatutoryDeadline(_CoreStatutoryDeadline):
+    """``ecobr_core.citations.StatutoryDeadline`` preservando contrato JSON legado com JS."""
+
+    @model_serializer(mode="wrap")
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.provisional:
+            data.pop("provisional", None)
+        return data
+
 
 __all__ = [
     "AVISO_LEGAL_SAUDE",
