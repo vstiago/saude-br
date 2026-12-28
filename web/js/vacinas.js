@@ -5,6 +5,7 @@
  */
 
 import { assertZeroPii } from "./core.js";
+import { buildIcsCalendar } from "../vendor/ecobr/report-core.js";
 
 /**
  * @typedef {object} VacinaPniItem
@@ -56,18 +57,6 @@ function addMonths(year, month, offset) {
 }
 
 /**
- * @param {unknown} value
- * @returns {string}
- */
-function escapeIcs(value) {
-  return String(value ?? "")
-    .replace(/\\/g, "\\\\")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, " ");
-}
-
-/**
  * @param {string} str
  * @returns {string}
  */
@@ -88,34 +77,30 @@ function fnv1aHex(str) {
  * @returns {string}
  */
 export function buildZeroPiiIcs(grupo, vacinas, anoRef, mesRef) {
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//vstiago//saude-br PNI 2026//PT-BR",
-    "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
-  ];
   const mmRef = String(mesRef).padStart(2, "0");
-  vacinas.forEach((vac, i) => {
-    const offset = vac.mes_offset ?? 0;
-    const [y, m] = addMonths(anoRef, mesRef, offset);
-    const mm = String(m).padStart(2, "0");
-    const dtStart = `${String(y).padStart(4, "0")}${mm}01`;
-    const dtEnd = `${String(y).padStart(4, "0")}${mm}02`;
-    const uid = fnv1aHex(`saude-br|pni2026|${grupo}|${i + 1}|${vac.vacina}|${anoRef}${mmRef}`);
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:pni-${uid}@saude-br.invalid`,
-      `DTSTAMP:${String(anoRef).padStart(4, "0")}${mmRef}01T090000Z`,
-      `DTSTART;VALUE=DATE:${dtStart}`,
-      `DTEND;VALUE=DATE:${dtEnd}`,
-      `SUMMARY:${escapeIcs(`Conferir vacina PNI na UBS - ${vac.vacina}`)}`,
-      `DESCRIPTION:${escapeIcs(`Lembrete informativo PNI/MS 2026 (${grupo}). Momento de rotina: ${vac.momento_rotina}. Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais.`)}`,
-      "END:VEVENT",
-    );
+  return buildIcsCalendar({
+    prodId: "-//vstiago//saude-br PNI 2026//PT-BR",
+    includeMethod: true,
+    calName: null,
+    foldLines: false,
+    escapeNewlines: false,
+    dtStamp: `${String(anoRef).padStart(4, "0")}${mmRef}01T090000Z`,
+    events: vacinas.map((vac, i) => {
+      const offset = vac.mes_offset ?? 0;
+      const [y, m] = addMonths(anoRef, mesRef, offset);
+      const mm = String(m).padStart(2, "0");
+      const dtStart = `${String(y).padStart(4, "0")}${mm}01`;
+      const dtEnd = `${String(y).padStart(4, "0")}${mm}02`;
+      const uid = fnv1aHex(`saude-br|pni2026|${grupo}|${i + 1}|${vac.vacina}|${anoRef}${mmRef}`);
+      return {
+        uid: `pni-${uid}@saude-br.invalid`,
+        dateCompact: dtStart,
+        dateEndCompact: dtEnd,
+        summary: `Conferir vacina PNI na UBS - ${vac.vacina}`,
+        description: `Lembrete informativo PNI/MS 2026 (${grupo}). Momento de rotina: ${vac.momento_rotina}. Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais.`,
+      };
+    }),
   });
-  lines.push("END:VCALENDAR");
-  return `${lines.join("\r\n")}\r\n`;
 }
 
 /**
