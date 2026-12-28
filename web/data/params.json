@@ -1713,7 +1713,7 @@
         "validade_autorizacao_cannabis_anos": 2
       },
       "meta": {
-        "description": "Parâmetros provisórios de saúde para 2027 (aguardando decreto SM 2027, eventual RENAME 2026/2027 e teto ANS 2027/2028 a ser divulgado em mai/jun 2027).",
+        "description": "Parâmetros provisórios de saúde para 2027 (SM definitivo de R$ 1.743,00 pelo Decreto nº 13.219/2026; aguardando eventual RENAME 2026/2027 e teto ANS 2027/2028 a ser divulgado em mai/jun 2027).",
         "effective_from": "2027-01-01",
         "legal_sources": [
           "Constituição Federal de 1988, arts. 196 e 198 (Direito à Saúde e SUS)",
@@ -1809,7 +1809,7 @@
         "portaria_rename": "Portaria GM/MS nº 6.212/2024"
       },
       "salario_minimo": {
-        "fonte": "Projeção provisória alinhada ao ecossistema direitos-br (aguarda Decreto SM 2027)",
+        "fonte": "Decreto nº 13.219, de 23/12/2026 (DOU 23/12/2026 - Edição extra): R$ 1.743,00/mês a partir de 01/01/2027",
         "valor": "1743.00"
       },
       "tfd": {
