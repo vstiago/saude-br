@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ecobr_kit.parity import NodeParityRunner
 
 from saude_br.ans import (
     AuditarFaixasEtariasAnsInput,
@@ -199,15 +200,7 @@ _PFPB_SHARD_PI: dict[str, Any] = {
 def _run_node(script: str, payload: dict[str, Any]) -> Any:
     if shutil.which("node") is None:
         pytest.skip("Node.js não disponível no ambiente.")
-    proc = subprocess.run(
-        ["node", "--input-type=module", "-e", script],
-        cwd=ROOT,
-        input=json.dumps(payload),
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-    return json.loads(proc.stdout)
+    return NodeParityRunner(ROOT, min_node_major=22).run_esm(script, payload)
 
 
 def test_python_js_parity_all_engines() -> None:

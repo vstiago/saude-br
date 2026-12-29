@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import json
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+from ecobr_kit.params_export import dump_canonical_json, sync_text_targets
 
 from saude_br.core.citations import AVISO_LEGAL_SAUDE, CANAIS_EMERGENCIA
 from saude_br.core.params import (
@@ -45,9 +45,9 @@ def build_web_params_payload() -> dict[str, Any]:
 
 
 def render_web_params_json() -> str:
-    """Serializa o payload de forma determinística (sort_keys + newline final)."""
+    """Serializa o payload de forma determinística (sort_keys + zero floats + newline final)."""
     payload = build_web_params_payload()
-    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return dump_canonical_json(payload, indent=2, sort_keys=True, ensure_ascii=False)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -69,29 +69,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     expected = render_web_params_json()
-    if args.check:
-        if not args.output.exists():
-            print(
-                f"Arquivo ausente: {args.output}. Execute `uv run python "
-                "scripts/export_web_params.py`.",
-                file=sys.stderr,
-            )
-            return 1
-        actual = args.output.read_text(encoding="utf-8")
-        if actual != expected:
-            print(
-                f"{args.output} está desatualizado em relação a src/saude_br/data/*.toml. "
-                "Execute `uv run python scripts/export_web_params.py`.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"OK: {args.output} sincronizado com src/saude_br/data/*.toml.")
-        return 0
-
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(expected, encoding="utf-8")
-    print(f"Gerado: {args.output} ({len(expected)} bytes).")
-    return 0
+    rc = sync_text_targets(
+        {args.output: expected},
+        check=args.check,
+        fix_hint="Execute `uv run python scripts/export_web_params.py`.",
+    )
+    if rc == 0:
+        if args.check:
+            print(f"OK: {args.output} sincronizado com src/saude_br/data/*.toml.")
+        else:
+            print(f"Gerado: {args.output} ({len(expected)} bytes).")
+    return rc
 
 
 if __name__ == "__main__":
