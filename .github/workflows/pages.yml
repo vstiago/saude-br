@@ -92,6 +92,7 @@ jobs:
       - name: Build static site and run ecobr-kit audit
         run: |
           uv run ecobr-kit sync-web --dest web/vendor/ecobr --profile core --check
+          uv run ecobr-kit audit --web-dir web --cache-prefix saude-br- --require-sw-bypass /data/cnes/ --require-sw-bypass /data/meds/ --require-sw-bypass /data/pfpb/ --require-sw-bypass /data/ans/ --require-sw-bypass /data/sigtap/ --require-sw-bypass /data/conitec/
           uv run python scripts/build_web_pages.py --check-sitemap
           uv run python scripts/build_web_pages.py --output-dir _site --meds-dir /tmp/meds_shards --cnes-dir /tmp/cnes_shards --ans-dir /tmp/ans_data --sigtap-dir /tmp/sigtap_data --conitec-dir /tmp/conitec_data --check-audit
 
