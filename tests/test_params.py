@@ -148,3 +148,24 @@ def test_receitas_c3_c5_glp1_e_monitoramento_normativo() -> None:
             bad["cp_anvisa_1439_2026"][opt_field] = blank
             with pytest.raises(ValidationError):
                 MonitoramentoNormativoParams.model_validate(bad)
+
+
+def test_normativa_salario_minimo_and_icms_uf_parity() -> None:
+    from ecobr_core.normativa import load_federal_normativa
+    from ecobr_core.normativa import load_icms_uf as core_load_icms_uf
+
+    assert (
+        load_params("2026-10").salario_minimo.valor
+        == load_federal_normativa("2026-10").salario_minimo.valor
+    )
+    assert (
+        load_params("2027-01").salario_minimo.valor
+        == load_federal_normativa("2027-01").salario_minimo.valor
+    )
+
+    local_icms = load_icms_uf().ufs
+    core_icms = core_load_icms_uf().ufs
+    assert set(local_icms.keys()) == set(core_icms.keys()) == ALL_UFS
+    for uf in ALL_UFS:
+        assert local_icms[uf].aliquota_pct == core_icms[uf].aliquota_efetiva_pct, uf  # type: ignore[index]
+        assert local_icms[uf].cmed_aliquota_coluna == core_icms[uf].cmed_aliquota_coluna, uf  # type: ignore[index]

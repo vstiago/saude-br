@@ -2,24 +2,34 @@
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import hmac
 import json
 import os
-import re
 import sqlite3
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+from ecobr_core.snapshots import (
+    GITHUB_RELEASE_ALLOWED_HOSTS,
+    download_https_to_file,
+    extract_gzip_file_bounded,
+    get_cache_dir,
+    safe_child_path,
+)
+from ecobr_core.snapshots import (
+    compute_file_sha256 as _sha256_file,
+)
+from ecobr_core.snapshots import (
+    validate_sha256_hex as _validate_sha256_hex_core,
+)
+
 DEFAULT_REPO = "vstiago/saude-br"
 DEFAULT_SNAPSHOT_TAG = "data-saude-2026-12"
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
-_SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SUBMANIFEST_NAMES = (
     "meds-manifest.json",
     "cnes-manifest.json",
@@ -32,13 +42,7 @@ _SUBMANIFEST_NAMES = (
 
 def get_data_dir() -> Path:
     """Resolve diretório local XDG para o snapshot offline do saude-br."""
-    env_dir = os.environ.get("SAUDE_BR_DATA_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir).expanduser()
-    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
-    if xdg:
-        return Path(xdg).expanduser() / "saude-br"
-    return Path.home() / ".cache" / "saude-br"
+    return get_cache_dir("saude-br", env_var="SAUDE_BR_DATA_DIR")
 
 
 def get_sqlite_path() -> Path:
@@ -50,50 +54,11 @@ def get_sqlite_path() -> Path:
 
 
 def _safe_child_path(base_dir: Path, filename: str) -> Path:
-    name = str(filename).strip()
-    if not name or ".." in name or "/" in name or "\\" in name or not _SAFE_FILENAME_RE.match(name):
-        raise ValueError(f"Nome de arquivo inválido ou inseguro no manifesto: {filename!r}.")
-    root = base_dir.resolve()
-    candidate = (root / name).resolve()
-    if not candidate.is_relative_to(root):
-        raise ValueError(f"Caminho fora do diretório de destino rejeitado: {filename!r}.")
-    return candidate
+    return safe_child_path(base_dir, filename)
 
 
 def _validate_sha256_hex(expected: str, label: str) -> str:
-    norm = str(expected).strip().lower()
-    if not _SHA256_RE.match(norm):
-        raise ValueError(f"Hash SHA-256 inválido para {label}: {expected!r}.")
-    return norm
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1_048_576), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Bloqueia redirecionamentos HTTP(S) para esquemas diferentes de HTTPS."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        scheme = urllib.parse.urlparse(newurl).scheme.lower()
-        if scheme != "https":
-            raise ValueError(
-                f"Redirecionamento para esquema não permitido: {scheme!r} ({newurl}). "
-                "Use exclusivamente HTTPS."
-            )
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    return _validate_sha256_hex_core(expected, label=label)
 
 
 def _download_bytes_or_file(
@@ -106,8 +71,18 @@ def _download_bytes_or_file(
 ) -> str:
     parsed = urllib.parse.urlparse(url)
     scheme = parsed.scheme.lower()
-    allowed_schemes = {"https", "file"} if allow_file else {"https"}
-    if scheme not in allowed_schemes:
+    if scheme == "https":
+        _, digest_hex = download_https_to_file(
+            url,
+            dest,
+            headers={"User-Agent": "saude-br-cli/0.9.2"},
+            timeout=timeout,
+            max_bytes=max_bytes,
+            allowed_hosts=GITHUB_RELEASE_ALLOWED_HOSTS,
+            redirect_policy="https_allowlisted_redirects",
+        )
+        return digest_hex
+    if scheme != "file" or not allow_file:
         raise ValueError(
             f"Esquema de URL não permitido em sync_catalog: {parsed.scheme!r}. "
             "Use exclusivamente HTTPS."
@@ -118,12 +93,7 @@ def _download_bytes_or_file(
     digest = hashlib.sha256()
     total = 0
     try:
-        resp_cm = (
-            urllib.request.build_opener(_HttpsOnlyRedirectHandler).open(req, timeout=timeout)
-            if scheme == "https"
-            else urllib.request.urlopen(req, timeout=timeout)
-        )
-        with resp_cm as resp, tmp.open("wb") as out:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as out:
             while True:
                 chunk = resp.read(1_048_576)
                 if not chunk:
@@ -143,18 +113,7 @@ def _download_bytes_or_file(
 
 
 def _extract_gzip_bounded(archive_path: Path, dest_path: Path, *, max_bytes: int) -> None:
-    written = 0
-    with gzip.open(archive_path, "rb") as gz_in, dest_path.open("wb") as raw_out:
-        while True:
-            chunk = gz_in.read(1_048_576)
-            if not chunk:
-                break
-            written += len(chunk)
-            if written > max_bytes:
-                raise ValueError(
-                    f"Arquivo descomprimido excedeu limite máximo de {max_bytes} bytes."
-                )
-            raw_out.write(chunk)
+    extract_gzip_file_bounded(archive_path, dest_path, max_bytes=max_bytes)
 
 
 def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:

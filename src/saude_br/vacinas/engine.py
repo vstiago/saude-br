@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 
+from ecobr_core.ics import IcsEvent, build_ics_calendar, escape_ics_text
+
 from saude_br.core.citations import LegalCitation
 from saude_br.core.params import load_calendario_pni
 from saude_br.vacinas.models import (
@@ -20,13 +22,7 @@ def _add_months(year: int, month: int, offset: int) -> tuple[int, int]:
 
 
 def _escape_ics(value: str) -> str:
-    return (
-        value.replace("\\", "\\\\")
-        .replace(";", r"\;")
-        .replace(",", r"\,")
-        .replace("\r\n", " ")
-        .replace("\n", " ")
-    )
+    return escape_ics_text(value, escape_newlines=False)
 
 
 def build_zero_pii_ics(
@@ -36,13 +32,7 @@ def build_zero_pii_ics(
     mes_referencia: int,
 ) -> str:
     """Gera arquivo iCalendar (RFC 5545, CRLF) 100% Zero-PII a partir de mês/ano anônimo."""
-    lines: list[str] = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//vstiago//saude-br PNI 2026//PT-BR",
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-    ]
+    ics_events: list[IcsEvent] = []
     for idx, vac in enumerate(vacinas, start=1):
         offset = vac.mes_offset if vac.mes_offset is not None else 0
         y, m = _add_months(ano_referencia, mes_referencia, offset)
@@ -53,26 +43,28 @@ def build_zero_pii_ics(
             f"saude-br|pni2026|{grupo}|{idx}|{vac.vacina}|{ano_referencia:04d}{mes_referencia:02d}"
         )
         uid_hash = hashlib.sha256(uid_seed.encode("utf-8")).hexdigest()[:16]
-        summary = _escape_ics(f"Conferir vacina PNI na UBS - {vac.vacina}")
-        desc = _escape_ics(
-            f"Lembrete informativo PNI/MS 2026 ({grupo}). "
-            f"Momento de rotina: {vac.momento_rotina}. "
-            "Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais."
+        ics_events.append(
+            IcsEvent(
+                uid=f"pni-{uid_hash}@saude-br.invalid",
+                date_compact=dt_start,
+                date_end_compact=dt_end,
+                summary=f"Conferir vacina PNI na UBS - {vac.vacina}",
+                description=(
+                    f"Lembrete informativo PNI/MS 2026 ({grupo}). "
+                    f"Momento de rotina: {vac.momento_rotina}. "
+                    "Confirme esquema individual na sala de vacinas da UBS. Sem dados pessoais."
+                ),
+            )
         )
-        lines.extend(
-            [
-                "BEGIN:VEVENT",
-                f"UID:pni-{uid_hash}@saude-br.invalid",
-                f"DTSTAMP:{ano_referencia:04d}{mes_referencia:02d}01T090000Z",
-                f"DTSTART;VALUE=DATE:{dt_start}",
-                f"DTEND;VALUE=DATE:{dt_end}",
-                f"SUMMARY:{summary}",
-                f"DESCRIPTION:{desc}",
-                "END:VEVENT",
-            ]
-        )
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
+    return build_ics_calendar(
+        prod_id="-//vstiago//saude-br PNI 2026//PT-BR",
+        cal_name=None,
+        include_method=True,
+        fold_lines=False,
+        escape_newlines=False,
+        dt_stamp=f"{ano_referencia:04d}{mes_referencia:02d}01T090000Z",
+        events=ics_events,
+    )
 
 
 def consultar_calendario_vacinal_pni(inp: CalendarioVacinalInput) -> CalendarioVacinalResult:

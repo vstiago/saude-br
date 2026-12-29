@@ -1,11 +1,13 @@
-"""Modelos de citação legal, prazos, canais de emergência e disclaimer não-médico."""
+"""Modelos de citação legal delegados a ``ecobr_core.citations``, canais de emergência e aviso."""
 
 from __future__ import annotations
 
-from datetime import date
-from typing import Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from ecobr_core.citations import ActionStep
+from ecobr_core.citations import LegalCitation as _CoreLegalCitation
+from ecobr_core.citations import StatutoryDeadline as _CoreStatutoryDeadline
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 AVISO_LEGAL_SAUDE = (
     "Resultado informativo determinístico baseado em normas públicas brasileiras (SUS, ANVISA, "
@@ -66,39 +68,29 @@ CANAIS_EMERGENCIA: tuple[EmergencyChannel, ...] = (
 )
 
 
-class LegalCitation(BaseModel):
-    """Referência normativa verificável com URL oficial."""
+class LegalCitation(_CoreLegalCitation):
+    """``ecobr_core.citations.LegalCitation`` preservando tipos e JSON legado com o runtime JS."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    norma: str
-    dispositivo: str
     url_oficial: str
     resumo: str
 
-
-class StatutoryDeadline(BaseModel):
-    """Prazo legal ou regulatório aplicável ao acesso à saúde."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    descricao: str
-    prazo_quantidade: int
-    unidade: Literal["horas", "dias_corridos", "dias_uteis", "meses", "anos"]
-    data_limite: date | None = None
-    base_legal: str
+    @model_serializer(mode="wrap")
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.provisional:
+            data.pop("provisional", None)
+        return data
 
 
-class ActionStep(BaseModel):
-    """Passo prático objetivo para o cidadão em canal oficial."""
+class StatutoryDeadline(_CoreStatutoryDeadline):
+    """``ecobr_core.citations.StatutoryDeadline`` preservando contrato JSON legado com JS."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    ordem: int = Field(ge=1)
-    canal: str
-    acao: str
-    documentos_sugeridos: list[str] = Field(default_factory=list)
-    url_oficial: str | None = None
+    @model_serializer(mode="wrap")
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.provisional:
+            data.pop("provisional", None)
+        return data
 
 
 __all__ = [

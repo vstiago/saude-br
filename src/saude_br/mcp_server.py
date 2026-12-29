@@ -7,9 +7,9 @@ import re
 from datetime import date
 from typing import Any
 
+from ecobr_core.mcp import READ_ONLY_ANNOTATIONS, run_stdio_server
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
 from saude_br import __version__
@@ -86,13 +86,6 @@ from saude_br.sus import (
     consultar_opm_sigtap,
 )
 from saude_br.vacinas import CalendarioVacinalInput, consultar_calendario_vacinal_pni
-
-READ_ONLY_ANNOTATIONS = ToolAnnotations(
-    read_only_hint=True,
-    destructive_hint=False,
-    idempotent_hint=True,
-    open_world_hint=False,
-)
 
 TOOL_NAMES: tuple[str, ...] = (
     "consultar_medicamento_unificado",
@@ -754,7 +747,7 @@ def create_mcp_server() -> MCPServer:
 
 def run_stdio_cli() -> None:
     """Inicia o servidor MCP v2 em modo stdio (`saude-br-mcp` ou `saude-br serve`)."""
-    create_mcp_server().run(transport="stdio")
+    run_stdio_server(create_mcp_server())
 
 
 __all__ = [
