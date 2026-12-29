@@ -51,7 +51,7 @@ Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 cat
 
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
 - **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial, proteção SSRF/redirect/ZIP bomb e auto-descoberta opcional live para SIGTAP OPM e CONITEC PCDTs que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro` incl. `128/001`, `CRIE` incl. `174/002`), Rol ANS/TUSS/DUT e Operadoras ANS.
-- **CLI & MCP (`uvx --from git+https://github.com/vstiago/saude-br saude-br mcp`):** 30 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
+- **CLI & MCP (`uvx saude-br mcp`):** 30 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
 - **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.9.2-1` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR
