@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import sqlite3
 import tempfile
@@ -27,6 +28,8 @@ from ecobr_core.snapshots import (
 from ecobr_core.snapshots import (
     validate_sha256_hex as _validate_sha256_hex_core,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_REPO = "vstiago/saude-br"
 DEFAULT_SNAPSHOT_TAG = "data-saude-2026-12"
@@ -189,6 +192,10 @@ def read_local_submanifest(filename: str) -> dict[str, Any] | None:
         raw = read_regular_file_nofollow(candidate, 10 * 1024 * 1024)
     except FileNotFoundError:
         return None
+    except ValueError as exc:
+        if isinstance(exc.__cause__, FileNotFoundError):
+            return None
+        raise
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"Submanifesto '{filename}' deve conter objeto JSON raiz.")
@@ -214,7 +221,10 @@ def sync_catalog(
     _download_bytes_or_file(f"{origin}/manifest.json", manifest_tmp, allow_file=allow_file)
     try:
         manifest_raw = read_regular_file_nofollow(manifest_tmp, 10 * 1024 * 1024).decode("utf-8")
-        manifest: dict[str, Any] = dict(json.loads(manifest_raw))
+        loaded_manifest = json.loads(manifest_raw)
+        if not isinstance(loaded_manifest, dict):
+            raise ValueError("manifest.json deve conter objeto JSON raiz.")
+        manifest: dict[str, Any] = dict(loaded_manifest)
         archive_name = str(manifest.get("archive_filename", "saude.sqlite.gz"))
         sqlite_name = str(manifest.get("sqlite_filename", "saude.sqlite"))
         # Valida nomes seguros e confinamento dentro de target_dir.
@@ -268,6 +278,9 @@ def sync_catalog(
             if subname in raw_hashes:
                 expected_sub_sha = _validate_sha256_hex(str(raw_hashes[subname]), subname)
                 if not hmac.compare_digest(actual_sub_sha, expected_sub_sha):
+                    logger.warning(
+                        "Submanifesto opcional %s descartado por SHA-256 divergente.", subname
+                    )
                     raise ValueError(f"Hash SHA-256 divergente para submanifesto {subname}.")
             os.replace(sub_tmp, target_dir / subname)
         except Exception:

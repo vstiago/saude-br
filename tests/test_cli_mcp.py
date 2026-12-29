@@ -120,6 +120,65 @@ def test_sync_catalog_verifies_sha256_and_rejects_tampering(tmp_path: Path) -> N
     assert CliRunner().invoke(main, ["mcp", "--help"]).exit_code == 0
 
 
+def test_catalog_store_submanifest_absent_symlink_and_tamper(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import gzip
+    import hashlib
+    import logging
+
+    from saude_br.core.catalog_store import read_local_submanifest, sync_catalog
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setenv("SAUDE_BR_DATA_DIR", str(data_dir))
+
+    # 1. Absent optional submanifest returns None (must not leak wrapped ValueError)
+    assert read_local_submanifest("meds-manifest.json") is None
+
+    # 2. Symlink submanifest raises ValueError
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"ok": true}', encoding="utf-8")
+    (data_dir / "meds-manifest.json").symlink_to(outside)
+    with pytest.raises(ValueError):
+        read_local_submanifest("meds-manifest.json")
+    (data_dir / "meds-manifest.json").unlink()
+
+    # 3. Non-dict manifest.json root raises ValueError
+    rel_dir = tmp_path / "release"
+    rel_dir.mkdir()
+    (rel_dir / "manifest.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="objeto JSON raiz"):
+        sync_catalog(base_url=rel_dir.as_uri(), dest_dir=data_dir)
+
+    # 4. Tampered submanifest_sha256 logs warning and does NOT overwrite existing file
+    db_bytes = b"sqlite-dummy"
+    gz_bytes = gzip.compress(db_bytes)
+    existing_sub = data_dir / "meds-manifest.json"
+    existing_sub.write_text('{"kept": true}', encoding="utf-8")
+    (rel_dir / "saude.sqlite.gz").write_bytes(gz_bytes)
+    (rel_dir / "meds-manifest.json").write_text('{"evil": true}', encoding="utf-8")
+    (rel_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "snapshot_tag": "test-tag",
+                "archive_filename": "saude.sqlite.gz",
+                "sqlite_filename": "saude.sqlite",
+                "archive_sha256": hashlib.sha256(gz_bytes).hexdigest(),
+                "sqlite_sha256": hashlib.sha256(db_bytes).hexdigest(),
+                "submanifest_sha256": {"meds-manifest.json": "0" * 64},
+            }
+        ),
+        encoding="utf-8",
+    )
+    with caplog.at_level(logging.WARNING, logger="saude_br.core.catalog_store"):
+        sync_catalog(base_url=rel_dir.as_uri(), dest_dir=data_dir)
+    assert json.loads(existing_sub.read_text(encoding="utf-8")) == {"kept": True}
+    assert any("SHA-256 divergente" in rec.message for rec in caplog.records)
+
+
 def test_cli_pcdt_json() -> None:
     res = CliRunner().invoke(main, ["pcdt", "--slug", "asma", "--json"])
     assert res.exit_code == 0
