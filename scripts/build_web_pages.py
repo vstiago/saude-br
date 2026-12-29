@@ -1167,6 +1167,14 @@ def run_audit(target_dir: Path) -> list[str]:
         check_manifest=True,
         check_sw=True,
         require_all_js_precached=False,
+        required_sw_bypass_paths=(
+            "/data/cnes/",
+            "/data/meds/",
+            "/data/pfpb/",
+            "/data/ans/",
+            "/data/sigtap/",
+            "/data/conitec/",
+        ),
         forbidden_ui_terms=("Zero-PII",),
     )
     issues = audit_web_dir(cfg)
