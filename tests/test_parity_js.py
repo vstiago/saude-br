@@ -197,10 +197,16 @@ _PFPB_SHARD_PI: dict[str, Any] = {
 }
 
 
+_NODE_RUNNER: NodeParityRunner | None = None
+
+
 def _run_node(script: str, payload: dict[str, Any]) -> Any:
+    global _NODE_RUNNER
     if shutil.which("node") is None:
         pytest.skip("Node.js não disponível no ambiente.")
-    return NodeParityRunner(ROOT, min_node_major=22).run_esm(script, payload)
+    if _NODE_RUNNER is None:
+        _NODE_RUNNER = NodeParityRunner(ROOT, min_node_major=22)
+    return _NODE_RUNNER.run_esm(script, payload)
 
 
 def test_python_js_parity_all_engines() -> None:
@@ -13586,3 +13592,31 @@ def test_ecobr_v0210_sync_and_kpi_share_sub_wiring() -> None:
     assert 'class: "cesta-kpi-label", "data-share-label": "true"' in app_js
     assert 'class: "cesta-kpi-value", "data-share-value": "true"' in app_js
     assert 'class: "cesta-kpi-sub", "data-share-sub": "true"' in app_js
+
+
+def test_decompress_gzip_json_strict_utf8_and_cap() -> None:
+    import gzip
+
+    valid_gz = list(gzip.compress(b'{"ok": true}'))
+    invalid_utf8_gz = list(gzip.compress(b'{"bad": "\xff\xfe"}'))
+    script = r"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { decompressGzipJson } from "./web/js/core.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const ok = await decompressGzipJson(new Uint8Array(input.valid_gz));
+assert.deepEqual(ok, { ok: true });
+
+await assert.rejects(
+  () => decompressGzipJson(new Uint8Array(input.invalid_utf8_gz)),
+  TypeError,
+);
+await assert.rejects(
+  () => decompressGzipJson(new Uint8Array(input.valid_gz), { maxDecompressedBytes: 4 }),
+  /excedeu limite seguro/,
+);
+console.log(JSON.stringify({ ok: true }));
+"""
+    res = _run_node(script, {"valid_gz": valid_gz, "invalid_utf8_gz": invalid_utf8_gz})
+    assert res == {"ok": True}

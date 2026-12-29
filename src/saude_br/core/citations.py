@@ -75,9 +75,9 @@ class LegalCitation(_CoreLegalCitation):
     resumo: str
 
     @model_serializer(mode="wrap")
-    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        if not self.provisional:
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data: Any = handler(self)
+        if isinstance(data, dict) and not self.provisional:
             data.pop("provisional", None)
         return data
 
@@ -86,9 +86,9 @@ class StatutoryDeadline(_CoreStatutoryDeadline):
     """``ecobr_core.citations.StatutoryDeadline`` preservando contrato JSON legado com JS."""
 
     @model_serializer(mode="wrap")
-    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        if not self.provisional:
+    def _serialize_legacy(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data: Any = handler(self)
+        if isinstance(data, dict) and not self.provisional:
             data.pop("provisional", None)
         return data
 

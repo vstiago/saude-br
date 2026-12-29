@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import sqlite3
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -17,6 +19,7 @@ from ecobr_core.snapshots import (
     download_https_to_file,
     extract_gzip_file_bounded,
     get_cache_dir,
+    read_regular_file_nofollow,
     safe_child_path,
 )
 from ecobr_core.snapshots import (
@@ -25,6 +28,8 @@ from ecobr_core.snapshots import (
 from ecobr_core.snapshots import (
     validate_sha256_hex as _validate_sha256_hex_core,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_REPO = "vstiago/saude-br"
 DEFAULT_SNAPSHOT_TAG = "data-saude-2026-12"
@@ -88,12 +93,15 @@ def _download_bytes_or_file(
             "Use exclusivamente HTTPS."
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(f"{dest.name}.part")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
+    tmp = Path(tmp_name)
     req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.9.2"})
     digest = hashlib.sha256()
     total = 0
+    closed = False
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as out:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, os.fdopen(fd, "wb") as out:
+            closed = True
             while True:
                 chunk = resp.read(1_048_576)
                 if not chunk:
@@ -107,6 +115,8 @@ def _download_bytes_or_file(
                 digest.update(chunk)
         os.replace(tmp, dest)
     except Exception:
+        if not closed:
+            os.close(fd)
         tmp.unlink(missing_ok=True)
         raise
     return digest.hexdigest()
@@ -178,9 +188,18 @@ def get_catalog_status(sqlite_path: Path | None = None) -> dict[str, Any]:
 def read_local_submanifest(filename: str) -> dict[str, Any] | None:
     """Lê manifesto auxiliar (`meds-`, `cnes-` ou `pfpb-manifest.json`) com confinamento."""
     candidate = _safe_child_path(get_data_dir(), filename)
-    if candidate.exists():
-        return dict(json.loads(candidate.read_text(encoding="utf-8")))
-    return None
+    try:
+        raw = read_regular_file_nofollow(candidate, 10 * 1024 * 1024)
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        if isinstance(exc.__cause__, FileNotFoundError):
+            return None
+        raise
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Submanifesto '{filename}' deve conter objeto JSON raiz.")
+    return dict(data)
 
 
 def sync_catalog(
@@ -201,7 +220,11 @@ def sync_catalog(
     manifest_tmp = target_dir / "manifest.json.tmp"
     _download_bytes_or_file(f"{origin}/manifest.json", manifest_tmp, allow_file=allow_file)
     try:
-        manifest: dict[str, Any] = dict(json.loads(manifest_tmp.read_text(encoding="utf-8")))
+        manifest_raw = read_regular_file_nofollow(manifest_tmp, 10 * 1024 * 1024).decode("utf-8")
+        loaded_manifest = json.loads(manifest_raw)
+        if not isinstance(loaded_manifest, dict):
+            raise ValueError("manifest.json deve conter objeto JSON raiz.")
+        manifest: dict[str, Any] = dict(loaded_manifest)
         archive_name = str(manifest.get("archive_filename", "saude.sqlite.gz"))
         sqlite_name = str(manifest.get("sqlite_filename", "saude.sqlite"))
         # Valida nomes seguros e confinamento dentro de target_dir.
@@ -244,10 +267,21 @@ def sync_catalog(
     archive_tmp.unlink(missing_ok=True)
 
     # Baixa manifestos auxiliares opcionais para os resources MCP de catálogo.
+    submanifest_hashes = manifest.get("submanifest_sha256")
+    raw_hashes = submanifest_hashes if isinstance(submanifest_hashes, dict) else {}
     for subname in _SUBMANIFEST_NAMES:
         sub_tmp = target_dir / f"{subname}.tmp"
         try:
-            _download_bytes_or_file(f"{origin}/{subname}", sub_tmp, allow_file=allow_file)
+            actual_sub_sha = _download_bytes_or_file(
+                f"{origin}/{subname}", sub_tmp, allow_file=allow_file
+            )
+            if subname in raw_hashes:
+                expected_sub_sha = _validate_sha256_hex(str(raw_hashes[subname]), subname)
+                if not hmac.compare_digest(actual_sub_sha, expected_sub_sha):
+                    logger.warning(
+                        "Submanifesto opcional %s descartado por SHA-256 divergente.", subname
+                    )
+                    raise ValueError(f"Hash SHA-256 divergente para submanifesto {subname}.")
             os.replace(sub_tmp, target_dir / subname)
         except Exception:
             sub_tmp.unlink(missing_ok=True)

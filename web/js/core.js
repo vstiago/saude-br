@@ -560,10 +560,11 @@ export async function computeSha256Hex(uint8Bytes) {
 
 /**
  * @param {Uint8Array} uint8Bytes
+ * @param {{ maxDecompressedBytes?: number }} [options]
  * @returns {Promise<unknown>}
  */
-export async function decompressGzipJson(uint8Bytes) {
-  const plain = await gunzipBytes(uint8Bytes);
-  return JSON.parse(new TextDecoder("utf-8").decode(plain));
+export async function decompressGzipJson(uint8Bytes, { maxDecompressedBytes = 64 * 1024 * 1024 } = {}) {
+  const plain = await gunzipBytes(uint8Bytes, { maxDecompressedBytes });
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain));
 }
 
