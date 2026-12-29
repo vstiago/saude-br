@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.vstiago/saude-br",
   "title": "saude-br",
-  "description": "Servidor MCP determinístico, offline e Zero-PII para acesso ao SUS, medicamentos regulados (ANVISA/CMED/RENAME/Farmácia Popular), planos de saúde (ANS) e Calendário Vacinal PNI 2026.",
+  "description": "SUS, ANVISA/CMED/Farmácia Popular, planos ANS e PNI 2026 — servidor MCP offline e Zero-PII.",
   "repository": {
     "url": "https://github.com/vstiago/saude-br",
     "source": "github"
