@@ -13620,3 +13620,198 @@ console.log(JSON.stringify({ ok: true }));
 """
     res = _run_node(script, {"valid_gz": valid_gz, "invalid_utf8_gz": invalid_utf8_gz})
     assert res == {"ok": True}
+
+
+def test_python_js_parity_cnes_endereco_completo_e_link_mapa() -> None:
+    from saude_br.cnes import CnesUnidadeItem, build_mapa_url, montar_endereco_completo
+
+    shard: dict[str, Any] = {
+        "uf": "AC",
+        "municipios": ["", "CRUZEIRO DO SUL"],
+        "bairros": ["", "CENTRO", "VILA  SÃO\tJOSÉ"],
+        "tipos": ["UBS", "UPA"],
+        "rows": [
+            [
+                "1",
+                "UBS COORD",
+                1,
+                "02",
+                0,
+                "120040",
+                0,
+                1,
+                "RUA A, 1",
+                "69900000",
+                "68",
+                -9.97,
+                -67.81,
+            ],
+            [
+                "2",
+                "UPA SEM COORD",
+                2,
+                "73",
+                1,
+                "120020",
+                1,
+                2,
+                "AV. D'ÁVILA (KM 3)!*~",
+                "69980-000",
+                "",
+                None,
+                None,
+            ],
+            ["3", "UBS SEM NADA", 1, "02", 0, "120040", 0, 0, "", "0", "", None, None],
+            ["4", "UBS SO CEP", 1, "02", 0, "120040", 0, 0, " ", "69.900-100", "", None, None],
+            ["5", "UBS EQUADOR", 1, "02", 0, "120040", 0, 0, "R\u00a0B", "", "", -0.00001, -50.0],
+        ],
+    }
+    helper_cases: list[dict[str, Any]] = [
+        {
+            "nome_fantasia": "CAPS 😀 Ação",
+            "endereco": "\n RUA\u2003X  , 5 ",
+            "bairro": " B ",
+            "municipio": "RIO BRANCO",
+            "uf": "AC",
+            "cep_unidade": "69.900-000",
+            "latitude": None,
+            "longitude": None,
+        },
+        {
+            "nome_fantasia": "X",
+            "endereco": "",
+            "bairro": "CENTRO",
+            "municipio": "",
+            "uf": "AC",
+            "cep_unidade": "123",
+            "latitude": None,
+            "longitude": None,
+        },
+        {
+            "nome_fantasia": "Y",
+            "endereco": "R 1",
+            "bairro": "",
+            "municipio": "",
+            "uf": "",
+            "cep_unidade": "",
+            "latitude": -0.0,
+            "longitude": -60.1,
+        },
+        {
+            "nome_fantasia": "Z",
+            "endereco": "R 1",
+            "bairro": "",
+            "municipio": "M",
+            "uf": "",
+            "cep_unidade": "",
+            "latitude": 1.5e-07,
+            "longitude": -33.123456789,
+        },
+    ]
+    script = r"""
+import fs from "node:fs";
+import {
+  buildMapaUrl,
+  buscarUnidadesSusCnes,
+  formatCnesUnidadeResumo,
+  formatTelefoneCnes,
+  formatarCepCnes,
+  montarEnderecoCompleto,
+} from "./web/js/cnes.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const res = buscarUnidadesSusCnes({ uf: "AC", limite: 50 }, input.shard, {});
+const helpers = input.helperCases.map((u) => ({
+  endereco_completo: montarEnderecoCompleto(u),
+  link_mapa: buildMapaUrl(u),
+}));
+const phones = Object.fromEntries(input.phones.map((p) => [p, formatTelefoneCnes(p)]));
+const resumo = formatCnesUnidadeResumo(res.unidades.find((u) => u.co_cnes === "1"), {
+  tipoLabel: "UBS",
+});
+process.stdout.write(JSON.stringify({
+  unidades: res.unidades.map((u) => ({
+    co_cnes: u.co_cnes,
+    endereco_completo: u.endereco_completo,
+    link_mapa: u.link_mapa,
+  })),
+  helpers,
+  phones,
+  resumo,
+  cep: [formatarCepCnes(null), formatarCepCnes("\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17\uFF18")],
+  nonObject: [buildMapaUrl(null), montarEnderecoCompleto("x")],
+}));
+"""
+    phones = [
+        "(68) 3322-3000",
+        "6833223000",
+        "068 3322 3000",
+        "+55 68 99988-7766",
+        "68999887766",
+        "3322-3000",
+        "999887766",
+        "0800 123 4567",
+        "08001234567",
+        "(00) 3322-3000",
+        "6812345678",
+        "3322-3000 / 3322-3001",
+        "  ",
+        "ramal 12",
+    ]
+    js = _run_node(script, {"shard": shard, "helperCases": helper_cases, "phones": phones})
+
+    py = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="AC", limite=50), shard_data=shard)
+    assert js["unidades"] == [
+        {"co_cnes": u.co_cnes, "endereco_completo": u.endereco_completo, "link_mapa": u.link_mapa}
+        for u in py.unidades
+    ]
+    by_cnes = {u["co_cnes"]: u for u in js["unidades"]}
+    assert by_cnes["1"]["link_mapa"].endswith("query=-9.97,-67.81")
+    assert by_cnes["2"]["endereco_completo"] == (
+        "AV. D'ÁVILA (KM 3)!*~, VILA SÃO JOSÉ, CRUZEIRO DO SUL - AC, CEP 69980-000"
+    )
+    assert by_cnes["3"] == {"co_cnes": "3", "endereco_completo": "", "link_mapa": None}
+    assert by_cnes["4"]["endereco_completo"] == "AC, CEP 69900-100"
+    assert by_cnes["5"]["link_mapa"].endswith("query=-0.00001,-50")
+
+    base: dict[str, Any] = {
+        "co_cnes": "1",
+        "categoria": "ubs",
+        "tp_unidade": "02",
+        "descricao_tipo": "UBS",
+        "codigo_ibge": "120040",
+        "telefone_unidade": "",
+    }
+    py_helpers: list[dict[str, Any]] = []
+    for case in helper_cases:
+        item = CnesUnidadeItem.model_validate({**base, **case})
+        py_helpers.append(
+            {"endereco_completo": montar_endereco_completo(item), "link_mapa": build_mapa_url(item)}
+        )
+    assert js["helpers"] == py_helpers
+    assert js["helpers"][2]["link_mapa"].endswith("query=0,-60.1")
+    assert js["helpers"][3]["link_mapa"].endswith("query=0.00000015,-33.123456789")
+
+    # Telefone: normalização só de exibição (JS); `tel:` apenas quando discável com DDD.
+    ph = js["phones"]
+    assert ph["(68) 3322-3000"] == {"texto": "(68) 3322-3000", "tel": "tel:+556833223000"}
+    assert ph["6833223000"] == ph["(68) 3322-3000"]
+    assert ph["068 3322 3000"] == ph["(68) 3322-3000"]
+    assert ph["+55 68 99988-7766"] == {"texto": "(68) 99988-7766", "tel": "tel:+5568999887766"}
+    assert ph["68999887766"] == ph["+55 68 99988-7766"]
+    assert ph["3322-3000"] == {"texto": "3322-3000", "tel": None}
+    assert ph["999887766"] == {"texto": "99988-7766", "tel": None}
+    assert ph["0800 123 4567"] == {"texto": "0800 123 4567", "tel": "tel:08001234567"}
+    assert ph["08001234567"] == ph["0800 123 4567"]
+    assert ph["(00) 3322-3000"] == {"texto": "(00) 3322-3000", "tel": None}
+    assert ph["6812345678"] == {"texto": "6812345678", "tel": None}
+    assert ph["3322-3000 / 3322-3001"] == {"texto": "3322-3000 / 3322-3001", "tel": None}
+    assert ph["  "] == {"texto": "", "tel": None}
+    assert ph["ramal 12"] == {"texto": "ramal 12", "tel": None}
+
+    assert js["resumo"] == (
+        "UBS COORD (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: 68 — "
+        "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 — CNES 1"
+    )
+    assert js["cep"] == ["", ""]
+    assert js["nonObject"] == [None, ""]

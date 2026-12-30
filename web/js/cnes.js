@@ -301,6 +301,161 @@ function decodeHabilitacoes(mask) {
   return out;
 }
 
+// Link de mapa: só dados PÚBLICOS do estabelecimento (coordenadas/endereço do CNES) entram na
+// URL; a localização do usuário nunca é enviada (Zero-PII). Nenhuma requisição é feita aqui:
+// o mapa só abre quando a pessoa clica. Paridade exata com `build_mapa_url` (engine.py).
+export const MAPA_SEARCH_BASE_URL = "https://www.google.com/maps/search/?api=1&query=";
+// Espaços explícitos (não `\s`/`trim()`) para paridade byte a byte com o Python.
+const ADDR_WS_RE = /[ \t\n\r\f\v\u00a0]+/g;
+
+function cleanAddrPart(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(ADDR_WS_RE, " ").replace(/^ | $/g, "");
+}
+
+/** CEP no formato `00000-000`; vazio quando não há exatamente 8 dígitos (ou só zeros). */
+export function formatarCepCnes(raw) {
+  const digits = typeof raw === "string" ? raw.replace(/[^0-9]/g, "") : "";
+  if (digits.length !== 8 || digits === "00000000") return "";
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+}
+
+function municipioUf(municipio, uf) {
+  const mun = cleanAddrPart(municipio);
+  const ufC = cleanAddrPart(uf);
+  if (mun && ufC) return `${mun} - ${ufC}`;
+  return mun || ufC;
+}
+
+/**
+ * Endereço legível: `logradouro, nº, bairro, município - UF, CEP 00000-000`.
+ * Campos vazios são omitidos; sem logradouro, bairro, município e CEP devolve "".
+ */
+export function montarEnderecoCompleto(unidade) {
+  const u = isStrictPlainObject(unidade) ? unidade : {};
+  const logradouro = cleanAddrPart(u.endereco);
+  const bairro = cleanAddrPart(u.bairro);
+  const municipio = cleanAddrPart(u.municipio);
+  const cep = formatarCepCnes(u.cep_unidade);
+  if (!(logradouro || bairro || municipio || cep)) return "";
+  return [logradouro, bairro, municipioUf(municipio, u.uf), cep ? `CEP ${cep}` : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function expandExponentNotation(text) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(text);
+  if (!m) return text;
+  const [, sign, intPart, fracPart = "", expRaw] = m;
+  const digits = `${intPart}${fracPart}`;
+  const point = intPart.length + Number(expRaw);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/** Decimal mínimo de ida e volta sem expoente (igual a `repr` do Python, sem `e-07`). */
+function formatCoordForUrl(value) {
+  if (value === 0) return "0";
+  let text = expandExponentNotation(String(value));
+  if (text.includes(".")) text = text.replace(/0+$/, "").replace(/\.$/, "");
+  return text;
+}
+
+/**
+ * Link "Ver no mapa" (Google Maps Search API) da unidade.
+ * - Com coordenadas: `query=<lat>,<lon>`.
+ * - Sem coordenadas: `query=` com `nome, endereço, bairro, município - UF, CEP` (URL-encoded).
+ * - Sem coordenadas e sem endereço (logradouro e CEP válido ausentes): `null`.
+ */
+export function buildMapaUrl(unidade) {
+  const u = isStrictPlainObject(unidade) ? unidade : {};
+  const lat = u.latitude;
+  const lon = u.longitude;
+  if (
+    typeof lat === "number" &&
+    typeof lon === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon)
+  ) {
+    return `${MAPA_SEARCH_BASE_URL}${formatCoordForUrl(lat)},${formatCoordForUrl(lon)}`;
+  }
+  const logradouro = cleanAddrPart(u.endereco);
+  const cep = formatarCepCnes(u.cep_unidade);
+  if (!logradouro && !cep) return null;
+  const query = [
+    cleanAddrPart(u.nome_fantasia),
+    logradouro,
+    cleanAddrPart(u.bairro),
+    municipioUf(u.municipio, u.uf),
+    cep,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return `${MAPA_SEARCH_BASE_URL}${encodeURIComponent(query)}`;
+}
+
+function isValidDdd(ddd) {
+  return /^[1-9][1-9]$/.test(ddd);
+}
+
+/**
+ * Normaliza o telefone do CNES SÓ para exibição (formatos variados, DDD ausente).
+ * Devolve `{ texto, tel }`; `tel` (URI `tel:`) só existe quando o número é discável com DDD.
+ * Valor não reconhecido volta como texto puro, sem `tel:`.
+ */
+export function formatTelefoneCnes(raw) {
+  const texto = cleanAddrPart(typeof raw === "string" ? raw : "");
+  if (!texto) return { texto: "", tel: null };
+  let d = texto.replace(/[^0-9]/g, "");
+  if (d.length === 11 && /^0(?:800|300|500|900)/.test(d)) {
+    return { texto: `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`, tel: `tel:${d}` };
+  }
+  if ((d.length === 11 || d.length === 12) && d.startsWith("0")) d = d.slice(1);
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  if (d.length === 10 && isValidDdd(d.slice(0, 2)) && /^[2-8]/.test(d.slice(2))) {
+    return {
+      texto: `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`,
+      tel: `tel:+55${d}`,
+    };
+  }
+  if (d.length === 11 && isValidDdd(d.slice(0, 2)) && d[2] === "9") {
+    return {
+      texto: `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`,
+      tel: `tel:+55${d}`,
+    };
+  }
+  if (d.length === 8 && /^[2-8]/.test(d)) {
+    return { texto: `${d.slice(0, 4)}-${d.slice(4)}`, tel: null };
+  }
+  if (d.length === 9 && d.startsWith("9")) {
+    return { texto: `${d.slice(0, 5)}-${d.slice(5)}`, tel: null };
+  }
+  return { texto, tel: null };
+}
+
+/** Linha de texto da unidade para "Copiar resumo" (endereço, telefone e link do mapa). */
+export function formatCnesUnidadeResumo(unidade, { tipoLabel = "" } = {}) {
+  const u = isStrictPlainObject(unidade) ? unidade : {};
+  const nome = cleanAddrPart(u.nome_fantasia) || "Unidade sem nome";
+  const tipo = cleanAddrPart(tipoLabel) || cleanAddrPart(u.descricao_tipo);
+  const endereco =
+    typeof u.endereco_completo === "string" && u.endereco_completo
+      ? u.endereco_completo
+      : montarEnderecoCompleto(u);
+  const tel = formatTelefoneCnes(u.telefone_unidade).texto;
+  const mapa = typeof u.link_mapa === "string" && u.link_mapa ? u.link_mapa : buildMapaUrl(u);
+  return [
+    tipo ? `${nome} (${tipo})` : nome,
+    endereco,
+    tel ? `Tel.: ${tel}` : "",
+    mapa ? `Mapa: ${mapa}` : "",
+    cleanAddrPart(u.co_cnes) ? `CNES ${cleanAddrPart(u.co_cnes)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" — ");
+}
+
 function compareCodepoint(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -613,7 +768,7 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       distStr = roundHalfUp2Str(dist);
     }
 
-    out.push({
+    const unidade = {
       co_cnes: String(r[0]),
       nome_fantasia: nomeFantasia,
       categoria: cat,
@@ -630,7 +785,12 @@ export function buscarUnidadesSusCnes(rawInput, shardData, paramsBundle = {}) {
       longitude: lon,
       distancia_km: distStr,
       habilitacoes: decodeHabilitacoes(mask),
-    });
+      endereco_completo: "",
+      link_mapa: null,
+    };
+    unidade.endereco_completo = montarEnderecoCompleto(unidade);
+    unidade.link_mapa = buildMapaUrl(unidade);
+    out.push(unidade);
   }
 
   if (hasGeo) {
