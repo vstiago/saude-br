@@ -13815,3 +13815,168 @@ process.stdout.write(JSON.stringify({
     )
     assert js["cep"] == ["", ""]
     assert js["nonObject"] == [None, ""]
+
+
+def test_cnes_ui_render_endereco_contato_mapa_e_resumo() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    render_src = app_js[
+        app_js.index("function safeCnesMapaUrl(") : app_js.index("function wireCnes(")
+    ]
+    run_src = app_js[
+        app_js.index("const runCnesSearch = async") : app_js.index("const cnesReactive =")
+    ]
+    # Colunas novas; "Habilitações"/"Município" saem da tabela (badges + endereço completo).
+    assert '["Unidade", "Endereço", "Contato", "Mapa", "CNES"]' in render_src
+    assert '"Habilitações", "Município"' not in app_js
+    assert "Coordenadas 0,01°" not in run_src
+    assert "renderCnesUnidades(out, res.unidades)" in run_src
+
+    script = r"""
+import fs from "node:fs";
+import {
+  MAPA_SEARCH_BASE_URL,
+  buscarUnidadesSusCnes,
+  formatCnesUnidadeResumo,
+  formatTelefoneCnes,
+} from "./web/js/cnes.js";
+import { collectActiveResultLines, buildPanelPlainTextSummary } from "./web/js/report.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.attrs = {};
+    this.childNodes = [];
+    this._text = "";
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; }
+  appendChild(c) { this.childNodes.push(c); return c; }
+  set textContent(v) { this._text = String(v); this.childNodes = []; }
+  get textContent() { return this._text + this.childNodes.map((c) => c.textContent).join(""); }
+  walk(fn) { fn(this); for (const c of this.childNodes) c.walk(fn); }
+  querySelectorAll(sel) {
+    const m = /^\[([a-z-]+)\]$/.exec(sel);
+    const out = [];
+    this.walk((n) => { if (n !== this && m && n.getAttribute(m[1]) !== null) out.push(n); });
+    return out;
+  }
+}
+const el = (tag, attrs = {}, text = null) => {
+  const n = new FakeNode(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  if (text !== null) n.textContent = text;
+  return n;
+};
+const formatEnumLabel = (kind, v) => `${kind}:${v}`;
+const { renderCnesUnidades } = new Function(
+  "el", "formatEnumLabel", "MAPA_SEARCH_BASE_URL", "formatTelefoneCnes", "formatCnesUnidadeResumo",
+  `${input.renderSrc}\nreturn { renderCnesUnidades };`,
+)(el, formatEnumLabel, MAPA_SEARCH_BASE_URL, formatTelefoneCnes, formatCnesUnidadeResumo);
+
+const res = buscarUnidadesSusCnes({ uf: "AC", limite: 50 }, input.shard, {});
+// Defesa em profundidade: link fora do prefixo esperado nunca vira <a>.
+res.unidades.push({ ...res.unidades[0], co_cnes: "9", link_mapa: "javascript:alert(1)" });
+const out = new FakeNode("div");
+renderCnesUnidades(out, res.unidades);
+
+const links = [];
+out.walk((n) => { if (n.tagName === "A") links.push({ ...n.attrs, text: n.textContent }); });
+const rows = [];
+out.walk((n) => {
+  if (n.tagName === "TR") rows.push(n.childNodes.map((td) => td.textContent));
+});
+const containers = out.childNodes.map((c) => ({ ...c.attrs }));
+
+const box = {
+  hidden: false,
+  classList: { contains: (c) => c === "result-box" },
+  parentElement: null,
+  querySelector: () => null,
+  querySelectorAll: (sel) => (sel === "[data-cnes-resumo]" ? out.querySelectorAll(sel) : []),
+  textContent: "3 unidade(s) SUS encontrada(s)",
+};
+const panel = {
+  id: "panel-unidades-sus",
+  contains: () => true,
+  querySelectorAll: (sel) => (sel.includes(".result-box") ? [box] : []),
+  querySelector: () => null,
+};
+const lines = collectActiveResultLines(panel);
+const summary = buildPanelPlainTextSummary({
+  panelEl: panel,
+  tool: { title: "Unidades SUS" },
+  competencia: "2026-12",
+  legalNotice: "Aviso.",
+});
+process.stdout.write(JSON.stringify({ links, rows, containers, lines, summary }));
+"""
+    shard: dict[str, Any] = {
+        "uf": "AC",
+        "municipios": [""],
+        "bairros": ["", "CENTRO"],
+        "tipos": ["UBS", "UPA"],
+        "rows": [
+            [
+                "1",
+                "UBS A",
+                1,
+                "02",
+                0,
+                "120040",
+                0,
+                1,
+                "RUA A, 1",
+                "69900000",
+                "(68) 3322-3000",
+                -9.97,
+                -67.81,
+                8,
+            ],
+            ["2", "UPA B", 2, "73", 1, "120040", 0, 0, "AV B, 2", "", "3322-3001", None, None],
+            ["3", "UBS C", 1, "02", 0, "120040", 0, 0, "", "", "", None, None],
+        ],
+    }
+    js = _run_node(script, {"renderSrc": render_src, "shard": shard})
+
+    assert js["containers"][0]["class"] == "cnes-desktop-table"
+    assert js["containers"][1]["class"] == "catalog-card-list cnes-card-list"
+    assert all(c["data-share-skip"] == "true" for c in js["containers"])
+    assert js["rows"][0] == ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]
+    by_cnes = {row[4]: row for row in js["rows"][1:]}
+    row_a = by_cnes["1"]
+    assert row_a[0] == "UBS AUBScnes_habilitacao:crie"
+    assert row_a[1] == "RUA A, 1, CENTRO, AC, CEP 69900-000"
+    assert row_a[2] == "(68) 3322-3000"
+    assert row_a[3] == "Ver no mapa ↗"
+    # Município vazio (snapshot antigo) não aparece como "-" nem quebra o endereço.
+    assert " - AC" not in row_a[1]
+    assert by_cnes["2"][2] == "3322-3001"  # sem DDD: texto puro, sem tel:
+    assert by_cnes["3"][1:4] == ["Endereço não informado", "Não informado", "Sem localização"]
+    assert by_cnes["9"][3] == "Sem localização"
+
+    mapa = [link for link in js["links"] if link["href"].startswith("https://www.google.com/")]
+    assert len(mapa) == 4  # UBS A + UPA B, tabela e cartão
+    for link in mapa:
+        assert link["target"] == "_blank"
+        assert link["rel"] == "noopener noreferrer"
+        assert link["referrerpolicy"] == "no-referrer"
+        assert "abre em nova aba" in link["aria-label"]
+        assert link["aria-label"].startswith(link["text"].replace(" ↗", ""))
+    tel = [link for link in js["links"] if link["href"].startswith("tel:")]
+    assert {link["href"] for link in tel} == {"tel:+556833223000"}
+    assert {link["text"] for link in tel} == {"(68) 3322-3000", "Ligar"}
+    assert not any("javascript:" in link["href"] for link in js["links"])
+
+    resumo_a = (
+        "UBS A (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: (68) 3322-3000 — "
+        "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 — CNES 1"
+    )
+    assert resumo_a in js["lines"]
+    assert any(
+        line.startswith("UPA B (UPA) — AV B, 2, AC — Tel.: 3322-3001 — Mapa: ")
+        for line in js["lines"]
+    )
+    assert "UBS C (UBS) — CNES 3" in js["lines"]
+    assert not any("javascript:" in line for line in js["lines"])
+    assert f"• {resumo_a}" in js["summary"]

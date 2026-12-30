@@ -238,6 +238,8 @@ export function parseIncomingShareHash(rawHash) {
   return parsed;
 }
 
+const MAX_CNES_RESUMO_UNIDADES = 20;
+
 export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
   if (!panelEl) return [];
   if (panelEl.id === "panel-medicamentos") {
@@ -284,6 +286,17 @@ export function collectActiveResultLines(panelEl, { activeForm = null } = {}) {
       );
     }
   }
+  if (panelEl.id === "panel-unidades-sus") {
+    // Uma linha por unidade (endereço, telefone e link do mapa); a tabela/cartões ficam fora da
+    // extração genérica (data-share-skip) e não competem com o teto de 24 linhas de cabeçalho.
+    for (const node of Array.from(targetBox.querySelectorAll?.("[data-cnes-resumo]") || []).slice(
+      0,
+      MAX_CNES_RESUMO_UNIDADES,
+    )) {
+      const line = String(node.getAttribute?.("data-cnes-resumo") || "").trim();
+      if (line && !lines.includes(line)) lines.push(line);
+    }
+  }
   return lines;
 }
 
@@ -322,6 +335,8 @@ export function buildPanelPlainTextSummary({
     paramsLines,
     resultLines,
     legalNotice,
+    // Unidades SUS: não cortar as linhas por unidade no teto padrão de 22 resultados.
+    maxResults: panelEl?.id === "panel-unidades-sus" ? resultLines.length : undefined,
   });
   const reqDraft = extractRequerimentoDraft(panelEl);
   if (!reqDraft) return baseText;
