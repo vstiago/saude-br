@@ -138,6 +138,9 @@ class CnesUnidadeItem(BaseModel):
     longitude: float | None = None
     distancia_km: Decimal | None = None
     habilitacoes: list[str] = Field(default_factory=list)
+    # Derivados apenas de dados públicos do estabelecimento (nunca da localização do usuário).
+    endereco_completo: str = ""
+    link_mapa: str | None = None
 
 
 class CnesUnidadesResult(BaseModel):
