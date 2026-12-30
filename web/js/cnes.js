@@ -439,12 +439,16 @@ export function formatCnesUnidadeResumo(unidade, { tipoLabel = "" } = {}) {
   const u = isStrictPlainObject(unidade) ? unidade : {};
   const nome = cleanAddrPart(u.nome_fantasia) || "Unidade sem nome";
   const tipo = cleanAddrPart(tipoLabel) || cleanAddrPart(u.descricao_tipo);
-  const endereco =
-    typeof u.endereco_completo === "string" && u.endereco_completo
-      ? u.endereco_completo
-      : montarEnderecoCompleto(u);
+  // Campos já derivados pela engine têm precedência (inclusive `null`); só recalcula se ausentes.
+  const endereco = Object.hasOwn(u, "endereco_completo")
+    ? cleanAddrPart(u.endereco_completo)
+    : montarEnderecoCompleto(u);
   const tel = formatTelefoneCnes(u.telefone_unidade).texto;
-  const mapa = typeof u.link_mapa === "string" && u.link_mapa ? u.link_mapa : buildMapaUrl(u);
+  const mapa = Object.hasOwn(u, "link_mapa")
+    ? typeof u.link_mapa === "string"
+      ? u.link_mapa
+      : ""
+    : buildMapaUrl(u);
   return [
     tipo ? `${nome} (${tipo})` : nome,
     endereco,
