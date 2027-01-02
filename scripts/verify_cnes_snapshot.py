@@ -167,9 +167,12 @@ def verify_cnes_snapshot(
 
         actual_size = shard_path.stat().st_size
         expected_size = meta.get("size_bytes")
-        if isinstance(expected_size, int) and not isinstance(expected_size, bool):
-            if actual_size != expected_size:
-                errors.append(f"{uf}: size_bytes divergente ({actual_size} != {expected_size}).")
+        if (
+            isinstance(expected_size, int)
+            and not isinstance(expected_size, bool)
+            and actual_size != expected_size
+        ):
+            errors.append(f"{uf}: size_bytes divergente ({actual_size} != {expected_size}).")
 
         actual_sha = _sha256_file(shard_path)
         expected_sha = meta.get("sha256")
@@ -198,9 +201,12 @@ def verify_cnes_snapshot(
             continue
 
         meta_count = meta.get("total_unidades")
-        if isinstance(meta_count, int) and not isinstance(meta_count, bool):
-            if len(rows) != meta_count:
-                errors.append(f"{uf}: total_unidades divergente ({len(rows)} != {meta_count}).")
+        if (
+            isinstance(meta_count, int)
+            and not isinstance(meta_count, bool)
+            and len(rows) != meta_count
+        ):
+            errors.append(f"{uf}: total_unidades divergente ({len(rows)} != {meta_count}).")
 
         non_empty_muns = [m for m in municipios if isinstance(m, str) and m.strip()]
         if rows and not non_empty_muns:
@@ -239,11 +245,14 @@ def verify_cnes_snapshot(
         }
 
     manifest_total = manifest.get("total_unidades")
-    if isinstance(manifest_total, int) and not isinstance(manifest_total, bool):
-        if total_rows != manifest_total:
-            errors.append(
-                f"total_unidades no manifesto ({manifest_total}) != soma dos shards ({total_rows})."
-            )
+    if (
+        isinstance(manifest_total, int)
+        and not isinstance(manifest_total, bool)
+        and total_rows != manifest_total
+    ):
+        errors.append(
+            f"total_unidades no manifesto ({manifest_total}) != soma dos shards ({total_rows})."
+        )
     if total_rows < min_rows:
         errors.append(f"total_unidades={total_rows} < mínimo {min_rows}.")
 

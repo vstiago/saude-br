@@ -146,7 +146,7 @@ def test_verify_cnes_snapshot_detects_missing_uf_and_low_hab_and_symlink(tmp_pat
     )
     with pytest.raises(
         ValueError,
-        match=r"has_habilitacoes=true.*cacon_unacon=10 < mínimo 200.*cer=0 < mínimo 200",
+        match=r"(?s)has_habilitacoes=true.*cacon_unacon=10 < mínimo 200.*cer=0 < mínimo 200",
     ):
         verify_cnes_snapshot(
             low_hab,
