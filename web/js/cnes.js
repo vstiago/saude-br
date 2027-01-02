@@ -395,8 +395,53 @@ export function buildMapaUrl(unidade) {
   return `${MAPA_SEARCH_BASE_URL}${encodeURIComponent(query)}`;
 }
 
+// 67 DDDs oficiais atribuídos pela ANATEL (Plano Nacional de Numeração).
+const VALID_DDDS_ANATEL = new Set([
+  "11", "12", "13", "14", "15", "16", "17", "18", "19",
+  "21", "22", "24", "27", "28",
+  "31", "32", "33", "34", "35", "37", "38",
+  "41", "42", "43", "44", "45", "46", "47", "48", "49",
+  "51", "53", "54", "55",
+  "61", "62", "63", "64", "65", "66", "67", "68", "69",
+  "71", "73", "74", "75", "77", "79",
+  "81", "82", "83", "84", "85", "86", "87", "88", "89",
+  "91", "92", "93", "94", "95", "96", "97", "98", "99",
+]);
+
 function isValidDdd(ddd) {
-  return /^[1-9][1-9]$/.test(ddd);
+  return VALID_DDDS_ANATEL.has(ddd);
+}
+
+function isRepeatedDigits(digits) {
+  return digits.length >= 4 && /^(\d)\1+$/.test(digits);
+}
+
+function sanitizeMapaUrl(raw) {
+  if (typeof raw !== "string") return "";
+  if (/[\r\n]/.test(raw) || !raw.startsWith(MAPA_SEARCH_BASE_URL)) return "";
+  const afterQuery = raw.slice(MAPA_SEARCH_BASE_URL.length);
+  if (!afterQuery || afterQuery.includes("&")) return "";
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "www.google.com" ||
+      parsed.pathname !== "/maps/search/" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.port !== "" ||
+      parsed.hash !== "" ||
+      parsed.searchParams.get("api") !== "1" ||
+      !parsed.searchParams.get("query")
+    ) {
+      return "";
+    }
+    const keys = [...parsed.searchParams.keys()];
+    if (keys.length !== 2 || !keys.includes("api") || !keys.includes("query")) return "";
+  } catch {
+    return "";
+  }
+  return raw;
 }
 
 /**
@@ -407,31 +452,45 @@ function isValidDdd(ddd) {
 export function formatTelefoneCnes(raw) {
   const texto = cleanAddrPart(typeof raw === "string" ? raw : "");
   if (!texto) return { texto: "", tel: null };
-  // Rejeita letras e separadores de ramal/múltiplos números ("R 12", "/01", ",", ";") antes de
-  // extrair dígitos, evitando transformar o texto em um link tel: corrompido.
-  if (!/^\+?[0-9\s().-]+$/.test(texto)) return { texto, tel: null };
+  // Rejeita letras, separadores de ramal/múltiplos números ("R 12", "/01", ",", ";", " - 01",
+  // "3322-3000-01") antes de extrair dígitos, evitando gerar link tel: corrompido.
+  if (
+    !/^\+?[0-9\s().-]+$/.test(texto) ||
+    /\s+-|-\s+|--/.test(texto) ||
+    /(?:^|[^\d])\d{4,5}\s*-\s*\d{4}\s*-+\s*\d{1,4}$/.test(texto)
+  ) {
+    return { texto, tel: null };
+  }
   let d = texto.replace(/[^0-9]/g, "");
+  if (isRepeatedDigits(d)) return { texto, tel: null };
   if (d.length === 11 && /^0(?:800|300|500|900)/.test(d)) {
+    if (isRepeatedDigits(d.slice(4))) return { texto, tel: null };
     return { texto: `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`, tel: `tel:${d}` };
   }
+  if ((d.length === 12 || d.length === 13 || d.length === 14) && d.startsWith("55")) {
+    d = d.slice(2);
+  }
   if ((d.length === 11 || d.length === 12) && d.startsWith("0")) d = d.slice(1);
-  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
   if (d.length === 10 && isValidDdd(d.slice(0, 2)) && /^[2-8]/.test(d.slice(2))) {
+    if (isRepeatedDigits(d.slice(2))) return { texto, tel: null };
     return {
       texto: `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`,
       tel: `tel:+55${d}`,
     };
   }
   if (d.length === 11 && isValidDdd(d.slice(0, 2)) && d[2] === "9") {
+    if (isRepeatedDigits(d.slice(2))) return { texto, tel: null };
     return {
       texto: `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`,
       tel: `tel:+55${d}`,
     };
   }
   if (d.length === 8 && /^[2-8]/.test(d)) {
+    if (isRepeatedDigits(d)) return { texto, tel: null };
     return { texto: `${d.slice(0, 4)}-${d.slice(4)}`, tel: null };
   }
   if (d.length === 9 && d.startsWith("9")) {
+    if (isRepeatedDigits(d)) return { texto, tel: null };
     return { texto: `${d.slice(0, 5)}-${d.slice(5)}`, tel: null };
   }
   return { texto, tel: null };
@@ -448,10 +507,8 @@ export function formatCnesUnidadeResumo(unidade, { tipoLabel = "" } = {}) {
     : montarEnderecoCompleto(u);
   const tel = formatTelefoneCnes(u.telefone_unidade).texto;
   const mapa = Object.hasOwn(u, "link_mapa")
-    ? typeof u.link_mapa === "string"
-      ? u.link_mapa
-      : ""
-    : buildMapaUrl(u);
+    ? sanitizeMapaUrl(u.link_mapa)
+    : sanitizeMapaUrl(buildMapaUrl(u));
   return [
     tipo ? `${nome} (${tipo})` : nome,
     endereco,

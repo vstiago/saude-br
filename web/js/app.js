@@ -2459,7 +2459,32 @@ function wireMedicamentos() {
 
 function safeCnesMapaUrl(u) {
   const url = u?.link_mapa;
-  return typeof url === "string" && url.startsWith(MAPA_SEARCH_BASE_URL) ? url : null;
+  if (typeof url !== "string" || /[\r\n]/.test(url) || !url.startsWith(MAPA_SEARCH_BASE_URL)) {
+    return null;
+  }
+  const afterQuery = url.slice(MAPA_SEARCH_BASE_URL.length);
+  if (!afterQuery || afterQuery.includes("&")) return null;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "www.google.com" ||
+      parsed.pathname !== "/maps/search/" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.port !== "" ||
+      parsed.hash !== "" ||
+      parsed.searchParams.get("api") !== "1" ||
+      !parsed.searchParams.get("query")
+    ) {
+      return null;
+    }
+    const keys = [...parsed.searchParams.keys()];
+    if (keys.length !== 2 || !keys.includes("api") || !keys.includes("query")) return null;
+  } catch {
+    return null;
+  }
+  return url;
 }
 
 function cnesTipoLabel(u) {
@@ -2511,7 +2536,10 @@ function renderCnesUnidades(out, unidades) {
   // Painel largo: tabela (Unidade+badges · Endereço · Contato · Mapa · CNES).
   const desktopWrap = el("div", { class: "cnes-desktop-table", "data-share-skip": "true" });
   const wrap = el("div", { class: "table-wrap" });
-  const table = el("table", { class: "cnes-unidades-table" });
+  const table = el("table", {
+    class: "cnes-unidades-table",
+    "aria-label": "Unidades SUS encontradas",
+  });
   const thead = el("thead");
   const hr = el("tr");
   for (const h of ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]) {
@@ -2536,9 +2564,15 @@ function renderCnesUnidades(out, unidades) {
     const tr = el("tr");
     const tdUnidade = el("td");
     tdUnidade.appendChild(el("strong", { class: "cnes-unidade-nome" }, nome));
-    if (tipo) tdUnidade.appendChild(el("span", { class: "cnes-unidade-tipo" }, tipo));
+    if (tipo) {
+      tdUnidade.appendChild(document.createTextNode(" "));
+      tdUnidade.appendChild(el("span", { class: "cnes-unidade-tipo" }, tipo));
+    }
     const badgesTd = buildCnesHabBadges(u);
-    if (badgesTd) tdUnidade.appendChild(badgesTd);
+    if (badgesTd) {
+      tdUnidade.appendChild(document.createTextNode(" "));
+      tdUnidade.appendChild(badgesTd);
+    }
     tr.appendChild(tdUnidade);
     tr.appendChild(
       el("td", { class: endereco ? null : "cnes-muted" }, endereco || "Endereço não informado"),
@@ -2713,10 +2747,30 @@ function wireCnes() {
         {
           label: "Encontradas",
           value: String(res.total_encontradas),
-          sub: res.total_encontradas > 20 ? "Exibindo as 20 primeiras" : "Todas exibidas",
+          sub:
+            res.total_encontradas > 20
+              ? "Exibindo as 20 primeiras"
+              : res.total_encontradas === 0
+                ? "Nenhuma listada"
+                : "Todas exibidas",
           tone: res.total_encontradas > 0 ? "ok" : "warn",
         },
       ]);
+      const shardHasRowsWithoutMunicipios =
+        shard &&
+        Array.isArray(shard.rows) &&
+        shard.rows.length > 0 &&
+        (!Array.isArray(shard.municipios) ||
+          !shard.municipios.some((m) => typeof m === "string" && m.trim().length > 0));
+      if (shardHasRowsWithoutMunicipios) {
+        out.appendChild(
+          el(
+            "p",
+            { class: "status-note", role: "note" },
+            "Esta base local não inclui os nomes dos municípios para esta UF; filtre pelo código IBGE de 6 ou 7 dígitos até a atualização da base.",
+          ),
+        );
+      }
       if (habilitacao === "cer") {
         out.appendChild(
           el(
