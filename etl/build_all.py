@@ -309,6 +309,12 @@ def build_all_snapshots(
                 min_crie=min_cnes_crie if resolved_cnes_hab is not None else 0,
                 require_non_empty_habilitacoes=resolved_cnes_hab is not None,
             )
+            if resolved_cnes_hab is not None:
+                sys.stderr.write(
+                    f"[saude-br-etl] CNES habilitações concluído: status={cnes_hab_status} "
+                    f"origin={cnes_hab_origin} competencia={cnes_hab_competencia or 'default'} "
+                    f"counts={cnes_manifest.get('habilitacoes_counts')}\n"
+                )
             if cnes_hab_downloaded and resolved_cnes_hab is not None:
                 resolved_cnes_hab.unlink(missing_ok=True)
             pfpb_manifest: dict[str, Any] | None = None

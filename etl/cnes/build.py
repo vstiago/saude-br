@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,6 +92,7 @@ def check_habilitacoes_quality(
         return
     cacon = int(habilitacoes_counts.get("cacon_unacon", 0))
     cer = int(habilitacoes_counts.get("cer", 0))
+    hemocentro = int(habilitacoes_counts.get("hemocentro", 0))
     crie = int(habilitacoes_counts.get("crie", 0))
     problems: list[str] = []
     if require_non_empty and cacon == 0 and cer == 0 and crie == 0:
@@ -104,10 +106,14 @@ def check_habilitacoes_quality(
     if crie < min_crie:
         problems.append(f"crie={crie} < mínimo {min_crie}")
     if problems:
+        summary = (
+            f"contagens=(cacon_unacon={cacon}, cer={cer}, hemocentro={hemocentro}, crie={crie})"
+        )
         raise ValueError(
             "Guarda de qualidade de habilitações CNES falhou: "
             + "; ".join(problems)
-            + ". Verifique os arquivos rlEstabSipac/rlEstabServClass e os códigos mapeados."
+            + f" [{summary}]. Verifique os arquivos rlEstabSipac/rlEstabServClass e os códigos "
+            "mapeados."
         )
 
 
@@ -226,6 +232,18 @@ def build_cnes_artifacts(
         )
         if sqlite_conn is not None:
             sqlite_batch.append(row)
+
+    if has_habilitacoes_layer and habilitacoes_input is not None:
+        mapped_cnes = len(habilitacoes_map) if habilitacoes_map is not None else 0
+        comp_label = reference_competencia or "default"
+        sys.stderr.write(
+            f"[saude-br-etl] CNES habilitações: source={habilitacoes_input.name} "
+            f"competencia={comp_label} mapped_cnes={mapped_cnes} "
+            f"cacon_unacon={habilitacoes_counts['cacon_unacon']} "
+            f"cer={habilitacoes_counts['cer']} "
+            f"hemocentro={habilitacoes_counts['hemocentro']} "
+            f"crie={habilitacoes_counts['crie']}\n"
+        )
 
     # Antes de qualquer escrita no SQLite/shards: snapshot inválido não deve ser publicado.
     check_municipio_resolution(municipio_stats)
