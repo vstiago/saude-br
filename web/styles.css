@@ -3121,6 +3121,43 @@ th {
     display: none !important;
   }
 
+  .cnes-card,
+  .cnes-unidades-table tr {
+    break-inside: avoid;
+  }
+
+  .cnes-action-link {
+    min-height: 0;
+    padding: 0;
+    color: #000000;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cnes-card-actions .cnes-action-link {
+    justify-content: flex-start;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #000000;
+  }
+
+  .cnes-action-link[href^="https://www.google.com/maps/search/"]::after {
+    content: " (" attr(href) ")";
+    font-weight: 400;
+    font-size: 0.72rem;
+    color: #334155;
+    overflow-wrap: anywhere;
+  }
+
+  .cnes-card-actions .cnes-action-link[href^="tel:"]::after {
+    content: " (" attr(href) ")";
+    font-weight: 400;
+    font-size: 0.72rem;
+    color: #334155;
+  }
+
   body {
     background: #ffffff;
     color: #000000;
