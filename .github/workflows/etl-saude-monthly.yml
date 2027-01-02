@@ -225,7 +225,28 @@ jobs:
               etl_out/conitec/conitec-pcdts.json.gz
             )
           fi
-          if gh release view -- "${TAG}" >/dev/null 2>&1; then
+          release_exists=false
+          view_attempt=1
+          while true; do
+            view_rc=0
+            view_err="$(gh release view -- "${TAG}" 2>&1 >/dev/null)" || view_rc=$?
+            if [ "${view_rc}" -eq 0 ]; then
+              release_exists=true
+              break
+            fi
+            if grep -Eiq 'release not found|\bHTTP 404\b' <<<"${view_err}"; then
+              release_exists=false
+              break
+            fi
+            if [ "${view_attempt}" -ge 3 ]; then
+              echo "::error::Falha ao consultar release ${TAG} (exit ${view_rc}) após 3 tentativas (fail-closed): ${view_err}" >&2
+              exit "${view_rc}"
+            fi
+            echo "::warning::Falha transitória ao consultar release ${TAG} (exit ${view_rc}, tentativa ${view_attempt}/3): ${view_err}" >&2
+            sleep $((5 * view_attempt))
+            view_attempt=$((view_attempt + 1))
+          done
+          if [ "${release_exists}" = "true" ]; then
             NEW_HAS_HAB="$(uv run python -c 'import json, sys
           with open(sys.argv[1], encoding="utf-8") as fh:
               print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
