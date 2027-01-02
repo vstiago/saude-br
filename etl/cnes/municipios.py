@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -34,7 +35,7 @@ _CSV_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
 
 
 def _has_control_char(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    return any(unicodedata.category(ch) in {"Cc", "Cf"} for ch in value)
 
 
 def parse_ibge_municipios_csv(text: str) -> Mapping[str, IbgeMunicipio]:

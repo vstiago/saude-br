@@ -220,8 +220,11 @@ def discover_cnes_habilitacoes_ftp_url(
 
     by_comp: dict[str, str] = {}
     for raw_entry in entries:
-        entry = str(raw_entry).strip()
-        if not entry or _has_unsafe_ftp_char(entry) or "\\" in entry:
+        raw_str = str(raw_entry)
+        if _has_unsafe_ftp_char(raw_str) or "\\" in raw_str:
+            continue
+        entry = raw_str.strip()
+        if not entry:
             continue
         p = PurePosixPath(entry)
         if ".." in p.parts:
