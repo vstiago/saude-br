@@ -9,8 +9,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from etl.cnes.municipios import IbgeMunicipio
 from etl.cnes.parse import (
     HABILITACAO_FLAG_LABELS,
+    CnesMunicipioStats,
     CnesRow,
     parse_cnes_habilitacoes_input,
     parse_cnes_input,
@@ -39,6 +41,40 @@ HABILITACAO_FLAGS: dict[str, str] = {
 }
 
 SORTED_UFS: tuple[str, ...] = tuple(sorted(VALID_UFS))
+
+# Falha explícita do ETL quando o nome do município não puder ser resolvido (antes: silencioso).
+MAX_MUNICIPIO_SEM_NOME_RATIO = 0.005
+
+
+def check_municipio_resolution(
+    stats: CnesMunicipioStats, *, max_ratio: float = MAX_MUNICIPIO_SEM_NOME_RATIO
+) -> None:
+    """Exige nome de município em >= 99,5% das linhas e em toda UF com unidades."""
+    if stats.total == 0:
+        return
+    problems: list[str] = []
+    ratio = stats.sem_nome / stats.total
+    if ratio > max_ratio:
+        problems.append(
+            f"{stats.sem_nome} de {stats.total} linhas ({ratio:.2%}) sem nome de município "
+            f"(limite {max_ratio:.2%})"
+        )
+    ufs_vazias = sorted(
+        uf
+        for uf, total in stats.total_por_uf.items()
+        if total and stats.sem_nome_por_uf[uf] == total
+    )
+    if ufs_vazias:
+        problems.append(f"UF(s) com 100% das linhas sem município: {', '.join(ufs_vazias)}")
+    if problems:
+        top = ", ".join(f"{cod} ({n})" for cod, n in stats.codigos_sem_nome.most_common(10))
+        raise ValueError(
+            "Resolução de município CNES abaixo do mínimo: "
+            + "; ".join(problems)
+            + f". Códigos IBGE mais frequentes sem nome: {top}. "
+            "Atualize src/saude_br/data/ibge_municipios.csv "
+            "(scripts/update_ibge_municipios.py) ou verifique o layout do CSV CNES."
+        )
 
 
 def check_habilitacoes_quality(
@@ -122,6 +158,7 @@ def build_cnes_artifacts(
     habilitacao_code_map: Mapping[str, int] | None = None,
     servico_class_map: Mapping[tuple[str, str], int] | None = None,
     reference_competencia: str | None = None,
+    municipio_lookup: Mapping[str, IbgeMunicipio] | None = None,
     min_cacon_unacon: int = 0,
     min_cer: int = 0,
     min_crie: int = 0,
@@ -150,10 +187,13 @@ def build_cnes_artifacts(
     total_count = 0
     habilitacoes_counts: dict[str, int] = {label: 0 for label in HABILITACAO_FLAG_LABELS.values()}
 
+    municipio_stats = CnesMunicipioStats()
     for row in parse_cnes_input(
         cnes_input,
         sus_only=sus_only,
         habilitacoes_map=habilitacoes_map,
+        municipio_lookup=municipio_lookup,
+        municipio_stats=municipio_stats,
     ):
         total_count += 1
         for bit, label in HABILITACAO_FLAG_LABELS.items():
@@ -186,11 +226,9 @@ def build_cnes_artifacts(
         )
         if sqlite_conn is not None:
             sqlite_batch.append(row)
-            if len(sqlite_batch) >= 5000:
-                with sqlite_conn:
-                    _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
-                sqlite_batch.clear()
 
+    # Antes de qualquer escrita no SQLite/shards: snapshot inválido não deve ser publicado.
+    check_municipio_resolution(municipio_stats)
     check_habilitacoes_quality(
         habilitacoes_counts,
         has_habilitacoes_layer=has_habilitacoes_layer,
@@ -200,9 +238,10 @@ def build_cnes_artifacts(
         require_non_empty=require_non_empty_habilitacoes,
     )
 
-    if sqlite_conn is not None and sqlite_batch:
-        with sqlite_conn:
-            _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
+    if sqlite_conn is not None:
+        for start in range(0, len(sqlite_batch), 5000):
+            with sqlite_conn:
+                _insert_cnes_sqlite(sqlite_conn, sqlite_batch[start : start + 5000])
         sqlite_batch.clear()
 
     ufs_manifest: dict[str, dict[str, Any]] = {}
@@ -227,6 +266,7 @@ def build_cnes_artifacts(
             "total_unidades": len(per_uf_rows[uf]),
             "sha256": sha,
             "size_bytes": size,
+            "municipios_sem_nome": municipio_stats.sem_nome_por_uf[uf],
         }
 
     manifest: dict[str, Any] = {
@@ -240,6 +280,9 @@ def build_cnes_artifacts(
         "has_habilitacoes": has_habilitacoes_layer,
         "habilitacoes_flags": HABILITACAO_FLAGS,
         "habilitacoes_counts": habilitacoes_counts,
+        "municipios_resolvidos": municipio_stats.resolvidos,
+        "municipios_sem_nome": municipio_stats.sem_nome,
+        "municipios_resolvidos_tabela_ibge": municipio_stats.nome_da_tabela_ibge,
         "ufs": ufs_manifest,
     }
     manifest_path = cnes_dir / "cnes-manifest.json"
@@ -254,7 +297,9 @@ __all__ = [
     "CATEGORY_CODES",
     "CODE_TO_CATEGORY",
     "HABILITACAO_FLAGS",
+    "MAX_MUNICIPIO_SEM_NOME_RATIO",
     "SORTED_UFS",
     "build_cnes_artifacts",
     "check_habilitacoes_quality",
+    "check_municipio_resolution",
 ]
