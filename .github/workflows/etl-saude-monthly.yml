@@ -151,7 +151,9 @@ jobs:
       - name: Verify CNES snapshot before publish
         run: |
           VERIFY_ARGS=(--cnes-dir etl_out/cnes --min-rows 65000)
-          NEW_HAS_HAB="$(uv run python -c 'import json, sys; print("true" if json.load(open(sys.argv[1], encoding="utf-8")).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
+          NEW_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
           if [ "${NEW_HAS_HAB}" = "true" ]; then
             VERIFY_ARGS+=(--require-habilitacoes --min-cacon-unacon 200 --min-cer 200)
           fi
@@ -168,15 +170,18 @@ jobs:
             local attempt=1
             local max_attempts=3
             local delay=5
+            local rc=0
             while true; do
               if "$@"; then
                 return 0
+              else
+                rc=$?
               fi
               if [ "${attempt}" -ge "${max_attempts}" ]; then
-                echo "::error::Comando falhou após ${max_attempts} tentativa(s): $1 $2" >&2
-                return 1
+                echo "::error::Comando falhou (exit ${rc}) após ${max_attempts} tentativa(s): $1 ${2:-} ${3:-}" >&2
+                return "${rc}"
               fi
-              echo "::warning::Tentativa ${attempt}/${max_attempts} falhou; aguardando ${delay}s..." >&2
+              echo "::warning::Tentativa ${attempt}/${max_attempts} falhou (exit ${rc}); aguardando ${delay}s..." >&2
               sleep "${delay}"
               attempt=$((attempt + 1))
               delay=$((delay * 2))
@@ -221,16 +226,33 @@ jobs:
             )
           fi
           if gh release view -- "${TAG}" >/dev/null 2>&1; then
-            if [ "${AUTO_DISCOVER_CNES_HAB:-true}" != "false" ]; then
-              PREV_DIR="$(mktemp -d)"
-              trap 'rm -rf "${PREV_DIR}"' EXIT
-              if gh release download --pattern "cnes-manifest.json" --dir "${PREV_DIR}" -- "${TAG}" >/dev/null 2>&1; then
-                OLD_HAS_HAB="$(uv run python -c 'import json, sys; print("true" if json.load(open(sys.argv[1], encoding="utf-8")).get("has_habilitacoes") is True else "false")' "${PREV_DIR}/cnes-manifest.json")"
-                NEW_HAS_HAB="$(uv run python -c 'import json, sys; print("true" if json.load(open(sys.argv[1], encoding="utf-8")).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
-                if [ "${OLD_HAS_HAB}" = "true" ] && [ "${NEW_HAS_HAB}" != "true" ]; then
+            NEW_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
+            if [ "${AUTO_DISCOVER_CNES_HAB:-true}" != "false" ] && [ "${NEW_HAS_HAB}" != "true" ]; then
+              ASSETS_LIST="$(run_with_retry gh release view --json assets --jq '.assets[].name' -- "${TAG}")" || {
+                echo "::error::Falha ao listar assets da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                exit 1
+              }
+              if grep -Fxq "cnes-manifest.json" <<<"${ASSETS_LIST}"; then
+                PREV_DIR="$(mktemp -d)"
+                trap 'rm -rf -- "${PREV_DIR}"' EXIT
+                run_with_retry gh release download --pattern "cnes-manifest.json" --dir "${PREV_DIR}" -- "${TAG}" || {
+                  echo "::error::Falha ao baixar cnes-manifest.json da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                  exit 1
+                }
+                OLD_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' "${PREV_DIR}/cnes-manifest.json")" || {
+                  echo "::error::Falha ao ler cnes-manifest.json da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                  exit 1
+                }
+                if [ "${OLD_HAS_HAB}" = "true" ]; then
                   echo "::error::Abortando upload em ${TAG}: release existente tem has_habilitacoes=true e o novo build gerou has_habilitacoes=${NEW_HAS_HAB}." >&2
                   exit 1
                 fi
+              else
+                echo "::warning::Release existente ${TAG} não contém cnes-manifest.json; prosseguindo com upload." >&2
               fi
             fi
             run_with_retry gh release upload --clobber -- "${TAG}" "${ASSETS[@]}"
