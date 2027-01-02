@@ -13,7 +13,11 @@ ANVISA_URL="${ANVISA_URL:-}"
 CMED_URL="${CMED_URL:-}"
 CMED_XLS_URL="${CMED_XLS_URL:-}"
 PFPB_URL="${PFPB_URL:-}"
+CNES_HABILITACOES_FILE="${CNES_HABILITACOES_FILE:-}"
 CNES_HABILITACOES_URL="${CNES_HABILITACOES_URL:-}"
+AUTO_DISCOVER_CNES_HABILITACOES="${AUTO_DISCOVER_CNES_HABILITACOES:-true}"
+MIN_CACON_UNACON="${MIN_CACON_UNACON:-200}"
+MIN_CER="${MIN_CER:-200}"
 ROL_ANS_FILE="${ROL_ANS_FILE:-}"
 ROL_ANS_TUSS_FILE="${ROL_ANS_TUSS_FILE:-}"
 INCLUDE_OPERADORAS_ANS="${INCLUDE_OPERADORAS_ANS:-true}"
@@ -50,8 +54,24 @@ fi
 if [ -n "${PFPB_URL}" ]; then
   BUILD_ARGS+=(--pfpb-url "${PFPB_URL}")
 fi
-if [ -n "${CNES_HABILITACOES_URL}" ]; then
-  BUILD_ARGS+=(--cnes-habilitacoes-url "${CNES_HABILITACOES_URL}")
+if [ -n "${CNES_HABILITACOES_FILE}" ]; then
+  BUILD_ARGS+=(
+    --cnes-habilitacoes "${CNES_HABILITACOES_FILE}"
+    --min-cnes-cacon-unacon "${MIN_CACON_UNACON}"
+    --min-cnes-cer "${MIN_CER}"
+  )
+elif [ -n "${CNES_HABILITACOES_URL}" ]; then
+  BUILD_ARGS+=(
+    --cnes-habilitacoes-url "${CNES_HABILITACOES_URL}"
+    --min-cnes-cacon-unacon "${MIN_CACON_UNACON}"
+    --min-cnes-cer "${MIN_CER}"
+  )
+elif [ "${AUTO_DISCOVER_CNES_HABILITACOES}" != "false" ]; then
+  BUILD_ARGS+=(
+    --auto-discover-cnes-habilitacoes
+    --min-cnes-cacon-unacon "${MIN_CACON_UNACON}"
+    --min-cnes-cer "${MIN_CER}"
+  )
 fi
 if [ -n "${ROL_ANS_FILE}" ]; then
   BUILD_ARGS+=(--rol-ans "${ROL_ANS_FILE}")

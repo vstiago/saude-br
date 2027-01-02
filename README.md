@@ -23,12 +23,12 @@ Todos os modelos de entrada usam **Pydantic v2 com `extra="forbid"`** e bloqueio
 | **Disque Saúde (OuvSUS)** | **136** | Informações, denúncias e reclamações do SUS |
 | **Disque ANS** | **0800 701 9656** | Planos de saúde, prazos, reajustes e NIP |
 
-## Funcionalidades (`v0.9.2` — 32 módulos PWA offline em 5 categorias)
+## Funcionalidades (`v0.9.3` — 32 módulos PWA offline em 5 categorias)
 
 Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 categorias balanceadas: **Medicamentos & Farmácia (8)**, **Rede SUS & Prevenção (7)**, **Planos ANS: Cobertura & Preços (6)**, **Planos ANS: Contrato & Emergências (6)** e **Direitos do Paciente & Ouvidoria (5)**.
 
 1. **Medicamentos em 1 Busca** — cruzamento offline ANVISA + CMED (PMC por UF/ICMS e PMVG) + RENAME 2024 + Farmácia Popular (41 itens gratuitos), com alerta acessível de confirmação de sal quando múltiplos princípios correspondem à busca.
-2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas, Hospitais, Pronto-Socorro e Unidade Mista) com busca aproximada Zero-PII (`0,01°`) e códigos oficiais de serviço (`128/001` hemocentro, `174/002` CRIE).
+2. **Rede SUS Local Offline (CNES)** — 27 shards por UF (UBS, UPA 24h, CAPS, CEO, Farmácia SUS, Policlínicas, Hospitais, Pronto-Socorro e Unidade Mista) com endereço completo, telefone, link de mapa (só dados públicos), município via tabela IBGE, busca aproximada Zero-PII (`0,01°`) e códigos oficiais de serviço (`128/001` hemocentro, `174/002` CRIE).
 3. **Farmácia Popular & Farmácias Credenciadas (PFPB)** — elegibilidade dos 41 itens, fraldas, Dignidade Menstrual, regras de receita/procuração e camada de farmácias credenciadas por UF.
 4. **RENAME/CEAF, Falta no SUS & Checklists LME/PCDT** — roteamento CBAF/CESAF/CEAF, cruzamento opcional com CONITEC/PCDTs (`medicamento_ou_tecnologia`), STF SVs 60/61 e 12 checklists documentais burocráticos de LME e exames por PCDT (portarias MS/CONITEC verificadas em 2026).
 5. **Validador Administrativo de Receitas e Controlados** — validade, retenção de via, guarda na farmácia (`5 anos` para Lista C5), assinatura digital ICP-Brasil e validade nacional (RDC ANVISA nº 471/2021, arts. 6º e 9º; Portaria SVS/MS nº 344/1998, arts. 41, 43, 45, 46, 50, 52 (§ 1º) e 59; RDC ANVISA nº 58/2007 alterada pela RDC nº 689/2022; RDC ANVISA nº 11/2011 para **Talidomida C3** 20 dias; Lei nº 9.965/2000 para **Anabolizantes C5** 30 dias; RDC nº 973/2025 e IN ANVISA nº 360/2025 para **Agonistas GLP-1** 90 dias; Lei nº 13.732/2018; Lei nº 14.063/2020, arts. 13–15; e PFPB), sem posologia.
@@ -50,9 +50,9 @@ Organizadas no Hub com **6 atalhos de triagem orientada à situação** em 5 cat
 ## Arquitetura
 
 - **Core Python (`src/saude_br/`):** regras puras com `Decimal` (zero float), Pydantic v2 `StrictZeroPIIModel`, TOMLs versionados (`2026-10` e `2027-01`).
-- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial, proteção SSRF/redirect/ZIP bomb e auto-descoberta opcional live para SIGTAP OPM e CONITEC PCDTs que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro` incl. `128/001`, `CRIE` incl. `174/002`), Rol ANS/TUSS/DUT e Operadoras ANS.
+- **ETL (`etl/`):** pipelines streaming com retry/backoff exponencial, proteção SSRF/redirect/ZIP bomb e auto-descoberta opcional live para habilitações CNES (`BASE_DE_DADOS_CNES_AAAAMM.ZIP`), SIGTAP OPM e CONITEC PCDTs que geram `saude.sqlite.gz` (CLI/MCP, incl. `anvisa_controlados`, `ans_operadoras`, `sigtap_opm` e `conitec_pcdts`) + shards `.json.gz` com SHA-256 (PWA offline same-origin), incluindo resolução de município via tabela IBGE versionada, habilitações CNES (`CACON/UNACON`, `CER`, `Hemocentro` incl. `128/001`, `CRIE` incl. `174/002`), Rol ANS/TUSS/DUT e Operadoras ANS.
 - **CLI & MCP (`uvx saude-br mcp`):** 30 tools `readOnlyHint=True`, 5 resources e 4 prompts com guardrails clínicos.
-- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.9.2-2` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
+- **PWA (`web/`):** 100% offline-first, Zero-CDN, Service Worker `saude-br-v0.9.3-1` com `SHA-256` + `DecompressionStream("gzip")`, WebMCP (`navigator.modelContext`, paridade 30/30 de schema) e ativos compartilhados `ecobr-kit`.
 
 ## Ecossistema Aberto BR
 
