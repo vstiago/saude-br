@@ -407,6 +407,9 @@ function isValidDdd(ddd) {
 export function formatTelefoneCnes(raw) {
   const texto = cleanAddrPart(typeof raw === "string" ? raw : "");
   if (!texto) return { texto: "", tel: null };
+  // Rejeita letras e separadores de ramal/múltiplos números ("R 12", "/01", ",", ";") antes de
+  // extrair dígitos, evitando transformar o texto em um link tel: corrompido.
+  if (!/^\+?[0-9\s().-]+$/.test(texto)) return { texto, tel: null };
   let d = texto.replace(/[^0-9]/g, "");
   if (d.length === 11 && /^0(?:800|300|500|900)/.test(d)) {
     return { texto: `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`, tel: `tel:${d}` };
