@@ -424,7 +424,7 @@ export function sanitizeMapaUrl(raw) {
   if (typeof raw !== "string") return "";
   if (
     raw !== raw.trim() ||
-    /[\x00-\x1f\x7f]/.test(raw) ||
+    /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(raw) ||
     /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(raw) ||
     raw.includes("#") ||
     !raw.startsWith(MAPA_SEARCH_BASE_URL)
@@ -466,8 +466,8 @@ export function formatTelefoneCnes(raw) {
   if (!texto) return { texto: "", tel: null };
   // Rejeita prefixo `+` não-Brasil e `+55` combinado com números gratuitos/especiais (0800 etc.).
   if (texto.startsWith("+")) {
-    if (!/^\+55(?:[\s().-]|$)/.test(texto)) return { texto, tel: null };
-    const afterCc = texto.replace(/^\+55/, "").replace(/[^0-9]/g, "");
+    if (!texto.startsWith("+55")) return { texto, tel: null };
+    const afterCc = texto.slice(3).replace(/[^0-9]/g, "");
     if (/^0(?:800|300|500|900)/.test(afterCc)) return { texto, tel: null };
   }
   // Rejeita hífen pendente no início/fim, letras, separadores de ramal/múltiplos números
