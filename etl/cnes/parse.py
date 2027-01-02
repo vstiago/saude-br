@@ -178,8 +178,13 @@ _INACTIVE_SENTINELS: frozenset[str] = frozenset(
         "-",
     }
 )
-_COMP_YYYYMM_RE = re.compile(r"^(\d{4})(\d{2})$")
+# Sentinelas de "sem data de encerramento" aceitas APENAS em colunas de competência final
+# (ex.: CMTP_FIM em rlEstabSipac). Nunca tratar como ativas em CO_MOTIVO_DESAB/DT_DESABILITACAO.
+_ACTIVE_COMP_FIM_SENTINELS: frozenset[str] = frozenset({"999999", "99/9999", "9999-99"})
+_INACTIVE_STATUS_VALUES: frozenset[str] = frozenset({"N", "0", "NAO", "FALSE"})
+_COMP_YYYYMM_RE = re.compile(r"^(\d{6})$")
 _COMP_YYYY_MM_RE = re.compile(r"^(\d{4})-(\d{2})$")
+_COMP_MM_YYYY_RE = re.compile(r"^(\d{2})/(\d{4})$")
 _DATE_BR_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
 _DATE_ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DATE_COMPACT_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
@@ -434,16 +439,29 @@ def _resolve_reference_competencia(reference_competencia: str | None) -> str:
     return norm
 
 
+def _valid_year_month(year: int, month: int) -> bool:
+    return 1900 <= year <= 2199 and 1 <= month <= 12
+
+
 def _parse_competencia_yyyymm(raw: str) -> str | None:
+    """Aceita ``YYYYMM``, ``MMYYYY``, ``YYYY-MM`` e ``MM/YYYY`` (anos 1900-2199)."""
     cleaned = raw.strip()
-    m6 = _COMP_YYYYMM_RE.match(cleaned)
-    if m6:
-        year, month = m6.groups()
-        return f"{year}{month}" if 1 <= int(month) <= 12 else None
+    if _COMP_YYYYMM_RE.match(cleaned):
+        y1, m1 = int(cleaned[:4]), int(cleaned[4:6])
+        if _valid_year_month(y1, m1):
+            return f"{y1:04d}{m1:02d}"
+        m2, y2 = int(cleaned[:2]), int(cleaned[2:6])
+        if _valid_year_month(y2, m2):
+            return f"{y2:04d}{m2:02d}"
+        return None
     m_dash = _COMP_YYYY_MM_RE.match(cleaned)
     if m_dash:
-        year, month = m_dash.groups()
-        return f"{year}{month}" if 1 <= int(month) <= 12 else None
+        year, month = int(m_dash.group(1)), int(m_dash.group(2))
+        return f"{year:04d}{month:02d}" if _valid_year_month(year, month) else None
+    m_slash = _COMP_MM_YYYY_RE.match(cleaned)
+    if m_slash:
+        month, year = int(m_slash.group(1)), int(m_slash.group(2))
+        return f"{year:04d}{month:02d}" if _valid_year_month(year, month) else None
     return None
 
 
@@ -488,7 +506,7 @@ def _is_disabled_habilitacao_row(
                 return True
     if col_comp_fin is not None:
         raw_cf = _get(row, col_comp_fin)
-        if _is_disabled_value(raw_cf):
+        if raw_cf.strip().upper() not in _ACTIVE_COMP_FIM_SENTINELS and _is_disabled_value(raw_cf):
             cf_comp = _parse_competencia_yyyymm(raw_cf)
             if cf_comp is None or cf_comp < ref_comp:
                 return True
@@ -549,13 +567,17 @@ def parse_cnes_habilitacoes_input(
             fieldmap = {normalize_text(name).replace(" ", "_"): name for name in reader.fieldnames}
             col_cnes = resolve_column(fieldmap, "CO_CNES", "CNES")
             col_unidade = resolve_column(fieldmap, "CO_UNIDADE")
-            col_hab = resolve_column(fieldmap, "CO_CODIGO_GRUPO", "CO_HABILITACAO")
+            col_hab = resolve_column(
+                fieldmap, "COD_SUB_GRUPO_HABILITACAO", "CO_CODIGO_GRUPO", "CO_HABILITACAO"
+            )
             col_serv = resolve_column(fieldmap, "CO_SERVICO")
             col_class = resolve_column(fieldmap, "CO_CLASSIFICACAO_SERVICO", "CO_CLASSIFICACAO")
             col_desab = resolve_column(fieldmap, "CO_MOTIVO_DESAB")
             col_dt_desab = resolve_column(fieldmap, "DT_DESABILITACAO")
+            col_ativo = resolve_column(fieldmap, "ST_ATIVO_SN")
             col_comp_fin = resolve_column(
                 fieldmap,
+                "CMTP_FIM",
                 "CMPT_FIM",
                 "COMPETENCIA_FIM",
                 "COMPETENCIA_FINAL",
@@ -569,6 +591,10 @@ def parse_cnes_habilitacoes_input(
             )
 
             for row in reader:
+                if col_ativo is not None and (
+                    normalize_text(_get(row, col_ativo)) in _INACTIVE_STATUS_VALUES
+                ):
+                    continue
                 if _is_disabled_habilitacao_row(
                     row,
                     col_desab=col_desab,
