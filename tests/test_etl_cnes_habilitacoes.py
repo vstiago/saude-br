@@ -975,10 +975,30 @@ def test_build_all_sanitize_log_origin() -> None:
     from etl.build_all import _sanitize_log_origin
 
     assert (
-        _sanitize_log_origin("https://host.gov.br/cnes.zip?token=secret#frag")
-        == "https://host.gov.br/cnes.zip"
+        _sanitize_log_origin("https://user:pass@host.gov.br:8443/cnes.zip?token=secret#frag")
+        == "https://host.gov.br:8443/cnes.zip"
     )
     assert _sanitize_log_origin("/tmp/dir/BASE_DE_DADOS_CNES_202612.ZIP") == (
         "BASE_DE_DADOS_CNES_202612.ZIP"
     )
     assert _sanitize_log_origin(None) == "none"
+
+
+def test_detect_budget_enforces_cumulative_cap_across_zip_members(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from etl.cnes import parse as cnes_parse
+
+    zip_path = tmp_path / "multi.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(
+            "rlEstabSipac202612.csv", "CO_CNES;COD_SUB_GRUPO_HABILITACAO\n" + "1000001;1706\n" * 3
+        )
+        zf.writestr(
+            "rlEstabServClass202612.csv",
+            "CO_CNES;CO_SERVICO;CO_CLASSIFICACAO\n" + "1000001;174;002\n" * 3,
+        )
+
+    monkeypatch.setattr(cnes_parse, "MAX_ZIP_UNCOMPRESSED_BYTES", 100)
+    with pytest.raises(ValueError, match="Leitura ZIP acumulada"):
+        parse_cnes_habilitacoes_input(zip_path, reference_competencia="202612")

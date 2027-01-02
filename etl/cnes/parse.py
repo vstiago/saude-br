@@ -397,6 +397,7 @@ def _detect_encoding_and_delimiter_strict(
     *,
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
     member_name: str | None = None,
+    budget: _DecompressBudget | None = None,
 ) -> tuple[str, str]:
     """Detecta encoding em passe único (utf-8-sig -> cp1252 -> latin-1) e delimitador.
 
@@ -411,7 +412,7 @@ def _detect_encoding_and_delimiter_strict(
     header_done = False
 
     with _open_binary_stream(
-        path, preferred_hints=preferred_hints, member_name=member_name
+        path, preferred_hints=preferred_hints, member_name=member_name, budget=budget
     ) as bin_stream:
         while True:
             chunk = bin_stream.read(65_536)
@@ -618,10 +619,14 @@ def parse_cnes_habilitacoes_input(
         targets = [None]
 
     result: dict[str, int] = {}
+    detect_budget = _DecompressBudget(MAX_ZIP_UNCOMPRESSED_BYTES)
     parse_budget = _DecompressBudget(MAX_ZIP_UNCOMPRESSED_BYTES)
     for member_name in targets:
         encoding, delimiter = _detect_encoding_and_delimiter_strict(
-            path, preferred_hints=_HAB_ZIP_HINTS, member_name=member_name
+            path,
+            preferred_hints=_HAB_ZIP_HINTS,
+            member_name=member_name,
+            budget=detect_budget,
         )
         with _open_binary_stream(
             path,

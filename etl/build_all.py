@@ -46,12 +46,16 @@ from etl.sigtap.opm import build_sigtap_opm_artifacts, fetch_sigtap_opm_live
 
 
 def _sanitize_log_origin(origin: str | None) -> str:
-    """Remove query/fragment de URLs e reduz caminhos locais a ``.name`` antes de logar."""
+    """Remove userinfo/query/fragment de URLs e reduz caminhos locais a ``.name`` no log."""
     if not origin:
         return "none"
     parsed = urlparse(origin)
     if parsed.scheme.lower() in {"http", "https", "ftp"}:
-        return urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", "", ""))
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+        return urlunparse((parsed.scheme, netloc, parsed.path, "", "", ""))
     return Path(origin).name
 
 
