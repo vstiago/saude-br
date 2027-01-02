@@ -187,7 +187,7 @@ while true; do
     release_exists=true
     break
   fi
-  if grep -Eiq 'release not found|\bHTTP 404\b' <<<"${view_err}"; then
+  if grep -Eiq 'release not found|HTTP 404.*releases/tags/' <<<"${view_err}"; then
     release_exists=false
     break
   fi
@@ -201,7 +201,7 @@ while true; do
 done
 
 if [ "${release_exists}" = "true" ]; then
-  if [ "${AUTO_DISCOVER_CNES_HAB}" != "false" ] && [ "${NEW_HAS_HAB}" != "true" ]; then
+  if [ "${AUTO_DISCOVER_CNES_HABILITACOES}" != "false" ] && [ "${NEW_HAS_HAB}" != "true" ]; then
     ASSETS_LIST="$(run_with_retry gh release view "${GH_REPO_ARGS[@]}" --json assets --jq '.assets[].name' -- "${SNAPSHOT_TAG}")" || {
       echo "[publish_snapshot] ERRO: falha ao listar assets da release existente ${SNAPSHOT_TAG}; abortando upload por segurança (fail-closed)." >&2
       exit 1
