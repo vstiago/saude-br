@@ -403,6 +403,7 @@ def validate_safe_remote_url(
     *,
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
     allow_http_hosts: frozenset[str] = frozenset(),
+    exact_hosts: frozenset[str] | None = None,
 ) -> str:
     """Valida esquema, host allowlist (fronteira de ponto), porta, credenciais e IP literal."""
     if not url or _has_unsafe_url_char(url):
@@ -471,6 +472,12 @@ def validate_safe_remote_url(
         raise LiveSourceError(
             f"Host fora da allowlist oficial ({', '.join(norm_suffixes)}): {host!r}."
         )
+    if exact_hosts is not None:
+        norm_exact = {h.strip().lower() for h in exact_hosts if h.strip()}
+        if host_l not in norm_exact:
+            raise LiveSourceError(
+                f"Host fora da allowlist exata ({', '.join(sorted(norm_exact))}): {host!r}."
+            )
 
     if scheme == "http":
         norm_http_hosts = {h.strip().lower() for h in allow_http_hosts if h.strip()}
@@ -490,11 +497,13 @@ class _SafeAllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
         allowed_host_suffixes: tuple[str, ...],
         allow_http_hosts: frozenset[str],
         max_redirects: int = DEFAULT_MAX_REDIRECTS,
+        exact_hosts: frozenset[str] | None = None,
     ) -> None:
         super().__init__()
         self._allowed_host_suffixes = allowed_host_suffixes
         self._allow_http_hosts = allow_http_hosts
         self._max_redirects = max_redirects
+        self._exact_hosts = exact_hosts
         self._hops = 0
 
     def redirect_request(
@@ -516,6 +525,7 @@ class _SafeAllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
             newurl,
             allowed_host_suffixes=self._allowed_host_suffixes,
             allow_http_hosts=self._allow_http_hosts,
+            exact_hosts=self._exact_hosts,
         )
         new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new_req is not None:
@@ -546,6 +556,7 @@ def _stream_url_resilient(
     reset_sink: Callable[[], None],
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
     allow_http_hosts: frozenset[str] = frozenset(),
+    exact_hosts: frozenset[str] | None = None,
     timeout: float = 30.0,
     max_bytes: int = MAX_DOWNLOAD_BYTES,
     max_attempts: int = 3,
@@ -572,6 +583,7 @@ def _stream_url_resilient(
         url,
         allowed_host_suffixes=allowed_host_suffixes,
         allow_http_hosts=allow_http_hosts,
+        exact_hosts=exact_hosts,
     )
 
     headers = {"User-Agent": "saude-br-etl/0.1.0 (+https://github.com/vstiago/saude-br)"}
@@ -587,6 +599,7 @@ def _stream_url_resilient(
             allowed_host_suffixes=allowed_host_suffixes,
             allow_http_hosts=allow_http_hosts,
             max_redirects=max_redirects,
+            exact_hosts=exact_hosts,
         )
         try:
             with urllib.request.build_opener(handler).open(req, timeout=timeout) as resp:
@@ -661,6 +674,7 @@ def fetch_url_resilient(
     *,
     allowed_host_suffixes: tuple[str, ...] = OFFICIAL_GOV_HOST_SUFFIXES,
     allow_http_hosts: frozenset[str] = frozenset(),
+    exact_hosts: frozenset[str] | None = None,
     timeout: float = 30.0,
     max_bytes: int = 4 * 1024 * 1024,
     max_attempts: int = 3,
@@ -686,6 +700,7 @@ def fetch_url_resilient(
         reset_sink=_reset,
         allowed_host_suffixes=allowed_host_suffixes,
         allow_http_hosts=allow_http_hosts,
+        exact_hosts=exact_hosts,
         timeout=timeout,
         max_bytes=max_bytes,
         max_attempts=max_attempts,

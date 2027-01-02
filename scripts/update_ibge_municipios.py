@@ -17,7 +17,9 @@ import argparse
 import csv
 import io
 import json
+import os
 import sys
+import tempfile
 import unicodedata
 from collections import Counter
 from collections.abc import Sequence
@@ -26,41 +28,18 @@ from typing import Any
 from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+# Suporta execução direta `python scripts/update_ibge_municipios.py` fora do modo `-m`.
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from etl.common import IBGE_UF_BY_PREFIX  # noqa: E402
+
 DEFAULT_OUTPUT = REPO_ROOT / "src" / "saude_br" / "data" / "ibge_municipios.csv"
 IBGE_ALLOWED_HOST = "servicodados.ibge.gov.br"
 IBGE_MUNICIPIOS_URL = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios"
 CSV_HEADER: tuple[str, str, str, str] = ("codigo_ibge6", "codigo_ibge7", "nome", "uf")
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
-
-IBGE_UF_BY_PREFIX: dict[str, str] = {
-    "11": "RO",
-    "12": "AC",
-    "13": "AM",
-    "14": "RR",
-    "15": "PA",
-    "16": "AP",
-    "17": "TO",
-    "21": "MA",
-    "22": "PI",
-    "23": "CE",
-    "24": "RN",
-    "25": "PB",
-    "26": "PE",
-    "27": "AL",
-    "28": "SE",
-    "29": "BA",
-    "31": "MG",
-    "32": "ES",
-    "33": "RJ",
-    "35": "SP",
-    "41": "PR",
-    "42": "SC",
-    "43": "RS",
-    "50": "MS",
-    "51": "MT",
-    "52": "GO",
-    "53": "DF",
-}
+_CSV_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
 
 # Total oficial de municípios por UF (5.571, incluindo Boa Esperança do Norte/MT, instalado em
 # 2025, e Brasília/DF). Mudança aqui exige revisão consciente de quem atualiza a tabela.
@@ -121,6 +100,8 @@ def build_rows(records: Sequence[Any]) -> list[tuple[str, str, str, str]]:
             raise ValueError(f"Código IBGE inválido (esperado inteiro de 7 dígitos): {raw_id!r}.")
         if not isinstance(nome, str) or not nome.strip():
             raise ValueError(f"Nome de município vazio para o código {raw_id}.")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in nome):
+            raise ValueError(f"Nome de município contém caractere de controle para {raw_id}.")
         cod7 = str(raw_id)
         uf = IBGE_UF_BY_PREFIX.get(cod7[:2])
         if uf is None:
@@ -133,6 +114,8 @@ def build_rows(records: Sequence[Any]) -> list[tuple[str, str, str, str]]:
             raise ValueError(f"Código IBGE de 6 dígitos duplicado: {cod6}.")
         seen.add(cod6)
         nome_nfc = unicodedata.normalize("NFC", " ".join(nome.split()))
+        if nome_nfc.lstrip().startswith(_CSV_FORMULA_PREFIXES):
+            raise ValueError(f"Nome de município contém prefixo de fórmula CSV para {cod7}.")
         rows.append((cod6, cod7, nome_nfc, uf))
     rows.sort(key=lambda r: r[0])
 
@@ -169,10 +152,12 @@ def fetch_records(
         sys.path.insert(0, str(REPO_ROOT))
     from etl.common import LiveSourceError, fetch_url_resilient, validate_safe_remote_url
 
+    exact_hosts = frozenset({IBGE_ALLOWED_HOST})
     safe_url = validate_safe_remote_url(
         url,
         allowed_host_suffixes=(IBGE_ALLOWED_HOST,),
         allow_http_hosts=frozenset(),
+        exact_hosts=exact_hosts,
     )
     if (urlparse(safe_url).hostname or "").strip().lower() != IBGE_ALLOWED_HOST:
         raise LiveSourceError(
@@ -182,6 +167,7 @@ def fetch_records(
         safe_url,
         allowed_host_suffixes=(IBGE_ALLOWED_HOST,),
         allow_http_hosts=frozenset(),
+        exact_hosts=exact_hosts,
         timeout=timeout,
         max_bytes=MAX_RESPONSE_BYTES,
         max_attempts=max_attempts,
@@ -205,7 +191,13 @@ def check_csv(path: Path) -> list[tuple[str, str, str, str]]:
             if len(line) != 4:
                 raise ValueError(f"Linha inválida em {path}: {line!r}.")
             cod6, cod7, nome, uf = line
-            if not cod7.isdigit() or cod7[:6] != cod6:
+            if (
+                len(cod6) != 6
+                or not (cod6.isascii() and cod6.isdigit())
+                or len(cod7) != 7
+                or not (cod7.isascii() and cod7.isdigit())
+                or cod7[:6] != cod6
+            ):
                 raise ValueError(f"Códigos IBGE inconsistentes em {path}: {line!r}.")
             if IBGE_UF_BY_PREFIX.get(cod7[:2]) != uf:
                 raise ValueError(f"UF não bate com o prefixo IBGE em {path}: {line!r}.")
@@ -214,6 +206,42 @@ def check_csv(path: Path) -> list[tuple[str, str, str, str]]:
     if render_csv(rows) != path.read_text(encoding="utf-8"):
         raise ValueError(f"{path} não está na forma canônica (ordenação/espaços).")
     return rows
+
+
+def _write_text_atomic(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
+def _read_input_json_bounded(path: Path, max_bytes: int = MAX_RESPONSE_BYTES) -> list[Any]:
+    with path.open("rb") as fh:
+        raw = fh.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise SystemExit(
+            f"JSON de entrada excede o limite de {max_bytes} bytes: {path.name}."
+        )
+    records = json.loads(raw.decode("utf-8"))
+    if not isinstance(records, list):
+        raise SystemExit("JSON de entrada não é uma lista de municípios.")
+    return records
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -228,13 +256,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"OK: {args.output} com {len(rows)} municípios válidos.")
         return 0
     if args.input_json is not None:
-        records = json.loads(args.input_json.read_text(encoding="utf-8"))
-        if not isinstance(records, list):
-            raise SystemExit("JSON de entrada não é uma lista de municípios.")
+        records = _read_input_json_bounded(args.input_json)
     else:
         records = fetch_records()
     rows = build_rows(records)
-    args.output.write_text(render_csv(rows), encoding="utf-8")
+    _write_text_atomic(args.output, render_csv(rows))
     print(f"Gravado {args.output} com {len(rows)} municípios.")
     return 0
 
