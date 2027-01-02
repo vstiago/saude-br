@@ -6,6 +6,17 @@ from etl.cnes.build import (
     HABILITACAO_FLAGS,
     SORTED_UFS,
     build_cnes_artifacts,
+    check_habilitacoes_quality,
+)
+from etl.cnes.habilitacoes import (
+    CNES_HAB_DEFAULT_MIN_CACON_UNACON,
+    CNES_HAB_DEFAULT_MIN_CER,
+    CNES_HAB_OFFICIAL_FTP_DIR,
+    CNES_HAB_OFFICIAL_FTP_HOST,
+    candidate_competencias,
+    discover_cnes_habilitacoes_ftp_url,
+    fetch_cnes_habilitacoes_live,
+    validate_safe_cnes_ftp_url,
 )
 from etl.cnes.parse import (
     CACON_UNACON_HABILITACAO_CODES,
@@ -39,6 +50,10 @@ __all__ = [
     "CER_HABILITACAO_CODES",
     "CNES_DEFAULT_URL",
     "CNES_HABILITADO_EXTRA_TYPES",
+    "CNES_HAB_DEFAULT_MIN_CACON_UNACON",
+    "CNES_HAB_DEFAULT_MIN_CER",
+    "CNES_HAB_OFFICIAL_FTP_DIR",
+    "CNES_HAB_OFFICIAL_FTP_HOST",
     "CNES_TARGET_TYPES",
     "CNES_UBS_FALLBACK_URL",
     "CODE_TO_CATEGORY",
@@ -59,7 +74,12 @@ __all__ = [
     "SORTED_UFS",
     "CnesRow",
     "build_cnes_artifacts",
+    "candidate_competencias",
+    "check_habilitacoes_quality",
+    "discover_cnes_habilitacoes_ftp_url",
+    "fetch_cnes_habilitacoes_live",
     "normalize_cnes_key",
     "parse_cnes_habilitacoes_input",
     "parse_cnes_input",
+    "validate_safe_cnes_ftp_url",
 ]
