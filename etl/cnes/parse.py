@@ -140,6 +140,9 @@ CNES_TARGET_TYPES: dict[str, tuple[str, str]] = {
 CNES_HABILITADO_EXTRA_TYPES: dict[str, tuple[str, str]] = {
     "36": ("clinica_especializada", "Clínica / Centro de Especialidade"),
 }
+# Estruturas logísticas / armazenamento sem atendimento ao cidadão excluídas do fallback
+# servico_habilitado (ex.: 84 = Central de Abastecimento / Rede de Frio).
+CNES_EXCLUDED_FALLBACK_TYPES: frozenset[str] = frozenset({"84"})
 
 # Regexes canônicas estritas para descrições oficiais CNES (sem match de verbo/marca).
 _CACON_TEXT_RE = re.compile(
@@ -170,6 +173,8 @@ _INACTIVE_SENTINELS: frozenset[str] = frozenset(
         "00",
         "0000",
         "000000",
+        "00/0000",
+        "0000-00",
         "00000000",
         "00/00/0000",
         "0000-00-00",
@@ -182,12 +187,12 @@ _INACTIVE_SENTINELS: frozenset[str] = frozenset(
 # (ex.: CMTP_FIM em rlEstabSipac). Nunca tratar como ativas em CO_MOTIVO_DESAB/DT_DESABILITACAO.
 _ACTIVE_COMP_FIM_SENTINELS: frozenset[str] = frozenset({"999999", "99/9999", "9999-99"})
 _INACTIVE_STATUS_VALUES: frozenset[str] = frozenset({"N", "0", "NAO", "FALSE"})
-_COMP_YYYYMM_RE = re.compile(r"^(\d{6})$")
-_COMP_YYYY_MM_RE = re.compile(r"^(\d{4})-(\d{2})$")
-_COMP_MM_YYYY_RE = re.compile(r"^(\d{2})/(\d{4})$")
-_DATE_BR_RE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
-_DATE_ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
-_DATE_COMPACT_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
+_COMP_YYYYMM_RE = re.compile(r"\A(\d{6})\Z", re.ASCII)
+_COMP_YYYY_MM_RE = re.compile(r"\A(\d{4})-(\d{2})\Z", re.ASCII)
+_COMP_MM_YYYY_RE = re.compile(r"\A(\d{2})/(\d{4})\Z", re.ASCII)
+_DATE_BR_RE = re.compile(r"\A(\d{2})/(\d{2})/(\d{4})\Z", re.ASCII)
+_DATE_ISO_RE = re.compile(r"\A(\d{4})-(\d{2})-(\d{2})\Z", re.ASCII)
+_DATE_COMPACT_RE = re.compile(r"\A(\d{4})(\d{2})(\d{2})\Z", re.ASCII)
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +238,8 @@ def _parse_brazil_coord(raw_lat: str, raw_lon: str) -> tuple[float | None, float
 
 
 MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_ZIP_COMPRESSION_RATIO = 200
+_ZIP_BOMB_MIN_BYTES = 16 * 1024 * 1024
 _DEFAULT_ZIP_HINTS: tuple[str, ...] = ("estabelecimento", "ubs")
 _HAB_ZIP_HINTS: tuple[str, ...] = ("sipac", "habilit", "servclass", "serv_class")
 _HAB_RELATION_MEMBER_TOKENS: tuple[str, ...] = (
@@ -276,16 +283,45 @@ def _select_habilitacoes_zip_members(zf: zipfile.ZipFile) -> list[str]:
             selected.append(name)
     if selected:
         return selected
-    return [_pick_zip_member(zf, _HAB_ZIP_HINTS)]
+    raise ValueError(
+        "Arquivo ZIP do CNES não contém CSV relacional de habilitações/serviços "
+        "(rlEstabSipac / rlEstabHabilit / rlEstabServClass). Tabelas tb* são rejeitadas (Zero-PII)."
+    )
+
+
+class _DecompressBudget:
+    """Contador acumulado de bytes descomprimidos entre múltiplos membros ZIP."""
+
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        self.total = 0
+
+    def consume(self, size: int, label: str) -> None:
+        self.total += size
+        if self.total > self.max_bytes:
+            raise ValueError(
+                f"Leitura ZIP acumulada (incluindo '{label}') excedeu o limite real de "
+                f"{self.max_bytes} bytes descomprimidos."
+            )
 
 
 class _BoundedBinaryStream(io.RawIOBase):
-    """Wrapper de leitura binária que impõe teto real de bytes descomprimidos."""
+    """Wrapper de leitura binária com teto individual, acumulado e razão de compressão."""
 
-    def __init__(self, inner: IO[bytes], max_bytes: int, label: str) -> None:
+    def __init__(
+        self,
+        inner: IO[bytes],
+        max_bytes: int,
+        label: str,
+        *,
+        compressed_size: int = 0,
+        budget: _DecompressBudget | None = None,
+    ) -> None:
         self._inner = inner
         self._max_bytes = max_bytes
         self._label = label
+        self._compressed_size = compressed_size
+        self._budget = budget
         self._total = 0
 
     def readable(self) -> bool:
@@ -294,12 +330,24 @@ class _BoundedBinaryStream(io.RawIOBase):
     def read(self, size: int = -1) -> bytes:
         chunk = self._inner.read(size)
         if chunk:
-            self._total += len(chunk)
+            chunk_len = len(chunk)
+            self._total += chunk_len
             if self._total > self._max_bytes:
                 raise ValueError(
                     f"Entrada ZIP '{self._label}' excedeu o limite real de "
                     f"{self._max_bytes} bytes descomprimidos."
                 )
+            if (
+                self._compressed_size > 0
+                and self._total >= _ZIP_BOMB_MIN_BYTES
+                and self._total > self._compressed_size * MAX_ZIP_COMPRESSION_RATIO
+            ):
+                raise ValueError(
+                    f"Entrada ZIP '{self._label}' excedeu a razão máxima de compressão "
+                    f"({MAX_ZIP_COMPRESSION_RATIO}:1)."
+                )
+            if self._budget is not None:
+                self._budget.consume(chunk_len, self._label)
         return chunk
 
 
@@ -309,6 +357,7 @@ def _open_binary_stream(
     *,
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
     member_name: str | None = None,
+    budget: _DecompressBudget | None = None,
 ) -> Iterator[IO[bytes]]:
     if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as zf:
@@ -320,8 +369,23 @@ def _open_binary_stream(
                 raise ValueError(
                     f"Entrada ZIP '{member}' excede o limite de {MAX_ZIP_UNCOMPRESSED_BYTES} bytes."
                 )
+            if (
+                info.compress_size > 0
+                and info.file_size >= _ZIP_BOMB_MIN_BYTES
+                and info.file_size > info.compress_size * MAX_ZIP_COMPRESSION_RATIO
+            ):
+                raise ValueError(
+                    f"Entrada ZIP '{member}' excede a razão máxima de compressão "
+                    f"({MAX_ZIP_COMPRESSION_RATIO}:1)."
+                )
             with zf.open(member, "r") as member_stream:
-                bounded = _BoundedBinaryStream(member_stream, MAX_ZIP_UNCOMPRESSED_BYTES, member)
+                bounded = _BoundedBinaryStream(
+                    member_stream,
+                    MAX_ZIP_UNCOMPRESSED_BYTES,
+                    member,
+                    compressed_size=info.compress_size,
+                    budget=budget,
+                )
                 yield bounded  # type: ignore[misc]
     else:
         with path.open("rb") as raw_fh:
@@ -334,7 +398,11 @@ def _detect_encoding_and_delimiter_strict(
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
     member_name: str | None = None,
 ) -> tuple[str, str]:
-    """Detecta encoding em passe único (utf-8-sig -> cp1252 -> latin-1) e delimitador."""
+    """Detecta encoding em passe único (utf-8-sig -> cp1252 -> latin-1) e delimitador.
+
+    Percorre o membro completo em streaming para não classificar erroneamente como UTF-8 um
+    arquivo que começa em ASCII puro e contém bytes cp1252/latin-1 apenas no final.
+    """
     candidates: list[tuple[str, codecs.IncrementalDecoder]] = [
         ("utf-8-sig", codecs.getincrementaldecoder("utf-8-sig")(errors="strict")),
         ("cp1252", codecs.getincrementaldecoder("cp1252")(errors="strict")),
@@ -446,7 +514,7 @@ def _valid_year_month(year: int, month: int) -> bool:
 def _parse_competencia_yyyymm(raw: str) -> str | None:
     """Aceita ``YYYYMM``, ``MMYYYY``, ``YYYY-MM`` e ``MM/YYYY`` (anos 1900-2199)."""
     cleaned = raw.strip()
-    if _COMP_YYYYMM_RE.match(cleaned):
+    if _COMP_YYYYMM_RE.fullmatch(cleaned):
         y1, m1 = int(cleaned[:4]), int(cleaned[4:6])
         if _valid_year_month(y1, m1):
             return f"{y1:04d}{m1:02d}"
@@ -454,11 +522,11 @@ def _parse_competencia_yyyymm(raw: str) -> str | None:
         if _valid_year_month(y2, m2):
             return f"{y2:04d}{m2:02d}"
         return None
-    m_dash = _COMP_YYYY_MM_RE.match(cleaned)
+    m_dash = _COMP_YYYY_MM_RE.fullmatch(cleaned)
     if m_dash:
         year, month = int(m_dash.group(1)), int(m_dash.group(2))
         return f"{year:04d}{month:02d}" if _valid_year_month(year, month) else None
-    m_slash = _COMP_MM_YYYY_RE.match(cleaned)
+    m_slash = _COMP_MM_YYYY_RE.fullmatch(cleaned)
     if m_slash:
         month, year = int(m_slash.group(1)), int(m_slash.group(2))
         return f"{year:04d}{month:02d}" if _valid_year_month(year, month) else None
@@ -467,19 +535,19 @@ def _parse_competencia_yyyymm(raw: str) -> str | None:
 
 def _parse_date_yyyymm(raw: str) -> str | None:
     cleaned = raw.strip()
-    m_br = _DATE_BR_RE.match(cleaned)
+    m_br = _DATE_BR_RE.fullmatch(cleaned)
     if m_br:
         day, month, year = m_br.groups()
         if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
             return f"{year}{month}"
         return None
-    m_iso = _DATE_ISO_RE.match(cleaned)
+    m_iso = _DATE_ISO_RE.fullmatch(cleaned)
     if m_iso:
         year, month, day = m_iso.groups()
         if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
             return f"{year}{month}"
         return None
-    m_cmp = _DATE_COMPACT_RE.match(cleaned)
+    m_cmp = _DATE_COMPACT_RE.fullmatch(cleaned)
     if m_cmp:
         year, month, day = m_cmp.groups()
         if 1 <= int(month) <= 12 and 1 <= int(day) <= 31:
@@ -550,12 +618,16 @@ def parse_cnes_habilitacoes_input(
         targets = [None]
 
     result: dict[str, int] = {}
+    parse_budget = _DecompressBudget(MAX_ZIP_UNCOMPRESSED_BYTES)
     for member_name in targets:
         encoding, delimiter = _detect_encoding_and_delimiter_strict(
             path, preferred_hints=_HAB_ZIP_HINTS, member_name=member_name
         )
         with _open_binary_stream(
-            path, preferred_hints=_HAB_ZIP_HINTS, member_name=member_name
+            path,
+            preferred_hints=_HAB_ZIP_HINTS,
+            member_name=member_name,
+            budget=parse_budget,
         ) as bin_stream:
             text_stream = io.TextIOWrapper(
                 bin_stream, encoding=encoding, newline="", errors="strict"
@@ -572,6 +644,8 @@ def parse_cnes_habilitacoes_input(
             )
             col_serv = resolve_column(fieldmap, "CO_SERVICO")
             col_class = resolve_column(fieldmap, "CO_CLASSIFICACAO_SERVICO", "CO_CLASSIFICACAO")
+            col_amb_sus = resolve_column(fieldmap, "CO_AMBULATORIAL_SUS")
+            col_hosp_sus = resolve_column(fieldmap, "CO_HOSPITALAR_SUS")
             col_desab = resolve_column(fieldmap, "CO_MOTIVO_DESAB")
             col_dt_desab = resolve_column(fieldmap, "DT_DESABILITACAO")
             col_ativo = resolve_column(fieldmap, "ST_ATIVO_SN")
@@ -593,6 +667,15 @@ def parse_cnes_habilitacoes_input(
             for row in reader:
                 if col_ativo is not None and (
                     normalize_text(_get(row, col_ativo)) in _INACTIVE_STATUS_VALUES
+                ):
+                    continue
+                # Em rlEstabServClass, quando ambas as colunas SUS existem e ambas estão
+                # explicitamente inativas ("0"/"N"), o serviço é privado e não entra na rede SUS.
+                if (
+                    col_amb_sus is not None
+                    and col_hosp_sus is not None
+                    and normalize_text(_get(row, col_amb_sus)) in _INACTIVE_STATUS_VALUES
+                    and normalize_text(_get(row, col_hosp_sus)) in _INACTIVE_STATUS_VALUES
                 ):
                     continue
                 if _is_disabled_habilitacao_row(
@@ -753,7 +836,7 @@ def parse_cnes_input(
 
             if tp_unidade in CNES_TARGET_TYPES:
                 categoria, descricao_tipo = CNES_TARGET_TYPES[tp_unidade]
-            elif habilitacoes_mask != 0:
+            elif habilitacoes_mask != 0 and tp_unidade not in CNES_EXCLUDED_FALLBACK_TYPES:
                 if tp_unidade in CNES_HABILITADO_EXTRA_TYPES:
                     categoria, descricao_tipo = CNES_HABILITADO_EXTRA_TYPES[tp_unidade]
                 else:
