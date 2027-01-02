@@ -8,13 +8,15 @@ import io
 import re
 import sys
 import zipfile
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO
 
+from etl.cnes.municipios import IbgeMunicipio, load_ibge_municipios
 from etl.common import (
     IBGE_UF_BY_PREFIX,
     VALID_UFS,
@@ -568,13 +570,40 @@ def parse_cnes_habilitacoes_input(
     return result
 
 
+@dataclass(slots=True)
+class CnesMunicipioStats:
+    """Contadores da resolução do nome do município (CSV `NO_MUNICIPIO` ou tabela IBGE)."""
+
+    total: int = 0
+    nome_do_csv: int = 0
+    nome_da_tabela_ibge: int = 0
+    sem_nome: int = 0
+    uf_divergente: int = 0
+    total_por_uf: Counter[str] = field(default_factory=Counter)
+    sem_nome_por_uf: Counter[str] = field(default_factory=Counter)
+    codigos_sem_nome: Counter[str] = field(default_factory=Counter)
+
+    @property
+    def resolvidos(self) -> int:
+        return self.nome_do_csv + self.nome_da_tabela_ibge
+
+
 def parse_cnes_input(
     path: Path,
     *,
     sus_only: bool = True,
     habilitacoes_map: Mapping[str, int] | None = None,
+    municipio_lookup: Mapping[str, IbgeMunicipio] | None = None,
+    municipio_stats: CnesMunicipioStats | None = None,
 ) -> Iterator[CnesRow]:
-    """Lê CSV ou ZIP oficial do CNES produzindo estabelecimentos SUS ativos (incl. habilitados)."""
+    """Lê CSV ou ZIP oficial do CNES produzindo estabelecimentos SUS ativos (incl. habilitados).
+
+    O CSV de dados abertos não traz `NO_MUNICIPIO`: quando a coluna falta ou vem vazia, o nome é
+    resolvido pelo código IBGE de 6 dígitos na tabela versionada (`municipio_lookup`; padrão:
+    `load_ibge_municipios()`), desde que a UF do código bata com a UF da linha.
+    """
+    lookup = load_ibge_municipios() if municipio_lookup is None else municipio_lookup
+    stats = municipio_stats if municipio_stats is not None else CnesMunicipioStats()
     norm_hab_lookup: dict[str, int] = {}
     if habilitacoes_map is not None:
         for raw_k, raw_v in habilitacoes_map.items():
@@ -604,8 +633,10 @@ def parse_cnes_input(
         col_tipo = resolve_column(fieldmap, "TP_UNIDADE", "CO_TIPO_UNIDADE")
         col_uf = resolve_column(fieldmap, "SG_UF", "UF", "NO_UF")
         col_estado_num = resolve_column(fieldmap, "CO_ESTADO_GESTOR", "CO_UF")
+        # Município de localização (`CO_IBGE`, igual ao prefixo de `CO_UNIDADE`) tem prioridade
+        # sobre o município gestor dos layouts antigos.
         col_ibge = resolve_column(
-            fieldmap, "CO_MUNICIPIO_GESTOR", "CO_IBGE", "IBGE", "CO_MUNICIPIO"
+            fieldmap, "CO_IBGE", "CO_MUNICIPIO", "IBGE", "CO_MUNICIPIO_GESTOR"
         )
         col_mun = resolve_column(fieldmap, "NO_MUNICIPIO", "MUNICIPIO")
         col_bairro = resolve_column(fieldmap, "NO_BAIRRO", "BAIRRO")
@@ -685,6 +716,23 @@ def parse_cnes_input(
             lat, lon = _parse_brazil_coord(_get(row, col_lat), _get(row, col_lon))
             seen_cnes.add(co_cnes)
 
+            municipio = _get(row, col_mun)
+            stats.total += 1
+            stats.total_por_uf[uf] += 1
+            if municipio:
+                stats.nome_do_csv += 1
+            else:
+                ref = lookup.get(codigo_ibge) if codigo_ibge else None
+                if ref is not None and ref.uf == uf:
+                    municipio = ref.nome
+                    stats.nome_da_tabela_ibge += 1
+                else:
+                    if ref is not None:
+                        stats.uf_divergente += 1
+                    stats.sem_nome += 1
+                    stats.sem_nome_por_uf[uf] += 1
+                    stats.codigos_sem_nome[codigo_ibge or "(vazio)"] += 1
+
             yield CnesRow(
                 co_cnes=co_cnes,
                 nome_fantasia=nome_fantasia,
@@ -694,7 +742,7 @@ def parse_cnes_input(
                 descricao_tipo=descricao_tipo,
                 uf=uf,
                 codigo_ibge=codigo_ibge,
-                municipio=_get(row, col_mun),
+                municipio=municipio,
                 bairro=_get(row, col_bairro),
                 logradouro=_get(row, col_logr),
                 numero=_get(row, col_num),
@@ -727,6 +775,7 @@ __all__ = [
     "HEMOCENTRO_TP_UNIDADE",
     "MAX_HABILITACOES_MASK",
     "SERVICO_CLASS_TO_FLAG",
+    "CnesMunicipioStats",
     "CnesRow",
     "normalize_cnes_key",
     "parse_cnes_habilitacoes_input",
