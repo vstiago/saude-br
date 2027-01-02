@@ -13807,6 +13807,8 @@ process.stdout.write(JSON.stringify({
         "+55 0900 123 4567",
         "+55 11 3322-3000",
         "+551133223000",
+        "+5511987654321",
+        "+5508001234567",
         "55 0800 123 4567",
         "11-3322-3000-",
         "-11-3322-3000",
@@ -13845,6 +13847,11 @@ process.stdout.write(JSON.stringify({
         "https://www.google.com/maps/search/?api=1&query=-9.97%00-67.81",
         "https://www.google.com/maps/search/?api=1&query=-9.97%1f-67.81",
         "https://www.google.com/maps/search/?api=1&query=-9.97%7F-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\x85-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\u2028-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\u2029-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\u202e-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\u200b-67.81",
     ]
     js = _run_node(
         script,
@@ -13941,7 +13948,7 @@ process.stdout.write(JSON.stringify({
         "+55 0300 123 4567",
         "+55 0500 123 4567",
         "+55 0900 123 4567",
-        "+551133223000",
+        "+5508001234567",
         "55 0800 123 4567",
         "11-3322-3000-",
         "-11-3322-3000",
@@ -13956,6 +13963,8 @@ process.stdout.write(JSON.stringify({
     ):
         assert ph[invalid_phone]["tel"] is None, f"Deveria rejeitar tel: para {invalid_phone!r}"
     assert ph["+55 11 3322-3000"] == {"texto": "(11) 3322-3000", "tel": "tel:+551133223000"}
+    assert ph["+551133223000"] == {"texto": "(11) 3322-3000", "tel": "tel:+551133223000"}
+    assert ph["+5511987654321"] == {"texto": "(11) 98765-4321", "tel": "tel:+5511987654321"}
     assert ph["(11)5239 - 2641"] == {"texto": "(11) 5239-2641", "tel": "tel:+551152392641"}
     assert ph["11 5239 - 2600"] == {"texto": "(11) 5239-2600", "tel": "tel:+551152392600"}
     assert ph["(11) 95239 - 2641"] == {"texto": "(11) 95239-2641", "tel": "tel:+5511952392641"}
@@ -14236,11 +14245,32 @@ const shardEmpty = {
   tipos: [],
   rows: [],
 };
+const shardMissingMun = {
+  uf: "AC",
+  bairros: ["CENTRO"],
+  tipos: ["UBS"],
+  rows: [["1", "UBS A", 1, "02", 0, "120040", 0, 0, "RUA A", "69900000", "", null, null]],
+};
+const shardBlankMun = {
+  uf: "AC",
+  municipios: ["   "],
+  bairros: ["CENTRO"],
+  tipos: ["UBS"],
+  rows: [["1", "UBS A", 1, "02", 0, "120040", 0, 0, "RUA A", "69900000", "", null, null]],
+};
+const cardBadges = [];
+out.walk((n) => {
+  if (n.getAttribute && n.getAttribute("class") === "cnes-hab-badges") {
+    cardBadges.push(n.textContent);
+  }
+});
 const runBranches = {
   zero: await runScenario({ shardData: shardWithMun, busca: "INEXISTENTE" }),
   some: await runScenario({ shardData: shardWithMun }),
   many: await runScenario({ shardData: shard25 }),
   rowsNoMun: await runScenario({ shardData: input.shard }),
+  rowsMissingMun: await runScenario({ shardData: shardMissingMun }),
+  rowsBlankMun: await runScenario({ shardData: shardBlankMun }),
   rowsWithMun: await runScenario({ shardData: shardWithMun }),
   emptyNoMun: await runScenario({ shardData: shardEmpty }),
 };
@@ -14249,6 +14279,7 @@ process.stdout.write(
     links,
     tableAttrs,
     rows,
+    cardBadges,
     containers,
     inner,
     lines,
@@ -14295,7 +14326,10 @@ process.stdout.write(
     assert "container-type: inline-size" in styles
     assert "@container (max-width: 719px)" in styles
     assert '.cnes-action-link[href^="https://www.google.com/maps/search/"]::after' in styles
-    assert '.cnes-card-actions .cnes-action-link[href^="tel:"] {\n    display: none;' in styles
+    assert re.search(
+        r'\.cnes-card-actions\s+\.cnes-action-link\[href\^="tel:"\]\s*\{\s*display:\s*none;\s*\}',
+        styles,
+    )
     assert js["tableAttrs"] == [
         {"class": "cnes-unidades-table", "aria-label": "Unidades SUS encontradas"}
     ]
@@ -14303,6 +14337,7 @@ process.stdout.write(
     by_cnes = {row[4]: row for row in js["rows"][1:]}
     row_a = by_cnes["1"]
     assert row_a[0] == "UBS A UBS cnes_habilitacao:cacon_unacon cnes_habilitacao:crie"
+    assert "cnes_habilitacao:cacon_unacon cnes_habilitacao:crie" in js["cardBadges"]
     assert row_a[1] == "RUA A, 1, CENTRO, AC, CEP 69900-000"
     assert row_a[2] == "(68) 3322-3000"
     assert row_a[3] == "Ver no mapa ↗"
@@ -14351,5 +14386,7 @@ process.stdout.write(
     assert rb["many"]["kpis"][1]["tone"] == "ok"
     note_mun = "não inclui os nomes dos municípios"
     assert any(note_mun in t for t in rb["rowsNoMun"]["texts"])
+    assert any(note_mun in t for t in rb["rowsMissingMun"]["texts"])
+    assert any(note_mun in t for t in rb["rowsBlankMun"]["texts"])
     assert not any(note_mun in t for t in rb["rowsWithMun"]["texts"])
     assert not any(note_mun in t for t in rb["emptyNoMun"]["texts"])
