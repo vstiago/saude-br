@@ -234,15 +234,18 @@ jobs:
               release_exists=true
               break
             fi
-            if grep -Eiq 'release not found|\bHTTP 404\b' <<<"${view_err}"; then
+            if grep -Eiq 'release not found|HTTP 404.*releases/tags/' <<<"${view_err}"; then
               release_exists=false
               break
             fi
+            safe_view_err="${view_err//%/%25}"
+            safe_view_err="${safe_view_err//$'\r'/%0D}"
+            safe_view_err="${safe_view_err//$'\n'/%0A}"
             if [ "${view_attempt}" -ge 3 ]; then
-              echo "::error::Falha ao consultar release ${TAG} (exit ${view_rc}) após 3 tentativas (fail-closed): ${view_err}" >&2
+              echo "::error::Falha ao consultar release ${TAG} (exit ${view_rc}) após 3 tentativas (fail-closed): ${safe_view_err}" >&2
               exit "${view_rc}"
             fi
-            echo "::warning::Falha transitória ao consultar release ${TAG} (exit ${view_rc}, tentativa ${view_attempt}/3): ${view_err}" >&2
+            echo "::warning::Falha transitória ao consultar release ${TAG} (exit ${view_rc}, tentativa ${view_attempt}/3): ${safe_view_err}" >&2
             sleep $((5 * view_attempt))
             view_attempt=$((view_attempt + 1))
           done
