@@ -1060,6 +1060,12 @@ def test_discover_ftp_rejects_unsafe_chars_before_strip() -> None:
             ftp_factory=lambda: _FakeFtp(unsafe_entries),  # type: ignore[arg-type,return-value]
         )
 
+    from etl.cnes.habilitacoes import _normalize_ftp_dir
+
+    for bad_dir in ("/cnes\r", "\n/cnes", "/cnes\x00"):
+        with pytest.raises(LiveSourceError, match="Diretório FTP CNES inválido"):
+            _normalize_ftp_dir(bad_dir)
+
 
 def test_zip_compression_ratio_limit_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

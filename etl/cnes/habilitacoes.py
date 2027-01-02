@@ -59,8 +59,10 @@ def _has_unsafe_ftp_char(value: str) -> bool:
 
 
 def _normalize_ftp_dir(ftp_dir: str) -> str:
+    if _has_unsafe_ftp_char(ftp_dir) or "\\" in ftp_dir:
+        raise LiveSourceError(f"Diretório FTP CNES inválido: {ftp_dir!r}.")
     cleaned = ftp_dir.strip()
-    if not cleaned or _has_unsafe_ftp_char(cleaned) or "\\" in cleaned:
+    if not cleaned:
         raise LiveSourceError(f"Diretório FTP CNES inválido: {ftp_dir!r}.")
     if not cleaned.startswith("/"):
         cleaned = f"/{cleaned}"
