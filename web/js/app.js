@@ -2564,10 +2564,7 @@ function renderCnesUnidades(out, unidades) {
 
     const card = el("li", {
       class: "catalog-item-card cnes-card",
-      "data-cnes-resumo": formatCnesUnidadeResumo(
-        { ...u, link_mapa: sanitizeMapaUrl(u?.link_mapa) || null },
-        { tipoLabel: tipo },
-      ),
+      "data-cnes-resumo": formatCnesUnidadeResumo(u, { tipoLabel: tipo }),
     });
     const head = el("div", { class: "catalog-item-head" });
     head.appendChild(el("p", { class: "catalog-item-title" }, nome));

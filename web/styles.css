@@ -3157,6 +3157,10 @@ th {
     display: none;
   }
 
+  .cnes-card-actions:not(:has(.cnes-action-link[href^="https://"])) {
+    display: none;
+  }
+
   body {
     background: #ffffff;
     color: #000000;
