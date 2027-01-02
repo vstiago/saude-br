@@ -263,6 +263,16 @@ def test_update_ibge_municipios_script_validates_table() -> None:
         )
     with pytest.raises(ValueError, match="duplicado"):
         upd.build_rows([*records, records[0]])
+    for bad_name in (
+        "Re\x80cife",
+        "Re\x9fcife",
+        "Re\u200bcife",
+        "Re\u202ecife",
+        "Re\u2066cife",
+        "\ufeffRecife",
+    ):
+        with pytest.raises(ValueError, match="caractere de controle"):
+            upd.build_rows([*records[1:], {"id": records[0]["id"], "nome": bad_name}])
 
 
 def test_update_ibge_municipios_fetch_records_rejects_unsafe_urls() -> None:
@@ -297,6 +307,12 @@ def test_parse_ibge_municipios_rejects_non_ascii_formula_and_control() -> None:
         "261160,2611606,@foo,PE\n",
         "261160,2611606,Re\x07cife,PE\n",
         "261160,2611606,Re\x7fcife,PE\n",
+        "261160,2611606,Re\x80cife,PE\n",
+        "261160,2611606,Re\x9fcife,PE\n",
+        "261160,2611606,Re\u200bcife,PE\n",
+        "261160,2611606,Re\u202ecife,PE\n",
+        "261160,2611606,Re\u2066cife,PE\n",
+        "261160,2611606,\ufeffRecife,PE\n",
     ):
         with pytest.raises(ValueError):
             parse_ibge_municipios_csv(header + bad_row)
@@ -349,8 +365,10 @@ def test_js_municipio_name_filter_on_generated_shard(tmp_path: Path) -> None:
     import shutil
     import subprocess
 
+    import pytest
+
     if shutil.which("node") is None:
-        return
+        pytest.skip("node não disponível")
     rows = [
         _official_row("1000001", "261160", "26", "UBS RECIFE CENTRO"),
         _official_row("1000002", "260410", "26", "UBS CARUARU NORTE"),
