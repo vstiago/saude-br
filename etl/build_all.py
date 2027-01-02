@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from etl.ans.operadoras import (
     CADOP_ATIVAS_URL,
@@ -43,6 +43,16 @@ from etl.meds.build import build_meds_artifacts
 from etl.meds.cmed import CMED_DEFAULT_URL
 from etl.pfpb.build import build_pfpb_artifacts
 from etl.sigtap.opm import build_sigtap_opm_artifacts, fetch_sigtap_opm_live
+
+
+def _sanitize_log_origin(origin: str | None) -> str:
+    """Remove query/fragment de URLs e reduz caminhos locais a ``.name`` antes de logar."""
+    if not origin:
+        return "none"
+    parsed = urlparse(origin)
+    if parsed.scheme.lower() in {"http", "https", "ftp"}:
+        return urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", "", ""))
+    return Path(origin).name
 
 
 def build_all_snapshots(
@@ -310,9 +320,10 @@ def build_all_snapshots(
                 require_non_empty_habilitacoes=resolved_cnes_hab is not None,
             )
             if resolved_cnes_hab is not None:
+                safe_origin = _sanitize_log_origin(cnes_hab_origin)
                 sys.stderr.write(
                     f"[saude-br-etl] CNES habilitações concluído: status={cnes_hab_status} "
-                    f"origin={cnes_hab_origin} competencia={cnes_hab_competencia or 'default'} "
+                    f"origin={safe_origin} competencia={cnes_hab_competencia or 'default'} "
                     f"counts={cnes_manifest.get('habilitacoes_counts')}\n"
                 )
             if cnes_hab_downloaded and resolved_cnes_hab is not None:
@@ -587,6 +598,13 @@ def build_all_snapshots(
             "has_conitec_pcdts": conitec_pcdts_manifest is not None,
             "source_status": {
                 "cnes_habilitacoes": cnes_hab_status,
+                "cnes_municipios": {
+                    "resolvidos": int(cnes_manifest.get("municipios_resolvidos", 0)),
+                    "sem_nome": int(cnes_manifest.get("municipios_sem_nome", 0)),
+                    "resolvidos_tabela_ibge": int(
+                        cnes_manifest.get("municipios_resolvidos_tabela_ibge", 0)
+                    ),
+                },
                 "sigtap_opm": sigtap_opm_status,
                 "conitec_pcdts": conitec_status,
             },

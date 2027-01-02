@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -172,7 +174,6 @@ def build_cnes_artifacts(
 ) -> dict[str, Any]:
     """Compila 27 shards `cnes-{UF}.json.gz`, `cnes-manifest.json` e insere no SQLite."""
     cnes_dir = output_dir / "cnes"
-    cnes_dir.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     has_habilitacoes_layer = habilitacoes_input is not None
@@ -262,6 +263,7 @@ def build_cnes_artifacts(
                 _insert_cnes_sqlite(sqlite_conn, sqlite_batch[start : start + 5000])
         sqlite_batch.clear()
 
+    cnes_dir.mkdir(parents=True, exist_ok=True)
     ufs_manifest: dict[str, dict[str, Any]] = {}
     for uf in SORTED_UFS:
         filename = f"cnes-{uf}.json.gz"
@@ -304,10 +306,26 @@ def build_cnes_artifacts(
         "ufs": ufs_manifest,
     }
     manifest_path = cnes_dir / "cnes-manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=cnes_dir,
+            prefix=f".{manifest_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(manifest_text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, manifest_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return manifest
 
 
