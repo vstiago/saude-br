@@ -44,7 +44,13 @@ import {
   TOOLS_CATALOG,
   TRIAGE_OPTIONS,
 } from "./catalog.js";
-import { buscarUnidadesSusCnes, loadCnesUf } from "./cnes.js";
+import {
+  MAPA_SEARCH_BASE_URL,
+  buscarUnidadesSusCnes,
+  formatCnesUnidadeResumo,
+  formatTelefoneCnes,
+  loadCnesUf,
+} from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
   addDaysIso,
@@ -2451,6 +2457,150 @@ function wireMedicamentos() {
   });
 }
 
+function safeCnesMapaUrl(u) {
+  const url = u?.link_mapa;
+  return typeof url === "string" && url.startsWith(MAPA_SEARCH_BASE_URL) ? url : null;
+}
+
+function cnesTipoLabel(u) {
+  return u.descricao_tipo || (u.categoria ? formatEnumLabel("cnes_categoria", u.categoria) : "");
+}
+
+function buildCnesHabBadges(u) {
+  if (!Array.isArray(u.habilitacoes) || !u.habilitacoes.length) return null;
+  const row = el("span", { class: "cnes-hab-badges" });
+  for (const h of u.habilitacoes) {
+    row.appendChild(
+      el("span", { class: "badge badge-accent" }, formatEnumLabel("cnes_habilitacao", h)),
+    );
+  }
+  return row;
+}
+
+function buildCnesMapaLink(u, nome, label) {
+  const url = safeCnesMapaUrl(u);
+  if (!url) return null;
+  // Abre só no clique; o link leva apenas dados públicos do estabelecimento (Zero-PII).
+  return el(
+    "a",
+    {
+      class: "cnes-action-link",
+      href: url,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      referrerpolicy: "no-referrer",
+      // Nome acessível começa pelo rótulo visível (WCAG 2.5.3) e anuncia o link externo.
+      "aria-label": `${label.replace(" ↗", "")}: ${nome} (Google Maps, abre em nova aba)`,
+    },
+    label,
+  );
+}
+
+function buildCnesTelLink(phone, nome, label) {
+  if (!phone.tel) return null;
+  const ariaLabel =
+    label === phone.texto ? `${label}: ligar para ${nome}` : `${label}: ${nome}, ${phone.texto}`;
+  return el(
+    "a",
+    { class: "cnes-action-link", href: phone.tel, "aria-label": ariaLabel },
+    label,
+  );
+}
+
+function renderCnesUnidades(out, unidades) {
+  // Painel largo: tabela (Unidade+badges · Endereço · Contato · Mapa · CNES).
+  const desktopWrap = el("div", { class: "cnes-desktop-table", "data-share-skip": "true" });
+  const wrap = el("div", { class: "table-wrap" });
+  const table = el("table", { class: "cnes-unidades-table" });
+  const thead = el("thead");
+  const hr = el("tr");
+  for (const h of ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]) {
+    hr.appendChild(el("th", { scope: "col" }, h));
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tbody = el("tbody");
+  // Painel estreito/mobile: cartões (nome, tipo, endereço, botões Mapa e Ligar), sem rolagem.
+  const cardList = el("ul", {
+    class: "catalog-card-list cnes-card-list",
+    "aria-label": "Unidades SUS encontradas",
+    "data-share-skip": "true",
+  });
+
+  for (const u of unidades) {
+    const nome = u.nome_fantasia || "Unidade sem nome";
+    const tipo = cnesTipoLabel(u);
+    const endereco = u.endereco_completo || "";
+    const phone = formatTelefoneCnes(u.telefone_unidade);
+
+    const tr = el("tr");
+    const tdUnidade = el("td");
+    tdUnidade.appendChild(el("strong", { class: "cnes-unidade-nome" }, nome));
+    if (tipo) tdUnidade.appendChild(el("span", { class: "cnes-unidade-tipo" }, tipo));
+    const badgesTd = buildCnesHabBadges(u);
+    if (badgesTd) tdUnidade.appendChild(badgesTd);
+    tr.appendChild(tdUnidade);
+    tr.appendChild(
+      el("td", { class: endereco ? null : "cnes-muted" }, endereco || "Endereço não informado"),
+    );
+    const tdContato = el("td");
+    const telLinkTd = buildCnesTelLink(phone, nome, phone.texto);
+    if (telLinkTd) tdContato.appendChild(telLinkTd);
+    else if (phone.texto) tdContato.textContent = phone.texto;
+    else tdContato.appendChild(el("span", { class: "cnes-muted" }, "Não informado"));
+    tr.appendChild(tdContato);
+    const tdMapa = el("td");
+    const mapaLinkTd = buildCnesMapaLink(u, nome, "Ver no mapa ↗");
+    if (mapaLinkTd) tdMapa.appendChild(mapaLinkTd);
+    else tdMapa.appendChild(el("span", { class: "cnes-muted" }, "Sem localização"));
+    tr.appendChild(tdMapa);
+    tr.appendChild(el("td", {}, u.co_cnes || "-"));
+    tbody.appendChild(tr);
+
+    const card = el("li", {
+      class: "catalog-item-card cnes-card",
+      "data-cnes-resumo": formatCnesUnidadeResumo(
+        { ...u, link_mapa: safeCnesMapaUrl(u) },
+        { tipoLabel: tipo },
+      ),
+    });
+    const head = el("div", { class: "catalog-item-head" });
+    head.appendChild(el("p", { class: "catalog-item-title" }, nome));
+    card.appendChild(head);
+    if (tipo) card.appendChild(el("p", { class: "catalog-item-meta" }, tipo));
+    const badgesCard = buildCnesHabBadges(u);
+    if (badgesCard) card.appendChild(badgesCard);
+    card.appendChild(
+      el(
+        "p",
+        { class: endereco ? "cnes-card-endereco" : "cnes-card-endereco cnes-muted" },
+        endereco || "Endereço não informado",
+      ),
+    );
+    if (phone.texto) {
+      card.appendChild(el("p", { class: "catalog-item-meta" }, `Telefone: ${phone.texto}`));
+    }
+    const actions = el("div", { class: "cnes-card-actions" });
+    const mapaLinkCard = buildCnesMapaLink(u, nome, "Mapa ↗");
+    if (mapaLinkCard) actions.appendChild(mapaLinkCard);
+    const telLinkCard = buildCnesTelLink(phone, nome, "Ligar");
+    if (telLinkCard) actions.appendChild(telLinkCard);
+    if (actions.childNodes.length) card.appendChild(actions);
+    card.appendChild(el("p", { class: "catalog-item-meta" }, `CNES ${u.co_cnes || "-"}`));
+    cardList.appendChild(card);
+  }
+
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  desktopWrap.appendChild(wrap);
+  // Container query: a tabela só aparece quando o painel de resultado é largo o bastante;
+  // no painel lateral estreito (~440px no desktop) e no mobile ficam os cartões.
+  const results = el("div", { class: "cnes-results" });
+  results.appendChild(desktopWrap);
+  results.appendChild(cardList);
+  out.appendChild(results);
+}
+
 function wireCnes() {
   const form = document.getElementById("form-cnes");
   const out = document.getElementById("result-cnes");
@@ -2563,7 +2713,7 @@ function wireCnes() {
         {
           label: "Encontradas",
           value: String(res.total_encontradas),
-          sub: res.total_encontradas > 20 ? "Exibindo até 20" : "Coordenadas 0,01°",
+          sub: res.total_encontradas > 20 ? "Exibindo as 20 primeiras" : "Todas exibidas",
           tone: res.total_encontradas > 0 ? "ok" : "warn",
         },
       ]);
@@ -2580,38 +2730,7 @@ function wireCnes() {
         out.appendChild(el("p", { class: "status-note", role: "note" }, res.alerta_emergencia));
       }
       if (res.unidades?.length) {
-        const wrap = el("div", { class: "table-wrap" });
-        const table = el("table");
-        const thead = el("thead");
-        const hr = el("tr");
-        for (const h of ["Unidade", "Categoria", "Habilitações", "Município", "CNES"]) {
-          hr.appendChild(el("th", { scope: "col" }, h));
-        }
-        thead.appendChild(hr);
-        table.appendChild(thead);
-        const tbody = el("tbody");
-        for (const u of res.unidades) {
-          const tr = el("tr");
-          tr.appendChild(el("td", {}, u.nome || u.nome_fantasia || "-"));
-          tr.appendChild(
-            el("td", {}, u.categoria ? formatEnumLabel("cnes_categoria", u.categoria) : "-"),
-          );
-          tr.appendChild(
-            el(
-              "td",
-              {},
-              u.habilitacoes?.length
-                ? u.habilitacoes.map((h) => formatEnumLabel("cnes_habilitacao", h)).join(", ")
-                : "-",
-            ),
-          );
-          tr.appendChild(el("td", {}, u.municipio || "-"));
-          tr.appendChild(el("td", {}, u.co_cnes || "-"));
-          tbody.appendChild(tr);
-        }
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        out.appendChild(wrap);
+        renderCnesUnidades(out, res.unidades);
       }
     } catch (err) {
       if (!isStale()) renderError(out, err);

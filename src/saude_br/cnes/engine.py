@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from saude_br.cnes.models import (
     CnesUnidadeItem,
@@ -148,6 +150,101 @@ def _decode_habilitacoes(mask: int) -> list[str]:
     return [label for bit, label in HABILITACAO_FLAGS if mask & bit]
 
 
+# Link de mapa: só dados PÚBLICOS do estabelecimento (coordenadas/endereço do CNES) entram na
+# URL; a localização do usuário nunca é enviada (Zero-PII). Nenhuma requisição é feita aqui:
+# o mapa só abre quando a pessoa clica. Paridade exata com `buildMapaUrl` (web/js/cnes.js).
+MAPA_SEARCH_BASE_URL = "https://www.google.com/maps/search/?api=1&query="
+# Espaços explícitos (não `str.split()`/`\s`) para paridade byte a byte com o JS.
+_ADDR_WS_RE = re.compile("[ \t\n\r\f\v\u00a0]+")
+_NON_ASCII_DIGIT_RE = re.compile("[^0-9]")
+# Mesmo conjunto não escapado de `encodeURIComponent`.
+_URI_COMPONENT_SAFE = "!*'()"
+
+
+def _clean_addr_part(value: str) -> str:
+    return _ADDR_WS_RE.sub(" ", value).strip(" ")
+
+
+def formatar_cep_cnes(raw: str) -> str:
+    """CEP no formato `00000-000`; vazio quando não há exatamente 8 dígitos (ou só zeros)."""
+    digits = _NON_ASCII_DIGIT_RE.sub("", raw)
+    if len(digits) != 8 or digits == "00000000":
+        return ""
+    return f"{digits[:5]}-{digits[5:]}"
+
+
+def _municipio_uf(municipio: str, uf: str) -> str:
+    mun = _clean_addr_part(municipio)
+    uf_c = _clean_addr_part(uf)
+    if mun and uf_c:
+        return f"{mun} - {uf_c}"
+    return mun or uf_c
+
+
+def montar_endereco_completo(unidade: CnesUnidadeItem) -> str:
+    """Endereço legível: `logradouro, nº, bairro, município - UF, CEP 00000-000`.
+
+    Campos vazios são omitidos; sem logradouro, bairro, município e CEP devolve `""`
+    (a UF sozinha não é endereço).
+    """
+    logradouro = _clean_addr_part(unidade.endereco)
+    bairro = _clean_addr_part(unidade.bairro)
+    municipio = _clean_addr_part(unidade.municipio)
+    cep = formatar_cep_cnes(unidade.cep_unidade)
+    if not (logradouro or bairro or municipio or cep):
+        return ""
+    parts = (
+        logradouro,
+        bairro,
+        _municipio_uf(municipio, unidade.uf),
+        f"CEP {cep}" if cep else "",
+    )
+    return ", ".join(p for p in parts if p)
+
+
+def _format_coord_for_url(value: float) -> str:
+    """Decimal mínimo de ida e volta sem expoente (igual a `String(n)` do JS, sem `e-7`)."""
+    if value == 0:
+        return "0"
+    text = format(Decimal(repr(value)), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def build_mapa_url(unidade: CnesUnidadeItem) -> str | None:
+    """Link "Ver no mapa" (Google Maps Search API) da unidade.
+
+    - Com coordenadas: `query=<lat>,<lon>`.
+    - Sem coordenadas: `query=` com `nome, endereço, bairro, município - UF, CEP` (URL-encoded,
+      sem campos vazios).
+    - Sem coordenadas e sem endereço (logradouro e CEP válido ausentes): `None`.
+    """
+    lat = unidade.latitude
+    lon = unidade.longitude
+    if lat is not None and lon is not None and math.isfinite(lat) and math.isfinite(lon):
+        return f"{MAPA_SEARCH_BASE_URL}{_format_coord_for_url(lat)},{_format_coord_for_url(lon)}"
+    logradouro = _clean_addr_part(unidade.endereco)
+    cep = formatar_cep_cnes(unidade.cep_unidade)
+    if not logradouro and not cep:
+        return None
+    parts = (
+        _clean_addr_part(unidade.nome_fantasia),
+        logradouro,
+        _clean_addr_part(unidade.bairro),
+        _municipio_uf(unidade.municipio, unidade.uf),
+        cep,
+    )
+    query = ", ".join(p for p in parts if p)
+    return MAPA_SEARCH_BASE_URL + quote(query, safe=_URI_COMPONENT_SAFE)
+
+
+def _with_derived_fields(item: CnesUnidadeItem) -> CnesUnidadeItem:
+    item.endereco_completo = montar_endereco_completo(item)
+    item.link_mapa = build_mapa_url(item)
+    return item
+
+
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Distância aproximada (em km) entre dois pontos geográficos pela fórmula de Haversine."""
     r = 6371.0
@@ -229,23 +326,25 @@ def _query_shard(
             dist_dec = Decimal(str(dist)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         out.append(
-            CnesUnidadeItem(
-                co_cnes=str(r[0]),
-                nome_fantasia=nome_fantasia,
-                categoria=cat,
-                tp_unidade=str(r[3]),
-                descricao_tipo=tipo_desc,
-                uf=uf,
-                codigo_ibge=codigo_ibge,
-                municipio=mun_name,
-                bairro=bairro_name,
-                endereco=str(r[8]),
-                cep_unidade=str(r[9]),
-                telefone_unidade=str(r[10]),
-                latitude=lat,
-                longitude=lon,
-                distancia_km=dist_dec,
-                habilitacoes=_decode_habilitacoes(mask),
+            _with_derived_fields(
+                CnesUnidadeItem(
+                    co_cnes=str(r[0]),
+                    nome_fantasia=nome_fantasia,
+                    categoria=cat,
+                    tp_unidade=str(r[3]),
+                    descricao_tipo=tipo_desc,
+                    uf=uf,
+                    codigo_ibge=codigo_ibge,
+                    municipio=mun_name,
+                    bairro=bairro_name,
+                    endereco=str(r[8]),
+                    cep_unidade=str(r[9]),
+                    telefone_unidade=str(r[10]),
+                    latitude=lat,
+                    longitude=lon,
+                    distancia_km=dist_dec,
+                    habilitacoes=_decode_habilitacoes(mask),
+                )
             )
         )
     explicit_flag = shard_data.get("has_habilitacoes")
@@ -385,23 +484,25 @@ def _query_sqlite(
         num = str(r[10])
         endereco = f"{logr}, {num}".strip(", ") if num else logr
         out.append(
-            CnesUnidadeItem(
-                co_cnes=str(r[0]),
-                nome_fantasia=str(r[1]),
-                categoria=str(r[2]),
-                tp_unidade=str(r[3]),
-                descricao_tipo=str(r[4]),
-                uf=str(r[5]),
-                codigo_ibge=str(r[6]),
-                municipio=mun_name,
-                bairro=str(r[8]),
-                endereco=endereco,
-                cep_unidade=str(r[11]),
-                telefone_unidade=str(r[12]),
-                latitude=lat,
-                longitude=lon,
-                distancia_km=dist_dec,
-                habilitacoes=_decode_habilitacoes(mask),
+            _with_derived_fields(
+                CnesUnidadeItem(
+                    co_cnes=str(r[0]),
+                    nome_fantasia=str(r[1]),
+                    categoria=str(r[2]),
+                    tp_unidade=str(r[3]),
+                    descricao_tipo=str(r[4]),
+                    uf=str(r[5]),
+                    codigo_ibge=str(r[6]),
+                    municipio=mun_name,
+                    bairro=str(r[8]),
+                    endereco=endereco,
+                    cep_unidade=str(r[11]),
+                    telefone_unidade=str(r[12]),
+                    latitude=lat,
+                    longitude=lon,
+                    distancia_km=dist_dec,
+                    habilitacoes=_decode_habilitacoes(mask),
+                )
             )
         )
     if out:
@@ -493,7 +594,11 @@ __all__ = [
     "FLAG_CNES_HEMOCENTRO",
     "HABILITACAO_BIT_BY_NAME",
     "HABILITACAO_FLAGS",
+    "MAPA_SEARCH_BASE_URL",
     "MAX_HABILITACOES_MASK",
+    "build_mapa_url",
     "buscar_unidades_sus_cnes",
+    "formatar_cep_cnes",
     "haversine_km",
+    "montar_endereco_completo",
 ]
