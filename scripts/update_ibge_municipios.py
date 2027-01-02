@@ -19,14 +19,15 @@ import io
 import json
 import sys
 import unicodedata
-import urllib.request
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "src" / "saude_br" / "data" / "ibge_municipios.csv"
+IBGE_ALLOWED_HOST = "servicodados.ibge.gov.br"
 IBGE_MUNICIPIOS_URL = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios"
 CSV_HEADER: tuple[str, str, str, str] = ("codigo_ibge6", "codigo_ibge7", "nome", "uf")
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -157,14 +158,35 @@ def render_csv(rows: Sequence[tuple[str, str, str, str]]) -> str:
     return buf.getvalue()
 
 
-def fetch_records(url: str = IBGE_MUNICIPIOS_URL, *, timeout: float = 60.0) -> list[Any]:
-    req = urllib.request.Request(
-        url, headers={"Accept": "application/json", "User-Agent": "saude-br-etl"}
+def fetch_records(
+    url: str = IBGE_MUNICIPIOS_URL,
+    *,
+    timeout: float = 60.0,
+    max_attempts: int = 3,
+) -> list[Any]:
+    # Suporta execução direta `python scripts/update_ibge_municipios.py` fora do modo `-m`.
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from etl.common import LiveSourceError, fetch_url_resilient, validate_safe_remote_url
+
+    safe_url = validate_safe_remote_url(
+        url,
+        allowed_host_suffixes=(IBGE_ALLOWED_HOST,),
+        allow_http_hosts=frozenset(),
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ValueError("Resposta da API IBGE excede o limite de tamanho esperado.")
+    if (urlparse(safe_url).hostname or "").strip().lower() != IBGE_ALLOWED_HOST:
+        raise LiveSourceError(
+            f"Host não autorizado para tabela IBGE (esperado {IBGE_ALLOWED_HOST}): {url!r}."
+        )
+    raw = fetch_url_resilient(
+        safe_url,
+        allowed_host_suffixes=(IBGE_ALLOWED_HOST,),
+        allow_http_hosts=frozenset(),
+        timeout=timeout,
+        max_bytes=MAX_RESPONSE_BYTES,
+        max_attempts=max_attempts,
+        accept="application/json",
+    )
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, list):
         raise ValueError("Resposta da API IBGE não é uma lista de municípios.")

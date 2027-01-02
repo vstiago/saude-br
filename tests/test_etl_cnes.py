@@ -263,3 +263,20 @@ def test_update_ibge_municipios_script_validates_table() -> None:
         )
     with pytest.raises(ValueError, match="duplicado"):
         upd.build_rows([*records, records[0]])
+
+
+def test_update_ibge_municipios_fetch_records_rejects_unsafe_urls() -> None:
+    import pytest
+    from etl.common import LiveSourceError
+    from scripts import update_ibge_municipios as upd
+
+    for bad_url in (
+        "http://servicodados.ibge.gov.br/api/v1/localidades/municipios",
+        "file:///etc/passwd",
+        "https://evil.example/api/v1/localidades/municipios",
+        "https://www.gov.br/api/v1/localidades/municipios",
+        "https://sub.servicodados.ibge.gov.br/api/v1/localidades/municipios",
+        "https://127.0.0.1/api/v1/localidades/municipios",
+    ):
+        with pytest.raises(LiveSourceError):
+            upd.fetch_records(bad_url)
