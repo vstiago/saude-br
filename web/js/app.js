@@ -45,11 +45,11 @@ import {
   TRIAGE_OPTIONS,
 } from "./catalog.js";
 import {
-  MAPA_SEARCH_BASE_URL,
   buscarUnidadesSusCnes,
   formatCnesUnidadeResumo,
   formatTelefoneCnes,
   loadCnesUf,
+  sanitizeMapaUrl,
 } from "./cnes.js";
 import {
   ALLOWED_NON_PII_KEYS,
@@ -2457,36 +2457,6 @@ function wireMedicamentos() {
   });
 }
 
-function safeCnesMapaUrl(u) {
-  const url = u?.link_mapa;
-  if (typeof url !== "string" || /[\r\n]/.test(url) || !url.startsWith(MAPA_SEARCH_BASE_URL)) {
-    return null;
-  }
-  const afterQuery = url.slice(MAPA_SEARCH_BASE_URL.length);
-  if (!afterQuery || afterQuery.includes("&")) return null;
-  try {
-    const parsed = new URL(url);
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.hostname !== "www.google.com" ||
-      parsed.pathname !== "/maps/search/" ||
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      parsed.port !== "" ||
-      parsed.hash !== "" ||
-      parsed.searchParams.get("api") !== "1" ||
-      !parsed.searchParams.get("query")
-    ) {
-      return null;
-    }
-    const keys = [...parsed.searchParams.keys()];
-    if (keys.length !== 2 || !keys.includes("api") || !keys.includes("query")) return null;
-  } catch {
-    return null;
-  }
-  return url;
-}
-
 function cnesTipoLabel(u) {
   return u.descricao_tipo || (u.categoria ? formatEnumLabel("cnes_categoria", u.categoria) : "");
 }
@@ -2494,16 +2464,17 @@ function cnesTipoLabel(u) {
 function buildCnesHabBadges(u) {
   if (!Array.isArray(u.habilitacoes) || !u.habilitacoes.length) return null;
   const row = el("span", { class: "cnes-hab-badges" });
-  for (const h of u.habilitacoes) {
+  for (let i = 0; i < u.habilitacoes.length; i++) {
+    if (i > 0) row.appendChild(document.createTextNode(" "));
     row.appendChild(
-      el("span", { class: "badge badge-accent" }, formatEnumLabel("cnes_habilitacao", h)),
+      el("span", { class: "badge badge-accent" }, formatEnumLabel("cnes_habilitacao", u.habilitacoes[i])),
     );
   }
   return row;
 }
 
 function buildCnesMapaLink(u, nome, label) {
-  const url = safeCnesMapaUrl(u);
+  const url = sanitizeMapaUrl(u?.link_mapa);
   if (!url) return null;
   // Abre só no clique; o link leva apenas dados públicos do estabelecimento (Zero-PII).
   return el(
@@ -2593,10 +2564,7 @@ function renderCnesUnidades(out, unidades) {
 
     const card = el("li", {
       class: "catalog-item-card cnes-card",
-      "data-cnes-resumo": formatCnesUnidadeResumo(
-        { ...u, link_mapa: safeCnesMapaUrl(u) },
-        { tipoLabel: tipo },
-      ),
+      "data-cnes-resumo": formatCnesUnidadeResumo(u, { tipoLabel: tipo }),
     });
     const head = el("div", { class: "catalog-item-head" });
     head.appendChild(el("p", { class: "catalog-item-title" }, nome));
