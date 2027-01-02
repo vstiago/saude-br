@@ -416,9 +416,21 @@ function isRepeatedDigits(digits) {
   return digits.length >= 4 && /^(\d)\1+$/.test(digits);
 }
 
-function sanitizeMapaUrl(raw) {
+/**
+ * Valida se a URL de mapa é exatamente `https://www.google.com/maps/search/?api=1&query=...`
+ * sem caracteres de controle (crus ou percent-encoded), fragmentos ou parâmetros extras.
+ */
+export function sanitizeMapaUrl(raw) {
   if (typeof raw !== "string") return "";
-  if (/[\r\n]/.test(raw) || !raw.startsWith(MAPA_SEARCH_BASE_URL)) return "";
+  if (
+    raw !== raw.trim() ||
+    /[\x00-\x1f\x7f]/.test(raw) ||
+    /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(raw) ||
+    raw.includes("#") ||
+    !raw.startsWith(MAPA_SEARCH_BASE_URL)
+  ) {
+    return "";
+  }
   const afterQuery = raw.slice(MAPA_SEARCH_BASE_URL.length);
   if (!afterQuery || afterQuery.includes("&")) return "";
   try {
@@ -432,7 +444,7 @@ function sanitizeMapaUrl(raw) {
       parsed.port !== "" ||
       parsed.hash !== "" ||
       parsed.searchParams.get("api") !== "1" ||
-      !parsed.searchParams.get("query")
+      !parsed.searchParams.get("query")?.trim()
     ) {
       return "";
     }
@@ -452,12 +464,22 @@ function sanitizeMapaUrl(raw) {
 export function formatTelefoneCnes(raw) {
   const texto = cleanAddrPart(typeof raw === "string" ? raw : "");
   if (!texto) return { texto: "", tel: null };
-  // Rejeita letras, separadores de ramal/múltiplos números ("R 12", "/01", ",", ";", " - 01",
-  // "3322-3000-01") antes de extrair dígitos, evitando gerar link tel: corrompido.
+  // Rejeita prefixo `+` não-Brasil e `+55` combinado com números gratuitos/especiais (0800 etc.).
+  if (texto.startsWith("+")) {
+    if (!/^\+55(?:[\s().-]|$)/.test(texto)) return { texto, tel: null };
+    const afterCc = texto.replace(/^\+55/, "").replace(/[^0-9]/g, "");
+    if (/^0(?:800|300|500|900)/.test(afterCc)) return { texto, tel: null };
+  }
+  // Rejeita hífen pendente no início/fim, letras, separadores de ramal/múltiplos números
+  // ("R 12", "/01", ",", ";", " - 01", "3322-3000-01") antes de extrair dígitos.
+  // Permite apenas espaçamento real do CNES ao redor do hífen principal final ("\d{4,5} - \d{4}$").
+  const textoForHyphenCheck = texto.replace(/(\d{4,5})\s+-\s+(\d{4})$/, "$1-$2");
   if (
+    texto.startsWith("-") ||
+    texto.endsWith("-") ||
     !/^\+?[0-9\s().-]+$/.test(texto) ||
-    /\s+-|-\s+|--/.test(texto) ||
-    /(?:^|[^\d])\d{4,5}\s*-\s*\d{4}\s*-+\s*\d{1,4}$/.test(texto)
+    /\s+-|-\s+|--/.test(textoForHyphenCheck) ||
+    /(?:^|[^\d])\d{4,5}\s*-\s*\d{4}\s*-+\s*\d{1,4}$/.test(textoForHyphenCheck)
   ) {
     return { texto, tel: null };
   }
@@ -469,6 +491,7 @@ export function formatTelefoneCnes(raw) {
   }
   if ((d.length === 12 || d.length === 13 || d.length === 14) && d.startsWith("55")) {
     d = d.slice(2);
+    if (/^0(?:800|300|500|900)/.test(d)) return { texto, tel: null };
   }
   if ((d.length === 11 || d.length === 12) && d.startsWith("0")) d = d.slice(1);
   if (d.length === 10 && isValidDdd(d.slice(0, 2)) && /^[2-8]/.test(d.slice(2))) {
@@ -479,7 +502,7 @@ export function formatTelefoneCnes(raw) {
     };
   }
   if (d.length === 11 && isValidDdd(d.slice(0, 2)) && d[2] === "9") {
-    if (isRepeatedDigits(d.slice(2))) return { texto, tel: null };
+    if (isRepeatedDigits(d.slice(2)) || isRepeatedDigits(d.slice(3))) return { texto, tel: null };
     return {
       texto: `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`,
       tel: `tel:+55${d}`,
@@ -490,7 +513,7 @@ export function formatTelefoneCnes(raw) {
     return { texto: `${d.slice(0, 4)}-${d.slice(4)}`, tel: null };
   }
   if (d.length === 9 && d.startsWith("9")) {
-    if (isRepeatedDigits(d)) return { texto, tel: null };
+    if (isRepeatedDigits(d) || isRepeatedDigits(d.slice(1))) return { texto, tel: null };
     return { texto: `${d.slice(0, 5)}-${d.slice(5)}`, tel: null };
   }
   return { texto, tel: null };
