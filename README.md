@@ -79,6 +79,7 @@ uv run pytest -v
 
 Quando `--auto-discover-sigtap` ou `--auto-discover-conitec` não conseguirem acessar os portais oficiais (ex.: bloqueio de rede ou manutenção no DATASUS/gov.br), informe explicitamente a origem oficial:
 
+- **CNES habilitações (`#145` / `#146`):** `scripts/publish_snapshot.sh` aceita `CNES_HABILITACOES_FILE`, `CNES_HABILITACOES_URL`, `AUTO_DISCOVER_CNES_HABILITACOES` (padrão `true`), `MIN_CACON_UNACON` (padrão `200`) e `MIN_CER` (padrão `200`), seguindo precedência `FILE > URL > AUTO_DISCOVER` e aplicando os mínimos nacionais apenas na auto-descoberta (alinhado com `.github/workflows/etl-saude-monthly.yml`). Antes do upload na Release, executa `uv run python scripts/verify_cnes_snapshot.py --cnes-dir <dir> --min-rows <n>` (também suporta `--require-habilitacoes`, `--min-cacon-unacon`, `--min-cer`, `--min-crie` e `--min-municipio-pct`).
 - **SIGTAP OPM (`#101`):** tenta `https://`, depois `http://` restrito a `sigtap.datasus.gov.br` e por fim FTP passivo oficial (`ftp://ftp2.datasus.gov.br/pub/sistemas/tup/downloads/`). Override manual: `--sigtap-opm-url <URL_OFICIAL>` ou `--sigtap-opm-file <CAMINHO_ZIP_OU_CSV>`.
 - **CONITEC PCDTs (`#102`):** procura links `.json`/`.csv` em `gov.br` e faz fallback para as tabelas HTML oficiais HTTPS (`/pcdt`, `/ddt`, `/protocolos-de-uso-pu`, `/diretrizes-brasileiras-db`). Override manual: `--conitec-pcdts-url <URL_HTTPS_GOV_BR>` ou `--conitec-pcdts-file <CAMINHO_JSON_OU_CSV>`.
 

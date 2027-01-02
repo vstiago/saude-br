@@ -9,6 +9,13 @@ O módulo segue o mesmo contrato resiliente de ``etl.sigtap.opm``: allowlist est
 host/diretório/nome de arquivo, tentativa das competências ``M``, ``M-1`` e ``M-2``,
 streaming para disco com limite real de bytes, SHA-256 incremental e ``LiveSourceError``
 em caso de indisponibilidade.
+
+Limitação conhecida de transporte (FTP sem TLS): o servidor oficial DATASUS
+(``ftp.datasus.gov.br``) disponibiliza o arquivo mensal apenas via FTP anônimo sem TLS.
+Controles compensatórios aplicados neste pipeline: allowlist estrita de host/diretório/nome
+``BASE_DE_DADOS_CNES_AAAAMM.ZIP``, modo passivo, teto de download de 1 GiB, arquivo
+temporário aleatório com escrita atômica, leitura ZIP em streaming sem extração em disco
+(rejeitando tabelas ``tb*`` para proteção Zero-PII) e validação estrita de esquema/contagens.
 """
 
 from __future__ import annotations
