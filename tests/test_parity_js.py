@@ -13800,6 +13800,28 @@ process.stdout.write(JSON.stringify({
         "3322-3000-01",
         "(68) 3322-3000 - 12",
         "(68) 3322-3000-12",
+        "+11 3322-3000",
+        "+55 0800 123 4567",
+        "+55 0300 123 4567",
+        "+55 0500 123 4567",
+        "+55 0900 123 4567",
+        "+55 11 3322-3000",
+        "+551133223000",
+        "55 0800 123 4567",
+        "11-3322-3000-",
+        "-11-3322-3000",
+        "(11) 90000-0000",
+        "(11) 91111-1111",
+        "90000-0000",
+        "91111-1111",
+        "(11)5239 - 2641",
+        "11 5239 - 2600",
+        "(11) 95239 - 2641",
+        "5239 - 2641",
+        "(11) 3322-3000 - 1234",
+        "3322-3000 - 1234",
+        "11 - 5239 - 2600",
+        "(11) 5239 - 2641 - 01",
     ]
     mapa_cases = [
         "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81",
@@ -13808,7 +13830,21 @@ process.stdout.write(JSON.stringify({
         "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81\r\nInjected",
         "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81&extra=1",
         "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81#frag",
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81#",
         "https://www.google.com/maps/search/?api=1&query=",
+        "https://www.google.com/maps/search/?api=1&query=%20",
+        "https://www.google.com/maps/search/?api=1&query=+",
+        "https://www.google.com/maps/search/?api=1&query=%09",
+        " https://www.google.com/maps/search/?api=1&query=-9.97,-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 ",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\x00-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\x1f-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97\x7f-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97%0d%0a-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97%0D%0A-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97%00-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97%1f-67.81",
+        "https://www.google.com/maps/search/?api=1&query=-9.97%7F-67.81",
     ]
     js = _run_node(
         script,
@@ -13900,8 +13936,30 @@ process.stdout.write(JSON.stringify({
         "3322-3000-01",
         "(68) 3322-3000 - 12",
         "(68) 3322-3000-12",
+        "+11 3322-3000",
+        "+55 0800 123 4567",
+        "+55 0300 123 4567",
+        "+55 0500 123 4567",
+        "+55 0900 123 4567",
+        "+551133223000",
+        "55 0800 123 4567",
+        "11-3322-3000-",
+        "-11-3322-3000",
+        "(11) 90000-0000",
+        "(11) 91111-1111",
+        "90000-0000",
+        "91111-1111",
+        "(11) 3322-3000 - 1234",
+        "3322-3000 - 1234",
+        "11 - 5239 - 2600",
+        "(11) 5239 - 2641 - 01",
     ):
         assert ph[invalid_phone]["tel"] is None, f"Deveria rejeitar tel: para {invalid_phone!r}"
+    assert ph["+55 11 3322-3000"] == {"texto": "(11) 3322-3000", "tel": "tel:+551133223000"}
+    assert ph["(11)5239 - 2641"] == {"texto": "(11) 5239-2641", "tel": "tel:+551152392641"}
+    assert ph["11 5239 - 2600"] == {"texto": "(11) 5239-2600", "tel": "tel:+551152392600"}
+    assert ph["(11) 95239 - 2641"] == {"texto": "(11) 95239-2641", "tel": "tel:+5511952392641"}
+    assert ph["5239 - 2641"] == {"texto": "5239-2641", "tel": None}
 
     assert js["resumo"] == (
         "UBS COORD (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: 68 — "
@@ -13924,8 +13982,10 @@ process.stdout.write(JSON.stringify({
 
 def test_cnes_ui_render_endereco_contato_mapa_e_resumo() -> None:
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "function safeCnesMapaUrl(" not in app_js
+    assert "sanitizeMapaUrl" in app_js
     render_src = app_js[
-        app_js.index("function safeCnesMapaUrl(") : app_js.index("function wireCnes(")
+        app_js.index("function cnesTipoLabel(") : app_js.index("function wireCnes(")
     ]
     run_src = app_js[
         app_js.index("const runCnesSearch = async") : app_js.index("const cnesReactive =")
@@ -13935,16 +13995,14 @@ def test_cnes_ui_render_endereco_contato_mapa_e_resumo() -> None:
     assert '"Habilitações", "Município"' not in app_js
     assert "Coordenadas 0,01°" not in run_src
     assert "renderCnesUnidades(out, res.unidades)" in run_src
-    assert '"Nenhuma listada"' in run_src
-    assert "não inclui os nomes dos municípios" in run_src
 
     script = r"""
 import fs from "node:fs";
 import {
-  MAPA_SEARCH_BASE_URL,
   buscarUnidadesSusCnes,
   formatCnesUnidadeResumo,
   formatTelefoneCnes,
+  sanitizeMapaUrl,
 } from "./web/js/cnes.js";
 import { collectActiveResultLines, buildPanelPlainTextSummary } from "./web/js/report.js";
 
@@ -13988,7 +14046,7 @@ const { renderCnesUnidades } = new Function(
   "el",
   "document",
   "formatEnumLabel",
-  "MAPA_SEARCH_BASE_URL",
+  "sanitizeMapaUrl",
   "formatTelefoneCnes",
   "formatCnesUnidadeResumo",
   `${input.renderSrc}\nreturn { renderCnesUnidades };`,
@@ -13996,7 +14054,7 @@ const { renderCnesUnidades } = new Function(
   el,
   fakeDocument,
   formatEnumLabel,
-  MAPA_SEARCH_BASE_URL,
+  sanitizeMapaUrl,
   formatTelefoneCnes,
   formatCnesUnidadeResumo,
 );
@@ -14089,6 +14147,103 @@ const summary20 = buildPanelPlainTextSummary({
   competencia: "2026-12",
   legalNotice: "Aviso.",
 });
+const runScenario = async ({ shardData, uf = "AC", habilitacao = "todas", busca = "" }) => {
+  const kpisCaptured = [];
+  const renderedOut = new FakeNode("div");
+  const runtime = {
+    cnesShards: shardData ? { [uf]: shardData } : {},
+    cnesManifest: { has_habilitacoes: true, ufs: shardData ? { [uf]: {} } : {} },
+    cnesBaseUrl: "./data/cnes",
+    paramsBundle: {},
+  };
+  const fn = new Function(
+    "out",
+    "ufSel",
+    "catSel",
+    "habSel",
+    "munEl",
+    "buscaEl",
+    "chipGroup",
+    "shouldNotifyReasonGlobal",
+    "clearAndShow",
+    "el",
+    "ensureManifestLoaded",
+    "runtime",
+    "loadCnesUf",
+    "populateMunicipiosDatalist",
+    "buscarUnidadesSusCnes",
+    "isCnesHabilitacoesMissing",
+    "appendAlertBanner",
+    "formatCnesResumoUi",
+    "formatPacienteText",
+    "formatEnumLabel",
+    "appendAnsKpiGrid",
+    "renderCnesUnidades",
+    "renderError",
+    `${input.runSrc}\nreturn runCnesSearch;`,
+  )(
+    renderedOut,
+    { value: uf },
+    { value: "todas" },
+    { value: habilitacao },
+    { value: "" },
+    { value: busca },
+    { sync: () => {} },
+    () => false,
+    () => {},
+    el,
+    async () => {},
+    runtime,
+    async () => null,
+    () => {},
+    buscarUnidadesSusCnes,
+    () => false,
+    () => {},
+    (s) => s,
+    (s) => s,
+    formatEnumLabel,
+    (_out, items) => kpisCaptured.push(...items),
+    () => {},
+    (_out, err) => { throw err; },
+  );
+  await fn({ reason: "submit" });
+  const texts = [];
+  renderedOut.walk((n) => {
+    if (n.tagName === "P") texts.push(n.textContent);
+  });
+  return { kpis: kpisCaptured, texts };
+};
+const shardWithMun = {
+  uf: "AC",
+  municipios: ["RIO BRANCO"],
+  bairros: ["CENTRO"],
+  tipos: ["UBS"],
+  rows: [["1", "UBS A", 1, "02", 0, "120040", 0, 0, "RUA A", "69900000", "", null, null]],
+};
+const shard25 = {
+  uf: "AC",
+  municipios: ["RIO BRANCO"],
+  bairros: ["CENTRO"],
+  tipos: ["UBS"],
+  rows: Array.from({ length: 25 }, (_, i) => [
+    String(i + 1), `UBS ${i + 1}`, 1, "02", 0, "120040", 0, 0, "RUA A", "69900000", "", null, null,
+  ]),
+};
+const shardEmpty = {
+  uf: "AC",
+  municipios: [],
+  bairros: [],
+  tipos: [],
+  rows: [],
+};
+const runBranches = {
+  zero: await runScenario({ shardData: shardWithMun, busca: "INEXISTENTE" }),
+  some: await runScenario({ shardData: shardWithMun }),
+  many: await runScenario({ shardData: shard25 }),
+  rowsNoMun: await runScenario({ shardData: input.shard }),
+  rowsWithMun: await runScenario({ shardData: shardWithMun }),
+  emptyNoMun: await runScenario({ shardData: shardEmpty }),
+};
 process.stdout.write(
   JSON.stringify({
     links,
@@ -14100,6 +14255,7 @@ process.stdout.write(
     lines20,
     summary,
     summary20,
+    runBranches,
   }),
 );
 """
@@ -14123,13 +14279,13 @@ process.stdout.write(
                 "(68) 3322-3000",
                 -9.97,
                 -67.81,
-                8,
+                9,
             ],
             ["2", "UPA B", 2, "73", 1, "120040", 0, 0, "AV B, 2", "", "3322-3001", None, None],
             ["3", "UBS C", 1, "02", 0, "120040", 0, 0, "", "", "", None, None],
         ],
     }
-    js = _run_node(script, {"renderSrc": render_src, "shard": shard})
+    js = _run_node(script, {"renderSrc": render_src, "runSrc": run_src, "shard": shard})
 
     assert js["containers"] == [{"class": "cnes-results"}]
     assert js["inner"][0]["class"] == "cnes-desktop-table"
@@ -14139,13 +14295,14 @@ process.stdout.write(
     assert "container-type: inline-size" in styles
     assert "@container (max-width: 719px)" in styles
     assert '.cnes-action-link[href^="https://www.google.com/maps/search/"]::after' in styles
+    assert '.cnes-card-actions .cnes-action-link[href^="tel:"] {\n    display: none;' in styles
     assert js["tableAttrs"] == [
         {"class": "cnes-unidades-table", "aria-label": "Unidades SUS encontradas"}
     ]
     assert js["rows"][0] == ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]
     by_cnes = {row[4]: row for row in js["rows"][1:]}
     row_a = by_cnes["1"]
-    assert row_a[0] == "UBS A UBS cnes_habilitacao:crie"
+    assert row_a[0] == "UBS A UBS cnes_habilitacao:cacon_unacon cnes_habilitacao:crie"
     assert row_a[1] == "RUA A, 1, CENTRO, AC, CEP 69900-000"
     assert row_a[2] == "(68) 3322-3000"
     assert row_a[3] == "Ver no mapa ↗"
@@ -14184,3 +14341,15 @@ process.stdout.write(
     assert len(js["lines20"]) >= 23
     for idx in range(1, 21):
         assert f"UBS LOTE {idx} (UBS)" in js["summary20"]
+
+    rb = js["runBranches"]
+    assert rb["zero"]["kpis"][1]["sub"] == "Nenhuma listada"
+    assert rb["zero"]["kpis"][1]["tone"] == "warn"
+    assert rb["some"]["kpis"][1]["sub"] == "Todas exibidas"
+    assert rb["some"]["kpis"][1]["tone"] == "ok"
+    assert rb["many"]["kpis"][1]["sub"] == "Exibindo as 20 primeiras"
+    assert rb["many"]["kpis"][1]["tone"] == "ok"
+    note_mun = "não inclui os nomes dos municípios"
+    assert any(note_mun in t for t in rb["rowsNoMun"]["texts"])
+    assert not any(note_mun in t for t in rb["rowsWithMun"]["texts"])
+    assert not any(note_mun in t for t in rb["emptyNoMun"]["texts"])
