@@ -2,7 +2,7 @@
 
 ## Identidade e Princípios
 - Repositório: `https://github.com/vstiago/saude-br` (licença MIT)
-- Versão: `0.9.2`
+- Versão: `0.9.3`
 - Rotas web (PWA offline): **32 módulos** organizados em **5 categorias** (Medicamentos & Farmácia: 8, Rede SUS & Prevenção: 7, Planos ANS: Cobertura & Preços: 6, Planos ANS: Contrato & Emergências: 6, Direitos do Paciente & Ouvidoria: 5) com 6 atalhos de triagem por situação.
 - Execução determinística com `Decimal` (Python) e `BigInt` (JavaScript) em centavos inteiros.
 - Arquitetura local-first: nenhum dado pessoal é enviado a servidores externos.
@@ -18,7 +18,7 @@
 ## Ferramentas MCP / WebMCP (30 tools `readOnlyHint=True`)
 1. `consultar_medicamento_unificado`: cruza ANVISA, CMED (PMC/PMVG por UF/ICMS), RENAME e Farmácia Popular (41 itens).
 2. `auditar_preco_cmed`: compara preço cobrado com teto CMED (PMC ou PMVG) em aritmética exata.
-3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40), Farmácia SUS e habilitações (`cacon_unacon`, `cer` 2208–2211 incl. Oficina Ortopédica, `hemocentro`, `crie`) no CNES com coordenadas quantizadas em 0,01°.
+3. `buscar_unidades_sus_cnes`: localiza UBS, UPA 24h, CAPS, CEO (tipo 40), Farmácia SUS e habilitações (`cacon_unacon`, `cer` 2208–2211 incl. Oficina Ortopédica, `hemocentro`, `crie`) no CNES com município resolvido via tabela IBGE, `endereco_completo`, `link_mapa` (apenas dados públicos do estabelecimento) e coordenadas quantizadas em 0,01°.
 4. `avaliar_farmacia_popular`: verifica elegibilidade aos 41 itens gratuitos, Dignidade Menstrual, validade de receita e procuração.
 5. `buscar_farmacias_credenciadas_pfpb`: localiza drogarias e farmácias privadas credenciadas no Aqui Tem Farmácia Popular por UF e município.
 6. `avaliar_acesso_rename_e_falta_sus`: roteia CBAF/CESAF/CEAF/LME, Oncologia 30/60d e STF Súmulas Vinculantes 60/61 (Temas 1.234, 6 e 500).

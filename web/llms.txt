@@ -21,7 +21,7 @@
 - `/importacao-pf/` — Avaliação documental e aduaneira de importação excepcional PF (RDC ANVISA nº 81/2008 Cap. XII, nº 488/2021 PJ, nº 660/2022 Cannabis, Portaria SVS/MS nº 344/1998, remessa postal/expressa, bagagem IN RFB nº 1.059/2010 e Fala.BR).
 
 ### Rede SUS & Prevenção (7)
-- `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES (aproximação 0,01°).
+- `/unidades-sus/` — Localização de UBS, UPA 24h, CAPS, CEO (tipo 40) e Farmácia SUS no CNES com endereço completo, telefone, link de mapa (Zero-PII, só dados públicos), município resolvido via tabela IBGE, habilitações (`cacon_unacon`, `cer`, `hemocentro`, `crie`) e aproximação 0,01°.
 - `/vacinas/` — Calendário Nacional PNI/MS 2026 por grupo e exportação local `.ics` anônima.
 - `/gestante-neonatal/` — Direitos da gestante (Lei nº 11.634/2007, Rede Alyne / Portaria GM/MS nº 5.350/2024, Lei nº 14.721/2023, Lei nº 14.737/2023) e 5 testes neonatais gratuitos no SUS (Lei nº 14.154/2021 e Portaria SCTIE/MS nº 20/2014).
 - `/saude-mental-raps/` — Roteador administrativo de porta aberta RAPS/CAPS (Lei nº 10.216/2001 e PRC GM/MS nº 3/2017, Anexo V), prazo de 72h ao Ministério Público na internação involuntária e destaque CVV 188.

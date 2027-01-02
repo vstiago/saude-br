@@ -7,12 +7,12 @@
     "url": "https://github.com/vstiago/saude-br",
     "source": "github"
   },
-  "version": "0.9.2",
+  "version": "0.9.3",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "saude-br",
-      "version": "0.9.2",
+      "version": "0.9.3",
       "transport": {
         "type": "stdio"
       },

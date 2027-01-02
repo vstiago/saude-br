@@ -3,6 +3,22 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.9.3] — 2027-01-02
+
+### Adicionado / Melhorado
+- **Unidades SUS — endereço completo, telefone e link de mapa (`#143`, PR `#148`):**
+  - Adiciona `endereco_completo` e `link_mapa` (Zero-PII: apenas dados públicos do estabelecimento) com paridade byte a byte entre Python (`src/saude_br/cnes/engine.py`, `models.py`, tool MCP `buscar_unidades_sus_cnes`) e JS (`web/js/cnes.js`).
+  - Atualiza `#unidades-sus` para tabela `Unidade · Endereço · Contato · Mapa · CNES` com container query (`@container (max-width: 719px)`) alternando para cartões em painel estreito/mobile, alvos de toque ≥ 44px, `rel="noopener noreferrer" referrerpolicy="no-referrer"`, normalização de telefone (sem `tel:` para ramais/separadores) e integração em "Copiar resumo" (`web/js/report.js`).
+- **ETL CNES — resolução de município via tabela IBGE versionada (`#144`, PR `#149`):**
+  - Adiciona `src/saude_br/data/ibge_municipios.csv` (5.571 municípios), `etl/cnes/municipios.py` e `scripts/update_ibge_municipios.py` (com `fetch_url_resilient`, HTTPS obrigatório e allowlist exata `servicodados.ibge.gov.br`).
+  - Resolve `municipio` no `parse_cnes_input` via `CO_IBGE` (priorizado sobre `CO_MUNICIPIO_GESTOR`) com conferência de UF, registra estatísticas no manifesto e falha antes de escrever SQLite/shards quando > 0,5% das linhas ou qualquer UF fica 100% sem nome (validado em 81.420/81.420 = 100% no CSV oficial).
+- **ETL CNES — auto-descoberta FTP de habilitações e guardas de qualidade (`#145`, PR `#150`):**
+  - Adiciona `etl/cnes/habilitacoes.py` (`ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_AAAAMM.ZIP`, fallback `M → M-1 → M-2`, streaming com limite de 1 GiB e SHA-256 incremental), leitura multi-membro de `rlEstabSipac*` + `rlEstabServClass*` (ignorando `tb*`), filtro de `CMPT_FIM` vencido, `check_habilitacoes_quality` e flag `--auto-discover-cnes-habilitacoes` (default ativo em `.github/workflows/etl-saude-monthly.yml`).
+- **Publicação & verificação de snapshot (`Refs #146`):**
+  - Adiciona paridade de habilitações CNES em `scripts/publish_snapshot.sh` (`FILE > URL > AUTO_DISCOVER`, mínimos `200`/`200`).
+  - Adiciona `scripts/verify_cnes_snapshot.py` (e testes) validando os 27 shards, SHA-256, cobertura mínima de municípios (`>= 99,5%`) e `has_habilitacoes` / contagens mínimas.
+  - Sobe versão para `0.9.3`, cache do Service Worker para `saude-br-v0.9.3-1` e atualiza `web/llms.txt` / `web/llms-full.txt` / `README.md`.
+
 ## [0.9.2] — 2026-12-27
 
 ### Corrigido / Melhorado
