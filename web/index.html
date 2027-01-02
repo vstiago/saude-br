@@ -411,7 +411,7 @@
           <a class="hub-card" href="./unidades-sus/" data-tool="unidades-sus" data-category="sus-prevencao">
             <span class="hub-card-kicker">DataSUS · CNES local</span>
             <h4 class="hub-card-title">Unidades SUS (CNES offline)</h4>
-            <p class="hub-card-desc">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40), Farmácia SUS e hospitais por UF, município ou nome.</p>
+            <p class="hub-card-desc">Localiza UBS, UPA 24h, CAPS, CEO (Odontologia tipo 40), Farmácia SUS e hospitais por UF, município, nome ou habilitação, com endereço completo, telefone clicável e link de mapa.</p>
             <span class="hub-card-cta">Buscar unidades SUS →</span>
           </a>
           <a class="hub-card" href="./vacinas/" data-tool="vacinas" data-category="sus-prevencao">
@@ -686,15 +686,16 @@
     <!-- 2. Unidades SUS / CNES -->
     <section id="panel-unidades-sus" class="panel" hidden aria-label="Unidades SUS (CNES)">
       <h2>Rede Pública SUS (CNES offline)</h2>
-      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO e Farmácia SUS por UF ou município, com coordenadas aproximadas em grade de 0,01° (~1,1 km) para preservar privacidade.</p>
+      <p class="panel-lead">Localiza UBS, UPA 24h, CAPS, CEO, Farmácia SUS e serviços habilitados por UF, município, nome ou habilitação, com endereço completo, telefone clicável e link de mapa (apenas dados públicos do estabelecimento).</p>
       <details class="legal-details" data-report-ignore="true">
         <summary>Escopo dos códigos CNES (2201–2211) e fundamentação</summary>
         <div class="legal-details-body">
           <ul>
-            <li>CNES / DataSUS (Ministério da Saúde) — coordenadas quantizadas em 0,01° (~1,1 km).</li>
+            <li>CNES / DataSUS (Ministério da Saúde) — as coordenadas <strong>do estabelecimento</strong> vêm do CNES com 5 casas decimais (~1 m); apenas as coordenadas de <strong>consulta do usuário</strong> são quantizadas em <code>0,01° (~1,1 km)</code> para proteger sua privacidade.</li>
             <li>Filtro <strong>CER II–IV e Oficina Ortopédica</strong> abrange conjuntamente os códigos CNES <code>2208–2210</code> (CER II–IV multiprofissionais) e <code>2211</code> (Oficina Ortopédica). Modalidades únicas (<code>2201–2207</code>) ficam fora deste filtro.</li>
             <li>Oncologia habilitada: códigos <code>1706–1713</code> (CACON / UNACON — Leis nº 12.732/2012 e nº 13.896/2019).</li>
-            <li>Hemocentros / Hemoterapia (tipo <code>69</code>) seguem disponíveis mesmo sem a camada opcional de habilitações especializadas.</li>
+            <li>Hemocentros / Hemoterapia: estabelecimentos tipo <code>69</code> (disponíveis mesmo sem a camada opcional de habilitações) e serviço/classificação <code>128/001</code> (coleta/obtenção de sangue).</li>
+            <li>CRIE: serviço/classificação <code>174/002</code> (RIE/CRIE/CIIE — Portaria GM/MS nº 6.623/2025).</li>
           </ul>
         </div>
       </details>

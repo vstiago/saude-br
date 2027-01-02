@@ -80,7 +80,7 @@ def _download_bytes_or_file(
         _, digest_hex = download_https_to_file(
             url,
             dest,
-            headers={"User-Agent": "saude-br-cli/0.9.3"},
+            headers={"User-Agent": "saude-br-cli/0.10.0"},
             timeout=timeout,
             max_bytes=max_bytes,
             allowed_hosts=GITHUB_RELEASE_ALLOWED_HOSTS,
@@ -95,7 +95,7 @@ def _download_bytes_or_file(
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
     tmp = Path(tmp_name)
-    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.9.3"})
+    req = urllib.request.Request(url, headers={"User-Agent": "saude-br-cli/0.10.0"})
     digest = hashlib.sha256()
     total = 0
     closed = False
