@@ -50,6 +50,11 @@ on:
         required: false
         default: ""
         type: string
+      auto_discover_cnes_habilitacoes:
+        description: "Tentar auto-descoberta oficial de habilitações CNES (BASE_DE_DADOS_CNES_AAAAMM.ZIP) quando cnes_habilitacoes_url estiver vazio"
+        required: false
+        default: true
+        type: boolean
       auto_discover_sigtap:
         description: "Tentar auto-descoberta oficial da Tabela SIGTAP quando sigtap_opm_url estiver vazio"
         required: false
@@ -90,6 +95,7 @@ jobs:
           CMED_XLS_URL: ${{ inputs.cmed_xls_url }}
           PFPB_URL: ${{ inputs.pfpb_url }}
           CNES_HAB_URL: ${{ inputs.cnes_habilitacoes_url }}
+          AUTO_DISCOVER_CNES_HAB: ${{ inputs.auto_discover_cnes_habilitacoes }}
           SIGTAP_OPM_URL: ${{ inputs.sigtap_opm_url }}
           CONITEC_PCDTS_URL: ${{ inputs.conitec_pcdts_url }}
           AUTO_DISCOVER_SIGTAP: ${{ inputs.auto_discover_sigtap }}
@@ -123,6 +129,12 @@ jobs:
           fi
           if [ -n "${CNES_HAB_URL}" ]; then
             BUILD_ARGS+=(--cnes-habilitacoes-url "${CNES_HAB_URL}")
+          elif [ "${AUTO_DISCOVER_CNES_HAB:-true}" != "false" ]; then
+            BUILD_ARGS+=(
+              --auto-discover-cnes-habilitacoes
+              --min-cnes-cacon-unacon 200
+              --min-cnes-cer 200
+            )
           fi
           if [ -n "${SIGTAP_OPM_URL}" ]; then
             BUILD_ARGS+=(--sigtap-opm-url "${SIGTAP_OPM_URL}")

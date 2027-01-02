@@ -379,3 +379,347 @@ def test_default_official_servico_class_codes_and_scope_exclusions(tmp_path: Pat
     rows = list(parse_cnes_input(estab_csv, habilitacoes_map=hmap))
     assert len(rows) == 1
     assert rows[0].habilitacoes_mask == 0
+
+
+# --- WBS 10.3: auto-descoberta FTP, ZIP multi-membro e guardas de qualidade ---
+
+
+def _build_base_cnes_zip(path: Path) -> Path:
+    """Fixture reduzida no formato de ``BASE_DE_DADOS_CNES_AAAAMM.ZIP``."""
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "rlEstabSipac202611.csv",
+            (
+                "CO_UNIDADE;CO_CODIGO_GRUPO;CMPT_INICIO;CMPT_FIM\r\n"
+                "3550301000001;1706;202001;\r\n"
+                "3550301000002;2209;202101;202712\r\n"
+                # Desabilitada por CMPT_FIM vencida (anterior à competência 202611)
+                "3550301000003;1712;201901;202610\r\n"
+                # Fora de escopo (1714 = Hospital Geral com Cirurgia Oncológica)
+                "3550301000004;1714;202001;\r\n"
+            ).encode("latin-1"),
+        )
+        zf.writestr(
+            "rlEstabServClass202611.csv",
+            (
+                "CO_UNIDADE;CO_SERVICO;CO_CLASSIFICACAO;CO_MOTIVO_DESAB\r\n"
+                "3304551000005;174;002;\r\n"
+                "3106201000006;128;001;\r\n"
+                # Exclusões explícitas
+                "3304551000007;174;001;\r\n"
+                "3106201000008;128;004;\r\n"
+            ).encode("latin-1"),
+        )
+        # Tabelas de dicionário e estabelecimentos devem ser ignoradas
+        zf.writestr(
+            "tbHabilitacao202611.csv",
+            "CO_UNIDADE;CO_CODIGO_GRUPO\r\n9999999999999;1706\r\n".encode("latin-1"),
+        )
+        zf.writestr(
+            "tbEstabelecimento202611.csv",
+            "CO_UNIDADE;CO_CODIGO_GRUPO\r\n8888888888888;2208\r\n".encode("latin-1"),
+        )
+    return path
+
+
+def test_parse_multi_member_base_cnes_zip_and_cmpt_fim(tmp_path: Path) -> None:
+    zip_path = _build_base_cnes_zip(tmp_path / "BASE_DE_DADOS_CNES_202611.ZIP")
+    hmap = parse_cnes_habilitacoes_input(zip_path, reference_competencia="202611")
+    assert hmap == {
+        "1000001": FLAG_CNES_CACON_UNACON,
+        "1000002": FLAG_CNES_CER,
+        "1000005": FLAG_CNES_CRIE,
+        "1000006": FLAG_CNES_HEMOCENTRO,
+    }
+
+
+def test_has_habilitacoes_emitted_in_all_27_shards_and_manifest(tmp_path: Path) -> None:
+    estab_csv = tmp_path / "estab.csv"
+    estab_csv.write_text(
+        _ESTAB_HEADER
+        + "1000001;HOSP ONCO;PREF;05;SP;355030;SAO PAULO;SE;RUA A;1;01001000;"
+        + "1100000000;S;;-23,55;-46,63\n"
+        + "1000002;CER ESTADUAL;PREF;04;SP;355030;SAO PAULO;SE;RUA B;2;01001000;"
+        + "1100000000;S;;-23,56;-46,64\n"
+        + "1000005;HOSP CRIE;PREF;05;RJ;330455;RIO;CENTRO;RUA C;3;20000000;"
+        + "2100000000;S;;-22,90;-43,17\n",
+        encoding="utf-8",
+    )
+    hab_zip = _build_base_cnes_zip(tmp_path / "BASE_DE_DADOS_CNES_202611.ZIP")
+
+    out_with = tmp_path / "with_hab"
+    manifest_with = build_cnes_artifacts(
+        cnes_input=estab_csv,
+        output_dir=out_with,
+        snapshot_tag="t-with",
+        habilitacoes_input=hab_zip,
+        reference_competencia="202611",
+        min_cacon_unacon=1,
+        min_cer=1,
+        min_crie=1,
+        require_non_empty_habilitacoes=True,
+    )
+    assert manifest_with["has_habilitacoes"] is True
+    assert manifest_with["habilitacoes_counts"] == {
+        "cacon_unacon": 1,
+        "cer": 1,
+        "hemocentro": 0,
+        "crie": 1,
+    }
+    shards_with = list((out_with / "cnes").glob("cnes-*.json.gz"))
+    assert len(shards_with) == 27
+    for sp in shards_with:
+        shard = json.loads(gzip.decompress(sp.read_bytes()))
+        assert shard["has_habilitacoes"] is True
+
+    out_without = tmp_path / "without_hab"
+    manifest_without = build_cnes_artifacts(
+        cnes_input=estab_csv,
+        output_dir=out_without,
+        snapshot_tag="t-without",
+    )
+    assert manifest_without["has_habilitacoes"] is False
+    shards_without = list((out_without / "cnes").glob("cnes-*.json.gz"))
+    assert len(shards_without) == 27
+    for sp in shards_without:
+        shard = json.loads(gzip.decompress(sp.read_bytes()))
+        assert shard["has_habilitacoes"] is False
+
+
+def test_habilitacoes_quality_guards_fail_loudly(tmp_path: Path) -> None:
+    from etl.cnes.build import check_habilitacoes_quality
+
+    # Desabilitada: não valida
+    check_habilitacoes_quality(
+        {"cacon_unacon": 0, "cer": 0, "crie": 0},
+        has_habilitacoes_layer=False,
+        min_cacon_unacon=200,
+        min_cer=200,
+        require_non_empty=True,
+    )
+    # Camada presente mas vazia
+    with pytest.raises(ValueError, match="sem nenhum registro"):
+        check_habilitacoes_quality(
+            {"cacon_unacon": 0, "cer": 0, "crie": 0, "hemocentro": 634},
+            has_habilitacoes_layer=True,
+            require_non_empty=True,
+        )
+    # Abaixo do mínimo
+    with pytest.raises(ValueError, match=r"cacon_unacon=5 < mínimo 200.*cer=10 < mínimo 200"):
+        check_habilitacoes_quality(
+            {"cacon_unacon": 5, "cer": 10, "crie": 1},
+            has_habilitacoes_layer=True,
+            min_cacon_unacon=200,
+            min_cer=200,
+        )
+
+    estab_csv = tmp_path / "estab.csv"
+    estab_csv.write_text(
+        _ESTAB_HEADER
+        + "1000001;UBS TESTE;PREF;02;SP;355030;SAO PAULO;SE;RUA A;1;01001000;"
+        + "1100000000;S;;-23,55;-46,63\n",
+        encoding="utf-8",
+    )
+    empty_hab = tmp_path / "rlEstabSipac.csv"
+    empty_hab.write_text("CO_CNES;CO_CODIGO_GRUPO\n9999999;1706\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Guarda de qualidade de habilitações CNES falhou"):
+        build_cnes_artifacts(
+            cnes_input=estab_csv,
+            output_dir=tmp_path / "bad_out",
+            snapshot_tag="t-bad",
+            habilitacoes_input=empty_hab,
+            require_non_empty_habilitacoes=True,
+        )
+
+
+def test_candidate_competencias_and_safe_ftp_url_validation() -> None:
+    from datetime import date
+
+    from etl.cnes.habilitacoes import candidate_competencias, validate_safe_cnes_ftp_url
+    from etl.common import LiveSourceError
+
+    assert candidate_competencias(date(2027, 1, 5)) == ("202701", "202612", "202611")
+    assert candidate_competencias(date(2026, 12, 15)) == ("202612", "202611", "202610")
+
+    ok = validate_safe_cnes_ftp_url("ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP")
+    assert ok == ("ftp.datasus.gov.br", "/cnes", "BASE_DE_DADOS_CNES_202611.ZIP", "202611")
+
+    for bad in (
+        "https://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP",
+        "ftp://evil.example/cnes/BASE_DE_DADOS_CNES_202611.ZIP",
+        "ftp://user:pass@ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP",
+        "ftp://ftp.datasus.gov.br/cnes/../other/BASE_DE_DADOS_CNES_202611.ZIP",
+        "ftp://ftp.datasus.gov.br/cnes/OUTRO_ARQUIVO.ZIP",
+        "ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP?x=1",
+    ):
+        with pytest.raises(LiveSourceError):
+            validate_safe_cnes_ftp_url(bad)
+
+
+def test_discover_and_fetch_cnes_habilitacoes_ftp_mocked(tmp_path: Path) -> None:
+    import hashlib
+    from datetime import date
+    from typing import Any
+
+    from etl.cnes.habilitacoes import (
+        discover_cnes_habilitacoes_ftp_url,
+        fetch_cnes_habilitacoes_live,
+    )
+    from etl.common import LiveSourceError
+
+    payload = b"ZIPPAYLOAD"
+    expected_sha = hashlib.sha256(payload).hexdigest()
+
+    class _FakeFtp:
+        def __init__(self, entries: list[str], *, fail_connect: bool = False) -> None:
+            self._entries = entries
+            self._fail_connect = fail_connect
+
+        def connect(self, host: str, port: int, timeout: float = 30.0) -> None:
+            if self._fail_connect:
+                raise OSError("network down")
+
+        def login(self, user: str, passwd: str) -> None:
+            return None
+
+        def set_pasv(self, val: bool) -> None:
+            return None
+
+        def cwd(self, dirname: str) -> None:
+            return None
+
+        def nlst(self, dirname: str) -> list[str]:
+            return list(self._entries)
+
+        def size(self, filename: str) -> int:
+            return len(payload)
+
+        def retrbinary(self, cmd: str, cb: Any, blocksize: int = 8192) -> None:
+            cb(payload)
+
+        def quit(self) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    # M (202701) e M-1 (202612) ausentes -> cai para M-2 (202611)
+    url, comp = discover_cnes_habilitacoes_ftp_url(
+        reference_date=date(2027, 1, 5),
+        sleep_fn=lambda _s: None,
+        ftp_factory=lambda: _FakeFtp(  # type: ignore[arg-type,return-value]
+            [
+                "OUTRO.ZIP",
+                "BASE_DE_DADOS_CNES_202610.ZIP",
+                "BASE_DE_DADOS_CNES_202611.ZIP",
+            ]
+        ),
+    )
+    assert url == "ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP"
+    assert comp == "202611"
+
+    # fetch completo com M-1 disponível
+    dest = tmp_path / "base.zip"
+    fetched_url, fetched_sha, fetched_comp = fetch_cnes_habilitacoes_live(
+        dest_path=dest,
+        reference_date=date(2027, 1, 5),
+        sleep_fn=lambda _s: None,
+        ftp_factory=lambda: _FakeFtp(  # type: ignore[arg-type,return-value]
+            ["/cnes/BASE_DE_DADOS_CNES_202612.ZIP", "/cnes/BASE_DE_DADOS_CNES_202611.ZIP"]
+        ),
+    )
+    assert fetched_url == "ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202612.ZIP"
+    assert fetched_sha == expected_sha
+    assert fetched_comp == "202612"
+    assert dest.read_bytes() == payload
+
+    # Nenhuma competência M/M-1/M-2 encontrada -> LiveSourceError
+    with pytest.raises(LiveSourceError, match=r"Nenhum BASE_DE_DADOS_CNES_AAAAMM\.ZIP"):
+        discover_cnes_habilitacoes_ftp_url(
+            reference_date=date(2027, 1, 5),
+            sleep_fn=lambda _s: None,
+            ftp_factory=lambda: _FakeFtp(["BASE_DE_DADOS_CNES_202501.ZIP"]),  # type: ignore[arg-type,return-value]
+        )
+
+    # Erro de rede -> retries + LiveSourceError
+    with pytest.raises(LiveSourceError, match="Falha ao listar FTP oficial DATASUS"):
+        discover_cnes_habilitacoes_ftp_url(
+            reference_date=date(2027, 1, 5),
+            max_attempts=2,
+            sleep_fn=lambda _s: None,
+            ftp_factory=lambda: _FakeFtp([], fail_connect=True),  # type: ignore[arg-type,return-value]
+        )
+
+
+def test_build_all_auto_discover_cnes_habilitacoes_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    from etl import build_all
+    from etl.common import LiveSourceError
+
+    anvisa_csv = tmp_path / "anvisa.csv"
+    anvisa_csv.write_text(
+        "NUMERO_REGISTRO_PRODUTO;NOME_PRODUTO;PRINCIPIO_ATIVO;CLASSE_TERAPEUTICA;"
+        "EMPRESA_DETENTORA_REGISTRO;SITUACAO_REGISTRO;CATEGORIA_REGULATORIA\n"
+        "123456789;DIPIRONA TESTE;DIPIRONA;ANALGESICO;LAB X;ATIVO;GENERICO\n",
+        encoding="utf-8",
+    )
+    cmed_csv = tmp_path / "cmed.csv"
+    cmed_csv.write_text(
+        "SUBSTÂNCIA;LABORATÓRIO;PRODUTO;APRESENTAÇÃO;REGISTRO;EAN 1;TARJA;"
+        "PF 18%;PMC 18%;TIPO DE PRODUTO (STATUS DO PRODUTO)\n"
+        "DIPIRONA;LAB X;DIPIRONA TESTE;500MG;123456789;7891234567890;"
+        "SEM TARJA;10,00;12,00;GENERICO\n",
+        encoding="utf-8",
+    )
+    estab_csv = tmp_path / "estab.csv"
+    estab_csv.write_text(
+        _ESTAB_HEADER
+        + "1000001;HOSP ONCO;PREF;05;SP;355030;SAO PAULO;SE;RUA A;1;01001000;"
+        + "1100000000;S;;-23,55;-46,63\n"
+        + "1000002;CER ESTADUAL;PREF;04;SP;355030;SAO PAULO;SE;RUA B;2;01001000;"
+        + "1100000000;S;;-23,56;-46,64\n",
+        encoding="utf-8",
+    )
+    hab_zip = _build_base_cnes_zip(tmp_path / "BASE_DE_DADOS_CNES_202611.ZIP")
+
+    def _fake_fetch_ok(*, dest_path: Path, **_kw: object) -> tuple[str, str, str]:
+        shutil.copyfile(hab_zip, dest_path)
+        return ("ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202611.ZIP", "a" * 64, "202611")
+
+    monkeypatch.setattr(build_all, "fetch_cnes_habilitacoes_live", _fake_fetch_ok)
+    manifest_ok = build_all.build_all_snapshots(
+        output_dir=tmp_path / "out_ok",
+        snapshot_tag="test-ok",
+        anvisa_csv=anvisa_csv,
+        cmed_file=cmed_csv,
+        cnes_input=estab_csv,
+        auto_discover_cnes_habilitacoes=True,
+        min_cnes_cacon_unacon=1,
+        min_cnes_cer=1,
+    )
+    assert manifest_ok["has_cnes_habilitacoes"] is True
+    assert manifest_ok["source_status"]["cnes_habilitacoes"] == "ok_auto_discovered"
+    cnes_m = json.loads((tmp_path / "out_ok" / "cnes" / "cnes-manifest.json").read_text("utf-8"))
+    assert cnes_m["has_habilitacoes"] is True
+    assert cnes_m["habilitacoes_counts"]["cacon_unacon"] == 1
+    assert cnes_m["habilitacoes_counts"]["cer"] == 1
+
+    def _fake_fetch_fail(*, dest_path: Path, **_kw: object) -> tuple[str, str, str]:
+        raise LiveSourceError("FTP timeout")
+
+    monkeypatch.setattr(build_all, "fetch_cnes_habilitacoes_live", _fake_fetch_fail)
+    manifest_skip = build_all.build_all_snapshots(
+        output_dir=tmp_path / "out_skip",
+        snapshot_tag="test-skip",
+        anvisa_csv=anvisa_csv,
+        cmed_file=cmed_csv,
+        cnes_input=estab_csv,
+        auto_discover_cnes_habilitacoes=True,
+        min_cnes_cacon_unacon=200,
+        min_cnes_cer=200,
+    )
+    assert manifest_skip["has_cnes_habilitacoes"] is False
+    assert manifest_skip["source_status"]["cnes_habilitacoes"].startswith("skipped:")

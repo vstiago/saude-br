@@ -616,6 +616,7 @@ def test_build_all_auto_discovery_success_and_graceful_skip(
     assert m_ok["has_sigtap_opm"] is True
     assert m_ok["has_conitec_pcdts"] is True
     assert m_ok["source_status"] == {
+        "cnes_habilitacoes": "not_requested",
         "sigtap_opm": "ok_auto_discovered",
         "conitec_pcdts": "ok_auto_discovered",
     }
@@ -792,4 +793,8 @@ def test_build_all_explicit_urls_route_through_live_connectors_and_fail_closed(
     )
     assert m_ok["has_sigtap_opm"] is True
     assert m_ok["has_conitec_pcdts"] is True
-    assert m_ok["source_status"] == {"sigtap_opm": "ok_url", "conitec_pcdts": "ok_url"}
+    assert m_ok["source_status"] == {
+        "cnes_habilitacoes": "not_requested",
+        "sigtap_opm": "ok_url",
+        "conitec_pcdts": "ok_url",
+    }

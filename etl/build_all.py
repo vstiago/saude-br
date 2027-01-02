@@ -28,6 +28,7 @@ from etl.ans.operadoras import (
 )
 from etl.ans.pack import build_rol_ans_artifacts
 from etl.cnes.build import build_cnes_artifacts
+from etl.cnes.habilitacoes import fetch_cnes_habilitacoes_live
 from etl.cnes.parse import CNES_DEFAULT_URL, CNES_UBS_FALLBACK_URL
 from etl.common import (
     SCHEMA_VERSION,
@@ -53,6 +54,10 @@ def build_all_snapshots(
     cnes_input: Path | None = None,
     cnes_habilitacoes_input: Path | None = None,
     cnes_habilitacoes_url: str | None = None,
+    auto_discover_cnes_habilitacoes: bool = False,
+    min_cnes_cacon_unacon: int = 0,
+    min_cnes_cer: int = 0,
+    min_cnes_crie: int = 0,
     rename_file: Path | None = None,
     pfpb_file: Path | None = None,
     rol_ans_file: Path | None = None,
@@ -155,18 +160,53 @@ def build_all_snapshots(
         resolved_cnes_hab: Path | None = None
         cnes_hab_sha256: str | None = None
         cnes_hab_origin: str | None = None
+        cnes_hab_competencia: str | None = None
+        cnes_hab_downloaded = False
+        cnes_hab_status = "not_requested"
         clean_cnes_hab_url = (cnes_habilitacoes_url or "").strip()
         if cnes_habilitacoes_input is not None:
             resolved_cnes_hab = cnes_habilitacoes_input
             cnes_hab_sha256 = sha256_file(resolved_cnes_hab)
             cnes_hab_origin = str(cnes_habilitacoes_input)
+            cnes_hab_status = "ok_file"
         elif clean_cnes_hab_url:
-            hab_ext = (
-                ".zip" if urlparse(clean_cnes_hab_url).path.lower().endswith(".zip") else ".csv"
-            )
-            resolved_cnes_hab = tmp_dir / f"cnes_habilitacoes{hab_ext}"
-            cnes_hab_sha256 = download_file(clean_cnes_hab_url, resolved_cnes_hab)
-            cnes_hab_origin = clean_cnes_hab_url
+            if clean_cnes_hab_url.lower().startswith("ftp://"):
+                resolved_cnes_hab = tmp_dir / "cnes_habilitacoes.zip"
+                cnes_hab_origin, cnes_hab_sha256, cnes_hab_competencia = (
+                    fetch_cnes_habilitacoes_live(
+                        dest_path=resolved_cnes_hab,
+                        ftp_url=clean_cnes_hab_url,
+                    )
+                )
+            else:
+                hab_ext = (
+                    ".zip" if urlparse(clean_cnes_hab_url).path.lower().endswith(".zip") else ".csv"
+                )
+                resolved_cnes_hab = tmp_dir / f"cnes_habilitacoes{hab_ext}"
+                cnes_hab_sha256 = download_file(clean_cnes_hab_url, resolved_cnes_hab)
+                cnes_hab_origin = clean_cnes_hab_url
+            cnes_hab_downloaded = True
+            cnes_hab_status = "ok_url"
+        elif auto_discover_cnes_habilitacoes:
+            candidate_hab = tmp_dir / "cnes_habilitacoes_live.zip"
+            try:
+                cnes_hab_origin, cnes_hab_sha256, cnes_hab_competencia = (
+                    fetch_cnes_habilitacoes_live(dest_path=candidate_hab)
+                )
+                resolved_cnes_hab = candidate_hab
+                cnes_hab_downloaded = True
+                cnes_hab_status = "ok_auto_discovered"
+            except LiveSourceError as exc:
+                candidate_hab.unlink(missing_ok=True)
+                resolved_cnes_hab = None
+                cnes_hab_sha256 = None
+                cnes_hab_origin = None
+                cnes_hab_competencia = None
+                cnes_hab_status = f"skipped: {exc}"
+                sys.stderr.write(
+                    f"[saude-br-etl] AVISO: auto-descoberta de habilitações CNES indisponível "
+                    f"({exc}); camada omitida sem dados sintéticos.\n"
+                )
 
         resolved_sigtap_opm: Path | None = None
         sigtap_opm_sha256: str | None = None
@@ -263,7 +303,14 @@ def build_all_snapshots(
                 snapshot_tag=snapshot_tag,
                 sqlite_conn=conn,
                 habilitacoes_input=resolved_cnes_hab,
+                reference_competencia=cnes_hab_competencia,
+                min_cacon_unacon=min_cnes_cacon_unacon if resolved_cnes_hab is not None else 0,
+                min_cer=min_cnes_cer if resolved_cnes_hab is not None else 0,
+                min_crie=min_cnes_crie if resolved_cnes_hab is not None else 0,
+                require_non_empty_habilitacoes=resolved_cnes_hab is not None,
             )
+            if cnes_hab_downloaded and resolved_cnes_hab is not None:
+                resolved_cnes_hab.unlink(missing_ok=True)
             pfpb_manifest: dict[str, Any] | None = None
             pfpb_count = 0
             if resolved_pfpb is not None:
@@ -533,6 +580,7 @@ def build_all_snapshots(
             "has_sigtap_opm": sigtap_opm_manifest is not None,
             "has_conitec_pcdts": conitec_pcdts_manifest is not None,
             "source_status": {
+                "cnes_habilitacoes": cnes_hab_status,
                 "sigtap_opm": sigtap_opm_status,
                 "conitec_pcdts": conitec_status,
             },
@@ -573,6 +621,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cnes-input", type=Path, default=None)
     parser.add_argument("--cnes-habilitacoes", type=Path, default=None)
     parser.add_argument("--cnes-habilitacoes-url", default="")
+    parser.add_argument(
+        "--auto-discover-cnes-habilitacoes",
+        action="store_true",
+        help=(
+            "Tenta auto-descoberta oficial de habilitações CNES via FTP passivo "
+            "ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_AAAAMM.ZIP (M, M-1, M-2)."
+        ),
+    )
+    parser.add_argument("--min-cnes-cacon-unacon", type=int, default=0)
+    parser.add_argument("--min-cnes-cer", type=int, default=0)
+    parser.add_argument("--min-cnes-crie", type=int, default=0)
     parser.add_argument("--rename-file", type=Path, default=None)
     parser.add_argument("--pfpb-file", type=Path, default=None)
     parser.add_argument("--rol-ans", type=Path, default=None)
@@ -656,6 +715,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         cnes_input=args.cnes_input,
         cnes_habilitacoes_input=args.cnes_habilitacoes,
         cnes_habilitacoes_url=args.cnes_habilitacoes_url.strip() or None,
+        auto_discover_cnes_habilitacoes=args.auto_discover_cnes_habilitacoes,
+        min_cnes_cacon_unacon=args.min_cnes_cacon_unacon,
+        min_cnes_cer=args.min_cnes_cer,
+        min_cnes_crie=args.min_cnes_crie,
         rename_file=args.rename_file,
         pfpb_file=args.pfpb_file,
         rol_ans_file=args.rol_ans,

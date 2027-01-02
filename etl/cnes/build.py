@@ -41,6 +41,40 @@ HABILITACAO_FLAGS: dict[str, str] = {
 SORTED_UFS: tuple[str, ...] = tuple(sorted(VALID_UFS))
 
 
+def check_habilitacoes_quality(
+    habilitacoes_counts: Mapping[str, int],
+    *,
+    has_habilitacoes_layer: bool,
+    min_cacon_unacon: int = 0,
+    min_cer: int = 0,
+    min_crie: int = 0,
+    require_non_empty: bool = False,
+) -> None:
+    """Valida contagens mínimas quando a camada externa de habilitações foi fornecida."""
+    if not has_habilitacoes_layer:
+        return
+    cacon = int(habilitacoes_counts.get("cacon_unacon", 0))
+    cer = int(habilitacoes_counts.get("cer", 0))
+    crie = int(habilitacoes_counts.get("crie", 0))
+    problems: list[str] = []
+    if require_non_empty and cacon == 0 and cer == 0 and crie == 0:
+        problems.append(
+            "camada de habilitações presente, mas sem nenhum registro de CACON/UNACON, CER ou CRIE"
+        )
+    if cacon < min_cacon_unacon:
+        problems.append(f"cacon_unacon={cacon} < mínimo {min_cacon_unacon}")
+    if cer < min_cer:
+        problems.append(f"cer={cer} < mínimo {min_cer}")
+    if crie < min_crie:
+        problems.append(f"crie={crie} < mínimo {min_crie}")
+    if problems:
+        raise ValueError(
+            "Guarda de qualidade de habilitações CNES falhou: "
+            + "; ".join(problems)
+            + ". Verifique os arquivos rlEstabSipac/rlEstabServClass e os códigos mapeados."
+        )
+
+
 def _insert_cnes_sqlite(conn: sqlite3.Connection, rows: list[CnesRow]) -> None:
     sql = (
         "INSERT OR REPLACE INTO cnes_estabelecimentos ("
@@ -88,6 +122,10 @@ def build_cnes_artifacts(
     habilitacao_code_map: Mapping[str, int] | None = None,
     servico_class_map: Mapping[tuple[str, str], int] | None = None,
     reference_competencia: str | None = None,
+    min_cacon_unacon: int = 0,
+    min_cer: int = 0,
+    min_crie: int = 0,
+    require_non_empty_habilitacoes: bool = False,
 ) -> dict[str, Any]:
     """Compila 27 shards `cnes-{UF}.json.gz`, `cnes-manifest.json` e insere no SQLite."""
     cnes_dir = output_dir / "cnes"
@@ -153,6 +191,15 @@ def build_cnes_artifacts(
                     _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
                 sqlite_batch.clear()
 
+    check_habilitacoes_quality(
+        habilitacoes_counts,
+        has_habilitacoes_layer=has_habilitacoes_layer,
+        min_cacon_unacon=min_cacon_unacon,
+        min_cer=min_cer,
+        min_crie=min_crie,
+        require_non_empty=require_non_empty_habilitacoes,
+    )
+
     if sqlite_conn is not None and sqlite_batch:
         with sqlite_conn:
             _insert_cnes_sqlite(sqlite_conn, sqlite_batch)
@@ -209,4 +256,5 @@ __all__ = [
     "HABILITACAO_FLAGS",
     "SORTED_UFS",
     "build_cnes_artifacts",
+    "check_habilitacoes_quality",
 ]
