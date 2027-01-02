@@ -72,7 +72,7 @@ permissions:
 jobs:
   etl-saude:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,12 +148,45 @@ jobs:
           fi
           uv run python -m etl.build_all "${BUILD_ARGS[@]}"
 
+      - name: Verify CNES snapshot before publish
+        run: |
+          VERIFY_ARGS=(--cnes-dir etl_out/cnes --min-rows 65000)
+          NEW_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
+          if [ "${NEW_HAS_HAB}" = "true" ]; then
+            VERIFY_ARGS+=(--require-habilitacoes --min-cacon-unacon 200 --min-cer 200)
+          fi
+          uv run python scripts/verify_cnes_snapshot.py "${VERIFY_ARGS[@]}"
+
       - name: Publish data release assets (without replacing latest code release)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.build.outputs.tag }}
+          AUTO_DISCOVER_CNES_HAB: ${{ inputs.auto_discover_cnes_habilitacoes }}
         run: |
           shopt -s nullglob
+          run_with_retry() {
+            local attempt=1
+            local max_attempts=3
+            local delay=5
+            local rc=0
+            while true; do
+              if "$@"; then
+                return 0
+              else
+                rc=$?
+              fi
+              if [ "${attempt}" -ge "${max_attempts}" ]; then
+                echo "::error::Comando falhou (exit ${rc}) após ${max_attempts} tentativa(s): $1 ${2:-} ${3:-}" >&2
+                return "${rc}"
+              fi
+              echo "::warning::Tentativa ${attempt}/${max_attempts} falhou (exit ${rc}); aguardando ${delay}s..." >&2
+              sleep "${delay}"
+              attempt=$((attempt + 1))
+              delay=$((delay * 2))
+            done
+          }
           ASSETS=(
             etl_out/saude.sqlite.gz
             etl_out/manifest.json
@@ -192,13 +225,43 @@ jobs:
               etl_out/conitec/conitec-pcdts.json.gz
             )
           fi
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+          if gh release view -- "${TAG}" >/dev/null 2>&1; then
+            NEW_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' etl_out/cnes/cnes-manifest.json)"
+            if [ "${AUTO_DISCOVER_CNES_HAB:-true}" != "false" ] && [ "${NEW_HAS_HAB}" != "true" ]; then
+              ASSETS_LIST="$(run_with_retry gh release view --json assets --jq '.assets[].name' -- "${TAG}")" || {
+                echo "::error::Falha ao listar assets da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                exit 1
+              }
+              if grep -Fxq "cnes-manifest.json" <<<"${ASSETS_LIST}"; then
+                PREV_DIR="$(mktemp -d)"
+                trap 'rm -rf -- "${PREV_DIR}"' EXIT
+                run_with_retry gh release download --pattern "cnes-manifest.json" --dir "${PREV_DIR}" -- "${TAG}" || {
+                  echo "::error::Falha ao baixar cnes-manifest.json da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                  exit 1
+                }
+                OLD_HAS_HAB="$(uv run python -c 'import json, sys
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              print("true" if json.load(fh).get("has_habilitacoes") is True else "false")' "${PREV_DIR}/cnes-manifest.json")" || {
+                  echo "::error::Falha ao ler cnes-manifest.json da release existente ${TAG}; abortando upload por segurança (fail-closed)." >&2
+                  exit 1
+                }
+                if [ "${OLD_HAS_HAB}" = "true" ]; then
+                  echo "::error::Abortando upload em ${TAG}: release existente tem has_habilitacoes=true e o novo build gerou has_habilitacoes=${NEW_HAS_HAB}." >&2
+                  exit 1
+                fi
+              else
+                echo "::warning::Release existente ${TAG} não contém cnes-manifest.json; prosseguindo com upload." >&2
+              fi
+            fi
+            run_with_retry gh release upload --clobber -- "${TAG}" "${ASSETS[@]}"
           else
-            gh release create "${TAG}" "${ASSETS[@]}" \
+            run_with_retry gh release create \
               --title "${TAG} (ANVISA + CMED + RENAME + CNES + ANS + SIGTAP/CONITEC Offline Snapshot)" \
               --notes "Snapshot mensal compilado de ANVISA (incl. tabela anvisa_controlados no SQLite e flags 15-bit em meds-manifest.json), CMED, RENAME 2024, CNES/SUS (incl. CEO tipo 40, códigos numéricos 128/001 HEMOCENTRO e 174/002 CRIE/CIIE e habilitações CACON/UNACON, CER, Hemocentro e CRIE quando fornecidas), Operadoras ANS (CADOP/IDSS/IGR/NIP) e camadas opcionais PFPB, Rol ANS/TUSS/DUT, SIGTAP Grupo 07 OPM e CONITEC PCDTs (com auto-descoberta resiliente quando disponíveis). Verifique manifest.json (source_status e hashes SHA-256)." \
-              --latest=false
+              --latest=false \
+              -- "${TAG}" "${ASSETS[@]}"
           fi
 
       - name: Prune old data-saude-* releases and tags
