@@ -228,6 +228,12 @@ def _parse_brazil_coord(raw_lat: str, raw_lon: str) -> tuple[float | None, float
 MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 _DEFAULT_ZIP_HINTS: tuple[str, ...] = ("estabelecimento", "ubs")
 _HAB_ZIP_HINTS: tuple[str, ...] = ("sipac", "habilit", "servclass", "serv_class")
+_HAB_RELATION_MEMBER_TOKENS: tuple[str, ...] = (
+    "rlestabsipac",
+    "rlestabhabilit",
+    "rlestabservclass",
+    "rlestabserv_class",
+)
 
 
 def _pick_zip_member(zf: zipfile.ZipFile, preferred_hints: tuple[str, ...]) -> str:
@@ -241,6 +247,29 @@ def _pick_zip_member(zf: zipfile.ZipFile, preferred_hints: tuple[str, ...]) -> s
             if preferred in name.lower():
                 return name
     return csv_names[0]
+
+
+def _select_habilitacoes_zip_members(zf: zipfile.ZipFile) -> list[str]:
+    """Seleciona todos os CSVs relacionais de habilitações/serviços (ignora tabelas ``tb*``).
+
+    Em ``BASE_DE_DADOS_CNES_AAAAMM.ZIP``, CACON/UNACON e CER ficam em ``rlEstabSipac`` enquanto
+    CRIE (174/002) e Hemocentro (128/001) ficam em ``rlEstabServClass``.
+    """
+    csv_names = [
+        name for name in zf.namelist() if name.lower().endswith(".csv") and not name.endswith("/")
+    ]
+    if not csv_names:
+        raise ValueError("Arquivo ZIP do CNES não contém nenhum CSV.")
+    selected: list[str] = []
+    for name in sorted(csv_names):
+        base = name.rsplit("/", 1)[-1].lower()
+        if base.startswith("tb"):
+            continue
+        if any(token in base for token in _HAB_RELATION_MEMBER_TOKENS):
+            selected.append(name)
+    if selected:
+        return selected
+    return [_pick_zip_member(zf, _HAB_ZIP_HINTS)]
 
 
 class _BoundedBinaryStream(io.RawIOBase):
@@ -272,10 +301,13 @@ def _open_binary_stream(
     path: Path,
     *,
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
+    member_name: str | None = None,
 ) -> Iterator[IO[bytes]]:
     if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as zf:
-            member = _pick_zip_member(zf, preferred_hints)
+            member = (
+                member_name if member_name is not None else _pick_zip_member(zf, preferred_hints)
+            )
             info = zf.getinfo(member)
             if info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
                 raise ValueError(
@@ -293,6 +325,7 @@ def _detect_encoding_and_delimiter_strict(
     path: Path,
     *,
     preferred_hints: tuple[str, ...] = _DEFAULT_ZIP_HINTS,
+    member_name: str | None = None,
 ) -> tuple[str, str]:
     """Detecta encoding em passe único (utf-8-sig -> cp1252 -> latin-1) e delimitador."""
     candidates: list[tuple[str, codecs.IncrementalDecoder]] = [
@@ -302,7 +335,9 @@ def _detect_encoding_and_delimiter_strict(
     header_bytes = bytearray()
     header_done = False
 
-    with _open_binary_stream(path, preferred_hints=preferred_hints) as bin_stream:
+    with _open_binary_stream(
+        path, preferred_hints=preferred_hints, member_name=member_name
+    ) as bin_stream:
         while True:
             chunk = bin_stream.read(65_536)
             if not chunk:
@@ -487,83 +522,99 @@ def parse_cnes_habilitacoes_input(
         for (s, c), v in svc_map.items()
     }
 
-    encoding, delimiter = _detect_encoding_and_delimiter_strict(
-        path, preferred_hints=_HAB_ZIP_HINTS
-    )
+    targets: list[str | None]
+    if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path, "r") as zf:
+            targets = list(_select_habilitacoes_zip_members(zf))
+    else:
+        targets = [None]
+
     result: dict[str, int] = {}
-
-    with _open_binary_stream(path, preferred_hints=_HAB_ZIP_HINTS) as bin_stream:
-        text_stream = io.TextIOWrapper(bin_stream, encoding=encoding, newline="", errors="strict")
-        reader = csv.DictReader(text_stream, delimiter=delimiter)
-        if reader.fieldnames is None:
-            return {}
-
-        fieldmap = {normalize_text(name).replace(" ", "_"): name for name in reader.fieldnames}
-        col_cnes = resolve_column(fieldmap, "CO_CNES", "CNES")
-        col_unidade = resolve_column(fieldmap, "CO_UNIDADE")
-        col_hab = resolve_column(fieldmap, "CO_CODIGO_GRUPO", "CO_HABILITACAO")
-        col_serv = resolve_column(fieldmap, "CO_SERVICO")
-        col_class = resolve_column(fieldmap, "CO_CLASSIFICACAO_SERVICO", "CO_CLASSIFICACAO")
-        col_desab = resolve_column(fieldmap, "CO_MOTIVO_DESAB")
-        col_dt_desab = resolve_column(fieldmap, "DT_DESABILITACAO")
-        col_comp_fin = resolve_column(
-            fieldmap, "COMPETENCIA_FINAL", "DT_COMPETENCIA_FINAL", "NU_COMPETENCIA_FINAL"
+    for member_name in targets:
+        encoding, delimiter = _detect_encoding_and_delimiter_strict(
+            path, preferred_hints=_HAB_ZIP_HINTS, member_name=member_name
         )
-        col_ds_hab = resolve_column(fieldmap, "DS_HABILITACAO", "NO_HABILITACAO")
-        col_ds_serv = resolve_column(fieldmap, "DS_SERVICO", "NO_SERVICO")
-        col_ds_class = resolve_column(
-            fieldmap, "DS_CLASSIFICACAO_SERVICO", "NO_CLASSIFICACAO_SERVICO"
-        )
-
-        for row in reader:
-            if _is_disabled_habilitacao_row(
-                row,
-                col_desab=col_desab,
-                col_dt_desab=col_dt_desab,
-                col_comp_fin=col_comp_fin,
-                ref_comp=ref_comp,
-            ):
+        with _open_binary_stream(
+            path, preferred_hints=_HAB_ZIP_HINTS, member_name=member_name
+        ) as bin_stream:
+            text_stream = io.TextIOWrapper(
+                bin_stream, encoding=encoding, newline="", errors="strict"
+            )
+            reader = csv.DictReader(text_stream, delimiter=delimiter)
+            if reader.fieldnames is None:
                 continue
 
-            cnes_key: str | None = None
-            raw_cnes = _get(row, col_cnes)
-            if raw_cnes:
-                cnes_key = normalize_cnes_key(raw_cnes, is_co_unidade=False)
-            elif col_unidade is not None:
-                cnes_key = normalize_cnes_key(_get(row, col_unidade), is_co_unidade=True)
-            if cnes_key is None:
-                continue
+            fieldmap = {normalize_text(name).replace(" ", "_"): name for name in reader.fieldnames}
+            col_cnes = resolve_column(fieldmap, "CO_CNES", "CNES")
+            col_unidade = resolve_column(fieldmap, "CO_UNIDADE")
+            col_hab = resolve_column(fieldmap, "CO_CODIGO_GRUPO", "CO_HABILITACAO")
+            col_serv = resolve_column(fieldmap, "CO_SERVICO")
+            col_class = resolve_column(fieldmap, "CO_CLASSIFICACAO_SERVICO", "CO_CLASSIFICACAO")
+            col_desab = resolve_column(fieldmap, "CO_MOTIVO_DESAB")
+            col_dt_desab = resolve_column(fieldmap, "DT_DESABILITACAO")
+            col_comp_fin = resolve_column(
+                fieldmap,
+                "CMPT_FIM",
+                "COMPETENCIA_FIM",
+                "COMPETENCIA_FINAL",
+                "DT_COMPETENCIA_FINAL",
+                "NU_COMPETENCIA_FINAL",
+            )
+            col_ds_hab = resolve_column(fieldmap, "DS_HABILITACAO", "NO_HABILITACAO")
+            col_ds_serv = resolve_column(fieldmap, "DS_SERVICO", "NO_SERVICO")
+            col_ds_class = resolve_column(
+                fieldmap, "DS_CLASSIFICACAO_SERVICO", "NO_CLASSIFICACAO_SERVICO"
+            )
 
-            row_mask = 0
-            raw_hab = _get(row, col_hab)
-            raw_serv = _get(row, col_serv)
-            raw_class = _get(row, col_class)
-            has_numeric_code = bool(raw_hab or raw_serv or raw_class)
+            for row in reader:
+                if _is_disabled_habilitacao_row(
+                    row,
+                    col_desab=col_desab,
+                    col_dt_desab=col_dt_desab,
+                    col_comp_fin=col_comp_fin,
+                    ref_comp=ref_comp,
+                ):
+                    continue
 
-            if raw_hab and raw_hab.isascii() and raw_hab.isdigit() and len(raw_hab) <= 4:
-                row_mask |= norm_hab_map.get(raw_hab.zfill(4), 0)
+                cnes_key: str | None = None
+                raw_cnes = _get(row, col_cnes)
+                if raw_cnes:
+                    cnes_key = normalize_cnes_key(raw_cnes, is_co_unidade=False)
+                elif col_unidade is not None:
+                    cnes_key = normalize_cnes_key(_get(row, col_unidade), is_co_unidade=True)
+                if cnes_key is None:
+                    continue
 
-            if (
-                raw_serv
-                and raw_class
-                and raw_serv.isascii()
-                and raw_class.isascii()
-                and raw_serv.isdigit()
-                and raw_class.isdigit()
-                and len(raw_serv) <= 3
-                and len(raw_class) <= 3
-            ):
-                row_mask |= norm_svc_map.get((raw_serv.zfill(3), raw_class.zfill(3)), 0)
+                row_mask = 0
+                raw_hab = _get(row, col_hab)
+                raw_serv = _get(row, col_serv)
+                raw_class = _get(row, col_class)
+                has_numeric_code = bool(raw_hab or raw_serv or raw_class)
 
-            # Fallback textual SOMENTE quando nenhum código numérico foi informado na linha,
-            # evitando burlar exclusões de escopo explícitas (ex.: 1714..1716 ou 2201..2207).
-            if not has_numeric_code:
-                for ds_col in (col_ds_hab, col_ds_serv, col_ds_class):
-                    if ds_col is not None:
-                        row_mask |= _match_habilitacao_text(_get(row, ds_col))
+                if raw_hab and raw_hab.isascii() and raw_hab.isdigit() and len(raw_hab) <= 4:
+                    row_mask |= norm_hab_map.get(raw_hab.zfill(4), 0)
 
-            if row_mask:
-                result[cnes_key] = _validate_mask_value(result.get(cnes_key, 0) | row_mask)
+                if (
+                    raw_serv
+                    and raw_class
+                    and raw_serv.isascii()
+                    and raw_class.isascii()
+                    and raw_serv.isdigit()
+                    and raw_class.isdigit()
+                    and len(raw_serv) <= 3
+                    and len(raw_class) <= 3
+                ):
+                    row_mask |= norm_svc_map.get((raw_serv.zfill(3), raw_class.zfill(3)), 0)
+
+                # Fallback textual SOMENTE quando nenhum código numérico foi informado na linha,
+                # evitando burlar exclusões de escopo explícitas (ex.: 1714..1716 ou 2201..2207).
+                if not has_numeric_code:
+                    for ds_col in (col_ds_hab, col_ds_serv, col_ds_class):
+                        if ds_col is not None:
+                            row_mask |= _match_habilitacao_text(_get(row, ds_col))
+
+                if row_mask:
+                    result[cnes_key] = _validate_mask_value(result.get(cnes_key, 0) | row_mask)
 
     return result
 
