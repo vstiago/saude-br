@@ -165,3 +165,11 @@ def test_verify_cnes_snapshot_detects_missing_uf_and_low_hab_and_symlink(tmp_pat
     with pytest.raises(ValueError, match="symlink rejeitado"):
         verify_cnes_snapshot(sym_dir, min_rows=10)
     assert main(["--cnes-dir", str(sym_dir), "--min-rows", "10"]) == 1
+
+
+def test_verify_cnes_snapshot_rejects_oversized_gzip_and_manifest(tmp_path: Path) -> None:
+    snap = _write_fake_cnes_snapshot(tmp_path / "bomb")
+    with pytest.raises(ValueError, match="excedeu o limite de 128 bytes descomprimidos"):
+        verify_cnes_snapshot(snap, min_rows=10, max_decompressed_bytes=128)
+    with pytest.raises(ValueError, match="Manifesto CNES inválido ou ilegível"):
+        verify_cnes_snapshot(snap, min_rows=10, max_manifest_bytes=64)

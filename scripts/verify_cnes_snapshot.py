@@ -11,11 +11,19 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+from ecobr_core.snapshots import read_regular_file_nofollow
+
+MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_COMPRESSED_SHARD_BYTES = 32 * 1024 * 1024
+MAX_DECOMPRESSED_SHARD_BYTES = 64 * 1024 * 1024
+_DECOMPRESS_CHUNK_BYTES = 65_536
 
 EXPECTED_UFS: frozenset[str] = frozenset(
     {
@@ -50,12 +58,20 @@ EXPECTED_UFS: frozenset[str] = frozenset(
 )
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65_536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _decompress_gzip_bounded(raw: bytes, max_bytes: int) -> bytes:
+    """Descomprime payload gzip em streaming impondo limite real de bytes descomprimidos."""
+    out = bytearray()
+    with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as gz:
+        while True:
+            chunk = gz.read(_DECOMPRESS_CHUNK_BYTES)
+            if not chunk:
+                break
+            if len(out) + len(chunk) > max_bytes:
+                raise ValueError(
+                    f"Payload gzip excedeu o limite de {max_bytes} bytes descomprimidos."
+                )
+            out.extend(chunk)
+    return bytes(out)
 
 
 def verify_cnes_snapshot(
@@ -67,6 +83,9 @@ def verify_cnes_snapshot(
     min_cacon_unacon: int = 0,
     min_cer: int = 0,
     min_crie: int = 0,
+    max_manifest_bytes: int = MAX_MANIFEST_BYTES,
+    max_compressed_bytes: int = MAX_COMPRESSED_SHARD_BYTES,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_SHARD_BYTES,
 ) -> dict[str, Any]:
     """Valida manifesto, 27 shards, SHA-256, municípios e habilitações opcionais.
 
@@ -80,15 +99,11 @@ def verify_cnes_snapshot(
 
     root = cnes_dir.resolve()
     manifest_path = cnes_dir / "cnes-manifest.json"
-    if manifest_path.is_symlink():
-        raise ValueError(f"Manifesto CNES não pode ser symlink: {manifest_path}")
-    if not manifest_path.is_file():
-        raise ValueError(f"Manifesto CNES ausente: {manifest_path}")
-
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Manifesto CNES ilegível: {exc}") from exc
+        manifest_raw = read_regular_file_nofollow(manifest_path, max_manifest_bytes)
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Manifesto CNES inválido ou ilegível: {exc}") from exc
     if not isinstance(manifest, dict):
         raise ValueError("Manifesto CNES deve ser um objeto JSON.")
 
@@ -159,13 +174,21 @@ def verify_cnes_snapshot(
             continue
 
         shard_path = cnes_dir / expected_name
-        if shard_path.is_symlink() or not shard_path.is_file():
+        if not shard_path.exists() and not shard_path.is_symlink():
+            continue
+        if shard_path.is_symlink():
             continue
         if shard_path.resolve().parent != root:
             errors.append(f"{uf}: caminho de shard fora do diretório CNES.")
             continue
 
-        actual_size = shard_path.stat().st_size
+        try:
+            raw = read_regular_file_nofollow(shard_path, max_compressed_bytes)
+        except (OSError, ValueError) as exc:
+            errors.append(f"{uf}: shard inválido ou acima do limite ({exc}).")
+            continue
+
+        actual_size = len(raw)
         expected_size = meta.get("size_bytes")
         if (
             isinstance(expected_size, int)
@@ -174,14 +197,15 @@ def verify_cnes_snapshot(
         ):
             errors.append(f"{uf}: size_bytes divergente ({actual_size} != {expected_size}).")
 
-        actual_sha = _sha256_file(shard_path)
+        actual_sha = hashlib.sha256(raw).hexdigest()
         expected_sha = meta.get("sha256")
         if not isinstance(expected_sha, str) or actual_sha != expected_sha.lower():
             errors.append(f"{uf}: SHA-256 divergente ({actual_sha} != {expected_sha!r}).")
 
         try:
-            shard = json.loads(gzip.decompress(shard_path.read_bytes()).decode("utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            decompressed = _decompress_gzip_bounded(raw, max_decompressed_bytes)
+            shard = json.loads(decompressed.decode("utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             errors.append(f"{uf}: shard ilegível ({exc}).")
             continue
         if not isinstance(shard, dict):
