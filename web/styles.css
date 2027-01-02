@@ -3127,6 +3127,7 @@ th {
   }
 
   .cnes-action-link {
+    display: inline;
     min-height: 0;
     padding: 0;
     color: #000000;

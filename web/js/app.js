@@ -2766,8 +2766,8 @@ function wireCnes() {
         out.appendChild(
           el(
             "p",
-            { class: "status-note" },
-            "Este snapshot local não inclui os nomes dos municípios para esta UF; filtre pelo código IBGE de 6 dígitos até a atualização da base.",
+            { class: "status-note", role: "note" },
+            "Esta base local não inclui os nomes dos municípios para esta UF; filtre pelo código IBGE de 6 ou 7 dígitos até a atualização da base.",
           ),
         );
       }

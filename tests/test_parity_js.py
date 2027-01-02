@@ -13794,6 +13794,9 @@ process.stdout.write(JSON.stringify({
         "99999999",
         "999999999",
         "3322-3000 - 01",
+        "3322-3000 -01",
+        "3322-3000- 01",
+        "3322-3000--01",
         "3322-3000-01",
         "(68) 3322-3000 - 12",
         "(68) 3322-3000-12",
@@ -13891,6 +13894,9 @@ process.stdout.write(JSON.stringify({
         "99999999",
         "999999999",
         "3322-3000 - 01",
+        "3322-3000 -01",
+        "3322-3000- 01",
+        "3322-3000--01",
         "3322-3000-01",
         "(68) 3322-3000 - 12",
         "(68) 3322-3000-12",
@@ -14040,7 +14046,8 @@ const summary = buildPanelPlainTextSummary({
   legalNotice: "Aviso.",
 });
 
-// Protege override maxResults em report.js para 20 unidades completas no "Copiar resumo".
+// Protege override maxResults em report.js: título + KPI/notas (>= 3 linhas) + 20 unidades
+// ultrapassam o teto padrão de 22 linhas em report-core.js:341.
 const out20 = new FakeNode("div");
 const unidades20 = Array.from({ length: 20 }, (_, i) => ({
   ...res.unidades[0],
@@ -14048,13 +14055,26 @@ const unidades20 = Array.from({ length: 20 }, (_, i) => ({
   nome_fantasia: `UBS LOTE ${i + 1}`,
 }));
 renderCnesUnidades(out20, unidades20);
+const header20 = [
+  "20 unidade(s) SUS encontrada(s)",
+  "UF: AC · Base da UF carregada",
+  "Encontradas: 20 · Todas exibidas",
+  "Consulte horários na unidade.",
+].map((text) => ({
+  tagName: "P",
+  textContent: text,
+  getAttribute: () => null,
+  closest: () => null,
+  querySelector: () => null,
+}));
 const box20 = {
   hidden: false,
   classList: { contains: (c) => c === "result-box" },
   parentElement: null,
   querySelector: () => null,
-  querySelectorAll: (sel) => (sel === "[data-cnes-resumo]" ? out20.querySelectorAll(sel) : []),
-  textContent: "20 unidade(s) SUS encontrada(s)",
+  querySelectorAll: (sel) =>
+    sel === "[data-cnes-resumo]" ? out20.querySelectorAll(sel) : sel.includes("p") ? header20 : [],
+  textContent: "",
 };
 const panel20 = {
   id: "panel-unidades-sus",
@@ -14062,6 +14082,7 @@ const panel20 = {
   querySelectorAll: (sel) => (sel.includes(".result-box") ? [box20] : []),
   querySelector: () => null,
 };
+const lines20 = collectActiveResultLines(panel20);
 const summary20 = buildPanelPlainTextSummary({
   panelEl: panel20,
   tool: { title: "Unidades SUS" },
@@ -14069,7 +14090,17 @@ const summary20 = buildPanelPlainTextSummary({
   legalNotice: "Aviso.",
 });
 process.stdout.write(
-  JSON.stringify({ links, tableAttrs, rows, containers, inner, lines, summary, summary20 }),
+  JSON.stringify({
+    links,
+    tableAttrs,
+    rows,
+    containers,
+    inner,
+    lines,
+    lines20,
+    summary,
+    summary20,
+  }),
 );
 """
     shard: dict[str, Any] = {
@@ -14150,5 +14181,6 @@ process.stdout.write(
     assert "UBS C (UBS) — CNES 3" in js["lines"]
     assert not any("javascript:" in line for line in js["lines"])
     assert f"• {resumo_a}" in js["summary"]
+    assert len(js["lines20"]) >= 23
     for idx in range(1, 21):
         assert f"UBS LOTE {idx} (UBS)" in js["summary20"]

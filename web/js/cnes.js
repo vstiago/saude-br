@@ -456,8 +456,8 @@ export function formatTelefoneCnes(raw) {
   // "3322-3000-01") antes de extrair dígitos, evitando gerar link tel: corrompido.
   if (
     !/^\+?[0-9\s().-]+$/.test(texto) ||
-    /\s-\s/.test(texto) ||
-    /(?:^|[^\d])\d{4,5}-\d{4}-\d{1,4}$/.test(texto)
+    /\s+-|-\s+|--/.test(texto) ||
+    /(?:^|[^\d])\d{4,5}\s*-\s*\d{4}\s*-+\s*\d{1,4}$/.test(texto)
   ) {
     return { texto, tel: null };
   }
