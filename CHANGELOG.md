@@ -3,7 +3,7 @@
 Todas as mudanças notáveis do `saude-br` são documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [0.9.3] — 2027-01-02
+## [0.10.0] — 2027-01-02
 
 ### Adicionado / Melhorado
 - **Unidades SUS — endereço completo, telefone e link de mapa (`#143`, PR `#148`):**
@@ -12,12 +12,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 - **ETL CNES — resolução de município via tabela IBGE versionada (`#144`, PR `#149`):**
   - Adiciona `src/saude_br/data/ibge_municipios.csv` (5.571 municípios), `etl/cnes/municipios.py` e `scripts/update_ibge_municipios.py` (com `fetch_url_resilient`, HTTPS obrigatório e allowlist exata `servicodados.ibge.gov.br`).
   - Resolve `municipio` no `parse_cnes_input` via `CO_IBGE` (priorizado sobre `CO_MUNICIPIO_GESTOR`) com conferência de UF, registra estatísticas no manifesto e falha antes de escrever SQLite/shards quando > 0,5% das linhas ou qualquer UF fica 100% sem nome (validado em 81.420/81.420 = 100% no CSV oficial).
-- **ETL CNES — auto-descoberta FTP de habilitações e guardas de qualidade (`#145`, PR `#150`):**
-  - Adiciona `etl/cnes/habilitacoes.py` (`ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_AAAAMM.ZIP`, fallback `M → M-1 → M-2`, streaming com limite de 1 GiB e SHA-256 incremental), leitura multi-membro de `rlEstabSipac*` + `rlEstabServClass*` (ignorando `tb*`), filtro de `CMPT_FIM` vencido, `check_habilitacoes_quality` e flag `--auto-discover-cnes-habilitacoes` (default ativo em `.github/workflows/etl-saude-monthly.yml`).
-- **Publicação & verificação de snapshot (`Refs #146`):**
-  - Adiciona paridade de habilitações CNES em `scripts/publish_snapshot.sh` (`FILE > URL > AUTO_DISCOVER`, mínimos `200`/`200`).
-  - Adiciona `scripts/verify_cnes_snapshot.py` (e testes) validando os 27 shards, SHA-256, cobertura mínima de municípios (`>= 99,5%`) e `has_habilitacoes` / contagens mínimas.
-  - Sobe versão para `0.9.3`, cache do Service Worker para `saude-br-v0.9.3-1` e atualiza `web/llms.txt` / `web/llms-full.txt` / `README.md`.
+- **ETL CNES — auto-descoberta FTP de habilitações, schema real e guardas (`#145`, PR `#150`, PR `#155`):**
+  - Adiciona `etl/cnes/habilitacoes.py` (`ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_AAAAMM.ZIP`, fallback `M → M-1 → M-2`, streaming com limite de 1 GiB e SHA-256 incremental), leitura multi-membro de `rlEstabSipac*` + `rlEstabServClass*` (ignorando `tb*`), suporte ao schema real (`COD_SUB_GRUPO_HABILITACAO`, `CMTP_FIM`, sentinelas `999999`/`99/9999`/`9999-99`, `MMYYYY`, `ST_ATIVO_SN`), `check_habilitacoes_quality` e `--auto-discover-cnes-habilitacoes` (default ativo em `.github/workflows/etl-saude-monthly.yml`).
+- **Polimentos PWA/UX/a11y/segurança em Unidades SUS (`#152`, PR `#156`):**
+  - Lista oficial ANATEL dos 67 DDDs em `isValidDdd`, suporte a `+55 0XX`, rejeição de placeholders repetidos e ramais com hífen em `formatTelefoneCnes`, validação estrita de `URL` em `formatCnesUnidadeResumo`/`safeCnesMapaUrl`, `aria-label` na tabela, espaços textuais em `tdUnidade`, KPI `"Nenhuma listada"`, aviso para snapshot sem municípios, impressão legível dos destinos de links e teste de `"Copiar resumo"` com 20 unidades.
+- **Endurecimento ETL CNES, scripts e CI (`#153`, PR `#157`):**
+  - `isascii() and isdigit()` em `cod6`/`cod7`, rejeição de controle/fórmulas CSV, escrita atômica e teto em `--input-json`, `exact_hosts` em redirects, mês `01..12` + `re.ASCII` + `Cc`/`Cf` + bloqueio de subdiretório relativo + `NamedTemporaryFile` no FTP, bloqueio de fallback `tb*` (Zero-PII), `_DecompressBudget` acumulado + razão `200:1`, filtro `CO_AMBULATORIAL_SUS`/`CO_HOSPITALAR_SUS` em `rlEstabServClass`, exclusão de `tp_unidade == "84"` do fallback `servico_habilitado`, `mkdir` pós-guardas, `cnes-manifest.json` atômico, `source_status.cnes_municipios`, log sanitizado, `verify_cnes_snapshot.py` estrito e encadeado em `publish_snapshot.sh`, e SHAs de 40 caracteres em `etl-saude-monthly.yml`.
+- **Documentação, textos cidadãos e preparação `v0.10.0` (`Refs #146`, `Refs #154`, PR `#151`):**
+  - Atualiza card do Hub e `#panel-unidades-sus` (`web/index.html`) com endereço, telefone, mapa, precisão de coordenadas (5 casas CNES vs `0,01°` da consulta do usuário) e escopo de CRIE (`174/002`) e Hemocentro (`tipo 69` / `128/001`).
+  - Documenta limitação FTP sem TLS e controles compensatórios em `etl/cnes/habilitacoes.py`, fontes IBGE/FTP CNES em `web/llms-full.txt` e variáveis de habilitações / `verify_cnes_snapshot.py` no `README.md`.
+  - Bump coordenado para `0.10.0` (`pyproject.toml`, `uv.lock`, `__init__.py`, `catalog_store.py`, `server.json`, `web/llms-full.txt`, `README.md`) e Service Worker `saude-br-v0.10.0-1`.
 
 ## [0.9.2] — 2026-12-27
 
