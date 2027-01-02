@@ -2848,6 +2848,7 @@ th {
   display: block;
 }
 
+/* Layout de cartões em .split-grid a 1280x800 (coluna < 720px) é intencional para evitar overflow horizontal. */
 @container (max-width: 719px) {
   .cnes-desktop-table {
     display: none;
@@ -3152,11 +3153,8 @@ th {
     overflow-wrap: anywhere;
   }
 
-  .cnes-card-actions .cnes-action-link[href^="tel:"]::after {
-    content: " (" attr(href) ")";
-    font-weight: 400;
-    font-size: 0.72rem;
-    color: #334155;
+  .cnes-card-actions .cnes-action-link[href^="tel:"] {
+    display: none;
   }
 
   body {
