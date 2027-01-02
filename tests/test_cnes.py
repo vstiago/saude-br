@@ -13,7 +13,14 @@ from etl.cnes.build import build_cnes_artifacts
 from etl.common import init_saude_sqlite_schema
 from pydantic import ValidationError
 
-from saude_br.cnes import CnesUnidadesInput, buscar_unidades_sus_cnes
+from saude_br.cnes import (
+    CnesUnidadeItem,
+    CnesUnidadesInput,
+    build_mapa_url,
+    buscar_unidades_sus_cnes,
+    formatar_cep_cnes,
+    montar_endereco_completo,
+)
 
 _SHARD_PI: dict[str, Any] = {
     "uf": "PI",
@@ -666,3 +673,168 @@ def test_build_cnes_artifacts_without_hab_input_marks_hemocentro_properly(tmp_pa
         )
         assert res.total_encontradas == 0
         assert "não inclui a camada opcional de habilitações/serviços" in res.resumo
+
+
+# --- WBS 10.1: endereço completo e link de mapa (paridade com web/js/cnes.js) ---
+
+_MAPA = "https://www.google.com/maps/search/?api=1&query="
+
+
+def _unidade(**overrides: Any) -> CnesUnidadeItem:
+    base: dict[str, Any] = {
+        "co_cnes": "1000001",
+        "nome_fantasia": "UBS CENTRO",
+        "categoria": "ubs",
+        "tp_unidade": "02",
+        "descricao_tipo": "UBS",
+        "uf": "PI",
+        "codigo_ibge": "221100",
+        "municipio": "TERESINA",
+        "bairro": "CENTRO",
+        "endereco": "RUA A, 10",
+        "cep_unidade": "64000000",
+        "telefone_unidade": "8633330001",
+        "latitude": None,
+        "longitude": None,
+    }
+    base.update(overrides)
+    return CnesUnidadeItem(**base)
+
+
+def test_cnes_shard_rows_expose_endereco_completo_and_link_mapa() -> None:
+    res = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="PI"), shard_data=_SHARD_PI)
+    by_cnes = {u.co_cnes: u for u in res.unidades}
+    ubs = by_cnes["1000001"]
+    assert ubs.endereco_completo == "RUA A, 10, CENTRO, TERESINA - PI, CEP 64000-000"
+    assert ubs.link_mapa == f"{_MAPA}-5.09,-42.8"
+    caps = by_cnes["1000003"]
+    assert caps.endereco_completo == "RUA C, 30, FATIMA, TERESINA - PI, CEP 64001-000"
+    assert caps.link_mapa == f"{_MAPA}-5.1,-42.79"
+    dumped = res.model_dump(mode="json")["unidades"][0]
+    assert {"endereco_completo", "link_mapa"} <= set(dumped)
+
+
+def test_cnes_link_mapa_never_contains_user_location() -> None:
+    # Zero-PII: a busca por raio usa a localização aproximada de quem consulta, mas o link
+    # leva só as coordenadas públicas do estabelecimento.
+    res = buscar_unidades_sus_cnes(
+        CnesUnidadesInput(uf="PI", latitude=-5.0, longitude=-42.5, raio_km=100.0),
+        shard_data=_SHARD_PI,
+    )
+    assert res.total_encontradas == 3
+    for u in res.unidades:
+        assert u.link_mapa == f"{_MAPA}{u.latitude},{u.longitude}"
+        assert "-42.5" not in (u.link_mapa or "")
+        assert "query=-5," not in (u.link_mapa or "")
+
+
+def test_build_mapa_url_without_coords_encodes_address_with_accents() -> None:
+    u = _unidade(
+        nome_fantasia="UBS SÃO JOSÉ & CIA",
+        endereco="RUA Dª  MARIA (ANTIGA 7),\u00a0S/N ",
+        bairro="",
+        municipio="",
+        cep_unidade="64.000-100",
+    )
+    assert montar_endereco_completo(u) == "RUA Dª MARIA (ANTIGA 7), S/N, PI, CEP 64000-100"
+    assert build_mapa_url(u) == (
+        f"{_MAPA}UBS%20S%C3%83O%20JOS%C3%89%20%26%20CIA%2C%20RUA%20D%C2%AA%20MARIA%20"
+        "(ANTIGA%207)%2C%20S%2FN%2C%20PI%2C%2064000-100"
+    )
+
+
+def test_build_mapa_url_none_without_coords_and_address() -> None:
+    u = _unidade(endereco="  ", cep_unidade="0", bairro="CENTRO")
+    assert build_mapa_url(u) is None
+    assert montar_endereco_completo(u) == "CENTRO, TERESINA - PI"
+    empty = _unidade(endereco="", cep_unidade="", bairro="", municipio="")
+    assert montar_endereco_completo(empty) == ""
+    assert build_mapa_url(empty) is None
+    # Só CEP válido já basta para o link de busca.
+    only_cep = _unidade(endereco="", bairro="", municipio="", cep_unidade="64000000")
+    assert build_mapa_url(only_cep) == f"{_MAPA}UBS%20CENTRO%2C%20PI%2C%2064000-000"
+
+
+def test_build_mapa_url_coord_formatting_without_exponent() -> None:
+    assert build_mapa_url(_unidade(latitude=-1e-05, longitude=-51.0)) == (f"{_MAPA}-0.00001,-51")
+    assert build_mapa_url(_unidade(latitude=0.0, longitude=-60.12345)) == f"{_MAPA}0,-60.12345"
+    # Uma coordenada ausente cai para a busca por endereço.
+    assert build_mapa_url(_unidade(latitude=-5.0, longitude=None)) == (
+        f"{_MAPA}UBS%20CENTRO%2C%20RUA%20A%2C%2010%2C%20CENTRO%2C%20TERESINA%20-%20PI%2C%2064000-000"
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("64000000", "64000-000"), ("64.000-000", "64000-000"), ("6400000", ""), ("00000000", "")],
+)
+def test_formatar_cep_cnes(raw: str, expected: str) -> None:
+    assert formatar_cep_cnes(raw) == expected
+
+
+def test_cnes_sqlite_rows_expose_endereco_completo_and_link_mapa(tmp_path: Path) -> None:
+    db_path = tmp_path / "addr.sqlite"
+    conn = sqlite3.connect(db_path)
+    init_saude_sqlite_schema(conn)
+    conn.executemany(
+        "INSERT INTO cnes_estabelecimentos ("
+        "co_cnes, nome_fantasia, nome_norm, tp_unidade, categoria, descricao_tipo, "
+        "uf, codigo_ibge, municipio, bairro, logradouro, numero, cep_unidade, "
+        "telefone_unidade, atende_sus, latitude, longitude, habilitacoes_mask"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                "7000001",
+                "UPA NORTE",
+                "UPA NORTE",
+                "73",
+                "upa",
+                "Pronto Atendimento",
+                "AC",
+                "120040",
+                "",
+                "BOSQUE",
+                "AV CEARA",
+                "100",
+                "69900000",
+                "6832230000",
+                1,
+                None,
+                None,
+                0,
+            ),
+            (
+                "7000002",
+                "UBS SEM ENDERECO",
+                "UBS SEM ENDERECO",
+                "02",
+                "ubs",
+                "UBS",
+                "AC",
+                "120040",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                1,
+                -9.97,
+                -67.81,
+                0,
+            ),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    res = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="AC"), sqlite_path=db_path)
+    by_cnes = {u.co_cnes: u for u in res.unidades}
+    upa = by_cnes["7000001"]
+    assert upa.endereco_completo == "AV CEARA, 100, BOSQUE, AC, CEP 69900-000"
+    assert upa.link_mapa == (
+        f"{_MAPA}UPA%20NORTE%2C%20AV%20CEARA%2C%20100%2C%20BOSQUE%2C%20AC%2C%2069900-000"
+    )
+    ubs = by_cnes["7000002"]
+    assert ubs.endereco_completo == ""
+    assert ubs.link_mapa == f"{_MAPA}-9.97,-67.81"

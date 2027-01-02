@@ -2835,6 +2835,91 @@ th {
   display: block;
 }
 
+/* Unidades SUS (CNES): tabela em painel largo, cartões em painel estreito/mobile */
+.cnes-results {
+  container-type: inline-size;
+}
+
+.cnes-card-list {
+  display: none;
+}
+
+.cnes-desktop-table {
+  display: block;
+}
+
+@container (max-width: 719px) {
+  .cnes-desktop-table {
+    display: none;
+  }
+
+  .cnes-card-list {
+    display: grid;
+  }
+}
+
+.cnes-unidades-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.cnes-unidade-nome {
+  display: block;
+}
+
+.cnes-unidade-tipo {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.cnes-hab-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+}
+
+.cnes-muted {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+/* Alvos de toque >= 44px (WCAG 2.5.5); foco visível herdado de a:focus-visible */
+.cnes-action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.2rem;
+  border-radius: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cnes-card-endereco {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-primary);
+}
+
+.cnes-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cnes-card-actions .cnes-action-link {
+  justify-content: center;
+  min-width: 88px;
+  padding: 0 1rem;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
 .lme-shortcut-grid {
   display: flex;
   flex-wrap: wrap;
@@ -2916,6 +3001,14 @@ th {
   }
 
   .op-ans-card-list {
+    display: grid;
+  }
+
+  .cnes-desktop-table {
+    display: none;
+  }
+
+  .cnes-card-list {
     display: grid;
   }
 }

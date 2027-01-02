@@ -190,7 +190,11 @@ def create_mcp_server() -> MCPServer:
         annotations=READ_ONLY_ANNOTATIONS,
     )
     def buscar_unidades_sus_cnes_tool(entrada: CnesUnidadesInput) -> dict[str, Any]:
-        """Localiza unidades SUS por UF, IBGE, habilitação ou raio aproximado (0,01° Zero-PII)."""
+        """Localiza unidades SUS por UF, IBGE, habilitação ou raio aproximado (0,01° Zero-PII).
+
+        Cada unidade traz `endereco_completo` e `link_mapa` (montados só com dados públicos do
+        estabelecimento; a localização de quem consulta nunca entra no link).
+        """
         try:
             res = buscar_unidades_sus_cnes(entrada, sqlite_path=_active_sqlite_path())
             return res.model_dump(mode="json")

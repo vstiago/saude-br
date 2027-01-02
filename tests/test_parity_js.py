@@ -6554,7 +6554,7 @@ process.stdout.write(JSON.stringify(out));
 
 def test_sw_v090_shard_caches_and_app_relative_data_urls() -> None:
     sw_src = (ROOT / "web" / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.9.2-1"' in sw_src
+    assert 'CACHE_NAME = "saude-br-v0.9.2-2"' in sw_src
     for cache_name in (
         "saude-br-meds-shards-v1",
         "saude-br-cnes-shards-v1",
@@ -10016,7 +10016,7 @@ def test_wbs92_round1_session_pii_bounds_mask_cursor_and_disclosure() -> None:
         pytest.skip("node não disponível")
 
     app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "saude-br-v0.9.2-1"' in (ROOT / "web" / "sw.js").read_text(
+    assert 'CACHE_NAME = "saude-br-v0.9.2-2"' in (ROOT / "web" / "sw.js").read_text(
         encoding="utf-8"
     )
     assert "runInitial: false," in app_js.split("const applyRouteFromHash =")[1]
@@ -11540,7 +11540,7 @@ def test_wbs95_paciente_split_requerimentos_filas_and_legacy_hash() -> None:
 
     # Invariantes globais WBS 9.5
     assert 'type="date"' not in html_src.lower()
-    assert 'CACHE_NAME = "saude-br-v0.9.2-1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.2-2"' in sw_js
     for fname, src in (("app.js", app_js), ("shell.js", shell_js)):
         assert "localStorage" not in src, fname
         assert "sessionStorage" not in src, fname
@@ -12076,7 +12076,7 @@ def test_wbs96_modernized_tools_regressions() -> None:
         assert forbidden not in app_js, forbidden
         assert forbidden not in shell_js, forbidden
     assert '"./vendor/ecobr/compare-core.js"' in sw_js
-    assert 'CACHE_NAME = "saude-br-v0.9.2-1"' in sw_js
+    assert 'CACHE_NAME = "saude-br-v0.9.2-2"' in sw_js
     assert "absentManifests.add(key);" in app_js
     assert 'if (key === "rol-ans") {\n        absentManifests.add(key);' not in app_js
 
@@ -13620,3 +13620,387 @@ console.log(JSON.stringify({ ok: true }));
 """
     res = _run_node(script, {"valid_gz": valid_gz, "invalid_utf8_gz": invalid_utf8_gz})
     assert res == {"ok": True}
+
+
+def test_python_js_parity_cnes_endereco_completo_e_link_mapa() -> None:
+    from saude_br.cnes import CnesUnidadeItem, build_mapa_url, montar_endereco_completo
+
+    shard: dict[str, Any] = {
+        "uf": "AC",
+        "municipios": ["", "CRUZEIRO DO SUL"],
+        "bairros": ["", "CENTRO", "VILA  SÃO\tJOSÉ"],
+        "tipos": ["UBS", "UPA"],
+        "rows": [
+            [
+                "1",
+                "UBS COORD",
+                1,
+                "02",
+                0,
+                "120040",
+                0,
+                1,
+                "RUA A, 1",
+                "69900000",
+                "68",
+                -9.97,
+                -67.81,
+            ],
+            [
+                "2",
+                "UPA SEM COORD",
+                2,
+                "73",
+                1,
+                "120020",
+                1,
+                2,
+                "AV. D'ÁVILA (KM 3)!*~",
+                "69980-000",
+                "",
+                None,
+                None,
+            ],
+            ["3", "UBS SEM NADA", 1, "02", 0, "120040", 0, 0, "", "0", "", None, None],
+            ["4", "UBS SO CEP", 1, "02", 0, "120040", 0, 0, " ", "69.900-100", "", None, None],
+            ["5", "UBS EQUADOR", 1, "02", 0, "120040", 0, 0, "R\u00a0B", "", "", -0.00001, -50.0],
+        ],
+    }
+    helper_cases: list[dict[str, Any]] = [
+        {
+            "nome_fantasia": "CAPS 😀 Ação",
+            "endereco": "\n RUA\u2003X  , 5 ",
+            "bairro": " B ",
+            "municipio": "RIO BRANCO",
+            "uf": "AC",
+            "cep_unidade": "69.900-000",
+            "latitude": None,
+            "longitude": None,
+        },
+        {
+            "nome_fantasia": "X",
+            "endereco": "",
+            "bairro": "CENTRO",
+            "municipio": "",
+            "uf": "AC",
+            "cep_unidade": "123",
+            "latitude": None,
+            "longitude": None,
+        },
+        {
+            "nome_fantasia": "Y",
+            "endereco": "R 1",
+            "bairro": "",
+            "municipio": "",
+            "uf": "",
+            "cep_unidade": "",
+            "latitude": -0.0,
+            "longitude": -60.1,
+        },
+        {
+            "nome_fantasia": "Z",
+            "endereco": "R 1",
+            "bairro": "",
+            "municipio": "M",
+            "uf": "",
+            "cep_unidade": "",
+            "latitude": 1.5e-07,
+            "longitude": -33.123456789,
+        },
+    ]
+    script = r"""
+import fs from "node:fs";
+import {
+  buildMapaUrl,
+  buscarUnidadesSusCnes,
+  formatCnesUnidadeResumo,
+  formatTelefoneCnes,
+  formatarCepCnes,
+  montarEnderecoCompleto,
+} from "./web/js/cnes.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const res = buscarUnidadesSusCnes({ uf: "AC", limite: 50 }, input.shard, {});
+const helpers = input.helperCases.map((u) => ({
+  endereco_completo: montarEnderecoCompleto(u),
+  link_mapa: buildMapaUrl(u),
+}));
+const phones = Object.fromEntries(input.phones.map((p) => [p, formatTelefoneCnes(p)]));
+const resumo = formatCnesUnidadeResumo(res.unidades.find((u) => u.co_cnes === "1"), {
+  tipoLabel: "UBS",
+});
+process.stdout.write(JSON.stringify({
+  unidades: res.unidades.map((u) => ({
+    co_cnes: u.co_cnes,
+    endereco_completo: u.endereco_completo,
+    link_mapa: u.link_mapa,
+  })),
+  helpers,
+  phones,
+  resumo,
+  cep: [formatarCepCnes(null), formatarCepCnes("\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17\uFF18")],
+  nonObject: [buildMapaUrl(null), montarEnderecoCompleto("x")],
+}));
+"""
+    phones = [
+        "(68) 3322-3000",
+        "6833223000",
+        "068 3322 3000",
+        "+55 68 99988-7766",
+        "68999887766",
+        "3322-3000",
+        "999887766",
+        "0800 123 4567",
+        "08001234567",
+        "(00) 3322-3000",
+        "6812345678",
+        "3322-3000 / 3322-3001",
+        "3322-3000 R 12",
+        "3322-3000 ramal 12",
+        "3322-3000/01",
+        "3322-3000 / 01",
+        "(68) 9998-7766 ramal 1",
+        "3322-3000, 3322-3001",
+        "3322-3000; 01",
+        "  ",
+        "ramal 12",
+    ]
+    js = _run_node(script, {"shard": shard, "helperCases": helper_cases, "phones": phones})
+
+    py = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="AC", limite=50), shard_data=shard)
+    assert js["unidades"] == [
+        {"co_cnes": u.co_cnes, "endereco_completo": u.endereco_completo, "link_mapa": u.link_mapa}
+        for u in py.unidades
+    ]
+    by_cnes = {u["co_cnes"]: u for u in js["unidades"]}
+    assert by_cnes["1"]["link_mapa"].endswith("query=-9.97,-67.81")
+    assert by_cnes["2"]["endereco_completo"] == (
+        "AV. D'ÁVILA (KM 3)!*~, VILA SÃO JOSÉ, CRUZEIRO DO SUL - AC, CEP 69980-000"
+    )
+    assert by_cnes["3"] == {"co_cnes": "3", "endereco_completo": "", "link_mapa": None}
+    assert by_cnes["4"]["endereco_completo"] == "AC, CEP 69900-100"
+    assert by_cnes["5"]["link_mapa"].endswith("query=-0.00001,-50")
+
+    base: dict[str, Any] = {
+        "co_cnes": "1",
+        "categoria": "ubs",
+        "tp_unidade": "02",
+        "descricao_tipo": "UBS",
+        "codigo_ibge": "120040",
+        "telefone_unidade": "",
+    }
+    py_helpers: list[dict[str, Any]] = []
+    for case in helper_cases:
+        item = CnesUnidadeItem.model_validate({**base, **case})
+        py_helpers.append(
+            {"endereco_completo": montar_endereco_completo(item), "link_mapa": build_mapa_url(item)}
+        )
+    assert js["helpers"] == py_helpers
+    assert js["helpers"][2]["link_mapa"].endswith("query=0,-60.1")
+    assert js["helpers"][3]["link_mapa"].endswith("query=0.00000015,-33.123456789")
+
+    # Telefone: normalização só de exibição (JS); `tel:` apenas quando discável com DDD.
+    ph = js["phones"]
+    assert ph["(68) 3322-3000"] == {"texto": "(68) 3322-3000", "tel": "tel:+556833223000"}
+    assert ph["6833223000"] == ph["(68) 3322-3000"]
+    assert ph["068 3322 3000"] == ph["(68) 3322-3000"]
+    assert ph["+55 68 99988-7766"] == {"texto": "(68) 99988-7766", "tel": "tel:+5568999887766"}
+    assert ph["68999887766"] == ph["+55 68 99988-7766"]
+    assert ph["3322-3000"] == {"texto": "3322-3000", "tel": None}
+    assert ph["999887766"] == {"texto": "99988-7766", "tel": None}
+    assert ph["0800 123 4567"] == {"texto": "0800 123 4567", "tel": "tel:08001234567"}
+    assert ph["08001234567"] == ph["0800 123 4567"]
+    assert ph["(00) 3322-3000"] == {"texto": "(00) 3322-3000", "tel": None}
+    assert ph["6812345678"] == {"texto": "6812345678", "tel": None}
+    assert ph["3322-3000 / 3322-3001"] == {"texto": "3322-3000 / 3322-3001", "tel": None}
+    for bad in (
+        "3322-3000 R 12",
+        "3322-3000 ramal 12",
+        "3322-3000/01",
+        "3322-3000 / 01",
+        "(68) 9998-7766 ramal 1",
+        "3322-3000, 3322-3001",
+        "3322-3000; 01",
+    ):
+        assert ph[bad] == {"texto": bad, "tel": None}
+    assert ph["  "] == {"texto": "", "tel": None}
+    assert ph["ramal 12"] == {"texto": "ramal 12", "tel": None}
+
+    assert js["resumo"] == (
+        "UBS COORD (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: 68 — "
+        "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 — CNES 1"
+    )
+    assert js["cep"] == ["", ""]
+    assert js["nonObject"] == [None, ""]
+
+
+def test_cnes_ui_render_endereco_contato_mapa_e_resumo() -> None:
+    app_js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    render_src = app_js[
+        app_js.index("function safeCnesMapaUrl(") : app_js.index("function wireCnes(")
+    ]
+    run_src = app_js[
+        app_js.index("const runCnesSearch = async") : app_js.index("const cnesReactive =")
+    ]
+    # Colunas novas; "Habilitações"/"Município" saem da tabela (badges + endereço completo).
+    assert '["Unidade", "Endereço", "Contato", "Mapa", "CNES"]' in render_src
+    assert '"Habilitações", "Município"' not in app_js
+    assert "Coordenadas 0,01°" not in run_src
+    assert "renderCnesUnidades(out, res.unidades)" in run_src
+
+    script = r"""
+import fs from "node:fs";
+import {
+  MAPA_SEARCH_BASE_URL,
+  buscarUnidadesSusCnes,
+  formatCnesUnidadeResumo,
+  formatTelefoneCnes,
+} from "./web/js/cnes.js";
+import { collectActiveResultLines, buildPanelPlainTextSummary } from "./web/js/report.js";
+
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.attrs = {};
+    this.childNodes = [];
+    this._text = "";
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; }
+  appendChild(c) { this.childNodes.push(c); return c; }
+  set textContent(v) { this._text = String(v); this.childNodes = []; }
+  get textContent() { return this._text + this.childNodes.map((c) => c.textContent).join(""); }
+  walk(fn) { fn(this); for (const c of this.childNodes) c.walk(fn); }
+  querySelectorAll(sel) {
+    const m = /^\[([a-z-]+)\]$/.exec(sel);
+    const out = [];
+    this.walk((n) => { if (n !== this && m && n.getAttribute(m[1]) !== null) out.push(n); });
+    return out;
+  }
+}
+const el = (tag, attrs = {}, text = null) => {
+  const n = new FakeNode(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== null && v !== undefined) n.setAttribute(k, v);
+  }
+  if (text !== null) n.textContent = text;
+  return n;
+};
+const formatEnumLabel = (kind, v) => `${kind}:${v}`;
+const { renderCnesUnidades } = new Function(
+  "el", "formatEnumLabel", "MAPA_SEARCH_BASE_URL", "formatTelefoneCnes", "formatCnesUnidadeResumo",
+  `${input.renderSrc}\nreturn { renderCnesUnidades };`,
+)(el, formatEnumLabel, MAPA_SEARCH_BASE_URL, formatTelefoneCnes, formatCnesUnidadeResumo);
+
+const res = buscarUnidadesSusCnes({ uf: "AC", limite: 50 }, input.shard, {});
+// Defesa em profundidade: link fora do prefixo esperado nunca vira <a>.
+res.unidades.push({ ...res.unidades[0], co_cnes: "9", link_mapa: "javascript:alert(1)" });
+const out = new FakeNode("div");
+renderCnesUnidades(out, res.unidades);
+
+const links = [];
+out.walk((n) => { if (n.tagName === "A") links.push({ ...n.attrs, text: n.textContent }); });
+const rows = [];
+out.walk((n) => {
+  if (n.tagName === "TR") rows.push(n.childNodes.map((td) => td.textContent));
+});
+const containers = out.childNodes.map((c) => ({ ...c.attrs }));
+const inner = out.childNodes[0].childNodes.map((c) => ({ ...c.attrs }));
+
+const box = {
+  hidden: false,
+  classList: { contains: (c) => c === "result-box" },
+  parentElement: null,
+  querySelector: () => null,
+  querySelectorAll: (sel) => (sel === "[data-cnes-resumo]" ? out.querySelectorAll(sel) : []),
+  textContent: "3 unidade(s) SUS encontrada(s)",
+};
+const panel = {
+  id: "panel-unidades-sus",
+  contains: () => true,
+  querySelectorAll: (sel) => (sel.includes(".result-box") ? [box] : []),
+  querySelector: () => null,
+};
+const lines = collectActiveResultLines(panel);
+const summary = buildPanelPlainTextSummary({
+  panelEl: panel,
+  tool: { title: "Unidades SUS" },
+  competencia: "2026-12",
+  legalNotice: "Aviso.",
+});
+process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, summary }));
+"""
+    shard: dict[str, Any] = {
+        "uf": "AC",
+        "municipios": [""],
+        "bairros": ["", "CENTRO"],
+        "tipos": ["UBS", "UPA"],
+        "rows": [
+            [
+                "1",
+                "UBS A",
+                1,
+                "02",
+                0,
+                "120040",
+                0,
+                1,
+                "RUA A, 1",
+                "69900000",
+                "(68) 3322-3000",
+                -9.97,
+                -67.81,
+                8,
+            ],
+            ["2", "UPA B", 2, "73", 1, "120040", 0, 0, "AV B, 2", "", "3322-3001", None, None],
+            ["3", "UBS C", 1, "02", 0, "120040", 0, 0, "", "", "", None, None],
+        ],
+    }
+    js = _run_node(script, {"renderSrc": render_src, "shard": shard})
+
+    assert js["containers"] == [{"class": "cnes-results"}]
+    assert js["inner"][0]["class"] == "cnes-desktop-table"
+    assert js["inner"][1]["class"] == "catalog-card-list cnes-card-list"
+    assert all(c["data-share-skip"] == "true" for c in js["inner"])
+    styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+    assert "container-type: inline-size" in styles
+    assert "@container (max-width: 719px)" in styles
+    assert js["rows"][0] == ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]
+    by_cnes = {row[4]: row for row in js["rows"][1:]}
+    row_a = by_cnes["1"]
+    assert row_a[0] == "UBS AUBScnes_habilitacao:crie"
+    assert row_a[1] == "RUA A, 1, CENTRO, AC, CEP 69900-000"
+    assert row_a[2] == "(68) 3322-3000"
+    assert row_a[3] == "Ver no mapa ↗"
+    # Município vazio (snapshot antigo) não aparece como "-" nem quebra o endereço.
+    assert " - AC" not in row_a[1]
+    assert by_cnes["2"][2] == "3322-3001"  # sem DDD: texto puro, sem tel:
+    assert by_cnes["3"][1:4] == ["Endereço não informado", "Não informado", "Sem localização"]
+    assert by_cnes["9"][3] == "Sem localização"
+
+    mapa = [link for link in js["links"] if link["href"].startswith("https://www.google.com/")]
+    assert len(mapa) == 4  # UBS A + UPA B, tabela e cartão
+    for link in mapa:
+        assert link["target"] == "_blank"
+        assert link["rel"] == "noopener noreferrer"
+        assert link["referrerpolicy"] == "no-referrer"
+        assert "abre em nova aba" in link["aria-label"]
+        assert link["aria-label"].startswith(link["text"].replace(" ↗", ""))
+    tel = [link for link in js["links"] if link["href"].startswith("tel:")]
+    assert {link["href"] for link in tel} == {"tel:+556833223000"}
+    assert {link["text"] for link in tel} == {"(68) 3322-3000", "Ligar"}
+    assert not any("javascript:" in link["href"] for link in js["links"])
+
+    resumo_a = (
+        "UBS A (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: (68) 3322-3000 — "
+        "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 — CNES 1"
+    )
+    assert resumo_a in js["lines"]
+    assert any(
+        line.startswith("UPA B (UPA) — AV B, 2, AC — Tel.: 3322-3001 — Mapa: ")
+        for line in js["lines"]
+    )
+    assert "UBS C (UBS) — CNES 3" in js["lines"]
+    assert not any("javascript:" in line for line in js["lines"])
+    assert f"• {resumo_a}" in js["summary"]
