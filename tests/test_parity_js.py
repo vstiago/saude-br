@@ -13729,6 +13729,15 @@ const phones = Object.fromEntries(input.phones.map((p) => [p, formatTelefoneCnes
 const resumo = formatCnesUnidadeResumo(res.unidades.find((u) => u.co_cnes === "1"), {
   tipoLabel: "UBS",
 });
+const resumoGuards = input.mapaCases.map((link_mapa) =>
+  formatCnesUnidadeResumo({
+    co_cnes: "1",
+    nome_fantasia: "UBS X",
+    endereco_completo: "",
+    telefone_unidade: "",
+    link_mapa,
+  }),
+);
 process.stdout.write(JSON.stringify({
   unidades: res.unidades.map((u) => ({
     co_cnes: u.co_cnes,
@@ -13738,6 +13747,7 @@ process.stdout.write(JSON.stringify({
   helpers,
   phones,
   resumo,
+  resumoGuards,
   cep: [formatarCepCnes(null), formatarCepCnes("\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17\uFF18")],
   nonObject: [buildMapaUrl(null), montarEnderecoCompleto("x")],
 }));
@@ -13764,8 +13774,43 @@ process.stdout.write(JSON.stringify({
         "3322-3000; 01",
         "  ",
         "ramal 12",
+        "+55 068 3322-3000",
+        "+55 068 99988-7766",
+        "055 3322-3000",
+        "55 055 3322-3000",
+        "(23) 3322-3000",
+        "(25) 99988-7766",
+        "(36) 3322-3000",
+        "(52) 3322-3000",
+        "(56) 3322-3000",
+        "(72) 3322-3000",
+        "(76) 3322-3000",
+        "(78) 3322-3000",
+        "99999999999",
+        "0000000000",
+        "(11) 99999-9999",
+        "(11) 2222-2222",
+        "0800 000 0000",
+        "99999999",
+        "999999999",
+        "3322-3000 - 01",
+        "3322-3000-01",
+        "(68) 3322-3000 - 12",
+        "(68) 3322-3000-12",
     ]
-    js = _run_node(script, {"shard": shard, "helperCases": helper_cases, "phones": phones})
+    mapa_cases = [
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81",
+        "https://www.google.com/maps/search/?api=1&query=RUA%20A%20%26%20B",
+        "javascript:alert(1)",
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81\r\nInjected",
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81&extra=1",
+        "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81#frag",
+        "https://www.google.com/maps/search/?api=1&query=",
+    ]
+    js = _run_node(
+        script,
+        {"shard": shard, "helperCases": helper_cases, "phones": phones, "mapaCases": mapa_cases},
+    )
 
     py = buscar_unidades_sus_cnes(CnesUnidadesInput(uf="AC", limite=50), shard_data=shard)
     assert js["unidades"] == [
@@ -13825,11 +13870,48 @@ process.stdout.write(JSON.stringify({
         assert ph[bad] == {"texto": bad, "tel": None}
     assert ph["  "] == {"texto": "", "tel": None}
     assert ph["ramal 12"] == {"texto": "ramal 12", "tel": None}
+    assert ph["+55 068 3322-3000"] == {"texto": "(68) 3322-3000", "tel": "tel:+556833223000"}
+    assert ph["+55 068 99988-7766"] == {"texto": "(68) 99988-7766", "tel": "tel:+5568999887766"}
+    assert ph["055 3322-3000"] == {"texto": "(55) 3322-3000", "tel": "tel:+555533223000"}
+    assert ph["55 055 3322-3000"] == {"texto": "(55) 3322-3000", "tel": "tel:+555533223000"}
+    for invalid_phone in (
+        "(23) 3322-3000",
+        "(25) 99988-7766",
+        "(36) 3322-3000",
+        "(52) 3322-3000",
+        "(56) 3322-3000",
+        "(72) 3322-3000",
+        "(76) 3322-3000",
+        "(78) 3322-3000",
+        "99999999999",
+        "0000000000",
+        "(11) 99999-9999",
+        "(11) 2222-2222",
+        "0800 000 0000",
+        "99999999",
+        "999999999",
+        "3322-3000 - 01",
+        "3322-3000-01",
+        "(68) 3322-3000 - 12",
+        "(68) 3322-3000-12",
+    ):
+        assert ph[invalid_phone]["tel"] is None, f"Deveria rejeitar tel: para {invalid_phone!r}"
 
     assert js["resumo"] == (
         "UBS COORD (UBS) — RUA A, 1, CENTRO, AC, CEP 69900-000 — Tel.: 68 — "
         "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81 — CNES 1"
     )
+    assert (
+        "Mapa: https://www.google.com/maps/search/?api=1&query=-9.97,-67.81"
+        in js["resumoGuards"][0]
+    )
+    assert (
+        "Mapa: https://www.google.com/maps/search/?api=1&query=RUA%20A%20%26%20B"
+        in js["resumoGuards"][1]
+    )
+    for bad_resumo in js["resumoGuards"][2:]:
+        assert "Mapa:" not in bad_resumo, f"Deveria omitir Mapa inseguro: {bad_resumo!r}"
+        assert "\r" not in bad_resumo and "\n" not in bad_resumo
     assert js["cep"] == ["", ""]
     assert js["nonObject"] == [None, ""]
 
@@ -13847,6 +13929,8 @@ def test_cnes_ui_render_endereco_contato_mapa_e_resumo() -> None:
     assert '"Habilitações", "Município"' not in app_js
     assert "Coordenadas 0,01°" not in run_src
     assert "renderCnesUnidades(out, res.unidades)" in run_src
+    assert '"Nenhuma listada"' in run_src
+    assert "não inclui os nomes dos municípios" in run_src
 
     script = r"""
 import fs from "node:fs";
@@ -13879,6 +13963,11 @@ class FakeNode {
     return out;
   }
 }
+class FakeTextNode {
+  constructor(text) { this.textContent = String(text); }
+  walk(fn) { fn(this); }
+  getAttribute() { return null; }
+}
 const el = (tag, attrs = {}, text = null) => {
   const n = new FakeNode(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -13887,20 +13976,41 @@ const el = (tag, attrs = {}, text = null) => {
   if (text !== null) n.textContent = text;
   return n;
 };
+const fakeDocument = { createTextNode: (t) => new FakeTextNode(t) };
 const formatEnumLabel = (kind, v) => `${kind}:${v}`;
 const { renderCnesUnidades } = new Function(
-  "el", "formatEnumLabel", "MAPA_SEARCH_BASE_URL", "formatTelefoneCnes", "formatCnesUnidadeResumo",
+  "el",
+  "document",
+  "formatEnumLabel",
+  "MAPA_SEARCH_BASE_URL",
+  "formatTelefoneCnes",
+  "formatCnesUnidadeResumo",
   `${input.renderSrc}\nreturn { renderCnesUnidades };`,
-)(el, formatEnumLabel, MAPA_SEARCH_BASE_URL, formatTelefoneCnes, formatCnesUnidadeResumo);
+)(
+  el,
+  fakeDocument,
+  formatEnumLabel,
+  MAPA_SEARCH_BASE_URL,
+  formatTelefoneCnes,
+  formatCnesUnidadeResumo,
+);
 
 const res = buscarUnidadesSusCnes({ uf: "AC", limite: 50 }, input.shard, {});
-// Defesa em profundidade: link fora do prefixo esperado nunca vira <a>.
-res.unidades.push({ ...res.unidades[0], co_cnes: "9", link_mapa: "javascript:alert(1)" });
+// Defesa em profundidade: links fora do padrão esperado nunca viram <a>.
+const baseMapa = "https://www.google.com/maps/search/?api=1&query=-9.97,-67.81";
+res.unidades.push(
+  { ...res.unidades[0], co_cnes: "9", link_mapa: "javascript:alert(1)" },
+  { ...res.unidades[0], co_cnes: "10", link_mapa: `${baseMapa}\r\nX` },
+  { ...res.unidades[0], co_cnes: "11", link_mapa: `${baseMapa}&evil=1` },
+  { ...res.unidades[0], co_cnes: "12", link_mapa: `${baseMapa}#frag` },
+);
 const out = new FakeNode("div");
 renderCnesUnidades(out, res.unidades);
 
 const links = [];
 out.walk((n) => { if (n.tagName === "A") links.push({ ...n.attrs, text: n.textContent }); });
+const tableAttrs = [];
+out.walk((n) => { if (n.tagName === "TABLE") tableAttrs.push({ ...n.attrs }); });
 const rows = [];
 out.walk((n) => {
   if (n.tagName === "TR") rows.push(n.childNodes.map((td) => td.textContent));
@@ -13929,7 +14039,38 @@ const summary = buildPanelPlainTextSummary({
   competencia: "2026-12",
   legalNotice: "Aviso.",
 });
-process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, summary }));
+
+// Protege override maxResults em report.js para 20 unidades completas no "Copiar resumo".
+const out20 = new FakeNode("div");
+const unidades20 = Array.from({ length: 20 }, (_, i) => ({
+  ...res.unidades[0],
+  co_cnes: String(100 + i),
+  nome_fantasia: `UBS LOTE ${i + 1}`,
+}));
+renderCnesUnidades(out20, unidades20);
+const box20 = {
+  hidden: false,
+  classList: { contains: (c) => c === "result-box" },
+  parentElement: null,
+  querySelector: () => null,
+  querySelectorAll: (sel) => (sel === "[data-cnes-resumo]" ? out20.querySelectorAll(sel) : []),
+  textContent: "20 unidade(s) SUS encontrada(s)",
+};
+const panel20 = {
+  id: "panel-unidades-sus",
+  contains: () => true,
+  querySelectorAll: (sel) => (sel.includes(".result-box") ? [box20] : []),
+  querySelector: () => null,
+};
+const summary20 = buildPanelPlainTextSummary({
+  panelEl: panel20,
+  tool: { title: "Unidades SUS" },
+  competencia: "2026-12",
+  legalNotice: "Aviso.",
+});
+process.stdout.write(
+  JSON.stringify({ links, tableAttrs, rows, containers, inner, lines, summary, summary20 }),
+);
 """
     shard: dict[str, Any] = {
         "uf": "AC",
@@ -13966,10 +14107,14 @@ process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, sum
     styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
     assert "container-type: inline-size" in styles
     assert "@container (max-width: 719px)" in styles
+    assert '.cnes-action-link[href^="https://www.google.com/maps/search/"]::after' in styles
+    assert js["tableAttrs"] == [
+        {"class": "cnes-unidades-table", "aria-label": "Unidades SUS encontradas"}
+    ]
     assert js["rows"][0] == ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]
     by_cnes = {row[4]: row for row in js["rows"][1:]}
     row_a = by_cnes["1"]
-    assert row_a[0] == "UBS AUBScnes_habilitacao:crie"
+    assert row_a[0] == "UBS A UBS cnes_habilitacao:crie"
     assert row_a[1] == "RUA A, 1, CENTRO, AC, CEP 69900-000"
     assert row_a[2] == "(68) 3322-3000"
     assert row_a[3] == "Ver no mapa ↗"
@@ -13977,7 +14122,8 @@ process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, sum
     assert " - AC" not in row_a[1]
     assert by_cnes["2"][2] == "3322-3001"  # sem DDD: texto puro, sem tel:
     assert by_cnes["3"][1:4] == ["Endereço não informado", "Não informado", "Sem localização"]
-    assert by_cnes["9"][3] == "Sem localização"
+    for bad_cnes in ("9", "10", "11", "12"):
+        assert by_cnes[bad_cnes][3] == "Sem localização"
 
     mapa = [link for link in js["links"] if link["href"].startswith("https://www.google.com/")]
     assert len(mapa) == 4  # UBS A + UPA B, tabela e cartão
@@ -14004,3 +14150,5 @@ process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, sum
     assert "UBS C (UBS) — CNES 3" in js["lines"]
     assert not any("javascript:" in line for line in js["lines"])
     assert f"• {resumo_a}" in js["summary"]
+    for idx in range(1, 21):
+        assert f"UBS LOTE {idx} (UBS)" in js["summary20"]
