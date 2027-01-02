@@ -2508,7 +2508,7 @@ function buildCnesTelLink(phone, nome, label) {
 }
 
 function renderCnesUnidades(out, unidades) {
-  // Desktop: tabela (Unidade+badges · Endereço · Contato · Mapa · CNES).
+  // Painel largo: tabela (Unidade+badges · Endereço · Contato · Mapa · CNES).
   const desktopWrap = el("div", { class: "cnes-desktop-table", "data-share-skip": "true" });
   const wrap = el("div", { class: "table-wrap" });
   const table = el("table", { class: "cnes-unidades-table" });
@@ -2520,7 +2520,7 @@ function renderCnesUnidades(out, unidades) {
   thead.appendChild(hr);
   table.appendChild(thead);
   const tbody = el("tbody");
-  // Mobile: cartões (nome, tipo, endereço, botões Mapa e Ligar), sem rolagem horizontal.
+  // Painel estreito/mobile: cartões (nome, tipo, endereço, botões Mapa e Ligar), sem rolagem.
   const cardList = el("ul", {
     class: "catalog-card-list cnes-card-list",
     "aria-label": "Unidades SUS encontradas",
@@ -2593,8 +2593,12 @@ function renderCnesUnidades(out, unidades) {
   table.appendChild(tbody);
   wrap.appendChild(table);
   desktopWrap.appendChild(wrap);
-  out.appendChild(desktopWrap);
-  out.appendChild(cardList);
+  // Container query: a tabela só aparece quando o painel de resultado é largo o bastante;
+  // no painel lateral estreito (~440px no desktop) e no mobile ficam os cartões.
+  const results = el("div", { class: "cnes-results" });
+  results.appendChild(desktopWrap);
+  results.appendChild(cardList);
+  out.appendChild(results);
 }
 
 function wireCnes() {

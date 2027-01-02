@@ -13889,6 +13889,7 @@ out.walk((n) => {
   if (n.tagName === "TR") rows.push(n.childNodes.map((td) => td.textContent));
 });
 const containers = out.childNodes.map((c) => ({ ...c.attrs }));
+const inner = out.childNodes[0].childNodes.map((c) => ({ ...c.attrs }));
 
 const box = {
   hidden: false,
@@ -13911,7 +13912,7 @@ const summary = buildPanelPlainTextSummary({
   competencia: "2026-12",
   legalNotice: "Aviso.",
 });
-process.stdout.write(JSON.stringify({ links, rows, containers, lines, summary }));
+process.stdout.write(JSON.stringify({ links, rows, containers, inner, lines, summary }));
 """
     shard: dict[str, Any] = {
         "uf": "AC",
@@ -13941,9 +13942,13 @@ process.stdout.write(JSON.stringify({ links, rows, containers, lines, summary })
     }
     js = _run_node(script, {"renderSrc": render_src, "shard": shard})
 
-    assert js["containers"][0]["class"] == "cnes-desktop-table"
-    assert js["containers"][1]["class"] == "catalog-card-list cnes-card-list"
-    assert all(c["data-share-skip"] == "true" for c in js["containers"])
+    assert js["containers"] == [{"class": "cnes-results"}]
+    assert js["inner"][0]["class"] == "cnes-desktop-table"
+    assert js["inner"][1]["class"] == "catalog-card-list cnes-card-list"
+    assert all(c["data-share-skip"] == "true" for c in js["inner"])
+    styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+    assert "container-type: inline-size" in styles
+    assert "@container (max-width: 719px)" in styles
     assert js["rows"][0] == ["Unidade", "Endereço", "Contato", "Mapa", "CNES"]
     by_cnes = {row[4]: row for row in js["rows"][1:]}
     row_a = by_cnes["1"]

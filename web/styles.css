@@ -2835,13 +2835,27 @@ th {
   display: block;
 }
 
-/* Unidades SUS (CNES): tabela no desktop, cartões no mobile */
+/* Unidades SUS (CNES): tabela em painel largo, cartões em painel estreito/mobile */
+.cnes-results {
+  container-type: inline-size;
+}
+
 .cnes-card-list {
   display: none;
 }
 
 .cnes-desktop-table {
   display: block;
+}
+
+@container (max-width: 719px) {
+  .cnes-desktop-table {
+    display: none;
+  }
+
+  .cnes-card-list {
+    display: grid;
+  }
 }
 
 .cnes-unidades-table td {
@@ -3023,14 +3037,6 @@ th {
   }
 
   .print-only {
-    display: block !important;
-  }
-
-  .cnes-card-list {
-    display: none !important;
-  }
-
-  .cnes-desktop-table {
     display: block !important;
   }
 
