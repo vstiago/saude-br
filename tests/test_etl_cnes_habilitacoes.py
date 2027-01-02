@@ -723,3 +723,108 @@ def test_build_all_auto_discover_cnes_habilitacoes_status(
     )
     assert manifest_skip["has_cnes_habilitacoes"] is False
     assert manifest_skip["source_status"]["cnes_habilitacoes"].startswith("skipped:")
+
+
+# --- Fix #145: schema real rlEstabSipac / rlEstabServClass (run 53255358717) ---
+
+
+def test_parse_competencia_yyyymm_formats_and_bounds() -> None:
+    from etl.cnes.parse import _parse_competencia_yyyymm
+
+    assert _parse_competencia_yyyymm("202612") == "202612"
+    assert _parse_competencia_yyyymm("122026") == "202612"
+    assert _parse_competencia_yyyymm("062025") == "202506"
+    assert _parse_competencia_yyyymm("2026-12") == "202612"
+    assert _parse_competencia_yyyymm("12/2026") == "202612"
+    assert _parse_competencia_yyyymm("01/1900") == "190001"
+    assert _parse_competencia_yyyymm("12/2199") == "219912"
+
+    for invalid in (
+        "",
+        "abc",
+        "132026",
+        "202613",
+        "202600",
+        "002026",
+        "189912",
+        "220001",
+        "999999",
+    ):
+        assert _parse_competencia_yyyymm(invalid) is None, invalid
+
+
+def test_real_rlestabsipac_and_servclass_schema(tmp_path: Path) -> None:
+    zip_path = tmp_path / "BASE_DE_DADOS_CNES_202612.ZIP"
+    sipac_header = (
+        '"CO_UNIDADE";"COD_SUB_GRUPO_HABILITACAO";"CMTP_INICIO";"CMTP_FIM";'
+        '"NU_LEITOS";"NO_PORTARIA";"TO_CHAR(DT_ATUALIZACAO,\'DD/MM/YYYY\')";'
+        '"CO_USUARIO";"TP_HABILITACAO"\r\n'
+    )
+    sipac_rows = (
+        # CMTP_FIM sentinela 999999 -> ativa
+        '"3550301000001";"1706";"202001";"999999";"10";"PORT 1";"01/12/2026";"USR";"H"\r\n'
+        # CMTP_FIM MMYYYY futuro (122027) -> ativa
+        '"3550301000002";"2208";"202101";"122027";"0";"PORT 2";"01/12/2026";"USR";"H"\r\n'
+        # CMTP_FIM MMYYYY igual a ref_comp (122026 == 202612) -> ativa (fronteira inclusiva)
+        '"3550301000003";"1712";"202101";"122026";"20";"PORT 3";"01/12/2026";"USR";"H"\r\n'
+        # CMTP_FIM sentinela 99/9999 e 9999-99 -> ativas
+        '"3550301000004";"2210";"202101";"99/9999";"0";"PORT 4";"01/12/2026";"USR";"H"\r\n'
+        '"3550301000005";"1707";"202101";"9999-99";"0";"PORT 5";"01/12/2026";"USR";"H"\r\n'
+        # CMTP_FIM MMYYYY vencido (062025) -> descartada
+        '"3550301000006";"1706";"201901";"062025";"0";"PORT 6";"01/12/2026";"USR";"H"\r\n'
+        # CMTP_FIM inválido ("132026", "abc") -> descartadas
+        '"3550301000007";"2209";"202001";"132026";"0";"PORT 7";"01/12/2026";"USR";"H"\r\n'
+        '"3550301000008";"2209";"202001";"abc";"0";"PORT 8";"01/12/2026";"USR";"H"\r\n'
+    )
+    serv_csv = (
+        '"CO_UNIDADE";"CO_SERVICO";"CO_CLASSIFICACAO";"ST_ATIVO_SN"\r\n'
+        '"3304552000001";"174";"002";""\r\n'
+        '"3304552000002";"174";"002";"S"\r\n'
+        '"3304552000003";"174";"002";"N"\r\n'
+        '"3106202000004";"128";"001";"S"\r\n'
+        '"3106202000005";"128";"001";"N"\r\n'
+    )
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("rlEstabSipac202612.csv", (sipac_header + sipac_rows).encode("latin-1"))
+        zf.writestr("rlEstabServClass202612.csv", serv_csv.encode("latin-1"))
+
+    hmap = parse_cnes_habilitacoes_input(zip_path, reference_competencia="202612")
+    assert hmap == {
+        "1000001": FLAG_CNES_CACON_UNACON,
+        "1000002": FLAG_CNES_CER,
+        "1000003": FLAG_CNES_CACON_UNACON,
+        "1000004": FLAG_CNES_CER,
+        "1000005": FLAG_CNES_CACON_UNACON,
+        "2000001": FLAG_CNES_CRIE,
+        "2000002": FLAG_CNES_CRIE,
+        "2000004": FLAG_CNES_HEMOCENTRO,
+    }
+
+
+def test_sentinel_999999_never_active_in_desab_or_dt_desab(tmp_path: Path) -> None:
+    hab_csv = tmp_path / "rlEstabSipac.csv"
+    hab_csv.write_text(
+        "CO_CNES;COD_SUB_GRUPO_HABILITACAO;CO_MOTIVO_DESAB;DT_DESABILITACAO\n"
+        "1000001;1706;999999;\n"
+        "1000002;2208;;999999\n"
+        "1000003;1706;;\n",
+        encoding="utf-8",
+    )
+    assert parse_cnes_habilitacoes_input(hab_csv, reference_competencia="202612") == {
+        "1000003": FLAG_CNES_CACON_UNACON
+    }
+
+
+def test_check_habilitacoes_quality_reports_all_four_counts() -> None:
+    from etl.cnes.build import check_habilitacoes_quality
+
+    with pytest.raises(
+        ValueError,
+        match=r"contagens=\(cacon_unacon=1, cer=2, hemocentro=634, crie=3\)",
+    ):
+        check_habilitacoes_quality(
+            {"cacon_unacon": 1, "cer": 2, "hemocentro": 634, "crie": 3},
+            has_habilitacoes_layer=True,
+            min_cacon_unacon=200,
+            min_cer=200,
+        )
