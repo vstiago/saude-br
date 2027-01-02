@@ -30,6 +30,13 @@ class IbgeMunicipio:
     uf: str
 
 
+_CSV_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
+
+
+def _has_control_char(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
 def parse_ibge_municipios_csv(text: str) -> Mapping[str, IbgeMunicipio]:
     """Valida o CSV (`codigo_ibge6,codigo_ibge7,nome,uf`) e indexa pelo código de 6 dígitos."""
     reader = csv.reader(io.StringIO(text))
@@ -41,12 +48,26 @@ def parse_ibge_municipios_csv(text: str) -> Mapping[str, IbgeMunicipio]:
         if len(line) != 4:
             raise ValueError(f"Linha inválida na tabela IBGE de municípios: {line!r}.")
         cod6, cod7, nome, uf = line
-        if len(cod6) != 6 or not cod6.isdigit() or len(cod7) != 7 or cod7[:6] != cod6:
+        if (
+            len(cod6) != 6
+            or not (cod6.isascii() and cod6.isdigit())
+            or len(cod7) != 7
+            or not (cod7.isascii() and cod7.isdigit())
+            or cod7[:6] != cod6
+        ):
             raise ValueError(f"Código IBGE inválido na tabela de municípios: {line!r}.")
         if IBGE_UF_BY_PREFIX.get(cod6[:2]) != uf:
             raise ValueError(f"UF não corresponde ao prefixo IBGE: {line!r}.")
         if not nome.strip():
             raise ValueError(f"Nome de município vazio na tabela IBGE: {line!r}.")
+        if _has_control_char(nome):
+            raise ValueError(
+                f"Nome de município contém caractere de controle na tabela IBGE: {line!r}."
+            )
+        if nome.lstrip().startswith(_CSV_FORMULA_PREFIXES):
+            raise ValueError(
+                f"Nome de município contém prefixo de fórmula CSV na tabela IBGE: {line!r}."
+            )
         if cod6 in out:
             raise ValueError(f"Código IBGE duplicado na tabela de municípios: {cod6}.")
         out[cod6] = IbgeMunicipio(cod6, cod7, nome, uf)

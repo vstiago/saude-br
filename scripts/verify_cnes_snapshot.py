@@ -91,6 +91,24 @@ def verify_cnes_snapshot(
 
     Lança ``ValueError`` com todas as inconsistências encontradas.
     """
+    if type(min_rows) is not int or min_rows < 0:
+        raise ValueError(f"min_rows inválido (esperado inteiro >= 0): {min_rows!r}")
+    if (
+        isinstance(min_municipio_pct, bool)
+        or not isinstance(min_municipio_pct, (int, float))
+        or not (0.0 <= float(min_municipio_pct) <= 100.0)
+    ):
+        raise ValueError(
+            f"min_municipio_pct inválido (esperado entre 0.0 e 100.0): {min_municipio_pct!r}"
+        )
+    for label, minimum in (
+        ("min_cacon_unacon", min_cacon_unacon),
+        ("min_cer", min_cer),
+        ("min_crie", min_crie),
+    ):
+        if type(minimum) is not int or minimum < 0:
+            raise ValueError(f"{label} inválido (esperado inteiro >= 0): {minimum!r}")
+
     errors: list[str] = []
     if not cnes_dir.exists() or not cnes_dir.is_dir():
         raise ValueError(f"Diretório CNES inválido: {cnes_dir}")
@@ -190,11 +208,9 @@ def verify_cnes_snapshot(
 
         actual_size = len(raw)
         expected_size = meta.get("size_bytes")
-        if (
-            isinstance(expected_size, int)
-            and not isinstance(expected_size, bool)
-            and actual_size != expected_size
-        ):
+        if type(expected_size) is not int or expected_size < 0:
+            errors.append(f"{uf}: size_bytes ausente ou inválido no manifesto ({expected_size!r}).")
+        elif actual_size != expected_size:
             errors.append(f"{uf}: size_bytes divergente ({actual_size} != {expected_size}).")
 
         actual_sha = hashlib.sha256(raw).hexdigest()
@@ -225,11 +241,11 @@ def verify_cnes_snapshot(
             continue
 
         meta_count = meta.get("total_unidades")
-        if (
-            isinstance(meta_count, int)
-            and not isinstance(meta_count, bool)
-            and len(rows) != meta_count
-        ):
+        if type(meta_count) is not int or meta_count < 0:
+            errors.append(
+                f"{uf}: total_unidades ausente ou inválido no manifesto ({meta_count!r})."
+            )
+        elif len(rows) != meta_count:
             errors.append(f"{uf}: total_unidades divergente ({len(rows)} != {meta_count}).")
 
         non_empty_muns = [m for m in municipios if isinstance(m, str) and m.strip()]
@@ -269,11 +285,9 @@ def verify_cnes_snapshot(
         }
 
     manifest_total = manifest.get("total_unidades")
-    if (
-        isinstance(manifest_total, int)
-        and not isinstance(manifest_total, bool)
-        and total_rows != manifest_total
-    ):
+    if type(manifest_total) is not int or manifest_total < 0:
+        errors.append(f"total_unidades ausente ou inválido no manifesto ({manifest_total!r}).")
+    elif total_rows != manifest_total:
         errors.append(
             f"total_unidades no manifesto ({manifest_total}) != soma dos shards ({total_rows})."
         )

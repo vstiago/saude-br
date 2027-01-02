@@ -617,6 +617,11 @@ def test_build_all_auto_discovery_success_and_graceful_skip(
     assert m_ok["has_conitec_pcdts"] is True
     assert m_ok["source_status"] == {
         "cnes_habilitacoes": "not_requested",
+        "cnes_municipios": {
+            "resolvidos": 1,
+            "sem_nome": 0,
+            "resolvidos_tabela_ibge": 0,
+        },
         "sigtap_opm": "ok_auto_discovered",
         "conitec_pcdts": "ok_auto_discovered",
     }
@@ -795,6 +800,11 @@ def test_build_all_explicit_urls_route_through_live_connectors_and_fail_closed(
     assert m_ok["has_conitec_pcdts"] is True
     assert m_ok["source_status"] == {
         "cnes_habilitacoes": "not_requested",
+        "cnes_municipios": {
+            "resolvidos": 1,
+            "sem_nome": 0,
+            "resolvidos_tabela_ibge": 0,
+        },
         "sigtap_opm": "ok_url",
         "conitec_pcdts": "ok_url",
     }

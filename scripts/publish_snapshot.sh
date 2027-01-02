@@ -55,17 +55,9 @@ if [ -n "${PFPB_URL}" ]; then
   BUILD_ARGS+=(--pfpb-url "${PFPB_URL}")
 fi
 if [ -n "${CNES_HABILITACOES_FILE}" ]; then
-  BUILD_ARGS+=(
-    --cnes-habilitacoes "${CNES_HABILITACOES_FILE}"
-    --min-cnes-cacon-unacon "${MIN_CACON_UNACON}"
-    --min-cnes-cer "${MIN_CER}"
-  )
+  BUILD_ARGS+=(--cnes-habilitacoes "${CNES_HABILITACOES_FILE}")
 elif [ -n "${CNES_HABILITACOES_URL}" ]; then
-  BUILD_ARGS+=(
-    --cnes-habilitacoes-url "${CNES_HABILITACOES_URL}"
-    --min-cnes-cacon-unacon "${MIN_CACON_UNACON}"
-    --min-cnes-cer "${MIN_CER}"
-  )
+  BUILD_ARGS+=(--cnes-habilitacoes-url "${CNES_HABILITACOES_URL}")
 elif [ "${AUTO_DISCOVER_CNES_HABILITACOES}" != "false" ]; then
   BUILD_ARGS+=(
     --auto-discover-cnes-habilitacoes
@@ -99,6 +91,11 @@ fi
 
 echo "[publish_snapshot] Compilando snapshot ${SNAPSHOT_TAG} em ${OUT_DIR}..."
 uv run --extra etl python -m etl.build_all "${BUILD_ARGS[@]}"
+
+echo "[publish_snapshot] Verificando integridade do snapshot CNES..."
+uv run python scripts/verify_cnes_snapshot.py \
+  --cnes-dir "${OUT_DIR}/cnes" \
+  --min-rows "${MIN_CNES_ROWS}"
 
 ASSETS=(
   "${OUT_DIR}/saude.sqlite.gz"

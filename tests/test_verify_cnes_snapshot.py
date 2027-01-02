@@ -173,3 +173,85 @@ def test_verify_cnes_snapshot_rejects_oversized_gzip_and_manifest(tmp_path: Path
         verify_cnes_snapshot(snap, min_rows=10, max_decompressed_bytes=128)
     with pytest.raises(ValueError, match="Manifesto CNES inválido ou ilegível"):
         verify_cnes_snapshot(snap, min_rows=10, max_manifest_bytes=64)
+
+
+def test_verify_cnes_snapshot_rejects_bad_manifest_counts_and_sizes(tmp_path: Path) -> None:
+    snap = _write_fake_cnes_snapshot(tmp_path / "meta")
+    manifest_path = snap / "cnes-manifest.json"
+    base = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    bad_size = json.loads(json.dumps(base))
+    bad_size["ufs"]["AC"]["size_bytes"] = 999999
+    manifest_path.write_text(json.dumps(bad_size), encoding="utf-8")
+    with pytest.raises(ValueError, match="AC: size_bytes divergente"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    missing_size = json.loads(json.dumps(base))
+    del missing_size["ufs"]["AC"]["size_bytes"]
+    manifest_path.write_text(json.dumps(missing_size), encoding="utf-8")
+    with pytest.raises(ValueError, match="AC: size_bytes ausente ou inválido"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    bool_total = json.loads(json.dumps(base))
+    bool_total["ufs"]["AC"]["total_unidades"] = True
+    bool_total["total_unidades"] = False
+    manifest_path.write_text(json.dumps(bool_total), encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match=r"(?s)AC: total_unidades ausente ou inválido.*total_unidades ausente ou inválido",
+    ):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+
+def test_verify_cnes_snapshot_handles_bad_mun_idx_non_string_and_empty_shard(
+    tmp_path: Path,
+) -> None:
+    snap = _write_fake_cnes_snapshot(tmp_path / "shards")
+    manifest_path = snap / "cnes-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    def _rewrite_uf(uf: str, mutator: Any) -> None:
+        shard_path = snap / f"cnes-{uf}.json.gz"
+        payload = json.loads(gzip.decompress(shard_path.read_bytes()).decode("utf-8"))
+        mutator(payload)
+        raw = gzip.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        shard_path.write_bytes(raw)
+        manifest["ufs"][uf]["sha256"] = hashlib.sha256(raw).hexdigest()
+        manifest["ufs"][uf]["size_bytes"] = len(raw)
+        manifest["ufs"][uf]["total_unidades"] = len(payload["rows"])
+        manifest["total_unidades"] = sum(m["total_unidades"] for m in manifest["ufs"].values())
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    _rewrite_uf("AC", lambda p: p["rows"][0].__setitem__(6, True))
+    with pytest.raises(ValueError, match=r"AC: cobertura de municípios 50\.00%"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    _rewrite_uf("AC", lambda p: p["rows"][0].__setitem__(6, 99))
+    with pytest.raises(ValueError, match=r"AC: cobertura de municípios 50\.00%"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    _rewrite_uf(
+        "AC",
+        lambda p: (p["rows"][0].__setitem__(6, 0), p.__setitem__("municipios", [123])),
+    )
+    with pytest.raises(ValueError, match="AC: lista 'municipios' vazia"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    _rewrite_uf("AC", lambda p: (p.__setitem__("municipios", []), p.__setitem__("rows", [])))
+    report = verify_cnes_snapshot(snap, min_rows=10)
+    assert report["ufs"]["AC"]["rows"] == 0
+    assert report["ufs"]["AC"]["municipio_pct"] == 100.0
+
+
+def test_verify_cnes_snapshot_rejects_invalid_thresholds(tmp_path: Path) -> None:
+    snap = _write_fake_cnes_snapshot(tmp_path / "args")
+    with pytest.raises(ValueError, match="min_rows"):
+        verify_cnes_snapshot(snap, min_rows=-1)
+    with pytest.raises(ValueError, match="min_municipio_pct"):
+        verify_cnes_snapshot(snap, min_municipio_pct=101.0)
+    with pytest.raises(ValueError, match="min_cacon_unacon"):
+        verify_cnes_snapshot(snap, min_cacon_unacon=-5)
+    with pytest.raises(ValueError, match="min_cer"):
+        verify_cnes_snapshot(snap, min_cer=True)
+    with pytest.raises(ValueError, match="min_crie"):
+        verify_cnes_snapshot(snap, min_crie=-1)

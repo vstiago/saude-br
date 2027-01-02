@@ -18,7 +18,9 @@ import hashlib
 import random
 import re
 import sys
+import tempfile
 import time
+import unicodedata
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, date, datetime
@@ -31,7 +33,10 @@ from etl.common import LiveSourceError
 CNES_HAB_OFFICIAL_FTP_HOST = "ftp.datasus.gov.br"
 CNES_HAB_OFFICIAL_FTP_DIR = "/cnes"
 CNES_HAB_ALLOWED_FTP_HOSTS: frozenset[str] = frozenset({CNES_HAB_OFFICIAL_FTP_HOST})
-CNES_HAB_ARCHIVE_RE = re.compile(r"^BASE_DE_DADOS_CNES_(\d{6})\.ZIP$", re.IGNORECASE)
+CNES_HAB_ARCHIVE_RE = re.compile(
+    r"\ABASE_DE_DADOS_CNES_(\d{4}(?:0[1-9]|1[0-2]))\.ZIP\Z",
+    re.IGNORECASE | re.ASCII,
+)
 # O ZIP mensal completo do CNES costuma ficar entre ~400 MB e ~700 MB.
 CNES_HAB_MAX_LIVE_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 # Guardas nacionais conservadoras (referência: CACON/UNACON ~300+, CER ~300+).
@@ -40,7 +45,10 @@ CNES_HAB_DEFAULT_MIN_CER = 200
 
 
 def _has_unsafe_ftp_char(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    return any(
+        ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F or unicodedata.category(ch) in {"Cc", "Cf"}
+        for ch in value
+    )
 
 
 def _normalize_ftp_dir(ftp_dir: str) -> str:
@@ -211,7 +219,10 @@ def discover_cnes_habilitacoes_ftp_url(
         p = PurePosixPath(entry)
         if ".." in p.parts:
             continue
-        if p.is_absolute() and p.parent != PurePosixPath(norm_dir):
+        if p.is_absolute():
+            if p.parent != PurePosixPath(norm_dir):
+                continue
+        elif "/" in entry:
             continue
         filename = p.name
         match = CNES_HAB_ARCHIVE_RE.fullmatch(filename)
@@ -268,14 +279,13 @@ def download_cnes_habilitacoes_ftp(
         allowed_dir=allowed_dir,
     )
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = dest.with_name(f"{dest.name}.part")
 
     last_exc: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         ftp: ftplib.FTP | None = None
         digest = hashlib.sha256()
         total = 0
-        tmp_path.unlink(missing_ok=True)
+        tmp_path: Path | None = None
         try:
             ftp = ftp_factory() if ftp_factory is not None else ftplib.FTP()
             ftp.connect(host_l, 21, timeout=timeout)
@@ -291,7 +301,14 @@ def download_cnes_habilitacoes_ftp(
                     f"Tamanho FTP ({remote_size}) excede o limite de {max_bytes} bytes para {url}."
                 )
 
-            with tmp_path.open("wb") as out_fh:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=dest.parent,
+                prefix=f".{dest.name}.",
+                suffix=".part",
+                delete=False,
+            ) as out_fh:
+                tmp_path = Path(out_fh.name)
 
                 def _write_chunk(
                     chunk: bytes,
@@ -312,13 +329,12 @@ def download_cnes_habilitacoes_ftp(
             if total == 0:
                 raise LiveSourceError(f"Download FTP retornou arquivo vazio: {url}.")
             tmp_path.replace(dest)
+            tmp_path = None
             return digest.hexdigest()
         except LiveSourceError:
-            tmp_path.unlink(missing_ok=True)
             raise
         except (OSError, EOFError, ftplib.Error) as exc:
             last_exc = exc
-            tmp_path.unlink(missing_ok=True)
             if attempt >= max_attempts:
                 break
             wait = _retry_delay(attempt, initial_backoff, max_backoff, jitter)
@@ -328,6 +344,8 @@ def download_cnes_habilitacoes_ftp(
             )
             sleep_fn(wait)
         finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
             _close_ftp_quietly(ftp)
 
     raise LiveSourceError(
