@@ -160,8 +160,14 @@ def verify_cnes_snapshot(
     hab_counts: dict[str, int] = {}
     if isinstance(hab_counts_raw, dict):
         for key, val in hab_counts_raw.items():
-            if isinstance(val, int) and not isinstance(val, bool):
-                hab_counts[str(key)] = val
+            if type(val) is not int or val < 0:
+                errors.append(
+                    f"habilitacoes_counts.{key} inválido (esperado inteiro >= 0): {val!r}."
+                )
+                continue
+            hab_counts[str(key)] = val
+    elif hab_counts_raw is not None:
+        errors.append("Manifesto CNES com habilitacoes_counts inválido (esperado objeto JSON).")
     elif require_habilitacoes or min_cacon_unacon > 0 or min_cer > 0 or min_crie > 0:
         errors.append("Manifesto CNES sem habilitacoes_counts válido.")
 

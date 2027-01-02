@@ -59,8 +59,10 @@ def _has_unsafe_ftp_char(value: str) -> bool:
 
 
 def _normalize_ftp_dir(ftp_dir: str) -> str:
+    if _has_unsafe_ftp_char(ftp_dir) or "\\" in ftp_dir:
+        raise LiveSourceError(f"Diretório FTP CNES inválido: {ftp_dir!r}.")
     cleaned = ftp_dir.strip()
-    if not cleaned or _has_unsafe_ftp_char(cleaned) or "\\" in cleaned:
+    if not cleaned:
         raise LiveSourceError(f"Diretório FTP CNES inválido: {ftp_dir!r}.")
     if not cleaned.startswith("/"):
         cleaned = f"/{cleaned}"
@@ -220,8 +222,11 @@ def discover_cnes_habilitacoes_ftp_url(
 
     by_comp: dict[str, str] = {}
     for raw_entry in entries:
-        entry = str(raw_entry).strip()
-        if not entry or _has_unsafe_ftp_char(entry) or "\\" in entry:
+        raw_str = str(raw_entry)
+        if _has_unsafe_ftp_char(raw_str) or "\\" in raw_str:
+            continue
+        entry = raw_str.strip()
+        if not entry:
             continue
         p = PurePosixPath(entry)
         if ".." in p.parts:

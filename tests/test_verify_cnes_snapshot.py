@@ -202,6 +202,31 @@ def test_verify_cnes_snapshot_rejects_bad_manifest_counts_and_sizes(tmp_path: Pa
     ):
         verify_cnes_snapshot(snap, min_rows=10)
 
+    bad_hab = json.loads(json.dumps(base))
+    bad_hab["habilitacoes_counts"] = {
+        "cacon_unacon": True,
+        "cer": -1,
+        "hemocentro": "10",
+        "crie": 1.5,
+    }
+    manifest_path.write_text(json.dumps(bad_hab), encoding="utf-8")
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"(?s)habilitacoes_counts\.cacon_unacon inválido"
+            r".*habilitacoes_counts\.cer inválido"
+            r".*habilitacoes_counts\.hemocentro inválido"
+            r".*habilitacoes_counts\.crie inválido"
+        ),
+    ):
+        verify_cnes_snapshot(snap, min_rows=10)
+
+    non_dict_hab = json.loads(json.dumps(base))
+    non_dict_hab["habilitacoes_counts"] = []
+    manifest_path.write_text(json.dumps(non_dict_hab), encoding="utf-8")
+    with pytest.raises(ValueError, match="habilitacoes_counts inválido"):
+        verify_cnes_snapshot(snap, min_rows=10)
+
 
 def test_verify_cnes_snapshot_handles_bad_mun_idx_non_string_and_empty_shard(
     tmp_path: Path,

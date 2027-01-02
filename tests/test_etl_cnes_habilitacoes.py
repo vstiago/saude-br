@@ -1002,3 +1002,98 @@ def test_detect_budget_enforces_cumulative_cap_across_zip_members(
     monkeypatch.setattr(cnes_parse, "MAX_ZIP_UNCOMPRESSED_BYTES", 100)
     with pytest.raises(ValueError, match="Leitura ZIP acumulada"):
         parse_cnes_habilitacoes_input(zip_path, reference_competencia="202612")
+
+
+def test_select_habilitacoes_zip_members_normalizes_backslashes(tmp_path: Path) -> None:
+    from etl.cnes.parse import _select_habilitacoes_zip_members
+
+    zip_path = tmp_path / "win_paths.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("dados\\tbEstabelecimento202612.csv", "CO_CNES\n1000001\n")
+        zf.writestr(
+            "dados\\rlEstabSipac202612.csv",
+            "CO_CNES;COD_SUB_GRUPO_HABILITACAO\n1000001;1706\n",
+        )
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        assert _select_habilitacoes_zip_members(zf) == ["dados\\rlEstabSipac202612.csv"]
+
+
+def test_discover_ftp_rejects_unsafe_chars_before_strip() -> None:
+    from datetime import date
+
+    from etl.cnes.habilitacoes import discover_cnes_habilitacoes_ftp_url
+    from etl.common import LiveSourceError
+
+    class _FakeFtp:
+        def __init__(self, entries: list[str]) -> None:
+            self._entries = entries
+
+        def connect(self, host: str, port: int, timeout: float = 30.0) -> None:
+            return None
+
+        def login(self, user: str, passwd: str) -> None:
+            return None
+
+        def set_pasv(self, val: bool) -> None:
+            return None
+
+        def nlst(self, dirname: str) -> list[str]:
+            return list(self._entries)
+
+        def quit(self) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    unsafe_entries = [
+        "BASE_DE_DADOS_CNES_202612.ZIP\r",
+        "\x00BASE_DE_DADOS_CNES_202612.ZIP",
+        "BASE_DE_DADOS_CNES_202612.ZIP\u202e",
+        "\u200bBASE_DE_DADOS_CNES_202612.ZIP",
+        "BASE_DE_DADOS_CNES_202612.ZIP\x85",
+    ]
+    with pytest.raises(LiveSourceError, match=r"Nenhum BASE_DE_DADOS_CNES_AAAAMM\.ZIP"):
+        discover_cnes_habilitacoes_ftp_url(
+            reference_date=date(2027, 1, 5),
+            sleep_fn=lambda _s: None,
+            ftp_factory=lambda: _FakeFtp(unsafe_entries),  # type: ignore[arg-type,return-value]
+        )
+
+    from etl.cnes.habilitacoes import _normalize_ftp_dir
+
+    for bad_dir in ("/cnes\r", "\n/cnes", "/cnes\x00"):
+        with pytest.raises(LiveSourceError, match="Diretório FTP CNES inválido"):
+            _normalize_ftp_dir(bad_dir)
+
+
+def test_zip_compression_ratio_limit_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from etl.cnes import parse as cnes_parse
+
+    zip_path = tmp_path / "bomb.zip"
+    # ~100 KiB de zeros comprimem muito acima de 200:1; ajustando _ZIP_BOMB_MIN_BYTES
+    # exercitamos tanto a guarda no cabeçalho ZIP quanto no streaming sem inflar o teste.
+    payload = b"0" * (100 * 1024)
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("rlEstabSipac202612.csv", payload)
+
+    monkeypatch.setattr(cnes_parse, "_ZIP_BOMB_MIN_BYTES", 1024)
+    with (
+        pytest.raises(ValueError, match="razão máxima de compressão"),
+        cnes_parse._open_binary_stream(zip_path, member_name="rlEstabSipac202612.csv"),
+    ):
+        pass
+
+    # Guarda em streaming (_BoundedBinaryStream) diretamente
+    import io
+
+    stream = cnes_parse._BoundedBinaryStream(
+        io.BytesIO(payload),
+        max_bytes=1024 * 1024,
+        label="rlEstabSipac202612.csv",
+        compressed_size=100,
+    )
+    with pytest.raises(ValueError, match="razão máxima de compressão"):
+        stream.read(25_000)

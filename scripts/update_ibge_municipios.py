@@ -100,7 +100,7 @@ def build_rows(records: Sequence[Any]) -> list[tuple[str, str, str, str]]:
             raise ValueError(f"Código IBGE inválido (esperado inteiro de 7 dígitos): {raw_id!r}.")
         if not isinstance(nome, str) or not nome.strip():
             raise ValueError(f"Nome de município vazio para o código {raw_id}.")
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in nome):
+        if any(unicodedata.category(ch) in {"Cc", "Cf"} for ch in nome):
             raise ValueError(f"Nome de município contém caractere de controle para {raw_id}.")
         cod7 = str(raw_id)
         uf = IBGE_UF_BY_PREFIX.get(cod7[:2])

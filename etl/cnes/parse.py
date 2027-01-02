@@ -276,7 +276,7 @@ def _select_habilitacoes_zip_members(zf: zipfile.ZipFile) -> list[str]:
         raise ValueError("Arquivo ZIP do CNES não contém nenhum CSV.")
     selected: list[str] = []
     for name in sorted(csv_names):
-        base = name.rsplit("/", 1)[-1].lower()
+        base = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
         if base.startswith("tb"):
             continue
         if any(token in base for token in _HAB_RELATION_MEMBER_TOKENS):
