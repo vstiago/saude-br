@@ -781,6 +781,9 @@ def test_real_rlestabsipac_and_servclass_schema(tmp_path: Path) -> None:
         '"3304552000001";"174";"002";""\r\n'
         '"3304552000002";"174";"002";"S"\r\n'
         '"3304552000003";"174";"002";"N"\r\n'
+        '"3304552000006";"174";"002";"0"\r\n'
+        '"3304552000007";"174";"002";"NÃO"\r\n'
+        '"3304552000008";"174";"002";"FALSE"\r\n'
         '"3106202000004";"128";"001";"S"\r\n'
         '"3106202000005";"128";"001";"N"\r\n'
     )
@@ -828,3 +831,154 @@ def test_check_habilitacoes_quality_reports_all_four_counts() -> None:
             min_cacon_unacon=200,
             min_cer=200,
         )
+
+
+def test_ftp_hardening_month_chars_subdir_and_cleanup(tmp_path: Path) -> None:
+    from datetime import date
+    from typing import Any
+
+    from etl.cnes.habilitacoes import (
+        CNES_HAB_ARCHIVE_RE,
+        _has_unsafe_ftp_char,
+        discover_cnes_habilitacoes_ftp_url,
+        download_cnes_habilitacoes_ftp,
+    )
+    from etl.common import LiveSourceError
+
+    for invalid_name in (
+        "BASE_DE_DADOS_CNES_202600.ZIP",
+        "BASE_DE_DADOS_CNES_202613.ZIP",
+        "BASE_DE_DADOS_CNES_202699.ZIP",
+        "BASE_DE_DADOS_CNES_\u0662\u0660\u0662\u0666\u0661\u0662.ZIP",
+        "BASE_DE_DADOS_CNES_202612.ZIP\n",
+    ):
+        assert CNES_HAB_ARCHIVE_RE.fullmatch(invalid_name) is None, invalid_name
+    assert CNES_HAB_ARCHIVE_RE.fullmatch("BASE_DE_DADOS_CNES_202612.ZIP") is not None
+
+    for unsafe in ("a\x7fb", "a\x85b", "a\x9fb", "a\u202eb", "a\u200bb", "a\ufeffb"):
+        assert _has_unsafe_ftp_char(unsafe), repr(unsafe)
+
+    class _ListingFtp:
+        def connect(self, host: str, port: int, timeout: float = 30.0) -> str:
+            return "220 ok"
+
+        def login(self, user: str, passwd: str) -> str:
+            return "230 ok"
+
+        def set_pasv(self, val: bool) -> None:
+            return None
+
+        def nlst(self, path: str) -> list[str]:
+            return ["sub/BASE_DE_DADOS_CNES_202612.ZIP", "/other/BASE_DE_DADOS_CNES_202612.ZIP"]
+
+        def quit(self) -> str:
+            return "221 bye"
+
+    with pytest.raises(LiveSourceError, match=r"Nenhum BASE_DE_DADOS_CNES_AAAAMM\.ZIP"):
+        discover_cnes_habilitacoes_ftp_url(
+            reference_date=date(2026, 12, 15),
+            ftp_factory=_ListingFtp,  # type: ignore[arg-type]
+            max_attempts=1,
+        )
+
+    class _PayloadFtp:
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+
+        def connect(self, host: str, port: int, timeout: float = 30.0) -> str:
+            return "220 ok"
+
+        def login(self, user: str, passwd: str) -> str:
+            return "230 ok"
+
+        def set_pasv(self, val: bool) -> None:
+            return None
+
+        def cwd(self, path: str) -> str:
+            return "250 ok"
+
+        def size(self, filename: str) -> int | None:
+            return None
+
+        def retrbinary(self, cmd: str, cb: Any, blocksize: int = 8192) -> str:
+            if self._payload:
+                cb(self._payload)
+            return "226 ok"
+
+        def quit(self) -> str:
+            return "221 bye"
+
+    url = "ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_202612.ZIP"
+    dest_empty = tmp_path / "empty.zip"
+    with pytest.raises(LiveSourceError, match="arquivo vazio"):
+        download_cnes_habilitacoes_ftp(
+            url,
+            dest_empty,
+            max_attempts=1,
+            ftp_factory=lambda: _PayloadFtp(b""),  # type: ignore[arg-type,return-value]
+        )
+    assert not dest_empty.exists()
+    assert not list(tmp_path.glob(".*.part"))
+
+    dest_big = tmp_path / "big.zip"
+    with pytest.raises(LiveSourceError, match="excedeu o limite"):
+        download_cnes_habilitacoes_ftp(
+            url,
+            dest_big,
+            max_bytes=8,
+            max_attempts=1,
+            ftp_factory=lambda: _PayloadFtp(b"0123456789"),  # type: ignore[arg-type,return-value]
+        )
+    assert not dest_big.exists()
+    assert not list(tmp_path.glob(".*.part"))
+
+
+def test_rejects_tb_fallback_filters_non_sus_servclass_and_excludes_type_84(
+    tmp_path: Path,
+) -> None:
+    tb_only_zip = tmp_path / "tb_only.zip"
+    with zipfile.ZipFile(tb_only_zip, "w") as zf:
+        zf.writestr("tbDadosProfissionalSus202612.csv", "CO_CNES;NO_PROF\n1000001;FULANO\n")
+    with pytest.raises(ValueError, match="Zero-PII"):
+        parse_cnes_habilitacoes_input(tb_only_zip, reference_competencia="202612")
+
+    serv_csv = tmp_path / "rlEstabServClass202612.csv"
+    serv_csv.write_text(
+        "CO_CNES;CO_SERVICO;CO_CLASSIFICACAO;CO_AMBULATORIAL_SUS;CO_HOSPITALAR_SUS;CMTP_FIM\n"
+        "1000001;174;002;0;0;999999\n"
+        "1000002;174;002;N;N;00/0000\n"
+        "1000003;174;002;1;0;0000-00\n"
+        "1000004;174;002;0;1;999999\n"
+        "1000005;174;002;;;999999\n"
+        "1000006;128;001;0;0;999999\n",
+        encoding="utf-8",
+    )
+    hmap = parse_cnes_habilitacoes_input(serv_csv, reference_competencia="202612")
+    assert hmap == {
+        "1000003": FLAG_CNES_CRIE,
+        "1000004": FLAG_CNES_CRIE,
+        "1000005": FLAG_CNES_CRIE,
+    }
+
+    estab_csv = tmp_path / "estab.csv"
+    estab_csv.write_text(
+        "CO_CNES;NO_FANTASIA;TP_UNIDADE;SG_UF;CO_IBGE;ST_ATENDIMENTO_SUS\n"
+        "1000003;REDE DE FRIO CENTRAL;84;SP;355030;1\n"
+        "1000004;CLINICA CRIE;36;SP;355030;1\n",
+        encoding="utf-8",
+    )
+    parsed = list(parse_cnes_input(estab_csv, habilitacoes_map=hmap))
+    assert [r.co_cnes for r in parsed] == ["1000004"]
+
+
+def test_build_all_sanitize_log_origin() -> None:
+    from etl.build_all import _sanitize_log_origin
+
+    assert (
+        _sanitize_log_origin("https://host.gov.br/cnes.zip?token=secret#frag")
+        == "https://host.gov.br/cnes.zip"
+    )
+    assert _sanitize_log_origin("/tmp/dir/BASE_DE_DADOS_CNES_202612.ZIP") == (
+        "BASE_DE_DADOS_CNES_202612.ZIP"
+    )
+    assert _sanitize_log_origin(None) == "none"

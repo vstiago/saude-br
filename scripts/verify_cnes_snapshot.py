@@ -209,9 +209,7 @@ def verify_cnes_snapshot(
         actual_size = len(raw)
         expected_size = meta.get("size_bytes")
         if type(expected_size) is not int or expected_size < 0:
-            errors.append(
-                f"{uf}: size_bytes ausente ou inválido no manifesto ({expected_size!r})."
-            )
+            errors.append(f"{uf}: size_bytes ausente ou inválido no manifesto ({expected_size!r}).")
         elif actual_size != expected_size:
             errors.append(f"{uf}: size_bytes divergente ({actual_size} != {expected_size}).")
 
@@ -288,9 +286,7 @@ def verify_cnes_snapshot(
 
     manifest_total = manifest.get("total_unidades")
     if type(manifest_total) is not int or manifest_total < 0:
-        errors.append(
-            f"total_unidades ausente ou inválido no manifesto ({manifest_total!r})."
-        )
+        errors.append(f"total_unidades ausente ou inválido no manifesto ({manifest_total!r}).")
     elif total_rows != manifest_total:
         errors.append(
             f"total_unidades no manifesto ({manifest_total}) != soma dos shards ({total_rows})."

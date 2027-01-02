@@ -218,9 +218,9 @@ def test_build_fails_when_municipio_resolution_below_threshold(tmp_path: Path) -
         build_cnes_artifacts(
             cnes_input=bad_zip, output_dir=tmp_path / "bad", snapshot_tag="t", sqlite_conn=conn
         )
-    # Falha antes de qualquer escrita: nem SQLite nem shards.
+    # Falha antes de qualquer escrita: nem SQLite nem diretório/shards.
     assert conn.execute("SELECT COUNT(*) FROM cnes_estabelecimentos").fetchone()[0] == 0
-    assert not list((tmp_path / "bad" / "cnes").glob("*"))
+    assert not (tmp_path / "bad" / "cnes").exists()
     conn.close()
 
 
@@ -280,3 +280,99 @@ def test_update_ibge_municipios_fetch_records_rejects_unsafe_urls() -> None:
     ):
         with pytest.raises(LiveSourceError):
             upd.fetch_records(bad_url)
+
+
+def test_parse_ibge_municipios_rejects_non_ascii_formula_and_control() -> None:
+    import pytest
+    from etl.cnes.municipios import parse_ibge_municipios_csv
+
+    header = "codigo_ibge6,codigo_ibge7,nome,uf\n"
+    for bad_row in (
+        "261160,261160X,Recife,PE\n",
+        "٢٦١١٦٠,٢٦١١٦٠٦,Recife,PE\n",
+        "261160,261160٦,Recife,PE\n",
+        "261160,2611606,=CMD,PE\n",
+        "261160,2611606, +SUM,PE\n",
+        "261160,2611606,-1,PE\n",
+        "261160,2611606,@foo,PE\n",
+        "261160,2611606,Re\x07cife,PE\n",
+        "261160,2611606,Re\x7fcife,PE\n",
+    ):
+        with pytest.raises(ValueError):
+            parse_ibge_municipios_csv(header + bad_row)
+
+
+def test_update_ibge_municipios_atomic_write_input_cap_and_redirect(tmp_path: Path) -> None:
+    import json
+    import urllib.request
+
+    import pytest
+    from etl.common import LiveSourceError, _SafeAllowlistedRedirectHandler
+    from scripts import update_ibge_municipios as upd
+
+    rows = upd.check_csv(upd.DEFAULT_OUTPUT)
+    out_csv = tmp_path / "nested" / "ibge_municipios.csv"
+    in_json = tmp_path / "municipios.json"
+    in_json.write_text(
+        json.dumps([{"id": int(r[1]), "nome": r[2]} for r in rows], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    assert upd.main(["--input-json", str(in_json), "--output", str(out_csv)]) == 0
+    assert out_csv.read_text(encoding="utf-8") == upd.render_csv(rows)
+    assert not list(out_csv.parent.glob(".*.tmp"))
+
+    big_json = tmp_path / "big.json"
+    with pytest.raises(SystemExit, match="excede o limite"):
+        big_json.write_bytes(b"[" + b" " * 32)
+        upd._read_input_json_bounded(big_json, max_bytes=16)
+
+    handler = _SafeAllowlistedRedirectHandler(
+        allowed_host_suffixes=("servicodados.ibge.gov.br",),
+        allow_http_hosts=frozenset(),
+        exact_hosts=frozenset({"servicodados.ibge.gov.br"}),
+    )
+    req = urllib.request.Request("https://servicodados.ibge.gov.br/api/v1/localidades/municipios")
+    with pytest.raises(LiveSourceError, match="allowlist exata"):
+        handler.redirect_request(
+            req,
+            None,
+            302,
+            "Found",
+            {},
+            "https://sub.servicodados.ibge.gov.br/api/v1/localidades/municipios",
+        )
+
+
+def test_js_municipio_name_filter_on_generated_shard(tmp_path: Path) -> None:
+    import gzip
+    import json
+    import shutil
+    import subprocess
+
+    if shutil.which("node") is None:
+        return
+    rows = [
+        _official_row("1000001", "261160", "26", "UBS RECIFE CENTRO"),
+        _official_row("1000002", "260410", "26", "UBS CARUARU NORTE"),
+    ]
+    zip_path = _write_official_zip(tmp_path / "cnes.zip", rows)
+    build_cnes_artifacts(cnes_input=zip_path, output_dir=tmp_path / "out", snapshot_tag="t")
+    shard_gz = (tmp_path / "out" / "cnes" / "cnes-PE.json.gz").read_bytes()
+    shard = json.loads(gzip.decompress(shard_gz))
+    script = r"""
+import fs from "node:fs";
+import { buscarUnidadesSusCnes } from "./web/js/cnes.js";
+const shard = JSON.parse(fs.readFileSync(0, "utf8"));
+const res = buscarUnidadesSusCnes({ uf: "PE", municipio: "caruaru", limite: 10 }, shard, {});
+process.stdout.write(JSON.stringify(res.unidades.map((u) => [u.co_cnes, u.municipio])));
+"""
+    repo_root = Path(__file__).resolve().parent.parent
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        input=json.dumps(shard),
+        text=True,
+        capture_output=True,
+        cwd=repo_root,
+        check=True,
+    )
+    assert json.loads(proc.stdout) == [["1000002", "Caruaru"]]

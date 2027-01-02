@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from etl.common import IBGE_UF_BY_PREFIX  # noqa: E402
+from etl.common import IBGE_UF_BY_PREFIX as IBGE_UF_BY_PREFIX  # noqa: E402
 
 DEFAULT_OUTPUT = REPO_ROOT / "src" / "saude_br" / "data" / "ibge_municipios.csv"
 IBGE_ALLOWED_HOST = "servicodados.ibge.gov.br"
@@ -235,9 +235,7 @@ def _read_input_json_bounded(path: Path, max_bytes: int = MAX_RESPONSE_BYTES) ->
     with path.open("rb") as fh:
         raw = fh.read(max_bytes + 1)
     if len(raw) > max_bytes:
-        raise SystemExit(
-            f"JSON de entrada excede o limite de {max_bytes} bytes: {path.name}."
-        )
+        raise SystemExit(f"JSON de entrada excede o limite de {max_bytes} bytes: {path.name}.")
     records = json.loads(raw.decode("utf-8"))
     if not isinstance(records, list):
         raise SystemExit("JSON de entrada não é uma lista de municípios.")
